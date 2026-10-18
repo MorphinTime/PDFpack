@@ -1,387 +1,131 @@
-# PDFpack Architecture
-**Version:** 2.0.0  
-**Status:** Proposed implementation baseline; deployment values and performance targets require validation  
-**Scope:** Private/local engineering PDF search, review, and work-pack export
+# ARCHITECTURE RULES (PDFpack — Engineering PDF Search & Work-Pack Export)
 
-> This revision replaces unsupported absolutes in the earlier architecture. Parsing, OCR, export fidelity, and network isolation are bounded and testable capabilities, not magic guarantees. Release acceptance depends on the tests in this document.
+## Project Scope
 
-## 1. Purpose, scope, and invariants
+* This is the **PDFpack** application — a provenance-first, deterministic PDF search and reviewed work-pack export system for engineering environments.
+* Designed for **private / air-gapped deployment** on a single-host Docker Compose or private Kubernetes cluster.
+* No LLM, cloud OCR, or third-party SaaS in any critical path. All infrastructure is self-hosted and open-source:
+  * **Native PostgreSQL 16** — durable metadata, jobs, audit, outbox
+  * **MinIO Object Storage** — immutable source PDFs, derivatives, and exports (Content-Addressable Storage)
+  * **Redis + Celery** — durable job queue with dead-letter handling and outbox-driven dispatch
+  * **FastAPI** — API / control plane with versioned endpoints, tenant authorization, and SSE
+  * **Next.js 15** — industrial reviewer workstation (browser-side, no cloud fonts or CDNs)
+* Production readiness is earned by acceptance-test evidence on the actual deployment profile — not by architectural claim.
 
-PDFpack lets an authorized user upload a large engineering PDF, search equipment identifiers such as `PT 001A`, inspect evidence on the original page, select pages, and export a reviewed work pack.
+---
 
-### Non-goals
-- No LLM or cloud OCR in the critical search, selection, or export path.
-- No automatic interpretation of engineering intent or approval of OCR-only results.
-- No claim that a PDF is harmless because it passed a parser.
-- No claim of byte-identical output when pages are reconstructed or merged.
-- No claim of zero data-exfiltration risk. Controls reduce and test egress paths; they do not mathematically eliminate risk.
+# Core Architecture Principles
 
-### Core invariants
-1. **Immutable source:** uploaded bytes are retained as the source of truth and identified by SHA-256.
-2. **Deterministic search:** same query + processing run + search policy yields the same ordered candidates.
-3. **Traceable evidence:** every result identifies document version, run, page, region, extraction method, and geometry.
-4. **Exact means exact:** OCR/fuzzy candidates are never silently promoted to exact matches.
-5. **Visible incompleteness:** failed, skipped, and low-confidence pages appear in coverage and UI status.
-6. **Review-gated export:** only authorized selected pages enter an export; output is validated before download.
-7. **Server-side boundaries:** tenant/document authorization is enforced by API and database, not UI filters
-8. **Bounded resources:** bytes, pages, pixels, processes, time, scratch, and output size have explicit limits
-9. **Durable state:** PostgreSQL is authoritative; Redis/broker is transport, not the sole job ledger
-10. **Tested offline profile:** air-gap behavior is verified at host/network layer, not inferred from a network name
+## 1. Provenance-First & Air-Gapped Architecture
 
-## 2. System topology
+The application uses:
 
-```text
-Browser (Next.js + PDF.js)
-  | HTTPS, authenticated API, SSE
-  v
-Reverse proxy -> API / control plane
-                 |-- AuthN/AuthZ, upload sessions, quotas, search, selection, export requests
-                 |-- PostgreSQL: metadata, jobs, audit, outbox
-                 |-- Private object storage: source, derivatives, exports
-                 |-- Durable broker/dispatcher
-                 v
-           Processing plane
-             |-- inventory/native extraction workers
-             |-- raster/OCR/tile workers
-             |-- indexing/normalization workers
-             |-- export assembly/validation workers
+* **FastAPI** (Python) as the API / control plane — versioned, tenant-aware, no parser logic in the request process
+* **Celery worker fleet** — separated queues for native extraction, OCR, and export assembly
+* **Local containerized infrastructure** — zero external internet dependencies in the processing plane
 
-Host firewall / cluster policy: deny worker egress by default; allow only narrow service paths
+### Rules
+
+* Every search result identifies document version, processing run, page, region, extraction method, and geometry.
+* OCR candidates are **never silently promoted** to exact matches. Tier distinctions are always visible.
+* Partial or failed coverage is surfaced explicitly — a no-hit on an incomplete document means **"no indexed match found"**, never "tag absent."
+* Source bytes are immutable after finalization — identified by SHA-256 and verified on every retrieval.
+* Public cloud CDNs are banned. All assets are served from the local Nginx / MinIO setup.
+
+---
+
+## 2. Backend Strategy
+
+PDFpack does NOT use shared serverless platforms or external cloud backends.
+
+```txt
+FastAPI (Control Plane) + Native PostgreSQL + Celery Workers + MinIO = Backend Layer
 ```
 
-### Component responsibilities
-| Component | Responsibility | Must not do |
-|---|---|---|
-| Web client | Upload, viewer, evidence overlays, page selection, progress | Decide authorization or claim complete coverage |
-| Reverse proxy | TLS, request limits, routing, headers | Expose DB, broker, or object-store admin ports |
-| API | Auth, tenant checks, upload lifecycle, search, selection, export orchestration | Parse untrusted PDFs in request process |
-| PostgreSQL | Durable metadata, state, audit, outbox | Be the only source-file store or transient queue |
-| Broker | Job delivery and wakeups | Be authoritative lifecycle state |
-| Native worker | Inventory and native text extraction | Access unrelated documents or general internet |
-| OCR worker | Bounded local raster/OCR | Promote guesses to exact matches |
-| Export worker | Assemble selected source pages and validate | Modify the immutable source |
-| Reconciler | Recover stale leases and compare DB/object state | Invent successful completion for missing artifacts |
-
-Use one broker framework consistently. Celery + Redis is acceptable only with durable delivery, acknowledgements, bounded retries, lease/recovery semantics, and dead-letter handling. Redis Pub/Sub alone is not a durable queue. If these semantics cannot be demonstrated, use a broker with native durable queues.
-
-## 3.1 Network segmentation and verified egress controls
-
-Do not attach parser/OCR workers to a general bridge with outbound routing and then call them air-gapped.
-
-- **Ingress:** reverse proxy only; publish only configured HTTPS ports.
-- **Application:** API connects to PostgreSQL, broker, and object storage through narrow policies.
-- **Worker data access:** workers receive only the endpoints and credentials required for their assigned task.
-- **Worker execution:** parser/OCR subprocesses run in a sandbox with no general egress. Prefer separate worker namespace/VM or Kubernetes NetworkPolicy plus host firewall enforcement.
-- **Management:** separate authenticated, logged administrative path; not reachable from parser processes.
-
-Required controls:
-- Default-deny outbound IPv4 **and IPv6** for processing workloads at host firewall or cluster policy.
-- No host networking, privileged mode, Docker socket, host PID/IPC, or broad host mounts.
-- Do not rely on `internal: true` alone. Verify routes and packet behavior in the actual runtime.
-- Permit only narrow broker/storage paths. Use job-scoped credentials, read-only source access, and no admin object-store credentials in workers.
-- Test DNS, IPv4/IPv6, host gateway, WAN, metadata endpoints, and unauthorized ports from every worker class. Unexpected egress is a release blocker.
-- Offline installation also requires host egress controls, offline image/package transfer, verified signatures/checksums, and disabled external telemetry.
-
-## 4. Data model, tenancy, and provenance
-
-PostgreSQL is the source of truth. User-owned rows carry `tenant_id`; authorization is checked against document ownership/membership. Enable row-level security as defense in depth and test pooled-connection tenant context switching.
-
-### Main entities
-- `tenants`, `users`, `tenant_memberships`, `roles`
-- `documents`: logical identity, tenant, display name, lifecycle
-- `document_versions`: immutable source key, SHA-256, bytes, upload metadata, parser result
-- `processing_runs`: source version, pipeline/config hash, status, timestamps, coverage
-- `document_pages`: per-run inventory, geometry, route, page status
-- `text_regions`: page/run/region, raw and normalized text, source kind, engine/version, confidence metadata, bbox and coordinate-space version
-- `tag_candidates`: extracted tag, candidate canonical form, match method, evidence region, review state
-- `jobs`: type, idempotency key, attempt, lease, retry schedule, error classification
-- `selections` / `selection_items`: ordered pages, source version, revision
-- `exports`: request, source/run, frozen selection, state, object key, checksum, validation report
-- `audit_events`: append-only actor/action/object/time/context
-- `outbox_events`: committed domain events awaiting broker/SSE delivery
-
-### Integrity and versioning
-- Composite constraints prevent a region or selection item from referencing a page from another document/version/run.
-- Tenant consistency is enforced in foreign keys or equivalent constraints, not just application code.
-- A deduplicated blob never transfers authorization between tenants.
-- Soft delete is distinct from retention deletion. Retention covers source, derivatives, exports, and backups.
-- A completed processing run is immutable. Reprocessing creates a new run; search/export always name the run.
-- Provenance records source version/hash, extractor/renderer/OCR versions, normalization/tag grammar version, image digest, config hash, language packs, DPI/tile settings, per-page states, warnings, and timestamps.
-
-## 5. Upload and PDF intake
-
-### Upload protocol
-1. API creates an authorized upload session after quota checks.
-2. Client streams chunks to private quarantine; a trusted upload service computes SHA-256 incrementally.
-3. Finalization verifies byte count, hash, signature, and stored-object integrity.
-4. A bounded sandbox validates/parses the file and records warnings.
-5. A validated immutable `document_version` is committed; processing jobs are created via transactional outbox.
-6. Retries use idempotency keys and resumable session state; duplicate finalization returns the existing result.
-
-Never buffer a huge upload in API RAM. Apply backpressure, per-tenant storage quotas, and concurrent-upload limits.
-
-### Intake validation
-- Check PDF signature and parse structure in isolation.
-- Detect encryption. If supported, request password through secure flow and never log it; otherwise reject clearly.
-- Quarantine malformed, polyglot, unsupported, or policy-disallowed files. Parser validation is not a malware-free certificate.
-- Bound CPU, wall time, memory, file descriptors, object count, recursion, decompressed bytes, pages, and output size.
-- Treat embedded actions, attachments, forms, annotations, fonts, images, JBIG2, and PostScript-like content as untrusted. Never execute embedded actions.
-- Record parser warnings and unsupported features; do not silently discard features that may affect review/export.
-- Source becomes immutable after finalization; verify hash when retrieved for processing/export
-
-## 6. Page inventory and route classification
-
-Inventory each page before heavy processing. Store MediaBox, CropBox, rotation, UserUnit, visible dimensions, native text count/quality signals, image coverage, vector density, inventory engine/version, and warnings.
-
-Routes are heuristics, not truth:
-- `NATIVE_TEXT`: meaningful native text is available
-- `SCANNED`: little/no useful text and raster dominates
-- `HYBRID`: native text plus raster or missing regions
-- `LARGE_DRAWING`: page dimensions or estimated render cost require tiling
-- `UNKNOWN/REVIEW`: conflicting signals or inventory failure
-
-Allow native extraction and OCR on the same page. Store route and reasons. Do not use character-count thresholds as the sole classifier.
-
-## 7. Extraction, OCR, and coverage
-
-### Processing stages
-1. Inventory and route.
-2. Native extraction with span/word text and source bboxes.
-3. OCR only for pages/regions requiring it, using local pinned language packs.
-4. Optional orientation/deskew/contrast variants within a page budget.
-5. Region merge/deduplication while retaining provenance.
-6. Page index commit.
-7. Coverage and run status recalculation.
-
-Native and OCR evidence are separate records. OCR never overwrites native text or loses raw engine output.
-
-### Resource governance
-Set per-job and global limits for:
-- raster DPI and total pixels
-- tile width/height and overlap
-- total rendered/OCRed pixels per page/document
-- concurrent OCR processes and weighted memory permits
-- CPU and wall-clock deadlines per page/tile
-- scratch quota and max bytes
-- OCR variants/rotations per page
-- queue depth, tenant concurrency, and backpressure
-
-For large A0 pages, estimate memory before rendering. Use bounded tiles (2048×2048 is an initial benchmark value, not a universal optimum); validate OCR accuracy and memory. Tile overlap must avoid cutting tags, and duplicate hits must merge deterministically.
-
-Tmpfs is volatile storage, not guaranteed secure erase. Cleanup must run on success, failure, timeout, and cancellation. Consider host swap/core dumps, container logs, and encrypted scratch/volume for confidential installations.
-
-### Coverage and lifecycle
-Page states include `PENDING`, `INVENTORYING`, `NATIVE_DONE`, `OCR_PENDING`, `OCR_DONE`, `INDEXED_COMPLETE`, `PARTIAL`, `FAILED`, `SKIPPED_POLICY`, and `CANCELLED`. Track tile/region states too. A page with a failed tile is `PARTIAL`, not complete.
-
-Run/document states include `UPLOADED`, `VALIDATING`, `QUEUED`, `PROCESSING`, `READY`, `COMPLETED_WITH_WARNINGS`, `FAILED`, `CANCEL_REQUESTED`, `CANCELLED`, `RETENTION_PENDING`, and `DELETED`.
-
-Coverage response must report total, fully indexed, partial, failed/skipped, route counts, pending work, and update time. UI lists incomplete pages. No-hit on an incomplete document means **“no indexed match found”**, never “tag absent.”
-
-## 8. Normalization and identifier grammar
-
-Retain `raw_text`, `normalized_text`, optional `canonical_tag`, `match_method`, `source_kind` (`NATIVE`, `OCR`, `USER_CORRECTED`), engine/config version, and region geometry.
-
-### Search tiers
-1. `EXACT_RAW`: exact sequence in raw text with identifier boundaries.
-2. `EXACT_NORMALIZED`: exact match after documented Unicode NFKC, case, and whitespace normalization. This is not byte-identical text.
-3. `GRAMMAR_EXACT`: parse supported tag family and compare complete structured identifier.
-4. `OCR_ALTERNATIVE`: bounded alternatives for known confusions (`O/0`, `I/1`, `S/5`), displayed as candidates and never silently substituted.
-5. `FUZZY_DISCOVERY`: optional separate discovery tier; never exact and never auto-selected for export.
-
-### Identifier boundary rule
-Define a versioned grammar for supported tag families, including separators and suffixes. Parse into components (prefix, number, suffix, separator policy) and compare full identifiers. Do not use a regex whose lookarounds accidentally allow punctuation that is a valid continuation.
-
-For example, if hyphen is a valid continuation, `PT 001A` must not match `PT 001A-1`. If a hyphen is a delimiter in a particular family, make that an explicit grammar rule. Do not globally normalize lookalikes into one tag. Ambiguous OCR alternatives return all candidates and require review.
-
-Use indexes (GIN/trigram) to retrieve candidates, then a deterministic verifier to enforce grammar/boundaries. Stable ordering: tier, page number, region position, stable region ID. Never hide tier distinctions behind a score. Benchmark latency before claiming a target such as sub-50ms.
-
-Search results include document version, processing run, page, region, excerpt, match method, source kind, confidence/evidence metadata, bbox, coordinate-space version, and coverage warning.
-
-## 9. Coordinate geometry and viewer overlays
-
-Every bbox declares a coordinate-space ID/version. Preserve the transform chain:
-1. PDF user space, including page boxes and UserUnit
-2. canonical visible page space, with CropBox offset and rotation applied
-3. render pixel space, with DPI and raster scale
-4. tile pixel space, with tile origin and overlap
-5. viewer CSS/device pixel space
-
-Account for nonzero CropBox origins, MediaBox/CropBox differences, rotations 0/90/180/270, UserUnit, renderer rounding/clipping, tile offsets, browser zoom, and device pixel ratio. Store transforms or enough metadata to reproduce them. Include tile-origin offsets before mapping boxes back to PDF space.
-
-Highlight only source regions. Show OCR/native provenance and match tier. User corrections retain original evidence and create audit events. If transform metadata is missing or invalid, suppress overlay and show a page-level result. No sub-millimeter precision claim without numeric and golden-image tests.
-
-## 10. Durable jobs, retries, and cancellation
-
-Every job stores `job_id`, tenant, source version/run, type, idempotency key, attempt, lease owner/expiry, heartbeat, state, next retry, error code, and timestamps.
-
-State path: `CREATED -> QUEUED -> RUNNING -> SUCCEEDED`, with `RETRY_WAIT`, `FAILED_FINAL`, `CANCEL_REQUESTED`, `CANCELLED`, and `DEAD_LETTER` alternatives.
-
-Rules:
-- Commit job row and outbox event in one PostgreSQL transaction.
-- Dispatcher publishes outbox events; delivery is at-least-once.
-- Worker claims a lease and heartbeats; expired leases are reclaimed.
-- Write artifacts to run-scoped temporary keys, verify, then commit metadata atomically.
-- Idempotency is unique within a defined scope; re-delivery cannot duplicate regions, exports, or audit effects.
-- Retry transient failures only, with exponential backoff + jitter and bounded attempts.
-- Invalid input, policy violations, and deterministic unsupported features are not endlessly retried.
-- Exhausted jobs enter dead-letter with reason and controlled replay.
-- Cancellation is cooperative between pages/tiles and before publish; cancelled exports are never downloadable
-- Reconciler detects expired leases, missing objects, orphan artifacts, and DB/object mismatches
-
-Broker loss must not erase job state. Dispatcher rebuilds messages from outbox and queued rows.
-
-## 11. API and realtime contracts
-
-All endpoints are versioned (`/api/v1`), use explicit schemas/error codes, enforce tenant/document/object authorization, and apply quotas/rate limits. Use idempotency keys for upload finalization, processing requests, and export creation. Never expose storage paths, stack traces, parser secrets, or worker credentials.
-
-Suggested endpoints:
-- `POST /uploads`; `PUT /uploads/{id}/parts/{part}`; `POST /uploads/{id}/complete`
-- `GET /documents/{id}` for lifecycle and coverage
-- `POST /documents/{id}/processing-runs`
-- `GET /documents/{id}/search?q=...`
-- `GET /processing-runs/{id}/events` for SSE
-- `POST /selections`; `PATCH /selections/{id}` with revision
-- `POST /exports`; `GET /exports/{id}`; `GET /exports/{id}/download`
-
-### SSE
-Persist events with monotonic sequence/event ID. Reconnect with `Last-Event-ID`; replay or return current snapshot when event retention has expired. Events carry state/progress and identifiers, not large OCR excerpts. Progress is advisory; DB state is authoritative. Use heartbeat and handle duplicates/out-of-order events by refreshing snapshot on gaps.
-
-### Download authorization
-Use authenticated streaming or short-lived signed URLs scoped to one object/method. Document expiry and revocation behavior. Support ranges only if validated. Never expose a temporary or unvalidated export object.
-
-## 12. Selection and export integrity
-
-Selection references a specific source version and processing run. Ordered page items have a revision. Export freezes that revision and its page order.
-
-### Export procedure
-1. Authorize actor, tenant, document, source version, and pages.
-2. Validate every page belongs to the frozen source version.
-3. Create durable export job and snapshot manifest.
-4. Retrieve immutable original and verify source hash.
-5. Assemble selected pages with a maintained, tested PDF library (QPDF/PyMuPDF or equivalent).
-6. Write to temporary private object key.
-7. Independently parse output; verify page count/order, geometry, rotation, and source mapping. Render for visual regression where appropriate.
-8. Check annotations/forms/layers/links against documented policy. If unsupported, disclose and require acceptance or reject export for that class.
-9. Compute output SHA-256 and validation report.
-10. Publish metadata/artifact atomically only after checks pass
-
-### Fidelity terms
-- **Source-byte preservation:** original upload remains unchanged and hash-identical.
-- **Page-content fidelity:** selected pages retain expected visible/vector content within validated library behavior.
-- **Feature preservation:** annotations, forms, layers, bookmarks, links, signatures, and metadata may change depending on workflow.
-
-Never call reconstructed output “byte-level lossless.” A sliced PDF is a new file and usually has a different hash. Signatures may become invalid after extraction/rewrite; warn or reject per policy. For exact original bytes, offer original-file download, not reconstructed pages.
-
-### Export manifest
-Include export ID/time, tenant/actor/audit ID, source document/version/hash, processing run and pipeline/config versions, ordered page list, selection revision and evidence reference, export library/runtime version, output hash/size, validation checks/results/warnings, and fidelity limitations.
-
-No export is `READY` until artifact and manifest are committed. Failures leave no downloadable artifact. Reconciler removes orphan temporary exports after a grace period.
-
-## 13. Security, privacy, and operations
-
-Threats include parser/OCR vulnerabilities, decompression bombs, embedded actions, cross-tenant access, credential theft, worker egress, object-store exposure, dependency compromise, and operator mistakes.
-
-Controls:
-- gVisor or equivalent sandbox for parser/OCR/export; where unavailable, dedicated hardened VMs/nodes and compensating controls
-- non-root, read-only root FS, dropped capabilities, seccomp/AppArmor/SELinux, no privileged mode, host mounts, or Docker socket
-- digest-pinned images, dependency/image scans, SBOM, signed artifacts, verified offline bundles
-- protected secret delivery, rotation, no secrets in image layers/logs/source/PDF metadata
-- encryption at rest and in transit, key rotation and recovery plan
-- redact document text, passwords, tokens, and signed URLs from logs; audit content access
-- parser patch cadence and vulnerability response SLA
-- separate retention for originals, derivatives, exports, audit logs, and backups
-- deletion tracks object versions, replicas, and backup expiry; disclose backup retention delays
-- external telemetry and package pulls disabled in offline profile
-- least-privilege admin access, MFA/SSO where available, logged break-glass process
-
-## 14. Observability and performance
-
-Measure upload time/failures/hash mismatch; pages by route/status; OCR queue and tile latency, timeout/OOM/retries; coverage warnings; search latency by tier; export duration/validation failures/orphan cleanup; lease expiry/outbox lag; storage/scratch/DB capacity; backup health; and denied egress attempts.
-
-Use bounded metric labels, never document IDs or tag strings. Do not log PDF text, passwords, tokens, or signed URLs.
-
-Capacity model includes worker concurrency × measured peak memory, pixels in flight, queue backlog, storage/index growth, DB pool, export scratch/output, and tenant fairness. Use weighted semaphores, separate native/OCR/export queues, tenant quotas, and bounded queues. Under overload, defer/reject with explicit retry information rather than allowing unlimited backlog.
-
-Benchmark p50/p95/p99, CPU, RSS, scratch, queue time, coverage, exact-match precision/recall, and export fidelity against a corpus containing digital PDFs, scans, hybrids, A0/A1 drawings, rotated/cropped pages, unusual UserUnit, vertical/multicolumn text, OCR lookalikes, malformed/encrypted/adversarial PDFs, and annotations/forms/layers/signatures.
-
-Do not publish performance SLOs or fixed replica totals until measurements on target hardware establish them. Initial tile size such as 2048×2048 is a test parameter, not a guarantee.
-
-## 15. Testing and release acceptance
-
-### Search
-- Golden tests for `PT 001A`, `PT 001AB`, `1PT 001A`, `PT 001A-1`, punctuation, line breaks, and whitespace variants
-- zero exact-tier false positives in approved corpus
-- OCR alternatives shown separately and never silently promoted
-- same run/query/policy returns stable result order
-- every result maps to correct page/region/run
-
-### Coverage and resilience
-- OCR tile/page failure yields partial coverage and warning
-- kill worker mid-job; lease recovery is idempotent
-- broker restart recovers from outbox/DB
-- cancel prevents late publish/download
-- scratch/storage exhaustion produces bounded failure and cleanup
-- retry limits and dead-letter behavior verified
-
-### Geometry and export
-- golden overlay tests for CropBox, rotation, UserUnit, zoom, DPR, and tiled coordinates
-- selected pages export in requested order; page count, parseability, source version, manifest, and output hash verified
-- compare rendering and supported PDF features against expected outputs
-- signed/annotated/form PDFs tested against explicit policy
-
-### Security
-- Tenant A cannot access Tenant B by changing IDs
-- RLS tested with pooled connections and context switching
-- worker tests block IPv4/IPv6 egress, host gateway, metadata endpoints, and unauthorized ports
-- malicious corpus stays within sandbox/resource limits
-- object-store policy, signed URL expiry/revocation, audit, secret redaction, retention/deletion tested
-
-### Release blockers
-- any unauthorized egress succeeds
-- exact-search false positive exists in golden corpus
-- partial coverage is represented as complete
-- export is downloadable before validation
-- tenant isolation test fails
-- source hash changes unexpectedly
-- crash recovery creates duplicate/inconsistent state
-- manifest/provenance missing
-- critical resource limit is unenforced
-
-## 16. Deployment profiles
-
-### Single-host Compose
-Prototype/small private installation only. Separate services/networks, host firewall egress deny, encrypted persistent volumes, backup/restore, and resource limits. Compose `deploy` fields may not be enforced in all modes; verify actual cgroup limits.
-
-### Kubernetes/private cluster
-Dedicated worker node pools, sandbox runtime, NetworkPolicies, workload identity, storage policies, resource requests/limits, Pod Security Standards, admission policy, and image digest enforcement. Verify CNI policy including IPv6. Separate parser workloads from control plane/API where risk warrants.
-
-### Air-gapped installation
-Build in controlled staging. Deliver signed image bundle/checksum, SBOM/vulnerability report, config/migrations, OCR language packs and checksums, backup/restore and rollback runbooks, and network-deny test results. Do not promise a boot time until tested on specified hardware/data.
-
-## 17. Roadmap
-
-**Phase 0: contracts and golden corpus**: freeze tag grammar/match tiers, geometry contract, export fidelity policy, adversarial corpus, and benchmark libraries/OCR.
-
-**Phase 1: intake and inventory**: upload sessions, streaming hash, quarantine, immutable versions, page inventory, routes, jobs/outbox, tenant model/RLS/audit/reconciler.
-
-**Phase 2: extraction and coverage**: native/OCR workers with budgets, page/tile state machine, partial coverage, retries/cancel, provenance-rich regions and transforms.
-
-**Phase 3: search and reviewer**: grammar parser, tiered matching, candidate retrieval + verifier, evidence overlays, coverage UI, corrections/audit, SSE replay/snapshot.
-
-**Phase 4: export and hardening**: frozen selection revision, validated export and manifest, tenant/network/parser security tests, signed offline bundle, load/recovery/retention/backup tests.
-
-## 18. Deployment decisions that must be confirmed
-
-Do not silently hardcode: max bytes/pages and quotas; supported PDF versions/features/encryption; tag grammar and punctuation; OCR languages/DPI/tile overlap/confidence policy; worker runtime/network implementation; storage/encryption/backup; SLOs/hardware; signature/form/annotation/layer/bookmark handling; and retention/deletion timelines.
-
-## 19. Architecture position
-
-PDFpack is a **provenance-first deterministic search and reviewed export system**. It distinguishes exact text from normalized/OCR candidates, complete indexing from partial coverage, original-byte preservation from reconstructed page fidelity, and logical network segmentation from verified egress enforcement.
-
-Production readiness is earned by acceptance-test evidence on the actual deployment profile. “Zero tolerance” belongs in release gates, not unsupported claims.
-
-## 20. Target Monorepo Architecture & Directory Structure
-
+### Responsibilities
+
+| Layer | Responsibility |
+| --- | --- |
+| **FastAPI API** | Auth, tenant checks, upload lifecycle, search, selection, export orchestration |
+| **Native PostgreSQL 16** | Durable metadata, jobs, audit log, outbox events — source of truth |
+| **MinIO Object Storage** | Quarantine, immutable source PDFs, derivatives, export artifacts (SHA-256 keyed) |
+| **Celery + Redis** | Durable job delivery, at-least-once dispatch, heartbeat leases, dead-letter queuing |
+| **Nginx** | Reverse proxy, TLS termination, request limits, unbuffered SSE streaming |
+| **Next.js 15 Frontend** | Upload UI, PDF viewer, evidence overlays, page selection, export trigger |
+| **Reconciler** | Detects expired leases, missing objects, orphan artifacts, DB/object mismatches |
+
+---
+
+# Tech Stack
+
+| Layer | Technology | Notes |
+| --- | --- | --- |
+| **API Framework** | FastAPI (Python 3.12+) | Async, versioned `/api/v1`, Pydantic V2 schemas |
+| **Database** | PostgreSQL 16 | GIN / pg_trgm indexes, Row-Level Security, time-partitioned audit log |
+| **Database Driver** | asyncpg / SQLAlchemy 2.0 Async | Async engine, pooled connections |
+| **Object Storage** | MinIO (Self-Hosted, S3-Compatible) | SHA-256 CAS, no admin credentials in workers |
+| **Job Queue** | Celery + Redis | Durable delivery, acknowledgements, bounded retries, dead-letter |
+| **PDF Parsing** | PyMuPDF (fitz) | Native text and span extraction, sandbox process |
+| **OCR Engine** | Tesseract 5 | Pinned local language packs, PSM 11/12, tiled multi-angle |
+| **Export Assembly** | QPDF / PyMuPDF | Page slice, output validation, SHA-256 manifest |
+| **Frontend Framework** | Next.js 15 App Router | 4-pane workstation layout, standalone Node build |
+| **UI State** | Zustand | Workstation store — selection, evidence, viewer state |
+| **PDF Viewer** | PDF.js | High-DPI canvas + SVG evidence overlays |
+| **Reverse Proxy** | Nginx | `proxy_buffering off` for SSE, TLS, rate limiting |
+| **Hosting** | Docker Compose (single-host) / Kubernetes (private cluster) | Air-gap compatible |
+
+---
+
+# System Topology
+
+```txt
+Browser (Next.js 15 + PDF.js)
+  | HTTPS, authenticated API, SSE
+  v
+Nginx (Reverse Proxy)
+  → TLS termination, request limits, headers, unbuffered SSE
+  v
+FastAPI (Control Plane — /api/v1)
+  ├── AuthN/AuthZ, upload sessions, quotas, search, selection, export requests
+  ├── PostgreSQL 16: metadata, jobs, audit_log, outbox_events
+  ├── MinIO: quarantine, immutable source, derivatives, exports
+  └── Redis / Celery dispatcher (outbox-driven)
+         v
+   Processing Plane (Celery Worker Fleet)
+     ├── native queue  → inventory + native text extraction workers
+     ├── ocr queue     → raster / tiled Tesseract OCR workers
+     └── export queue  → page-slice assembly + validation workers
+
+Host firewall / cluster policy:
+  → default-deny worker egress (IPv4 + IPv6)
+  → only narrow broker/storage paths permitted
+```
+
+---
+
+# Network Segmentation & Egress Controls
+
+### Rules
+
+* **Ingress:** Nginx reverse proxy only. Only configured HTTPS ports are published.
+* **Application:** API connects to PostgreSQL, Redis, and MinIO through narrow, policy-driven paths.
+* **Worker data access:** Workers receive only the endpoints and credentials required for their assigned task. No admin MinIO credentials in workers — job-scoped read-only source access only.
+* **Worker execution:** Parser/OCR subprocesses run in a sandboxed process with no general egress. Use separate worker namespace/VM or Kubernetes NetworkPolicy + host firewall enforcement.
+* **Management:** Separate authenticated, logged administrative path — not reachable from parser processes.
+
+### Required Controls
+
+* Default-deny outbound **IPv4 and IPv6** for all processing workloads at host firewall or cluster policy.
+* No host networking, privileged mode, Docker socket, host PID/IPC, or broad host mounts.
+* Do not rely on `internal: true` alone — verify routes and packet behavior in the actual runtime.
+* Test DNS, IPv4/IPv6, host gateway, WAN, metadata endpoints, and unauthorized ports from every worker class. Unexpected egress is a **release blocker**.
+* Offline installation requires host egress controls, offline image/package transfer, verified checksums, and disabled external telemetry.
+
+---
+
+# Project Structure
+
+```txt
 PDFpack/
 ├── Docs/
 │   └── Architecture.md                  # Approved Architectural Specification
@@ -398,14 +142,12 @@ PDFpack/
 │       └── Dockerfile                   # Celery Worker (PyMuPDF + Tesseract 5 + QPDF)
 ├── services/
 │   ├── common/                          # Shared Domain Models, Coordinate Math & Utils
-│   │   ├── pyproject.toml
 │   │   └── src/pdfpack_common/
 │   │       ├── coordinates.py           # Affine Transform Engine (PDF Points <-> Pixels)
 │   │       ├── normalizer.py            # Tag Tokenizer, Permutation & Boundary Regex
 │   │       ├── matching.py              # 5-Tier Result Hierarchy & Confusion Logic
-│   │       └── models.py                # Pydantic V2 Schemas & Database Enums
+│   │       └── models.py               # Pydantic V2 Schemas & Database Enums
 │   ├── api/                             # FastAPI Orchestration Gateway
-│   │   ├── pyproject.toml
 │   │   └── src/pdfpack_api/
 │   │       ├── main.py                  # Lifespan, CORS, Middleware & Error Handlers
 │   │       ├── config.py                # Pydantic Settings from .env
@@ -417,20 +159,15 @@ PDFpack/
 │   │           ├── search.py            # Deterministic Search & Boundary Filter
 │   │           └── export.py            # Lossless Slice Dispatch & Integrity Check
 │   └── worker/                          # Distributed Celery Worker Fleet
-│       ├── pyproject.toml
 │       └── src/pdfpack_worker/
 │           ├── celery_app.py            # Queue Routing (native, ocr, export)
 │           ├── tasks/
 │           │   ├── inventory.py         # MediaBox, Route Classifier, Font Analysis
 │           │   ├── native.py            # PyMuPDF Vector Text & Span Extraction
 │           │   ├── ocr.py               # Tiled Multi-Angle Tesseract Engine (PSM 11/12)
-│           │   └── export.py            # Byte-Level Lossless Slicer & Validator
+│           │   └── export.py            # Page Slicer & Validator (QPDF/PyMuPDF)
 │           └── pipeline.py              # Job Lifecycle Coordinator & Fail-Closed Guard
 ├── frontend/                            # Next.js 15 Industrial Reviewer Workstation
-│   ├── package.json
-│   ├── next.config.mjs
-│   ├── tsconfig.json
-│   ├── tailwind.config.ts / index.css   # Engineering Dark Theme & Design Tokens
 │   └── src/
 │       ├── app/
 │       │   ├── layout.tsx
@@ -449,5 +186,454 @@ PDFpack/
     ├── corpus/                          # Golden Test PDFs (Native, Scans, A0 Drawings)
     ├── test_coordinates.py              # Affine Math & Rotation Verification
     ├── test_search_boundaries.py        # Strict Tag Boundaries & Confusion Tests
-    ├── test_lossless_export.py          # Byte-Level Stream Preservation Tests
+    ├── test_lossless_export.py          # Page-Level Stream Preservation Tests
     └── test_fail_closed_pipeline.py     # Worker Crash & Timeout Recovery Tests
+```
+
+---
+
+# Data Model & Tenancy Architecture
+
+## Database Ownership
+
+PostgreSQL 16 is the **sole source of truth**. User-owned rows carry `tenant_id`; authorization is checked against document ownership/membership. Row-Level Security is enabled as defense-in-depth.
+
+## Core Tables & Entity Hierarchy
+
+```mermaid
+erDiagram
+    TENANTS ||--o{ USERS : "has members"
+    TENANTS ||--o{ DOCUMENTS : "owns"
+    DOCUMENTS ||--o{ DOCUMENT_VERSIONS : "versioned by"
+    DOCUMENT_VERSIONS ||--o{ PROCESSING_RUNS : "processed in"
+    PROCESSING_RUNS ||--o{ DOCUMENT_PAGES : "inventories"
+    DOCUMENT_PAGES ||--o{ TEXT_REGIONS : "contains"
+    TEXT_REGIONS ||--o{ TAG_CANDIDATES : "yields"
+    DOCUMENT_VERSIONS ||--o{ SELECTIONS : "selected from"
+    SELECTIONS ||--o{ SELECTION_ITEMS : "ordered by"
+    SELECTIONS ||--o{ EXPORTS : "frozen into"
+    JOBS ||--o{ AUDIT_EVENTS : "logged in"
+    JOBS ||--o{ OUTBOX_EVENTS : "dispatched via"
+```
+
+### Key Entities
+
+| Entity | Description |
+| --- | --- |
+| `tenants`, `users`, `tenant_memberships`, `roles` | Identity & access |
+| `documents` | Logical document identity, tenant, display name, lifecycle |
+| `document_versions` | Immutable source key, SHA-256, bytes, upload metadata |
+| `processing_runs` | Source version, pipeline/config hash, status, timestamps, coverage |
+| `document_pages` | Per-run inventory, geometry, route, page status |
+| `text_regions` | Page/run/region, raw & normalized text, source kind, engine, confidence, bbox |
+| `tag_candidates` | Extracted tag, candidate canonical form, match method, review state |
+| `jobs` | Type, idempotency key, attempt, lease, retry schedule, error classification |
+| `selections` / `selection_items` | Ordered pages, source version, revision |
+| `exports` | Request, frozen selection, state, object key, checksum, validation report |
+| `audit_events` | Append-only actor / action / object / time / context |
+| `outbox_events` | Committed domain events awaiting broker / SSE delivery |
+
+### Integrity Rules
+
+* Composite constraints prevent a region or selection item referencing a page from another document/version/run.
+* Tenant consistency is enforced in foreign keys — not just application code.
+* A deduplicated blob never transfers authorization between tenants.
+* A completed processing run is **immutable**. Reprocessing creates a new run; search/export always name the run.
+* Soft delete is distinct from retention deletion.
+
+---
+
+# Upload & PDF Intake Flow
+
+## Upload Protocol
+
+```txt
+Client (browser)
+  → POST /api/v1/uploads                    ← API creates authorized upload session (quota check)
+  → PUT  /api/v1/uploads/{id}/parts/{n}     ← chunked streaming to MinIO quarantine
+  → POST /api/v1/uploads/{id}/complete      ← finalize: verify byte count, SHA-256, stored-object integrity
+  → Bounded sandbox validates/parses file in isolation
+  → Immutable document_version committed
+  → Processing jobs created via transactional outbox
+```
+
+### Intake Validation Rules
+
+* Parse structure in isolation — never in the API request process.
+* Detect encryption; request password through a secure flow and never log it.
+* Quarantine malformed, polyglot, unsupported, or policy-disallowed files.
+* Bound CPU, wall time, memory, file descriptors, object count, recursion, decompressed bytes, pages, and output size.
+* Treat embedded actions, attachments, forms, annotations, and PostScript-like content as untrusted — never execute embedded actions.
+* Source becomes immutable after finalization; verify hash when retrieved for processing/export.
+
+---
+
+# Processing Pipeline
+
+## Page Route Classification
+
+| Route | Meaning |
+| --- | --- |
+| `NATIVE_TEXT` | Meaningful native text available |
+| `SCANNED` | Little/no useful text; raster dominates |
+| `HYBRID` | Native text plus raster or missing regions |
+| `LARGE_DRAWING` | Page dimensions or render cost require tiling |
+| `UNKNOWN/REVIEW` | Conflicting signals or inventory failure |
+
+Routes are heuristics, not truth. Native extraction and OCR may both run on the same page.
+
+## Processing Stages
+
+```txt
+1. Inventory & route classification
+2. Native extraction  →  span / word text + source bboxes  [native queue]
+3. OCR only for pages/regions requiring it, using local pinned language packs  [ocr queue]
+4. Optional orientation / deskew / contrast variants within page budget
+5. Region merge / deduplication — provenance retained
+6. Page index commit
+7. Coverage & run status recalculation
+```
+
+### Resource Governance
+
+* Per-job and global limits: raster DPI, total pixels, tile width/height, concurrent OCR processes, CPU and wall-clock deadlines, scratch quota, queue depth, tenant concurrency.
+* Tile size (default benchmark: 2048×2048) is a test parameter, not a guarantee. Validate OCR accuracy and memory on target hardware.
+* Cleanup runs on success, failure, timeout, and cancellation. Tmpfs is volatile — consider encrypted scratch for confidential installations.
+
+## Page & Run Lifecycle States
+
+| Scope | States |
+| --- | --- |
+| **Page** | `PENDING` → `INVENTORYING` → `NATIVE_DONE` → `OCR_PENDING` → `OCR_DONE` → `INDEXED_COMPLETE` / `PARTIAL` / `FAILED` / `SKIPPED_POLICY` / `CANCELLED` |
+| **Run / Document** | `UPLOADED` → `VALIDATING` → `QUEUED` → `PROCESSING` → `READY` / `COMPLETED_WITH_WARNINGS` / `FAILED` / `CANCEL_REQUESTED` / `CANCELLED` / `RETENTION_PENDING` / `DELETED` |
+
+---
+
+# Search Architecture
+
+## 5-Tier Match Hierarchy
+
+| Tier | Label | Description |
+| --- | --- | --- |
+| 1 | `EXACT_RAW` | Exact sequence in raw text with identifier boundaries |
+| 2 | `EXACT_NORMALIZED` | Match after Unicode NFKC, case, and whitespace normalization |
+| 3 | `GRAMMAR_EXACT` | Parse tag family; compare complete structured identifier |
+| 4 | `OCR_ALTERNATIVE` | Bounded alternatives for known confusions (`O/0`, `I/1`, `S/5`) — displayed as candidates, never auto-selected |
+| 5 | `FUZZY_DISCOVERY` | Optional discovery tier — never exact, never auto-selected for export |
+
+### Identifier Boundary Rule
+
+A versioned grammar defines supported tag families including separators and suffixes. Full identifiers are compared by component (prefix, number, suffix, separator policy).
+
+* `PT 001A` must **not** match `PT 001A-1` if hyphen is a valid continuation in that family.
+* Ambiguous OCR alternatives return all candidates and require user review.
+* Use GIN/trigram indexes for candidate retrieval; a deterministic verifier enforces grammar and boundaries.
+* Results are stably ordered: tier → page number → region position → stable region ID.
+* Tier distinctions are **never hidden** behind a score.
+
+## Search Result Fields
+
+Every result includes: document version, processing run, page, region, excerpt, match method, source kind, confidence/evidence metadata, bbox, coordinate-space version, and a coverage warning if indexing is incomplete.
+
+---
+
+# Data Fetching & Mutation Architecture
+
+## Read Flow
+
+```txt
+FastAPI Route Handler
+  → requireTenantAuth()           ← tenant + document ownership check
+  → asyncpg / SQLAlchemy query    ← explicit column selects (SELECT * is banned)
+  → Pydantic V2 response schema   ← typed, validated output
+```
+
+## Mutation Flow
+
+```txt
+Client Request (JSON)
+  → FastAPI Route Handler
+  → requireTenantAuth()           ← tenant + document authorization gate
+  → Pydantic V2 structural validation
+  → PostgreSQL transaction (asyncpg)
+  → Outbox event committed in same transaction
+  → SSE / Celery dispatcher picks up outbox event
+  → UI update via SSE stream
+```
+
+* Raw database exceptions must never leak to the client. Map Postgres error codes to clear, actionable messages.
+* Idempotency keys are required for upload finalization, processing requests, and export creation.
+* Never expose storage paths, stack traces, parser secrets, or worker credentials in API responses.
+
+---
+
+# Authentication & Authorization
+
+## Auth Model
+
+* All endpoints are versioned (`/api/v1`) and enforce tenant/document/object authorization.
+* `tenant_id` is validated server-side on every request — UI filters are not a security boundary.
+* Row-Level Security is enabled in PostgreSQL as defense-in-depth. Pooled-connection tenant context switching is tested.
+
+## Download Authorization
+
+* Authenticated streaming or short-lived signed URLs scoped to one object/method.
+* Expiry and revocation behavior must be documented.
+* Never expose a temporary or unvalidated export object.
+
+---
+
+# Real-Time Events (SSE)
+
+## Event Pipeline
+
+```txt
+Processing Worker (Celery)
+  → DB commit (page/run state change)
+  → Outbox event row committed in same transaction
+  → Dispatcher picks up outbox event
+  → SSE stream generator (FastAPI EventSource)
+  → Browser (Next.js SearchConsole / WorkPackManifest)
+  → UI update (non-blocking)
+```
+
+### SSE Rules
+
+* Persist events with monotonic sequence/event ID.
+* Reconnect with `Last-Event-ID`; replay or return current snapshot when event retention has expired.
+* Events carry state/progress and identifiers — never large OCR excerpts.
+* Progress is advisory; DB state is authoritative.
+* Nginx must proxy SSE paths with `proxy_buffering off` and `X-Accel-Buffering: no`.
+
+---
+
+# Export & Selection Integrity
+
+## Export Procedure
+
+```txt
+1. Authorize actor, tenant, document, source version, and pages
+2. Validate every page belongs to the frozen source version
+3. Create durable export job + snapshot manifest
+4. Retrieve immutable source and verify SHA-256
+5. Assemble selected pages with QPDF / PyMuPDF
+6. Write to temporary private MinIO key
+7. Independently parse output: verify page count/order, geometry, rotation, source mapping
+8. Check annotations/forms/layers/links against documented policy
+9. Compute output SHA-256 and validation report
+10. Publish metadata/artifact atomically only after all checks pass
+```
+
+### Fidelity Terms
+
+| Term | Meaning |
+| --- | --- |
+| **Source-byte preservation** | Original upload remains unchanged and hash-identical |
+| **Page-content fidelity** | Selected pages retain expected visible/vector content within validated library behavior |
+| **Feature preservation** | Annotations, forms, layers, bookmarks, links, signatures may change — disclosed per policy |
+
+* A sliced PDF is a new file with a different hash. **Never call reconstructed output "byte-level lossless."**
+* Signatures may become invalid after extraction/rewrite — warn or reject per policy.
+* No export is `READY` until artifact and manifest are committed. Failures leave no downloadable artifact.
+
+### Export Manifest Fields
+
+Export ID/time, tenant/actor/audit ID, source document/version/hash, processing run and pipeline/config versions, ordered page list, selection revision, export library/runtime version, output hash/size, validation checks/results/warnings, and fidelity limitations.
+
+---
+
+# Durable Jobs & Recovery
+
+## Job State Machine
+
+```txt
+CREATED → QUEUED → RUNNING → SUCCEEDED
+                ↓
+         RETRY_WAIT → QUEUED
+                ↓
+         FAILED_FINAL → DEAD_LETTER
+                ↓
+         CANCEL_REQUESTED → CANCELLED
+```
+
+### Rules
+
+* Commit job row and outbox event in **one PostgreSQL transaction**.
+* Dispatcher rebuilds messages from outbox and queued rows — broker loss does not erase job state.
+* Worker claims a lease and heartbeats; expired leases are reclaimed by the Reconciler.
+* Write artifacts to run-scoped temporary keys, verify, then commit metadata atomically.
+* Retry transient failures only — exponential backoff + jitter, bounded attempts.
+* Invalid input, policy violations, and deterministic unsupported features are **not** endlessly retried.
+* Cancellation is cooperative; cancelled exports are **never** downloadable.
+
+---
+
+# Security, Privacy & Operations
+
+## Threat Model
+
+Parser/OCR vulnerabilities, decompression bombs, embedded actions, cross-tenant access, credential theft, worker egress, object-store exposure, dependency compromise, operator mistakes.
+
+## Controls
+
+* gVisor or equivalent sandbox for parser/OCR/export. Where unavailable: dedicated hardened VMs + compensating controls.
+* Non-root, read-only root FS, dropped capabilities, seccomp/AppArmor/SELinux — no privileged mode, host mounts, or Docker socket.
+* Digest-pinned images, dependency/image scans, SBOM, signed artifacts, verified offline bundles.
+* Protected secret delivery, rotation — no secrets in image layers, logs, source, or PDF metadata.
+* Encryption at rest and in transit with key rotation and recovery plan.
+* Redact document text, passwords, tokens, and signed URLs from logs. Audit content access.
+* Separate retention for originals, derivatives, exports, audit logs, and backups.
+* Least-privilege admin access; logged break-glass process.
+
+---
+
+# Non-Negotiable Compliance Rules
+
+1. **No External SaaS Calls:** No analytics, cloud fonts, or public CDNs in any path.
+2. **Strict Structural Validation:** All input passes Pydantic V2 schema validation. No bypass path exists.
+3. **Exact is Exact:** OCR and fuzzy candidates are never silently promoted to exact matches. This is a release blocker if violated.
+4. **Immutable Source:** Uploaded bytes are never modified after finalization. SHA-256 is verified on every retrieval.
+5. **Review-Gated Export:** Only authorized, selected, validated pages enter an export. Exports are never downloadable before validation completes.
+6. **Visible Incompleteness:** Failed, skipped, and low-confidence pages appear in coverage and UI status — always.
+7. **Durable State:** PostgreSQL is authoritative. Redis/Celery is transport, not the job ledger.
+
+---
+
+# Observability & Performance
+
+## Metrics to Capture
+
+* Upload time / failures / hash mismatch
+* Pages by route / status; OCR queue and tile latency, timeout / OOM / retries
+* Coverage warnings; search latency by tier
+* Export duration / validation failures / orphan cleanup
+* Lease expiry / outbox lag; storage / scratch / DB capacity
+* Denied egress attempts (release blocker if non-zero)
+
+## Capacity Model
+
+Worker concurrency × measured peak memory, pixels in flight, queue backlog, storage/index growth, DB pool, export scratch/output, tenant fairness. Use weighted semaphores, separate queues (native/ocr/export), tenant quotas, and bounded queues.
+
+> Do not publish performance SLOs until measurements on **target hardware** establish them.
+
+---
+
+# Testing & Release Acceptance
+
+## Search Tests
+
+* Golden tests: `PT 001A`, `PT 001AB`, `1PT 001A`, `PT 001A-1`, punctuation, line breaks, whitespace variants
+* Zero exact-tier false positives in approved corpus
+* OCR alternatives shown separately — never silently promoted
+* Same run/query/policy returns stable result order
+* Every result maps to correct page/region/run
+
+## Coverage & Resilience Tests
+
+* OCR tile/page failure yields partial coverage and warning
+* Kill worker mid-job — lease recovery is idempotent
+* Broker restart recovers from outbox/DB
+* Cancel prevents late publish/download
+* Scratch/storage exhaustion produces bounded failure and cleanup
+* Retry limits and dead-letter behavior verified
+
+## Geometry & Export Tests
+
+* Golden overlay tests: CropBox, rotation, UserUnit, zoom, DPR, tiled coordinates
+* Selected pages export in requested order; page count, parseability, source version, manifest, and output hash verified
+* Signed/annotated/form PDFs tested against explicit policy
+
+## Security Tests
+
+* Tenant A cannot access Tenant B by changing IDs
+* RLS tested with pooled connections and context switching
+* Worker tests block IPv4/IPv6 egress, host gateway, metadata endpoints, and unauthorized ports
+* Malicious corpus stays within sandbox/resource limits
+* Object-store policy, signed URL expiry/revocation, audit, secret redaction, retention/deletion tested
+
+## Release Blockers
+
+* Any unauthorized egress succeeds
+* Exact-search false positive exists in golden corpus
+* Partial coverage is represented as complete
+* Export is downloadable before validation completes
+* Tenant isolation test fails
+* Source hash changes unexpectedly
+* Crash recovery creates duplicate or inconsistent state
+* Manifest / provenance missing
+* Critical resource limit is unenforced
+
+---
+
+# On-Premise Deployment & Infrastructure
+
+## Single-Host Docker Compose
+
+Prototype / small private installation only.
+
+* Separate service networks; host firewall egress deny (IPv4 + IPv6)
+* Encrypted persistent volumes; backup/restore runbook
+* Resource limits defined — verify actual cgroup enforcement (Compose `deploy` fields may not apply in all modes)
+* No published admin ports for PostgreSQL, Redis, or MinIO
+
+## Kubernetes / Private Cluster
+
+* Dedicated worker node pools with sandbox runtime (gVisor)
+* NetworkPolicies for all workloads (verify CNI enforcement including IPv6)
+* Workload identity; resource requests/limits; Pod Security Standards; admission policy; image digest enforcement
+* Separate parser workloads from control plane / API where risk warrants
+
+## Air-Gapped Installation
+
+Build in controlled staging. Deliver:
+
+* Signed image bundle + checksum
+* SBOM / vulnerability report
+* Config + migrations
+* Tesseract language packs + checksums
+* Backup/restore and rollback runbooks
+* Network-deny test results
+* Disabled external telemetry confirmation
+
+> Do not promise a boot time until tested on specified hardware and data.
+
+---
+
+# Deployment Decisions That Must Be Confirmed
+
+Do **not** silently hardcode:
+
+* Max bytes/pages and per-tenant quotas
+* Supported PDF versions / features / encryption
+* Tag grammar and punctuation rules
+* OCR languages / DPI / tile overlap / confidence policy
+* Worker runtime / network implementation
+* Storage / encryption / backup strategy
+* SLOs / hardware targets
+* Signature / form / annotation / layer / bookmark handling policy
+* Retention and deletion timelines
+
+---
+
+# Architecture Position
+
+PDFpack is a **provenance-first deterministic search and reviewed export system**. It distinguishes:
+
+* Exact text from normalized / OCR candidates
+* Complete indexing from partial coverage
+* Original-byte preservation from reconstructed page fidelity
+* Logical network segmentation from verified egress enforcement
+
+Production readiness is earned by acceptance-test evidence on the actual deployment profile. "Zero tolerance" belongs in release gates — not in unsupported architectural claims.
+
+---
+
+# Roadmap
+
+| Phase | Deliverable |
+| --- | --- |
+| **Phase 0** | Contracts & golden corpus — freeze tag grammar, match tiers, geometry contract, export fidelity policy, adversarial corpus, benchmark libraries/OCR |
+| **Phase 1** | Intake & inventory — upload sessions, streaming hash, quarantine, immutable versions, page inventory, routes, jobs/outbox, tenant model/RLS/audit/reconciler |
+| **Phase 2** | Extraction & coverage — native/OCR workers with budgets, page/tile state machine, partial coverage, retries/cancel, provenance-rich regions and transforms |
+| **Phase 3** | Search & reviewer — grammar parser, tiered matching, candidate retrieval + verifier, evidence overlays, coverage UI, corrections/audit, SSE replay/snapshot |
+| **Phase 4** | Export & hardening — frozen selection revision, validated export and manifest, tenant/network/parser security tests, signed offline bundle, load/recovery/retention/backup tests |
