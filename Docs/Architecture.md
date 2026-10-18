@@ -311,29 +311,80 @@ Routes are heuristics, not truth. Native extraction and OCR may both run on the 
 
 # Search Architecture
 
+## Powerful Multi-Modal Search Modes
+
+PDFpack implements a deterministic, multi-modal search engine designed specifically for engineering drawings, technical specifications, and P&ID diagrams:
+
+| Search Mode | Trigger / Syntax | Description & Capabilities |
+| --- | --- | --- |
+| `TAG` | Alphanumeric tag (e.g. `PT 001A`, `10-FV-102B`) | Deterministic industrial tag search with hard boundary protection, canonical permutation variants, and 5-tier classification. |
+| `PHRASE` | Quoted string or multi-word natural query (e.g. `"FEEDWATER CONTROL VALVE"`) | Spatial line and reading-order sequence reassembly across word bounding boxes. Synthesizes an exact union bounding box. |
+| `BOOLEAN` | `AND`, `OR`, `NOT`, `( )` (e.g. `TRANSMITTER AND CALIBRATION`) | Evaluates boolean expression per page using Shunting-yard RPN. Yields all positive matching occurrences satisfying the expression. |
+| `PROXIMITY` | `NEAR/N` (e.g. `SUCTION NEAR/100 TRANSMITTER`) | Spatial Euclidean distance evaluation between bounding box centers ($\le N$ PDF points) on the same page. |
+| `WILDCARD` | `*` and `?` (e.g. `PID-*`, `*001A`, `TI-?001`) | Fast pattern matching with strict word boundary enforcement against prefix/suffix alphanumeric leakage. |
+| `REGEX` | `/pattern/` or `regex:pattern` (e.g. `/PID-\d+/`) | Sandboxed regular expression execution directly against extracted page text and region streams. |
+| `AUTO` | Default mode | Automatically inspects query syntax and transparently dispatches to the most appropriate engine. |
+
 ## 5-Tier Match Hierarchy
 
-| Tier | Label | Description |
-| --- | --- | --- |
-| 1 | `EXACT_RAW` | Exact sequence in raw text with identifier boundaries |
-| 2 | `EXACT_NORMALIZED` | Match after Unicode NFKC, case, and whitespace normalization |
-| 3 | `GRAMMAR_EXACT` | Parse tag family; compare complete structured identifier |
-| 4 | `OCR_ALTERNATIVE` | Bounded alternatives for known confusions (`O/0`, `I/1`, `S/5`) — displayed as candidates, never auto-selected |
-| 5 | `FUZZY_DISCOVERY` | Optional discovery tier — never exact, never auto-selected for export |
+Every match is classified into a strict hierarchy with deterministic confidence scoring:
 
-### Identifier Boundary Rule
+| Tier | Enum Key | Confidence | Description |
+| --- | --- | --- | --- |
+| 1 | `EXACT_NATIVE` | 1.00 | Exact match in digital vector text glyphs with sub-millimeter coordinates. |
+| 2 | `EXACT_OCR` | 0.95 | Exact match extracted via multi-angle tiled OCR (Tesseract PSM 11). |
+| 3 | `NORMALIZED_VARIANT` | 0.90 | Match across whitespace, capitalization, or delimiter variants (`PT-001A` vs `PT 001A`). |
+| 4 | `OCR_CONFUSION` | 0.75 | Optical lookalike confusion classes (`O/0`, `I/1/L`, `S/5`, `B/8`, `Z/2`) — highlighted as candidates, never conflated. |
+| 5 | `FUZZY_CANDIDATE` | 0.50 | Stem Levenshtein edit distance $\le 1$ for defect discovery and degraded drawings. |
 
-A versioned grammar defines supported tag families including separators and suffixes. Full identifiers are compared by component (prefix, number, suffix, separator policy).
+### Identifier Boundary Rule, Spatial Reassembly & Enclosed Geometry
 
-* `PT 001A` must **not** match `PT 001A-1` if hyphen is a valid continuation in that family.
-* Ambiguous OCR alternatives return all candidates and require user review.
-* Use GIN/trigram indexes for candidate retrieval; a deterministic verifier enforces grammar and boundaries.
-* Results are stably ordered: tier → page number → region position → stable region ID.
-* Tier distinctions are **never hidden** behind a score.
+* **Strict Negative Lookarounds:** Querying `PT 001A` strictly rejects `PT 001AB`, `10PT 001A`, or `PT 001A-1`.
+* **Spatial Phrase Union:** Multi-word phrases are dynamically assembled across adjacent word boxes using reading flow and baseline height alignment ($\Delta y \le 0.8 \times \text{height}$). The resulting hit receives a single cohesive bounding box spanning all words.
+* **Vertical Balloon / Bubble Tag Stacking (ISA-5.1):** P&ID instrument bubbles with vertically stacked tokens (e.g. top functional identifier `PT` directly above bottom loop number `001A`) are automatically detected via horizontal center alignment ($|\Delta c_x| \le 0.9 \times w_{\max}$) and vertical proximity. Synthesizes compound tag regions (`PT-001A`) with unified circular bounding box highlights.
+* **Table & Schedule Cell Preservation:** Native extraction leverages `page.find_tables()` and multi-line block reassembly to index entire table cells and schedule rows as continuous searchable entities without losing column coordinates.
+* **Circle & Gridline OCR Denoising:** Applies dual-PSM passes (`--psm 11` for sparse drawing callouts + `--psm 6` for enclosed blocks/cells) and morphological line-thinning filters (`ImageFilter.MaxFilter(3)`) to dissolve 1-pixel circular balloon borders and gridlines before character recognition.
+* **4-Quadrant Multi-Angle OCR:** Worker OCR engine executes 4-angle rotation passes ($0^\circ, 90^\circ, 180^\circ, 270^\circ$) to index text along any isometric pipe direction.
+* **Fail-Closed Coverage Auditing:** Search responses audit page-level indexing completion. If any page is unindexed, `coverage_status` is marked as `PARTIAL_WARNING` with the list of `unindexed_pages`.
 
-## Search Result Fields
+## Search API Contracts
 
-Every result includes: document version, processing run, page, region, excerpt, match method, source kind, confidence/evidence metadata, bbox, coordinate-space version, and a coverage warning if indexing is incomplete.
+### Request Payload (`POST /api/v1/documents/{doc_id}/search`)
+```json
+{
+  "query": "\"FEEDWATER CONTROL VALVE\"",
+  "search_type": "AUTO",
+  "modes": ["EXACT_NATIVE", "EXACT_OCR", "NORMALIZED_VARIANT", "OCR_CONFUSION"],
+  "include_fuzzy": false,
+  "case_sensitive": false,
+  "proximity_distance": 100.0
+}
+```
+
+### Response Payload
+```json
+{
+  "search_run_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "query_normalized": "\"FEEDWATER CONTROL VALVE\"",
+  "total_hits": 1,
+  "coverage_status": "FULL_COVERAGE",
+  "unindexed_pages": [],
+  "search_type_applied": "PHRASE",
+  "execution_time_ms": 3.42,
+  "hits": [
+    {
+      "page_number": 2,
+      "match_tier": "EXACT_NATIVE",
+      "matched_text": "FEEDWATER CONTROL VALVE",
+      "confidence": 1.0,
+      "bbox": { "x": 182.4, "y": 648.2, "width": 164.8, "height": 11.5 },
+      "context_snippet": "PHRASE [FEEDWATER CONTROL VALVE] RECORDED ON PAGE 2",
+      "is_phrase": true,
+      "matched_tokens": ["FEEDWATER", "CONTROL", "VALVE"]
+    }
+  ]
+}
+```
 
 ---
 

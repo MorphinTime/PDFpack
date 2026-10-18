@@ -19,6 +19,8 @@ export interface SearchHit {
   confidence: number;
   bbox: BoundingBox;
   context_snippet: string;
+  matched_tokens?: string[];
+  is_phrase?: boolean;
 }
 
 export interface SearchResponse {
@@ -28,6 +30,8 @@ export interface SearchResponse {
   coverage_status: 'FULL_COVERAGE' | 'PARTIAL_WARNING';
   unindexed_pages: number[];
   hits: SearchHit[];
+  search_type_applied?: string;
+  execution_time_ms?: number;
 }
 
 export interface DocumentPage {

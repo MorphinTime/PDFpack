@@ -9,7 +9,7 @@ import io
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 from uuid import UUID, uuid4
-from PIL import Image
+from PIL import Image, ImageFilter
 import pymupdf
 import pytesseract
 
@@ -183,6 +183,28 @@ class TiledOCREngine:
             out_regions=out_regions,
         )
 
+        # Pass 3: 180 degrees (for inverted text on drawings)
+        rotated_180 = img.rotate(180, expand=True)
+        cls._extract_image_words(
+            img=rotated_180,
+            angle=180,
+            transform=transform,
+            tile_offset_x=tile_offset_x,
+            tile_offset_y=tile_offset_y,
+            out_regions=out_regions,
+        )
+
+        # Pass 4: 270 degrees (for downward vertical text)
+        rotated_270 = img.rotate(270, expand=True)
+        cls._extract_image_words(
+            img=rotated_270,
+            angle=270,
+            transform=transform,
+            tile_offset_x=tile_offset_x,
+            tile_offset_y=tile_offset_y,
+            out_regions=out_regions,
+        )
+
     @classmethod
     def _extract_image_words(
         cls,
@@ -193,64 +215,93 @@ class TiledOCREngine:
         tile_offset_y: int,
         out_regions: List[Dict[str, Any]],
     ) -> None:
+        # Run multiple passes: standard sparse (PSM 11) and uniform enclosed block (PSM 6)
+        # Also run morphological border-thinning pass for text inside circles or table gridlines
+        ocr_configs = ["--psm 11", "--psm 6"]
+        images_to_test = [img]
+
+        # Border-thinning filter: expands white pixels to dissolve 1-pixel circular borders and table lines
         try:
-            # PSM 11: Sparse text find as much text as possible in no particular order
-            data = pytesseract.image_to_data(
-                img,
-                config="--psm 11",
-                output_type=pytesseract.Output.DICT,
-            )
+            line_thinned = img.convert("L").filter(ImageFilter.MaxFilter(3))
+            images_to_test.append(line_thinned)
         except Exception:
-            # If tesseract call fails or returns empty, skip gracefully
-            return
+            pass
 
-        n_boxes = len(data["text"])
-        img_w, img_h = img.size
+        seen_words_in_tile = set()
 
-        for i in range(n_boxes):
-            word = data["text"][i].strip()
-            conf = float(data["conf"][i])
+        for cur_img in images_to_test:
+            for cfg in ocr_configs:
+                try:
+                    data = pytesseract.image_to_data(
+                        cur_img,
+                        config=cfg,
+                        output_type=pytesseract.Output.DICT,
+                    )
+                except Exception:
+                    continue
 
-            if not word or conf < 30.0:
-                continue
+                n_boxes = len(data["text"])
+                img_w, img_h = cur_img.size
 
-            norm = TagNormalizer.normalize_text(word)
-            if not norm:
-                continue
+                for i in range(n_boxes):
+                    word = data["text"][i].strip()
+                    conf = float(data["conf"][i])
 
-            x = data["left"][i]
-            y = data["top"][i]
-            w = data["width"][i]
-            h = data["height"][i]
+                    if not word or conf < 30.0:
+                        continue
 
-            # If the image was rotated for the 90° pass, map the rotated pixel coords
-            # back to original unrotated tile coordinates
-            if angle == 90:
-                # 90 deg counter-clockwise rotation:
-                # new_x = y, new_y = orig_w - (x + w)
-                orig_x = img_h - (y + h)
-                orig_y = x
-                orig_w = h
-                orig_h = w
-            else:
-                orig_x = x
-                orig_y = y
-                orig_w = w
-                orig_h = h
+                    norm = TagNormalizer.normalize_text(word)
+                    if not norm:
+                        continue
 
-            # Project to PDF User Space
-            bbox = transform.bbox_pixel_to_pdf(
-                x_p=orig_x,
-                y_p=orig_y,
-                w_p=orig_w,
-                h_p=orig_h,
-                tile_offset_x=tile_offset_x,
-                tile_offset_y=tile_offset_y,
-            )
+                    x = data["left"][i]
+                    y = data["top"][i]
+                    w = data["width"][i]
+                    h = data["height"][i]
 
-            out_regions.append({
-                "raw_text": word,
-                "normalized_text": norm,
-                "bbox": bbox,
-                "confidence": conf,
-            })
+                    # Deduplicate within tile if identical word and bbox
+                    w_key = (norm, x // 5, y // 5, angle)
+                    if w_key in seen_words_in_tile:
+                        continue
+                    seen_words_in_tile.add(w_key)
+
+                    # Map rotated pixel coords back to original unrotated tile coordinates
+                    if angle == 90:
+                        orig_x = img_h - (y + h)
+                        orig_y = x
+                        orig_w = h
+                        orig_h = w
+                    elif angle == 180:
+                        orig_x = img_w - (x + w)
+                        orig_y = img_h - (y + h)
+                        orig_w = w
+                        orig_h = h
+                    elif angle == 270:
+                        orig_x = y
+                        orig_y = img_w - (x + w)
+                        orig_w = h
+                        orig_h = w
+                    else:
+                        orig_x = x
+                        orig_y = y
+                        orig_w = w
+                        orig_h = h
+
+                    # Project to PDF User Space
+                    bbox = transform.bbox_pixel_to_pdf(
+                        x_p=orig_x,
+                        y_p=orig_y,
+                        w_p=orig_w,
+                        h_p=orig_h,
+                        tile_offset_x=tile_offset_x,
+                        tile_offset_y=tile_offset_y,
+                    )
+
+                    out_regions.append({
+                        "raw_text": word,
+                        "normalized_text": norm,
+                        "bbox": bbox,
+                        "confidence": conf,
+                    })
+
+        return

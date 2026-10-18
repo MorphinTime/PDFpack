@@ -200,7 +200,7 @@ export const Header: React.FC = () => {
             onChange={(e) => setInputVal(e.target.value)}
             placeholder={
               document
-                ? 'Search Equipment Tag (e.g. PT 001A, 10-FV-102B)...'
+                ? 'Search tag (PT 001A), "phrase", wildcard (*), or AND/OR/NOT...'
                 : 'Upload a master PDF to enable search...'
             }
             style={{

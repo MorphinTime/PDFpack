@@ -105,8 +105,28 @@ export const EvidenceMatrix: React.FC = () => {
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
             <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
-              {searchResponse.total_hits} Tag Occurrences
+              {searchResponse.total_hits} {searchResponse.total_hits === 1 ? 'Match' : 'Matches'}
             </span>
+            {searchResponse.search_type_applied && (
+              <span
+                style={{
+                  fontSize: '9px',
+                  fontWeight: 700,
+                  padding: '1px 5px',
+                  borderRadius: '3px',
+                  backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                  color: '#38bdf8',
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                }}
+              >
+                {searchResponse.search_type_applied}
+              </span>
+            )}
+            {searchResponse.execution_time_ms !== undefined && (
+              <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                {searchResponse.execution_time_ms}ms
+              </span>
+            )}
           </div>
         </div>
 

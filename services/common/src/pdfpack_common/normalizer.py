@@ -127,3 +127,91 @@ class TagNormalizer:
 
         return re.compile(pattern, re.IGNORECASE)
 
+    @staticmethod
+    def detect_search_type(query: str) -> str:
+        """
+        Infers the search type based on query syntax:
+        - REGEX: enclosed in slashes (/.../) or prefixed with regex:
+        - BOOLEAN: contains AND, OR, NOT, or NEAR/N
+        - PHRASE: enclosed in quotes or multi-word natural text
+        - WILDCARD: contains '*' or '?'
+        - TAG: standard industrial tag / identifier
+        """
+        q = query.strip()
+        if not q:
+            return "TAG"
+
+        # Regex detection
+        if (q.startswith("/") and q.endswith("/") and len(q) > 2) or q.lower().startswith("regex:"):
+            return "REGEX"
+
+        # Explicit phrase in quotes
+        if (q.startswith('"') and q.endswith('"') and len(q) > 1) or (
+            q.startswith("'") and q.endswith("'") and len(q) > 1
+        ):
+            return "PHRASE"
+
+        # Proximity / Boolean operators
+        upper = q.upper()
+        if any(f" {op} " in f" {upper} " for op in ("AND", "OR", "NOT")) or re.search(r"\bNEAR/\d+\b", upper):
+            return "BOOLEAN"
+
+        # Wildcards
+        if "*" in q or "?" in q:
+            return "WILDCARD"
+
+        # Multi-word phrase heuristic (e.g. "HYDROCARBON PROCESSING UNIT")
+        words = q.split()
+        if len(words) > 1 and not re.match(r"^[A-Z0-9]+[\-_/\s][A-Z0-9]+$", q, re.IGNORECASE):
+            # If it's not a simple two-token tag like "PT 001A", treat multi-word as PHRASE
+            if len(words) > 2 or any(len(w) > 4 for w in words):
+                return "PHRASE"
+
+        return "TAG"
+
+    @staticmethod
+    def parse_phrase_tokens(phrase_query: str) -> List[str]:
+        """Extracts individual clean tokens from a phrase query."""
+        cleaned = phrase_query.strip()
+        if (cleaned.startswith('"') and cleaned.endswith('"')) or (
+            cleaned.startswith("'") and cleaned.endswith("'")
+        ):
+            cleaned = cleaned[1:-1].strip()
+
+        tokens = [t.strip() for t in cleaned.split() if t.strip()]
+        return tokens
+
+    @staticmethod
+    def build_wildcard_regex(wildcard_query: str) -> re.Pattern:
+        """
+        Converts wildcard expressions like 'PT-*', '*001A', 'TI-?001' into compiled regex
+        with strict alphanumeric boundary protections.
+        """
+        q = wildcard_query.strip()
+        # Escape everything except * and ?
+        parts = []
+        for char in q:
+            if char == "*":
+                parts.append(r"[A-Z0-9_\-]*")
+            elif char == "?":
+                parts.append(r"[A-Z0-9_\-]")
+            else:
+                parts.append(re.escape(char))
+
+        inner = "".join(parts)
+        pattern = rf"(?<![A-Z0-9]){inner}(?![A-Z0-9])"
+        return re.compile(pattern, re.IGNORECASE)
+
+    @staticmethod
+    def build_regex_pattern(regex_query: str) -> re.Pattern:
+        """Compiles a user regex pattern safely with case-insensitivity."""
+        q = regex_query.strip()
+        if q.startswith("/") and q.endswith("/") and len(q) > 2:
+            raw_pat = q[1:-1]
+        elif q.lower().startswith("regex:"):
+            raw_pat = q[6:].strip()
+        else:
+            raw_pat = q
+
+        return re.compile(raw_pat, re.IGNORECASE)
+

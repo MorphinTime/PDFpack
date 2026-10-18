@@ -1,0 +1,287 @@
+"""
+Unit & Integration Tests for PDFpack Powerful Multi-Modal Search Engine.
+Tests:
+- Deterministic 5-tier Tag Search
+- Multi-Word Spatial Phrase Search & Bounding Box Unioning
+- Boolean Logic (AND, OR, NOT)
+- Spatial Proximity Search (NEAR/N)
+- Wildcard Pattern Matching (*, ?)
+- Safe Regular Expression Search (/pattern/ & regex:pattern)
+- End-to-End API Integration
+"""
+
+from pathlib import Path
+import pytest
+from httpx import AsyncClient, ASGITransport
+from uuid import uuid4
+
+from pdfpack_common.models import (
+    PageTextRegion,
+    BoundingBox,
+    MatchTier,
+    SearchQueryRequest,
+    SearchType,
+)
+from pdfpack_common.normalizer import TagNormalizer
+from pdfpack_common.phrase_matcher import PhraseMatcher
+from pdfpack_common.boolean_eval import BooleanQueryEvaluator, bbox_distance
+from pdfpack_api.main import app
+from pdfpack_api.services.document_service import DocumentService
+from pdfpack_api.services.search_service import SearchService
+from pdfpack_api.repository import repo
+
+
+CORPUS_DIR = Path(__file__).parent / "corpus"
+DIGITAL_PDF = CORPUS_DIR / "digital_sample.pdf"
+
+
+def test_search_type_detection():
+    """Verify automatic search syntax detection."""
+    assert TagNormalizer.detect_search_type("PT-001A") == "TAG"
+    assert TagNormalizer.detect_search_type("PT 001A") == "TAG"
+    assert TagNormalizer.detect_search_type('"HYDROCARBON PROCESSING"') == "PHRASE"
+    assert TagNormalizer.detect_search_type("FEEDWATER CONTROL VALVE") == "PHRASE"
+    assert TagNormalizer.detect_search_type("PT-001*") == "WILDCARD"
+    assert TagNormalizer.detect_search_type("PT-001A AND TRANSMITTER") == "BOOLEAN"
+    assert TagNormalizer.detect_search_type("PUMP OR VALVE") == "BOOLEAN"
+    assert TagNormalizer.detect_search_type("VALVE NOT DRAIN") == "BOOLEAN"
+    assert TagNormalizer.detect_search_type("PT-001A NEAR/50 FLANGED") == "BOOLEAN"
+    assert TagNormalizer.detect_search_type("/PID-\\d+/") == "REGEX"
+    assert TagNormalizer.detect_search_type("regex:SN-[0-9]+") == "REGEX"
+
+
+def test_spatial_phrase_matcher_union_bbox():
+    """Verify that multi-word phrase matching correctly unions component bounding boxes."""
+    doc_id = uuid4()
+    page_id = uuid4()
+
+    # Create 3 words on the same horizontal baseline (y=500.0)
+    w1 = PageTextRegion(
+        id=uuid4(),
+        page_id=page_id,
+        document_id=doc_id,
+        source_type="NATIVE",
+        raw_text="FEEDWATER",
+        normalized_text="FEEDWATER",
+        bbox=BoundingBox(x=100.0, y=500.0, width=80.0, height=12.0),
+        confidence=1.00,
+        reading_order=1,
+    )
+    w2 = PageTextRegion(
+        id=uuid4(),
+        page_id=page_id,
+        document_id=doc_id,
+        source_type="NATIVE",
+        raw_text="CONTROL",
+        normalized_text="CONTROL",
+        bbox=BoundingBox(x=185.0, y=500.0, width=60.0, height=12.0),
+        confidence=1.00,
+        reading_order=2,
+    )
+    w3 = PageTextRegion(
+        id=uuid4(),
+        page_id=page_id,
+        document_id=doc_id,
+        source_type="NATIVE",
+        raw_text="VALVE",
+        normalized_text="VALVE",
+        bbox=BoundingBox(x=250.0, y=500.0, width=50.0, height=12.0),
+        confidence=1.00,
+        reading_order=3,
+    )
+
+    regions = [w1, w2, w3]
+    allowed_modes = {MatchTier.EXACT_NATIVE, MatchTier.EXACT_OCR}
+
+    hits = PhraseMatcher.find_phrase_hits_on_page(
+        page_number=1,
+        regions=regions,
+        phrase_query="FEEDWATER CONTROL VALVE",
+        allowed_modes=allowed_modes,
+    )
+
+    assert len(hits) == 1
+    hit = hits[0]
+    assert hit.matched_text == "FEEDWATER CONTROL VALVE"
+    assert hit.is_phrase is True
+    assert hit.match_tier == MatchTier.EXACT_NATIVE
+    # Bounding box should span x: 100 to 250+50 = 300 (width: 200.0)
+    assert hit.bbox.x == 100.0
+    assert hit.bbox.y == 500.0
+    assert hit.bbox.width == 200.0
+    assert hit.bbox.height == 12.0
+
+
+def test_boolean_evaluator_rpn():
+    """Verify Boolean evaluator shunting-yard RPN conversion."""
+    tokens = BooleanQueryEvaluator.tokenize("PT-001A AND (TRANSMITTER OR SENSOR)")
+    rpn = BooleanQueryEvaluator.to_rpn(tokens)
+    assert "PT-001A" in rpn
+    assert "TRANSMITTER" in rpn
+    assert "SENSOR" in rpn
+    assert "OR" in rpn
+    assert "AND" in rpn
+
+
+def test_bbox_distance_calculation():
+    """Verify Euclidean distance between two bounding box centers."""
+    b1 = BoundingBox(x=0.0, y=0.0, width=10.0, height=10.0)  # center (5, 5)
+    b2 = BoundingBox(x=30.0, y=40.0, width=10.0, height=10.0)  # center (35, 45)
+    # dx = 30, dy = 40 => hypot = 50.0
+    assert bbox_distance(b1, b2) == pytest.approx(50.0)
+
+
+def test_stacked_bubble_tag_matching():
+    """
+    Verify vertically stacked instrument balloon / bubble tags
+    (e.g. 'PT' on top, '001A' on bottom inside a circular bubble).
+    """
+    doc_id = uuid4()
+    page_id = uuid4()
+
+    # Top line of circle bubble: 'PT' at y=450
+    r_top = PageTextRegion(
+        id=uuid4(),
+        page_id=page_id,
+        document_id=doc_id,
+        source_type="NATIVE",
+        raw_text="PT",
+        normalized_text="PT",
+        bbox=BoundingBox(x=100.0, y=450.0, width=20.0, height=10.0),
+        confidence=1.00,
+        reading_order=1,
+    )
+    # Bottom line of circle bubble: '001A' at y=436 (directly below PT)
+    r_bot = PageTextRegion(
+        id=uuid4(),
+        page_id=page_id,
+        document_id=doc_id,
+        source_type="NATIVE",
+        raw_text="001A",
+        normalized_text="001A",
+        bbox=BoundingBox(x=95.0, y=436.0, width=30.0, height=10.0),
+        confidence=1.00,
+        reading_order=2,
+    )
+
+    regions = [r_top, r_bot]
+    allowed_modes = {MatchTier.EXACT_NATIVE, MatchTier.EXACT_OCR}
+
+    hits = PhraseMatcher.find_stacked_bubble_hits_on_page(
+        page_number=1,
+        regions=regions,
+        tag_query="PT 001A",
+        allowed_modes=allowed_modes,
+    )
+
+    assert len(hits) == 1
+    hit = hits[0]
+    assert hit.matched_text == "PT-001A"
+    assert hit.page_number == 1
+    assert "BUBBLE TAG" in hit.context_snippet
+    # Union bbox must cover both lines of the circle: x from 95 to 125, y from 436 to 460
+    assert hit.bbox.x == 95.0
+    assert hit.bbox.y == 436.0
+    assert hit.bbox.width == 30.0
+    assert hit.bbox.height == 24.0
+
+
+@pytest.mark.anyio
+async def test_powerful_search_e2e_api():
+    """Comprehensive end-to-end test on golden digital_sample.pdf."""
+    assert DIGITAL_PDF.exists()
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Step 1: Upload document
+        with open(DIGITAL_PDF, "rb") as f:
+            files = {"file": ("digital_sample.pdf", f, "application/pdf")}
+            upload_res = await client.post("/api/v1/documents/upload", files=files)
+
+        assert upload_res.status_code == 202
+        doc_id = upload_res.json()["document_id"]
+
+        # Run pipeline synchronously for testing
+        await DocumentService.process_document_pipeline(
+            document_id=doc_id,
+            pdf_path=DIGITAL_PDF,
+        )
+
+        # 1. Deterministic Tag Search: 'PT-001A'
+        res_tag = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": "PT 001A"},
+        )
+        assert res_tag.status_code == 200
+        d_tag = res_tag.json()
+        assert d_tag["total_hits"] >= 1
+        assert d_tag["search_type_applied"] == "TAG"
+        assert d_tag["execution_time_ms"] >= 0.0
+
+        # 2. Multi-Word Phrase Search: '"FEEDWATER CONTROL VALVE"'
+        res_phrase = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": '"FEEDWATER CONTROL VALVE"'},
+        )
+        assert res_phrase.status_code == 200
+        d_phrase = res_phrase.json()
+        assert d_phrase["total_hits"] >= 1
+        assert d_phrase["search_type_applied"] == "PHRASE"
+        first_phrase_hit = d_phrase["hits"][0]
+        assert "FEEDWATER" in first_phrase_hit["matched_text"]
+        assert first_phrase_hit["page_number"] == 2
+        assert first_phrase_hit["is_phrase"] is True
+
+        # 3. Wildcard Search: 'PID-*'
+        res_wildcard = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": "PID-*"},
+        )
+        assert res_wildcard.status_code == 200
+        d_wild = res_wildcard.json()
+        assert d_wild["total_hits"] >= 2
+        assert d_wild["search_type_applied"] == "WILDCARD"
+
+        # 4. Regex Search: '/PID-\\d+/'
+        res_regex = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": "/PID-\\d+/"},
+        )
+        assert res_regex.status_code == 200
+        d_regex = res_regex.json()
+        assert d_regex["total_hits"] >= 2
+        assert d_regex["search_type_applied"] == "REGEX"
+
+        # 5. Boolean Search: 'TRANSMITTER AND CALIBRATION' (should be on Page 3)
+        res_bool_and = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": "TRANSMITTER AND CALIBRATION"},
+        )
+        assert res_bool_and.status_code == 200
+        d_and = res_bool_and.json()
+        assert d_and["total_hits"] >= 1
+        assert d_and["search_type_applied"] == "BOOLEAN"
+        # Verify hit is on page 3
+        pages_found = {h["page_number"] for h in d_and["hits"]}
+        assert 3 in pages_found
+
+        # 6. Boolean Search with NOT: 'TRANSMITTER NOT CALIBRATION' (should be on Pages 1 & 2, but NOT Page 3)
+        res_bool_not = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": "TRANSMITTER NOT CALIBRATION"},
+        )
+        assert res_bool_not.status_code == 200
+        d_not = res_bool_not.json()
+        pages_not = {h["page_number"] for h in d_not["hits"]}
+        assert 3 not in pages_not
+        assert 1 in pages_not or 2 in pages_not
+
+        # 7. Spatial Proximity: 'SUCTION NEAR/100 TRANSMITTER'
+        res_near = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": "SUCTION NEAR/100 TRANSMITTER"},
+        )
+        assert res_near.status_code == 200
+        d_near = res_near.json()
+        assert d_near["total_hits"] >= 1
+        assert "PROXIMITY" in d_near["hits"][0]["context_snippet"]

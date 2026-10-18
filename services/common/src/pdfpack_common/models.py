@@ -65,6 +65,15 @@ class MatchTierConfidence:
     FUZZY_CANDIDATE: float = 0.50
 
 
+class SearchType(str, enum.Enum):
+    AUTO = "AUTO"
+    TAG = "TAG"
+    PHRASE = "PHRASE"
+    BOOLEAN = "BOOLEAN"
+    WILDCARD = "WILDCARD"
+    REGEX = "REGEX"
+
+
 # ------------------------------------------------------------------------------
 # Geometry & Spatial Models
 # ------------------------------------------------------------------------------
@@ -136,6 +145,8 @@ class SearchQueryRequest(BaseModel):
     )
     include_fuzzy: bool = False
     case_sensitive: bool = False
+    search_type: SearchType = SearchType.AUTO
+    proximity_distance: Optional[float] = None
 
 
 class SearchHit(BaseModel):
@@ -145,6 +156,8 @@ class SearchHit(BaseModel):
     confidence: float
     bbox: BoundingBox
     context_snippet: str
+    matched_tokens: Optional[List[str]] = None
+    is_phrase: bool = False
 
 
 class SearchResponse(BaseModel):
@@ -154,6 +167,8 @@ class SearchResponse(BaseModel):
     coverage_status: str  # e.g., 'FULL_COVERAGE' | 'PARTIAL_WARNING'
     unindexed_pages: List[int] = []
     hits: List[SearchHit]
+    search_type_applied: str = "TAG"
+    execution_time_ms: float = 0.0
 
 
 # ------------------------------------------------------------------------------
