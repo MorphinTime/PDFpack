@@ -59,4 +59,6 @@ export interface ExportResponse {
   output_sha256: string;
   integrity_verified: boolean;
   download_url: string;
+  filename?: string;
 }
+

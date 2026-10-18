@@ -13,6 +13,7 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 
 export default function WorkstationPage() {
   const {
+    document,
     jumpToNextHit,
     jumpToPrevHit,
     togglePageSelection,
@@ -30,6 +31,14 @@ export default function WorkstationPage() {
         return;
       }
 
+      if (e.key === 'Escape') {
+        setWarningDrawer(false);
+        setExportModal(false);
+        return;
+      }
+
+      if (!document) return;
+
       if (e.key === 'j' || e.key === 'J') {
         e.preventDefault();
         jumpToNextHit();
@@ -42,15 +51,13 @@ export default function WorkstationPage() {
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
         triggerExport();
-      } else if (e.key === 'Escape') {
-        setWarningDrawer(false);
-        setExportModal(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    document,
     jumpToNextHit,
     jumpToPrevHit,
     togglePageSelection,
@@ -82,10 +89,10 @@ export default function WorkstationPage() {
           overflow: 'hidden',
         }}
       >
-        {/* Pane 1: Virtualized 200-Page Thumbnail Rail */}
+        {/* Pane 1: Sheet Thumbnail Rail */}
         <ThumbnailRail />
 
-        {/* Pane 2: High-Res Viewport with Pulsing SVG Highlights */}
+        {/* Pane 2: High-Res Viewport with Dynamic Coordinate Overlays */}
         <PdfViewport />
 
         {/* Pane 3: Evidence & Match Matrix */}

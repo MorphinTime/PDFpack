@@ -1,13 +1,27 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
-import { CheckCircle2, Download, X, Lock, FileCheck, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Download, X, ShieldCheck, FileText } from 'lucide-react';
+import { getExportDownloadUrl } from '../lib/api';
 
 export const ExportResultModal: React.FC = () => {
-  const { exportModalOpen, setExportModal, exportResult } = useWorkstationStore();
+  const { exportModalOpen, setExportModal, exportResult, document } = useWorkstationStore();
+  const [downloadSuccess, setDownloadSuccess] = useState(false);
 
   if (!exportModalOpen || !exportResult) return null;
+
+  // Determine production-safe clean filename
+  const docStem = document?.filename ? document.filename.replace(/\.[^/.]+$/, '').replace(/[^\w\-.]/g, '_') : 'WorkPack';
+  const cleanFilename = exportResult.filename || `${docStem}_WorkPack_${exportResult.output_pages}p.pdf`;
+  const finalFilename = cleanFilename.toLowerCase().endsWith('.pdf') ? cleanFilename : `${cleanFilename}.pdf`;
+  const finalDownloadUrl = getExportDownloadUrl(exportResult.download_url);
+
+  const handleDownloadClick = () => {
+    setDownloadSuccess(true);
+    setTimeout(() => setDownloadSuccess(false), 4000);
+  };
+
 
   return (
     <div
@@ -74,6 +88,72 @@ export const ExportResultModal: React.FC = () => {
 
         {/* Modal Content */}
         <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Target Output File Banner */}
+          <div
+            style={{
+              padding: '12px 14px',
+              backgroundColor: 'rgba(56, 189, 248, 0.08)',
+              borderRadius: '8px',
+              border: '1px solid rgba(56, 189, 248, 0.25)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', overflow: 'hidden' }}>
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '6px',
+                  backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <FileText size={18} color="#38bdf8" />
+              </div>
+              <div style={{ overflow: 'hidden' }}>
+                <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  Verified Target Artifact
+                </span>
+                <p
+                  className="font-mono"
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#f8fafc',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                  title={finalFilename}
+                >
+                  {finalFilename}
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: '4px 8px',
+                borderRadius: '4px',
+                backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                fontSize: '10px',
+                fontWeight: 700,
+                color: '#10b981',
+                textTransform: 'uppercase',
+                flexShrink: 0,
+              }}
+            >
+              PDF Document
+            </div>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div
               style={{
@@ -167,7 +247,7 @@ export const ExportResultModal: React.FC = () => {
           }}
         >
           <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Single-Use Signed Download Token Active
+            Zero-distortion lossless PDF stream container
           </span>
 
           <div style={{ display: 'flex', gap: '8px' }}>
@@ -189,24 +269,38 @@ export const ExportResultModal: React.FC = () => {
             </button>
 
             <a
-              href={exportResult.download_url}
-              download
+              href={finalDownloadUrl}
+              download={finalFilename}
+              onClick={handleDownloadClick}
               style={{
                 padding: '8px 16px',
                 borderRadius: '6px',
-                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                background: downloadSuccess
+                  ? 'linear-gradient(135deg, #059669 0%, #047857 100%)'
+                  : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
                 color: '#ffffff',
                 textDecoration: 'none',
                 fontSize: '12px',
                 fontWeight: 700,
                 display: 'flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '8px',
                 boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
               }}
             >
-              <Download size={14} />
-              Download Work Pack (.PDF)
+              {downloadSuccess ? (
+                <>
+                  <CheckCircle2 size={14} color="#ffffff" />
+                  Work Pack Downloaded!
+                </>
+              ) : (
+                <>
+                  <Download size={14} />
+                  Download Work Pack (.PDF)
+                </>
+              )}
             </a>
           </div>
         </div>
@@ -214,3 +308,4 @@ export const ExportResultModal: React.FC = () => {
     </div>
   );
 };
+

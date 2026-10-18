@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Search,
@@ -11,6 +11,7 @@ import {
   ArrowRight,
   Upload,
   Loader2,
+  XCircle,
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -22,27 +23,34 @@ export const Header: React.FC = () => {
     toggleExactOnly,
     runSearch,
     setWarningDrawer,
-    searchResponse,
     isUploading,
     uploadProgress,
     uploadStage,
     uploadFile,
+    resetDocument,
   } = useWorkstationStore();
 
   const [inputVal, setInputVal] = useState(searchQuery);
 
+  // Sync input value when searchQuery changes externally
+  useEffect(() => {
+    setInputVal(searchQuery);
+  }, [searchQuery]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!document) return;
     if (inputVal.trim()) {
       setSearchQuery(inputVal.trim());
       runSearch();
     }
   };
 
-  const hasWarnings = (document.unindexed_pages?.length || 0) > 0;
-  const coveragePercent = document.total_pages > 0
-    ? (((document.total_pages - (document.unindexed_pages?.length || 0)) / document.total_pages) * 100).toFixed(1)
-    : '100.0';
+  const hasWarnings = (document?.unindexed_pages?.length || 0) > 0;
+  const coveragePercent =
+    document && document.total_pages > 0
+      ? (((document.total_pages - (document.unindexed_pages?.length || 0)) / document.total_pages) * 100).toFixed(1)
+      : '100.0';
 
   return (
     <header
@@ -94,7 +102,7 @@ export const Header: React.FC = () => {
                   border: '1px solid rgba(56, 189, 248, 0.3)',
                 }}
               >
-                AIR-GAP v1.0
+                PROD v1.0
               </span>
             </div>
           </div>
@@ -105,32 +113,56 @@ export const Header: React.FC = () => {
         {/* Document Metadata Pill */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <FileText size={14} color="var(--text-tertiary)" />
-          <span
-            style={{
-              fontSize: '13px',
-              fontWeight: 500,
-              color: 'var(--text-secondary)',
-              maxWidth: '240px',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-            title={document.filename}
-          >
-            {document.filename}
-          </span>
-          <span
-            style={{
-              fontSize: '11px',
-              color: 'var(--text-muted)',
-              backgroundColor: 'var(--bg-surface)',
-              padding: '2px 6px',
-              borderRadius: '4px',
-              border: '1px solid var(--border-hairline)',
-            }}
-          >
-            {document.total_pages} pgs
-          </span>
+          {document ? (
+            <>
+              <span
+                style={{
+                  fontSize: '13px',
+                  fontWeight: 500,
+                  color: 'var(--text-secondary)',
+                  maxWidth: '240px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+                title={document.filename}
+              >
+                {document.filename}
+              </span>
+              <span
+                style={{
+                  fontSize: '11px',
+                  color: 'var(--text-muted)',
+                  backgroundColor: 'var(--bg-surface)',
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  border: '1px solid var(--border-hairline)',
+                }}
+              >
+                {document.total_pages} pgs
+              </span>
+              <button
+                type="button"
+                onClick={resetDocument}
+                title="Close active document"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+              >
+                <XCircle size={14} />
+              </button>
+            </>
+          ) : (
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+              No Master PDF Loaded
+            </span>
+          )}
         </div>
       </div>
 
@@ -156,6 +188,7 @@ export const Header: React.FC = () => {
             padding: '4px 8px',
             width: '100%',
             transition: 'border-color 0.15s ease',
+            opacity: document ? 1 : 0.6,
           }}
         >
           <Search size={16} color="var(--text-tertiary)" style={{ marginRight: '8px' }} />
@@ -163,8 +196,13 @@ export const Header: React.FC = () => {
             type="text"
             className="font-mono"
             value={inputVal}
+            disabled={!document}
             onChange={(e) => setInputVal(e.target.value)}
-            placeholder="Search Equipment Tag (e.g. PT 001A, 10-FV-102B)..."
+            placeholder={
+              document
+                ? 'Search Equipment Tag (e.g. PT 001A, 10-FV-102B)...'
+                : 'Upload a master PDF to enable search...'
+            }
             style={{
               background: 'transparent',
               border: 'none',
@@ -178,15 +216,19 @@ export const Header: React.FC = () => {
           />
           <button
             type="submit"
+            disabled={!document || !inputVal.trim()}
             style={{
-              background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+              background:
+                document && inputVal.trim()
+                  ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)'
+                  : 'var(--bg-panel)',
               border: 'none',
-              color: '#ffffff',
+              color: document && inputVal.trim() ? '#ffffff' : 'var(--text-muted)',
               padding: '4px 10px',
               borderRadius: '4px',
               fontSize: '12px',
               fontWeight: 600,
-              cursor: 'pointer',
+              cursor: document && inputVal.trim() ? 'pointer' : 'not-allowed',
               display: 'flex',
               alignItems: 'center',
               gap: '4px',
@@ -200,6 +242,7 @@ export const Header: React.FC = () => {
         {/* Exact Only Mode Toggle */}
         <button
           type="button"
+          disabled={!document}
           onClick={toggleExactOnly}
           style={{
             display: 'flex',
@@ -209,13 +252,14 @@ export const Header: React.FC = () => {
             borderRadius: '6px',
             fontSize: '12px',
             fontWeight: 500,
-            cursor: 'pointer',
+            cursor: document ? 'pointer' : 'not-allowed',
             backgroundColor: exactOnly ? 'rgba(16, 185, 129, 0.15)' : 'var(--bg-surface)',
             color: exactOnly ? '#10b981' : 'var(--text-secondary)',
             border: exactOnly
               ? '1px solid rgba(16, 185, 129, 0.4)'
               : '1px solid var(--border-hairline)',
             whiteSpace: 'nowrap',
+            opacity: document ? 1 : 0.6,
           }}
         >
           <SlidersHorizontal size={13} />
@@ -270,48 +314,67 @@ export const Header: React.FC = () => {
         </label>
 
         {/* Coverage Diagnostic Indicator */}
-        <button
-          type="button"
-          onClick={() => setWarningDrawer(true)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '5px 12px',
-            borderRadius: '6px',
-            backgroundColor: hasWarnings ? 'rgba(245, 158, 11, 0.12)' : 'rgba(16, 185, 129, 0.1)',
-            border: hasWarnings
-              ? '1px solid rgba(245, 158, 11, 0.3)'
-              : '1px solid rgba(16, 185, 129, 0.25)',
-            cursor: 'pointer',
-            color: hasWarnings ? '#f59e0b' : '#10b981',
-            fontSize: '12px',
-            fontWeight: 600,
-          }}
-          title="Click to view fail-closed coverage diagnostics"
-        >
-          <span
-            className={hasWarnings ? 'live-beacon' : ''}
+        {document ? (
+          <button
+            type="button"
+            onClick={() => setWarningDrawer(true)}
             style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              backgroundColor: hasWarnings ? '#f59e0b' : '#10b981',
-              display: 'inline-block',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              padding: '5px 12px',
+              borderRadius: '6px',
+              backgroundColor: hasWarnings ? 'rgba(245, 158, 11, 0.12)' : 'rgba(16, 185, 129, 0.1)',
+              border: hasWarnings
+                ? '1px solid rgba(245, 158, 11, 0.3)'
+                : '1px solid rgba(16, 185, 129, 0.25)',
+              cursor: 'pointer',
+              color: hasWarnings ? '#f59e0b' : '#10b981',
+              fontSize: '12px',
+              fontWeight: 600,
             }}
-          />
-          {hasWarnings ? (
-            <>
-              Coverage: {coveragePercent}% ({document.unindexed_pages?.length} Warn)
-              <ShieldAlert size={14} style={{ marginLeft: '4px' }} />
-            </>
-          ) : (
-            <>
-              Coverage: 100% (Audited)
-              <CheckCircle2 size={14} style={{ marginLeft: '4px' }} />
-            </>
-          )}
-        </button>
+            title="Click to view fail-closed coverage diagnostics"
+          >
+            <span
+              className={hasWarnings ? 'live-beacon' : ''}
+              style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                backgroundColor: hasWarnings ? '#f59e0b' : '#10b981',
+                display: 'inline-block',
+              }}
+            />
+            {hasWarnings ? (
+              <>
+                Coverage: {coveragePercent}% ({document.unindexed_pages?.length} Warn)
+                <ShieldAlert size={14} style={{ marginLeft: '4px' }} />
+              </>
+            ) : (
+              <>
+                Coverage: 100% (Audited)
+                <CheckCircle2 size={14} style={{ marginLeft: '4px' }} />
+              </>
+            )}
+          </button>
+        ) : (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '5px 12px',
+              borderRadius: '6px',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-hairline)',
+              color: 'var(--text-muted)',
+              fontSize: '12px',
+            }}
+          >
+            <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--text-muted)' }} />
+            <span>Awaiting PDF</span>
+          </div>
+        )}
       </div>
     </header>
   );

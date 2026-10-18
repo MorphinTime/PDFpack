@@ -91,10 +91,34 @@ async def test_e2e_document_upload_search_export(tmp_path):
         assert export_data["status"] == "VALIDATED_AND_READY"
         assert export_data["output_pages"] == 2
         assert export_data["integrity_verified"] is True
+        assert "filename" in export_data
+        assert export_data["filename"].endswith(".pdf")
+        assert "digital_sample" in export_data["filename"]
         export_id = export_data["export_id"]
 
-        # Step 6: Download sliced work pack
+        # Step 6: Download sliced work pack via standard and filename routes
         download_res = await client.get(f"/api/v1/exports/{export_id}/download")
         assert download_res.status_code == 200
         assert download_res.headers["content-type"] == "application/pdf"
+        assert "attachment" in download_res.headers["content-disposition"]
+        assert ".pdf" in download_res.headers["content-disposition"]
         assert len(download_res.content) > 1000
+
+        # Step 6b: Download via download_url with filename path
+        download_named_res = await client.get(export_data["download_url"])
+        assert download_named_res.status_code == 200
+        assert download_named_res.headers["content-type"] == "application/pdf"
+        assert export_data["filename"] in download_named_res.headers["content-disposition"]
+
+
+        # Step 7: Retrieve page preview and thumbnail images
+        preview_res = await client.get(f"/api/v1/documents/{doc_id}/pages/1/preview?dpi=100")
+        assert preview_res.status_code == 200
+        assert preview_res.headers["content-type"] == "image/png"
+        assert len(preview_res.content) > 500
+
+        thumb_res = await client.get(f"/api/v1/documents/{doc_id}/pages/1/thumbnail")
+        assert thumb_res.status_code == 200
+        assert thumb_res.headers["content-type"] == "image/png"
+        assert len(thumb_res.content) > 200
+

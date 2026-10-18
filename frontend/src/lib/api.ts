@@ -2,75 +2,29 @@ import { DocumentMeta, SearchResponse, ExportResponse, MatchTier } from '../type
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
-// Initial Golden Scenario matching Docs/Architecture.md Section 5.2
-export const INITIAL_DEMO_DOCUMENT: DocumentMeta = {
-  document_id: '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d',
-  filename: 'Offshore_Facility_Unit4B_Master_PID_Book.pdf',
-  status: 'COMPLETED_WITH_WARNINGS',
-  sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-  total_pages: 200,
-  unindexed_pages: [47],
-  pages: Array.from({ length: 200 }, (_, i) => {
-    const pageNum = i + 1;
-    let route = 'NATIVE_DIGITAL';
-    let status = 'INDEXED';
-    let warning_details = null;
-
-    if (pageNum === 45 || pageNum === 88) {
-      route = 'SCANNED_RASTER';
-    } else if (pageNum === 12 || pageNum === 104 || pageNum === 160) {
-      route = 'LARGE_DRAWING';
-    } else if (pageNum === 47) {
-      route = 'LARGE_DRAWING';
-      status = 'PARTIAL_WARNING';
-      warning_details = 'OCR_TIMEOUT_DENSE_DRAWING_EXCEEDED_45S';
-    }
-
-    return {
-      page_number: pageNum,
-      width_points: pageNum === 12 || pageNum === 104 || pageNum === 160 ? 2384 : 612,
-      height_points: pageNum === 12 || pageNum === 104 || pageNum === 160 ? 3370 : 792,
-      rotation_degrees: 0,
-      route,
-      status,
-      warning_details,
-    };
-  }),
+export const EMPTY_SEARCH_RESPONSE: SearchResponse = {
+  search_run_id: '',
+  query_normalized: '',
+  total_hits: 0,
+  coverage_status: 'FULL_COVERAGE',
+  unindexed_pages: [],
+  hits: [],
 };
 
-export const INITIAL_DEMO_SEARCH: SearchResponse = {
-  search_run_id: '8a32f6b8-6b83-4a6c-b3b4-e74f07973c6a',
-  query_normalized: 'PT-001A',
-  total_hits: 3,
-  coverage_status: 'PARTIAL_WARNING',
-  unindexed_pages: [47],
-  hits: [
-    {
-      page_number: 12,
-      match_tier: 'EXACT_NATIVE',
-      matched_text: 'PT-001A',
-      confidence: 1.0,
-      bbox: { x: 142.5, y: 512.0, width: 78.0, height: 22.0 },
-      context_snippet: 'SUCTION LINE TRANSMITTER [PT-001A] SPEC CLASS 300 FLANGED',
-    },
-    {
-      page_number: 45,
-      match_tier: 'EXACT_OCR',
-      matched_text: 'PT 001A',
-      confidence: 0.94,
-      bbox: { x: 260.0, y: 390.5, width: 82.0, height: 24.0 },
-      context_snippet: 'P&ID 04-B / TAG: PT 001A ELEVATION 14.2M SUCTION NOZZLE',
-    },
-    {
-      page_number: 88,
-      match_tier: 'OCR_CONFUSION',
-      matched_text: 'PT O01A',
-      confidence: 0.74,
-      bbox: { x: 190.0, y: 280.0, width: 80.0, height: 22.0 },
-      context_snippet: 'WIRING DIAGRAM CAB-2: PT O01A TO PLC RACK 3 TERMINAL 4',
-    },
-  ],
-};
+export function getPagePreviewUrl(
+  docId: string,
+  pageNumber: number,
+  dpi: number = 150
+): string {
+  return `${API_BASE}/documents/${docId}/pages/${pageNumber}/preview?dpi=${dpi}`;
+}
+
+export function getPageThumbnailUrl(
+  docId: string,
+  pageNumber: number
+): string {
+  return `${API_BASE}/documents/${docId}/pages/${pageNumber}/thumbnail`;
+}
 
 export async function searchDocument(
   docId: string,
@@ -78,69 +32,91 @@ export async function searchDocument(
   modes: MatchTier[],
   includeFuzzy: boolean
 ): Promise<SearchResponse> {
-  try {
-    const res = await fetch(`${API_BASE}/documents/${docId}/search`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        query,
-        modes,
-        include_fuzzy: includeFuzzy,
-        case_sensitive: false,
-      }),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn('API call failed, falling back to local deterministic client engine', err);
+  if (!docId || !query.trim()) {
+    return {
+      search_run_id: '',
+      query_normalized: query.trim(),
+      total_hits: 0,
+      coverage_status: 'FULL_COVERAGE',
+      unindexed_pages: [],
+      hits: [],
+    };
   }
 
-  // Client-side fallback if backend API server is disconnected
-  const cleanQ = query.toUpperCase().trim().replace(/[\s\-_]/g, '');
-  const filtered = INITIAL_DEMO_SEARCH.hits.filter((h) => {
-    const cleanMatch = h.matched_text.toUpperCase().replace(/[\s\-_]/g, '');
-    return cleanMatch.includes(cleanQ) || cleanQ.includes(cleanMatch);
+  const res = await fetch(`${API_BASE}/documents/${docId}/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: query.trim(),
+      modes,
+      include_fuzzy: includeFuzzy,
+      case_sensitive: false,
+    }),
   });
 
-  return {
-    ...INITIAL_DEMO_SEARCH,
-    query_normalized: query.toUpperCase().replace(/\s+/g, '-'),
-    total_hits: filtered.length,
-    hits: filtered,
-  };
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Search request failed' }));
+    throw new Error(err.detail || 'Search request failed');
+  }
+
+  return await res.json();
 }
+
+export function getExportDownloadUrl(downloadUrl: string): string {
+  if (!downloadUrl) return '';
+  if (downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')) {
+    return downloadUrl;
+  }
+  if (API_BASE.startsWith('http://') || API_BASE.startsWith('https://')) {
+    try {
+      const origin = new URL(API_BASE).origin;
+      return `${origin}${downloadUrl.startsWith('/') ? '' : '/'}${downloadUrl}`;
+    } catch {
+      return downloadUrl;
+    }
+  }
+  return downloadUrl;
+}
+
+export function triggerDirectDownload(downloadUrl: string, filename: string): void {
+  const fullUrl = getExportDownloadUrl(downloadUrl);
+  const targetFilename = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+
+  const link = document.createElement('a');
+  link.href = fullUrl;
+  link.setAttribute('download', targetFilename);
+  link.target = '_self';
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
 
 export async function exportWorkPack(
   docId: string,
   selectedPages: number[]
 ): Promise<ExportResponse> {
-  try {
-    const res = await fetch(`${API_BASE}/documents/${docId}/export`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        selected_pages: selectedPages,
-        preserve_order: true,
-        insert_manifest_cover: false,
-      }),
-    });
-    if (res.ok) {
-      return await res.json();
-    }
-  } catch (err) {
-    console.warn('Export API call failed, generating fallback response', err);
+  if (!docId || selectedPages.length === 0) {
+    throw new Error('Please select at least one sheet to export a work pack.');
   }
 
-  return {
-    export_id: '4a73b9e1-2c5d-4f8a-9e11-7a8b9c0d1e2f',
-    status: 'VALIDATED_AND_READY',
-    output_pages: selectedPages.length,
-    source_sha256: INITIAL_DEMO_DOCUMENT.sha256,
-    output_sha256: 'f4c2e11893de3f1390499d3421fbc654712033bc67a7d45648873752e8966c89',
-    integrity_verified: true,
-    download_url: `/api/v1/exports/4a73b9e1-2c5d-4f8a-9e11-7a8b9c0d1e2f/download`,
-  };
+  const res = await fetch(`${API_BASE}/documents/${docId}/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      selected_pages: selectedPages,
+      preserve_order: true,
+      insert_manifest_cover: false,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Work pack export failed' }));
+    throw new Error(err.detail || 'Work pack export failed');
+  }
+
+  return await res.json();
 }
 
 export async function uploadDocument(
@@ -165,19 +141,24 @@ export async function uploadDocument(
 
   return new Promise((resolve, reject) => {
     let resolved = false;
-    const eventSource = new EventSource(`${API_BASE}/documents/${docId}/events`);
+    let eventSource: EventSource | null = null;
+    let pollInterval: ReturnType<typeof setInterval> | null = null;
 
-    eventSource.addEventListener('progress', (e: MessageEvent) => {
-      try {
-        const data = JSON.parse(e.data);
-        if (onProgress) onProgress(data.percent || 10, data.stage || 'PROCESSING');
-      } catch (_) {}
-    });
-
-    eventSource.addEventListener('complete', async () => {
-      if (resolved) return;
+    const cleanup = () => {
       resolved = true;
-      eventSource.close();
+      if (pollInterval) {
+        clearInterval(pollInterval);
+        pollInterval = null;
+      }
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    };
+
+    const finishSuccess = async () => {
+      if (resolved) return;
+      cleanup();
       try {
         const metaRes = await fetch(`${API_BASE}/documents/${docId}`);
         if (metaRes.ok) {
@@ -189,24 +170,91 @@ export async function uploadDocument(
       } catch (err) {
         reject(err);
       }
-    });
+    };
 
-    eventSource.addEventListener('error', () => {
-      setTimeout(async () => {
+    const checkStatus = async () => {
+      if (resolved) return;
+      try {
+        const checkRes = await fetch(`${API_BASE}/documents/${docId}`);
+        if (checkRes.ok) {
+          const meta = await checkRes.json();
+          if (
+            meta.status === 'READY_FOR_SEARCH' ||
+            meta.status === 'COMPLETED_WITH_WARNINGS'
+          ) {
+            await finishSuccess();
+            return;
+          }
+          if (meta.status === 'FAILED') {
+            cleanup();
+            reject(
+              new Error(
+                meta.details?.error || 'Document processing pipeline failed.'
+              )
+            );
+            return;
+          }
+          if (meta.status === 'EXTRACTING' && meta.total_pages > 0) {
+            const pagesIndexed = (meta.pages || []).filter(
+              (p: any) => p.status === 'INDEXED'
+            ).length;
+            const pct = Math.min(
+              95,
+              Math.round(10 + (pagesIndexed / meta.total_pages) * 85)
+            );
+            if (onProgress) onProgress(pct, 'EXTRACTING');
+          } else if (meta.status === 'INVENTORYING') {
+            if (onProgress) onProgress(10, 'INVENTORYING');
+          }
+        }
+      } catch (_) {}
+    };
+
+    // 1. Setup EventSource for real-time SSE stream
+    try {
+      eventSource = new EventSource(`${API_BASE}/documents/${docId}/events`);
+
+      eventSource.addEventListener('progress', (e: MessageEvent) => {
         if (resolved) return;
         try {
-          const checkRes = await fetch(`${API_BASE}/documents/${docId}`);
-          if (checkRes.ok) {
-            const meta = await checkRes.json();
-            if (meta.status === 'READY_FOR_SEARCH' || meta.status === 'COMPLETED_WITH_WARNINGS') {
-              resolved = true;
-              eventSource.close();
-              resolve(meta);
-              return;
-            }
-          }
+          const data = JSON.parse(e.data);
+          if (onProgress)
+            onProgress(data.percent || 10, data.stage || 'PROCESSING');
         } catch (_) {}
-      }, 1000);
-    });
+      });
+
+      eventSource.addEventListener('page_done', (e: MessageEvent) => {
+        if (resolved) return;
+        try {
+          const data = JSON.parse(e.data);
+          if (onProgress) onProgress(data.percent || 50, 'EXTRACTING');
+        } catch (_) {}
+      });
+
+      eventSource.addEventListener('complete', () => {
+        finishSuccess();
+      });
+
+      eventSource.addEventListener('error', (e: any) => {
+        if (resolved) return;
+        if (e?.data) {
+          try {
+            const errData = JSON.parse(e.data);
+            cleanup();
+            reject(new Error(errData.error || 'Pipeline error'));
+            return;
+          } catch (_) {}
+        }
+        // If transport connection closed or errored, query terminal status
+        checkStatus();
+      });
+    } catch (e) {
+      console.warn('EventSource initialization error:', e);
+    }
+
+    // 2. Active Polling Fallback (every 800ms) to guarantee no UI hangs
+    pollInterval = setInterval(checkStatus, 800);
+    // Initial check immediately
+    checkStatus();
   });
 }

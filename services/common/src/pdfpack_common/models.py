@@ -174,3 +174,5 @@ class ExportResponse(BaseModel):
     output_sha256: Optional[str] = None
     integrity_verified: bool
     download_url: Optional[str] = None
+    filename: Optional[str] = None
+

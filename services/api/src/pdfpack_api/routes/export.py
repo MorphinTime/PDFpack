@@ -5,8 +5,11 @@ Strictly implements Docs/Architecture.md Section 6.1 (Endpoint 4).
 
 from __future__ import annotations
 
+import re
 import tempfile
 from pathlib import Path
+from typing import Optional
+from urllib.parse import quote
 from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
@@ -57,7 +60,15 @@ async def export_work_pack(
             output_pdf_path=out_pdf_path,
         )
 
-        download_url = f"/api/v1/exports/{export_id}/download"
+        # Derive clean, human-readable production filename from original document
+        orig_filename = doc.get("original_filename") or doc.get("filename") or "document.pdf"
+        orig_stem = Path(orig_filename).stem
+        clean_stem = re.sub(r"[^\w\-.]", "_", orig_stem).strip("_") or "WorkPack"
+        pages_count = len(request.selected_pages)
+        pages_tag = f"{pages_count}p" if pages_count > 1 else "1p"
+        export_filename = f"{clean_stem}_WorkPack_{pages_tag}.pdf"
+
+        download_url = f"/api/v1/exports/{export_id}/download/{export_filename}"
 
         export_record = {
             "export_id": export_id,
@@ -69,6 +80,7 @@ async def export_work_pack(
             "output_sha256": result["output_sha256"],
             "integrity_verified": True,
             "download_url": download_url,
+            "filename": export_filename,
         }
         repo.save_export(export_record)
 
@@ -80,6 +92,7 @@ async def export_work_pack(
             output_sha256=result["output_sha256"],
             integrity_verified=True,
             download_url=download_url,
+            filename=export_filename,
         )
 
     except Exception as e:
@@ -87,8 +100,9 @@ async def export_work_pack(
 
 
 @router.get("/exports/{export_id}/download")
-async def download_work_pack(export_id: UUID):
-    """Streams validated lossless work pack PDF for download."""
+@router.get("/exports/{export_id}/download/{filename:path}")
+async def download_work_pack(export_id: UUID, filename: Optional[str] = None):
+    """Streams validated lossless work pack PDF for download with RFC 5987 / 6266 headers."""
     record = repo.get_export(export_id)
     if not record:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export not found or expired.")
@@ -97,8 +111,22 @@ async def download_work_pack(export_id: UUID):
     if not file_path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Work pack file missing.")
 
+    download_filename = filename or record.get("filename") or f"PDFpack_WorkPack_{export_id}.pdf"
+    if not download_filename.lower().endswith(".pdf"):
+        download_filename = f"{download_filename}.pdf"
+
+    quoted_filename = quote(download_filename)
+
+    headers = {
+        "Content-Disposition": f'attachment; filename="{download_filename}"; filename*=UTF-8\'\'{quoted_filename}',
+        "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type",
+        "Cache-Control": "private, no-cache, no-store, must-revalidate",
+    }
+
     return FileResponse(
         path=file_path,
         media_type="application/pdf",
-        filename=f"PDFpack_WorkPack_{export_id}.pdf",
+        filename=download_filename,
+        headers=headers,
     )
+

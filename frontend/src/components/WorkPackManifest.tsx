@@ -88,20 +88,33 @@ export const WorkPackManifest: React.FC = () => {
           gap: '8px',
         }}
       >
-        {selectedPages.length === 0 ? (
+        {!document ? (
           <div
             style={{
               padding: '30px 10px',
               textAlign: 'center',
               color: 'var(--text-muted)',
               fontSize: '12px',
+              lineHeight: '1.5',
+            }}
+          >
+            No active document. Upload a master PDF to select sheets for work pack export.
+          </div>
+        ) : selectedPages.length === 0 ? (
+          <div
+            style={{
+              padding: '30px 10px',
+              textAlign: 'center',
+              color: 'var(--text-muted)',
+              fontSize: '12px',
+              lineHeight: '1.5',
             }}
           >
             No pages selected. Use the checkbox on any sheet or press [Space] to add to the work pack manifest.
           </div>
         ) : (
           selectedPages.map((pageNum, idx) => {
-            const pageData = document.pages.find((p) => p.page_number === pageNum);
+            const pageData = document?.pages?.find((p) => p.page_number === pageNum);
 
             return (
               <div
@@ -141,7 +154,7 @@ export const WorkPackManifest: React.FC = () => {
                         color: 'var(--text-tertiary)',
                       }}
                     >
-                      {pageData?.route === 'LARGE_DRAWING' ? 'A0 Engineering Drawing' : 'Technical Spec'}
+                      {pageData?.route === 'LARGE_DRAWING' ? 'A0 Engineering Drawing' : 'Technical Spec Sheet'}
                     </span>
                   </div>
                 </div>
@@ -200,27 +213,27 @@ export const WorkPackManifest: React.FC = () => {
         <button
           type="button"
           onClick={triggerExport}
-          disabled={selectedPages.length === 0 || isExporting}
+          disabled={!document || selectedPages.length === 0 || isExporting}
           style={{
             marginTop: '8px',
             width: '100%',
             padding: '10px 14px',
             borderRadius: '6px',
             background:
-              selectedPages.length === 0
+              !document || selectedPages.length === 0
                 ? 'var(--bg-surface)'
                 : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-            color: selectedPages.length === 0 ? 'var(--text-muted)' : '#ffffff',
+            color: !document || selectedPages.length === 0 ? 'var(--text-muted)' : '#ffffff',
             border: 'none',
             fontSize: '13px',
             fontWeight: 700,
-            cursor: selectedPages.length === 0 ? 'not-allowed' : 'pointer',
+            cursor: !document || selectedPages.length === 0 ? 'not-allowed' : 'pointer',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             gap: '8px',
             boxShadow:
-              selectedPages.length > 0 ? '0 4px 14px rgba(16, 185, 129, 0.3)' : 'none',
+              document && selectedPages.length > 0 ? '0 4px 14px rgba(16, 185, 129, 0.3)' : 'none',
             transition: 'all 0.15s ease',
           }}
         >

@@ -14,15 +14,10 @@ from pdfpack_api.config import settings
 from pdfpack_api.routes import health, documents, search, export
 
 
-from pdfpack_api.seed import seed_demo_document
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup: Ensure vault directory exists
     settings.VAULT_DIR.mkdir(parents=True, exist_ok=True)
-    # Seed out-of-the-box demo document
-    seed_demo_document()
     yield
     # Shutdown logic
 
@@ -41,6 +36,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition", "Content-Length", "Content-Type", "ETag"],
 )
 
 # Register API v1 Routers

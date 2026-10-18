@@ -2,11 +2,13 @@
 
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
-import { MatchTier, SearchHit } from '../types';
-import { Target, ExternalLink, ShieldCheck, HelpCircle } from 'lucide-react';
+import { MatchTier } from '../types';
+import { Target, Search, FileQuestion, ArrowRight } from 'lucide-react';
 
 export const EvidenceMatrix: React.FC = () => {
   const {
+    document,
+    searchQuery,
     searchResponse,
     activeHitIndex,
     setActiveHit,
@@ -109,79 +111,83 @@ export const EvidenceMatrix: React.FC = () => {
         </div>
 
         {/* Next / Previous Hit Jump Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <button
-            type="button"
-            onClick={jumpToPrevHit}
-            style={{
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border-hairline)',
-              color: 'var(--text-secondary)',
-              padding: '3px 8px',
-              borderRadius: '4px',
-              fontSize: '11px',
-              cursor: 'pointer',
-              fontWeight: 600,
-            }}
-            title="Hotkey: K"
-          >
-            Prev [K]
-          </button>
-          <button
-            type="button"
-            onClick={jumpToNextHit}
-            style={{
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border-hairline)',
-              color: 'var(--text-secondary)',
-              padding: '3px 8px',
-              borderRadius: '4px',
-              fontSize: '11px',
-              cursor: 'pointer',
-              fontWeight: 600,
-            }}
-            title="Hotkey: J"
-          >
-            Next [J]
-          </button>
-        </div>
+        {searchResponse.hits.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <button
+              type="button"
+              onClick={jumpToPrevHit}
+              style={{
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-hairline)',
+                color: 'var(--text-secondary)',
+                padding: '3px 8px',
+                borderRadius: '4px',
+                fontSize: '11px',
+                cursor: 'pointer',
+                fontWeight: 600,
+              }}
+              title="Hotkey: K"
+            >
+              Prev [K]
+            </button>
+            <button
+              type="button"
+              onClick={jumpToNextHit}
+              style={{
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-hairline)',
+                color: 'var(--text-secondary)',
+                padding: '3px 8px',
+                borderRadius: '4px',
+                fontSize: '11px',
+                cursor: 'pointer',
+                fontWeight: 600,
+              }}
+              title="Hotkey: J"
+            >
+              Next [J]
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Filter Tabs */}
-      <div
-        style={{
-          display: 'flex',
-          padding: '6px 10px',
-          gap: '6px',
-          borderBottom: '1px solid var(--border-hairline)',
-          backgroundColor: 'var(--bg-header)',
-        }}
-      >
-        {(['ALL', 'EXACT', 'LOOKALIKE'] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setActiveTab(tab)}
-            style={{
-              flex: 1,
-              padding: '4px 6px',
-              borderRadius: '4px',
-              fontSize: '11px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              border: 'none',
-              backgroundColor: activeTab === tab ? 'var(--bg-surface-active)' : 'transparent',
-              color: activeTab === tab ? '#38bdf8' : 'var(--text-tertiary)',
-            }}
-          >
-            {tab === 'ALL'
-              ? `All (${searchResponse.hits.length})`
-              : tab === 'EXACT'
-              ? `Exact (${exactCount})`
-              : `Lookalike (${lookalikeCount})`}
-          </button>
-        ))}
-      </div>
+      {searchResponse.hits.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            padding: '6px 10px',
+            gap: '6px',
+            borderBottom: '1px solid var(--border-hairline)',
+            backgroundColor: 'var(--bg-header)',
+          }}
+        >
+          {(['ALL', 'EXACT', 'LOOKALIKE'] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              style={{
+                flex: 1,
+                padding: '4px 6px',
+                borderRadius: '4px',
+                fontSize: '11px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                border: 'none',
+                backgroundColor: activeTab === tab ? 'var(--bg-surface-active)' : 'transparent',
+                color: activeTab === tab ? '#38bdf8' : 'var(--text-tertiary)',
+              }}
+            >
+              {tab === 'ALL'
+                ? `All (${searchResponse.hits.length})`
+                : tab === 'EXACT'
+                ? `Exact (${exactCount})`
+                : `Lookalike (${lookalikeCount})`}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Hit Cards List */}
       <div
@@ -194,119 +200,167 @@ export const EvidenceMatrix: React.FC = () => {
           gap: '8px',
         }}
       >
-        {filteredHits.map((hit, idx) => {
-          const isTarget = activeHitIndex === idx;
-          const badge = getTierBadge(hit.match_tier);
+        {!document ? (
+          <div
+            style={{
+              padding: '32px 16px',
+              textAlign: 'center',
+              color: 'var(--text-muted)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <Search size={24} style={{ opacity: 0.4 }} />
+            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+              No Document Active
+            </span>
+            <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', lineHeight: '1.4' }}>
+              Upload an engineering drawing book to index and search equipment tags.
+            </span>
+          </div>
+        ) : searchResponse.hits.length === 0 ? (
+          <div
+            style={{
+              padding: '32px 16px',
+              textAlign: 'center',
+              color: 'var(--text-muted)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <FileQuestion size={24} style={{ opacity: 0.4 }} />
+            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+              {searchQuery.trim() ? 'No Matches Found' : 'Ready to Search'}
+            </span>
+            <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', lineHeight: '1.4' }}>
+              {searchQuery.trim()
+                ? `No tag occurrences found for "${searchQuery}". Check tag format or toggle "All Tiers".`
+                : 'Enter an equipment tag or query string above to search across all sheets.'}
+            </span>
+          </div>
+        ) : filteredHits.length === 0 ? (
+          <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
+            No hits in the selected tab category.
+          </div>
+        ) : (
+          filteredHits.map((hit, idx) => {
+            const isTarget = activeHitIndex === idx;
+            const badge = getTierBadge(hit.match_tier);
 
-          return (
-            <div
-              key={idx}
-              onClick={() => setActiveHit(idx)}
-              style={{
-                borderRadius: '6px',
-                padding: '10px 12px',
-                backgroundColor: isTarget ? 'var(--bg-surface-active)' : 'var(--bg-surface)',
-                border: isTarget
-                  ? `1px solid ${badge.color}`
-                  : '1px solid var(--border-hairline)',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {/* Card Header */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span
-                  style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    backgroundColor: badge.bg,
-                    color: badge.color,
-                    border: badge.border,
-                  }}
-                >
-                  {badge.label}
-                </span>
-
-                <span
-                  className="font-mono"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  Sheet {hit.page_number}
-                </span>
-              </div>
-
-              {/* Matched Token & Confidence */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span
-                  className="font-mono"
-                  style={{
-                    fontSize: '14px',
-                    fontWeight: 700,
-                    color: 'var(--text-primary)',
-                    letterSpacing: '0.02em',
-                  }}
-                >
-                  "{hit.matched_text}"
-                </span>
-                <span
-                  className="font-mono"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    color: badge.color,
-                  }}
-                >
-                  {Math.round(hit.confidence * 100)}% Conf
-                </span>
-              </div>
-
-              {/* Snippet Context */}
+            return (
               <div
+                key={idx}
+                onClick={() => setActiveHit(idx)}
                 style={{
-                  fontSize: '11px',
-                  color: 'var(--text-secondary)',
-                  backgroundColor: 'var(--bg-app)',
-                  padding: '6px 8px',
-                  borderRadius: '4px',
-                  border: '1px solid var(--border-hairline)',
-                  lineHeight: '1.4',
-                  fontFamily: 'var(--font-mono)',
-                }}
-              >
-                {hit.context_snippet}
-              </div>
-
-              {/* Coordinate Metrics Footer */}
-              <div
-                style={{
+                  borderRadius: '6px',
+                  padding: '10px 12px',
+                  backgroundColor: isTarget ? 'var(--bg-surface-active)' : 'var(--bg-surface)',
+                  border: isTarget
+                    ? `1px solid ${badge.color}`
+                    : '1px solid var(--border-hairline)',
+                  cursor: 'pointer',
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  fontSize: '10px',
-                  color: 'var(--text-muted)',
-                  fontFamily: 'var(--font-mono)',
+                  flexDirection: 'column',
+                  gap: '8px',
+                  transition: 'all 0.15s ease',
                 }}
               >
-                <span>
-                  BBox: [{hit.bbox.x.toFixed(1)}, {hit.bbox.y.toFixed(1)}]
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '3px', color: '#38bdf8' }}>
-                  <Target size={11} />
-                  Jump to Coord
-                </span>
+                {/* Card Header */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      backgroundColor: badge.bg,
+                      color: badge.color,
+                      border: badge.border,
+                    }}
+                  >
+                    {badge.label}
+                  </span>
+
+                  <span
+                    className="font-mono"
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    Sheet {hit.page_number}
+                  </span>
+                </div>
+
+                {/* Matched Token & Confidence */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span
+                    className="font-mono"
+                    style={{
+                      fontSize: '14px',
+                      fontWeight: 700,
+                      color: 'var(--text-primary)',
+                      letterSpacing: '0.02em',
+                    }}
+                  >
+                    "{hit.matched_text}"
+                  </span>
+                  <span
+                    className="font-mono"
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      color: badge.color,
+                    }}
+                  >
+                    {Math.round(hit.confidence * 100)}% Conf
+                  </span>
+                </div>
+
+                {/* Snippet Context */}
+                <div
+                  style={{
+                    fontSize: '11px',
+                    color: 'var(--text-secondary)',
+                    backgroundColor: 'var(--bg-app)',
+                    padding: '6px 8px',
+                    borderRadius: '4px',
+                    border: '1px solid var(--border-hairline)',
+                    lineHeight: '1.4',
+                    fontFamily: 'var(--font-mono)',
+                  }}
+                >
+                  {hit.context_snippet}
+                </div>
+
+                {/* Coordinate Metrics Footer */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontSize: '10px',
+                    color: 'var(--text-muted)',
+                    fontFamily: 'var(--font-mono)',
+                  }}
+                >
+                  <span>
+                    BBox: [{hit.bbox.x.toFixed(1)}, {hit.bbox.y.toFixed(1)}]
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '3px', color: '#38bdf8' }}>
+                    <Target size={11} />
+                    Jump to Sheet {hit.page_number}
+                  </span>
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
     </section>
   );

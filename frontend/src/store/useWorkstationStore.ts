@@ -7,15 +7,14 @@ import {
   SearchHit,
 } from '../types';
 import {
-  INITIAL_DEMO_DOCUMENT,
-  INITIAL_DEMO_SEARCH,
+  EMPTY_SEARCH_RESPONSE,
   searchDocument,
   exportWorkPack,
   uploadDocument,
 } from '../lib/api';
 
 interface WorkstationState {
-  document: DocumentMeta;
+  document: DocumentMeta | null;
   activePageNumber: number;
   zoom: number; // percentage, e.g. 100, 125
   rotation: number; // 0, 90, 180, 270
@@ -31,6 +30,7 @@ interface WorkstationState {
   isUploading: boolean;
   uploadProgress: number;
   uploadStage: string;
+  uploadError: string | null;
 
   // Actions
   setActivePage: (page: number) => void;
@@ -49,18 +49,19 @@ interface WorkstationState {
   triggerExport: () => Promise<void>;
   setWarningDrawer: (open: boolean) => void;
   setExportModal: (open: boolean) => void;
+  resetDocument: () => void;
 }
 
 export const useWorkstationStore = create<WorkstationState>((set, get) => ({
-  document: INITIAL_DEMO_DOCUMENT,
-  activePageNumber: 12, // start on first hit page
-  zoom: 125,
+  document: null,
+  activePageNumber: 1,
+  zoom: 100,
   rotation: 0,
-  searchQuery: 'PT 001A',
+  searchQuery: '',
   exactOnly: false,
-  searchResponse: INITIAL_DEMO_SEARCH,
-  activeHitIndex: 0,
-  selectedPages: [12, 45, 88],
+  searchResponse: EMPTY_SEARCH_RESPONSE,
+  activeHitIndex: -1,
+  selectedPages: [],
   warningDrawerOpen: false,
   exportModalOpen: false,
   exportResult: null,
@@ -68,6 +69,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   isUploading: false,
   uploadProgress: 0,
   uploadStage: '',
+  uploadError: null,
 
   setActivePage: (page) => set({ activePageNumber: page }),
 
@@ -91,20 +93,41 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   runSearch: async () => {
     const { document, searchQuery, exactOnly } = get();
+    if (!document || !searchQuery.trim()) {
+      set({
+        searchResponse: EMPTY_SEARCH_RESPONSE,
+        activeHitIndex: -1,
+      });
+      return;
+    }
+
     const modes: MatchTier[] = exactOnly
       ? ['EXACT_NATIVE', 'EXACT_OCR']
       : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
 
-    const res = await searchDocument(document.document_id, searchQuery, modes, false);
-    set({
-      searchResponse: res,
-      activeHitIndex: res.hits.length > 0 ? 0 : -1,
-      activePageNumber: res.hits.length > 0 ? res.hits[0].page_number : get().activePageNumber,
-    });
+    try {
+      const res = await searchDocument(document.document_id, searchQuery, modes, false);
+      set({
+        searchResponse: res,
+        activeHitIndex: res.hits.length > 0 ? 0 : -1,
+        activePageNumber: res.hits.length > 0 ? res.hits[0].page_number : get().activePageNumber,
+      });
+    } catch (err) {
+      console.error('Search query failed:', err);
+      set({
+        searchResponse: EMPTY_SEARCH_RESPONSE,
+        activeHitIndex: -1,
+      });
+    }
   },
 
   uploadFile: async (file: File) => {
-    set({ isUploading: true, uploadProgress: 5, uploadStage: 'TRANSMITTING' });
+    set({
+      isUploading: true,
+      uploadProgress: 5,
+      uploadStage: 'TRANSMITTING',
+      uploadError: null,
+    });
     try {
       const newDoc = await uploadDocument(file, (percent, stage) => {
         set({ uploadProgress: percent, uploadStage: stage });
@@ -116,11 +139,18 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         isUploading: false,
         uploadProgress: 100,
         uploadStage: 'INDEXED',
+        uploadError: null,
       });
-      await get().runSearch();
-    } catch (err) {
+      if (get().searchQuery.trim()) {
+        await get().runSearch();
+      }
+    } catch (err: any) {
       console.error('Document upload failed:', err);
-      set({ isUploading: false, uploadStage: 'FAILED' });
+      set({
+        isUploading: false,
+        uploadStage: 'FAILED',
+        uploadError: err?.message || 'Upload processing failed. Please verify the PDF format.',
+      });
     }
   },
 
@@ -169,7 +199,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   triggerExport: async () => {
     const { document, selectedPages } = get();
-    if (selectedPages.length === 0) return;
+    if (!document || selectedPages.length === 0) return;
 
     set({ isExporting: true });
     try {
@@ -180,11 +210,22 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         isExporting: false,
       });
     } catch (err) {
-      console.error(err);
+      console.error('Work pack export failed:', err);
       set({ isExporting: false });
     }
   },
 
   setWarningDrawer: (open) => set({ warningDrawerOpen: open }),
   setExportModal: (open) => set({ exportModalOpen: open }),
+  resetDocument: () =>
+    set({
+      document: null,
+      activePageNumber: 1,
+      selectedPages: [],
+      searchQuery: '',
+      searchResponse: EMPTY_SEARCH_RESPONSE,
+      activeHitIndex: -1,
+      exportResult: null,
+      uploadError: null,
+    }),
 }));

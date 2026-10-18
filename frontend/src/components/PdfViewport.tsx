@@ -2,6 +2,7 @@
 
 import React, { useRef, useState, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { getPagePreviewUrl } from '../lib/api';
 import {
   ZoomIn,
   ZoomOut,
@@ -10,7 +11,13 @@ import {
   CheckSquare,
   Square,
   Crosshair,
-  Layers,
+  Upload,
+  FileText,
+  Loader2,
+  AlertCircle,
+  FileCheck2,
+  ShieldCheck,
+  Cpu,
 } from 'lucide-react';
 import { MatchTier } from '../types';
 
@@ -26,21 +33,37 @@ export const PdfViewport: React.FC = () => {
     activeHitIndex,
     selectedPages,
     togglePageSelection,
+    uploadFile,
+    isUploading,
+    uploadProgress,
+    uploadStage,
+    uploadError,
   } = useWorkstationStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const [imageError, setImageError] = useState(false);
 
   // Active page metadata
-  const currentPage = document.pages.find((p) => p.page_number === activePageNumber) || {
+  const currentPage = (document?.pages || []).find((p) => p.page_number === activePageNumber) || {
     page_number: activePageNumber,
     width_points: 612,
     height_points: 792,
     route: 'NATIVE_DIGITAL',
+    status: 'INDEXED',
   };
 
+  // Reset image loaded state when active page or document changes
+  useEffect(() => {
+    setImageLoaded(false);
+    setImageError(false);
+  }, [activePageNumber, document?.document_id]);
+
   // Find hits on this active page
-  const pageHits = searchResponse.hits.filter((h) => h.page_number === activePageNumber);
-  const activeHit = searchResponse.hits[activeHitIndex];
+  const pageHits = (searchResponse?.hits || []).filter((h) => h.page_number === activePageNumber);
+  const activeHit = (searchResponse?.hits || [])[activeHitIndex];
   const isSelected = selectedPages.includes(activePageNumber);
 
   // Canvas scale factor based on zoom
@@ -64,6 +87,256 @@ export const PdfViewport: React.FC = () => {
         return 'var(--tier-1-native)';
     }
   };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const files = e.dataTransfer.files;
+    if (files && files.length > 0) {
+      const file = files[0];
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        uploadFile(file);
+      }
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = () => {
+    setIsDragOver(false);
+  };
+
+  // Preview URL for real rendered page image from backend
+  const previewUrl = document
+    ? getPagePreviewUrl(document.document_id, activePageNumber, 150)
+    : '';
+
+  // If no document is loaded, render the Production Ingestion & Dropzone Area
+  if (!document) {
+    return (
+      <main
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        style={{
+          flex: 1,
+          height: 'calc(100vh - var(--header-height) - var(--footer-height))',
+          backgroundColor: '#05070c',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '40px',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              uploadFile(file);
+              e.target.value = '';
+            }
+          }}
+        />
+
+        <div
+          onClick={() => fileInputRef.current?.click()}
+          style={{
+            maxWidth: '620px',
+            width: '100%',
+            padding: '48px 36px',
+            borderRadius: '16px',
+            backgroundColor: isDragOver ? 'rgba(2, 132, 199, 0.08)' : 'rgba(13, 18, 31, 0.75)',
+            border: isDragOver
+              ? '2px dashed #38bdf8'
+              : '2px dashed rgba(255, 255, 255, 0.15)',
+            backdropFilter: 'blur(16px)',
+            boxShadow: '0 20px 50px rgba(0, 0, 0, 0.6)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            textAlign: 'center',
+            cursor: 'pointer',
+            transition: 'all 0.2s ease',
+          }}
+        >
+          {isUploading ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', width: '100%' }}>
+              <div
+                style={{
+                  width: '64px',
+                  height: '64px',
+                  borderRadius: '50%',
+                  background: 'rgba(56, 189, 248, 0.1)',
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Loader2 size={32} color="#38bdf8" className="spin-slow" />
+              </div>
+
+              <div>
+                <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', marginBottom: '4px' }}>
+                  Processing Document Pipeline
+                </h3>
+                <p style={{ fontSize: '13px', color: '#94a3b8' }}>
+                  Stage: <span style={{ color: '#38bdf8', fontWeight: 600 }}>{uploadStage || 'INGESTING'}</span> ({uploadProgress}%)
+                </p>
+              </div>
+
+              {/* Progress Bar */}
+              <div
+                style={{
+                  width: '100%',
+                  height: '6px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                  borderRadius: '3px',
+                  overflow: 'hidden',
+                  marginTop: '8px',
+                }}
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${uploadProgress}%`,
+                    background: 'linear-gradient(90deg, #0284c7 0%, #38bdf8 100%)',
+                    transition: 'width 0.3s ease',
+                  }}
+                />
+              </div>
+
+              <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}>
+                Validating cryptographic SHA-256 & inventorying vector layers...
+              </span>
+            </div>
+          ) : (
+            <>
+              <div
+                style={{
+                  width: '72px',
+                  height: '72px',
+                  borderRadius: '18px',
+                  background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.2) 0%, rgba(56, 189, 248, 0.05) 100%)',
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginBottom: '20px',
+                  color: '#38bdf8',
+                  boxShadow: '0 8px 24px rgba(2, 132, 199, 0.2)',
+                }}
+              >
+                <Upload size={32} />
+              </div>
+
+              <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#f8fafc', marginBottom: '8px' }}>
+                Load Master PDF Document
+              </h2>
+              <p style={{ fontSize: '13px', color: '#94a3b8', maxWidth: '440px', lineHeight: '1.5', marginBottom: '24px' }}>
+                Drag and drop your engineering drawing book, P&ID master set, or specification document here, or click to browse.
+              </p>
+
+              <button
+                type="button"
+                style={{
+                  background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                  border: 'none',
+                  color: '#ffffff',
+                  padding: '10px 24px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
+                }}
+              >
+                <FileText size={16} />
+                Select PDF File
+              </button>
+
+              {uploadError && (
+                <div
+                  style={{
+                    marginTop: '20px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '8px 14px',
+                    borderRadius: '6px',
+                    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                    border: '1px solid rgba(239, 68, 68, 0.3)',
+                    color: '#f87171',
+                    fontSize: '12px',
+                  }}
+                >
+                  <AlertCircle size={15} />
+                  <span>{uploadError}</span>
+                </div>
+              )}
+
+              {/* Security & Pipeline Guarantees */}
+              <div
+                style={{
+                  marginTop: '32px',
+                  paddingTop: '20px',
+                  borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(3, 1fr)',
+                  gap: '16px',
+                  width: '100%',
+                  textAlign: 'left',
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#38bdf8', fontSize: '12px', fontWeight: 600, marginBottom: '2px' }}>
+                    <ShieldCheck size={14} />
+                    <span>Air-Gapped Vault</span>
+                  </div>
+                  <p style={{ fontSize: '11px', color: '#64748b' }}>
+                    0400 read-only isolation with on-the-fly SHA-256 verification.
+                  </p>
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#10b981', fontSize: '12px', fontWeight: 600, marginBottom: '2px' }}>
+                    <FileCheck2 size={14} />
+                    <span>Lossless Preservation</span>
+                  </div>
+                  <p style={{ fontSize: '11px', color: '#64748b' }}>
+                    Zero vector re-compression or stream distortion during export.
+                  </p>
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f59e0b', fontSize: '12px', fontWeight: 600, marginBottom: '2px' }}>
+                    <Cpu size={14} />
+                    <span>A0 Drawing Ready</span>
+                  </div>
+                  <p style={{ fontSize: '11px', color: '#64748b' }}>
+                    Tiled OCR for massive dense drawings up to 500 MB.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main
@@ -113,11 +386,11 @@ export const PdfViewport: React.FC = () => {
             }}
           >
             {isSelected ? <CheckSquare size={14} /> : <Square size={14} />}
-            {isSelected ? 'Page Selected in Work Pack' : 'Select for Work Pack [Space]'}
+            {isSelected ? 'Sheet Selected in Work Pack' : 'Select Sheet for Work Pack [Space]'}
           </button>
 
           <span style={{ fontSize: '12px', color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}>
-            Viewing: Sheet {activePageNumber} of {document.total_pages}
+            Sheet {activePageNumber} of {document.total_pages}
           </span>
         </div>
 
@@ -237,7 +510,7 @@ export const PdfViewport: React.FC = () => {
               }}
             >
               <Crosshair size={12} />
-              {pageHits.length} Tag Target{pageHits.length > 1 ? 's' : ''} on Page
+              {pageHits.length} Tag Target{pageHits.length > 1 ? 's' : ''} on Sheet
             </span>
           ) : (
             <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>0 Hits on this Sheet</span>
@@ -263,8 +536,8 @@ export const PdfViewport: React.FC = () => {
             height: `${canvasHeight}px`,
             backgroundColor: '#0c101d',
             borderRadius: '4px',
-            boxShadow: '0 8px 30px rgba(0, 0, 0, 0.7)',
-            border: '1px solid rgba(255, 255, 255, 0.1)',
+            boxShadow: '0 12px 40px rgba(0, 0, 0, 0.8)',
+            border: '1px solid rgba(255, 255, 255, 0.12)',
             position: 'relative',
             transform: `rotate(${rotation}deg)`,
             transformOrigin: 'center center',
@@ -272,78 +545,57 @@ export const PdfViewport: React.FC = () => {
             overflow: 'hidden',
           }}
         >
-          {/* Engineering Drawing Schematic Vector Canvas */}
+          {/* Loading Placeholder */}
+          {!imageLoaded && !imageError && (
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: '#0c101d',
+                color: '#94a3b8',
+                gap: '12px',
+                zIndex: 2,
+              }}
+            >
+              <Loader2 size={28} color="#38bdf8" className="spin-slow" />
+              <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)' }}>
+                Rendering Page {activePageNumber} Stream...
+              </span>
+            </div>
+          )}
+
+          {/* Hidden image element to detect real load */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={previewUrl}
+            alt={`Page ${activePageNumber} preview`}
+            style={{ display: 'none' }}
+            onLoad={() => setImageLoaded(true)}
+            onError={() => setImageError(true)}
+          />
+
+          {/* Real PDF Page Render & Pulsing Highlight Overlay */}
           <svg
             width="100%"
             height="100%"
             viewBox={`0 0 ${currentPage.width_points} ${currentPage.height_points}`}
             style={{ display: 'block' }}
           >
-            {/* Grid Pattern */}
-            <defs>
-              <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-                <path d="M 40 0 L 0 0 0 40" fill="none" stroke="rgba(255, 255, 255, 0.03)" strokeWidth="1" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#grid)" />
-
-            {/* Drawing Outer Border */}
-            <rect
-              x="20"
-              y="20"
-              width={currentPage.width_points - 40}
-              height={currentPage.height_points - 40}
-              fill="none"
-              stroke="#334155"
-              strokeWidth="2"
+            {/* The Actual Rendered PDF Page Image from PyMuPDF */}
+            <image
+              href={previewUrl}
+              x="0"
+              y="0"
+              width={currentPage.width_points}
+              height={currentPage.height_points}
+              preserveAspectRatio="none"
             />
 
-            {/* Title Block at bottom right */}
-            <g transform={`translate(${currentPage.width_points - 280}, ${currentPage.height_points - 100})`}>
-              <rect width="250" height="70" fill="#0f172a" stroke="#334155" strokeWidth="1.5" />
-              <text x="15" y="25" fill="#f8fafc" fontSize="11" fontWeight="700" fontFamily="sans-serif">
-                PROJECT: OFFSHORE FACILITY 4B
-              </text>
-              <text x="15" y="45" fill="#94a3b8" fontSize="9" fontFamily="monospace">
-                DWG NO: PID-HPU-04-B-REV3 | SH {activePageNumber}
-              </text>
-              <text x="15" y="60" fill="#64748b" fontSize="8" fontFamily="sans-serif">
-                STREAM PRESERVED (PYMUPDF/QPDF VERIFIED)
-              </text>
-            </g>
-
-            {/* Simulated Piping Line Run */}
-            <g stroke="#475569" strokeWidth="2" fill="none">
-              <path d="M 60 180 L 450 180 L 450 480 L 550 480" />
-              <path d="M 120 180 L 120 320 L 380 320" />
-            </g>
-
-            {/* Instrument Line & Suction Transmitter Callout */}
-            <g transform="translate(140, 200)">
-              {/* Transmitter Circle */}
-              <circle cx="60" cy="50" r="24" fill="#0f172a" stroke="#0284c7" strokeWidth="1.5" />
-              <line x1="36" y1="50" x2="84" y2="50" stroke="#0284c7" strokeWidth="1" />
-              <text x="60" y="44" fill="#38bdf8" fontSize="9" fontWeight="700" textAnchor="middle" fontFamily="monospace">
-                PT
-              </text>
-              <text x="60" y="62" fill="#38bdf8" fontSize="8" fontWeight="600" textAnchor="middle" fontFamily="monospace">
-                001A
-              </text>
-
-              {/* Connecting Lead Line */}
-              <line x1="60" y1="26" x2="60" y2="-20" stroke="#0284c7" strokeWidth="1" strokeDasharray="3,3" />
-            </g>
-
-            {/* Suction Line Annotation */}
-            <text x="130" y="172" fill="#94a3b8" fontSize="9" fontFamily="monospace" fontWeight="600">
-              LINE: 10"-C30-PT-001A-CS (SUCTION 300#)
-            </text>
-
-            <text x="140" y="312" fill="#64748b" fontSize="8" fontFamily="monospace">
-              BYPASS LINE: 6"-C30-10-FV-102B-SS
-            </text>
-
-            {/* Pulsing SVG Coordinate Highlights for Detected Hits */}
+            {/* Pulsing SVG Coordinate Highlights for Detected Search Hits */}
             {pageHits.map((hit, idx) => {
               // Convert canonical PDF bottom-left origin to SVG top-left origin:
               // svg_y = page_height - (bbox.y + bbox.height)
@@ -356,18 +608,17 @@ export const PdfViewport: React.FC = () => {
                 <g key={idx} transform={`translate(${svgX}, ${svgY})`}>
                   {/* Outer Pulsing Highlight Rectangle */}
                   <rect
-                    x="-6"
+                    x="-4"
                     y="-4"
-                    width={hit.bbox.width + 12}
+                    width={hit.bbox.width + 8}
                     height={hit.bbox.height + 8}
-                    rx="4"
+                    rx="3"
                     fill="none"
                     stroke={color}
-                    strokeWidth={isTargetHit ? '2.5' : '1.5'}
+                    strokeWidth={isTargetHit ? '3' : '1.8'}
                     strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
                     className="pulsing-box"
                     style={{
-                      // Pass color to CSS pulse-box animation variable
                       ['--pulse-color' as any]: color,
                     }}
                   />
@@ -379,7 +630,7 @@ export const PdfViewport: React.FC = () => {
                     width={hit.bbox.width}
                     height={hit.bbox.height}
                     fill={color}
-                    fillOpacity="0.18"
+                    fillOpacity={isTargetHit ? '0.28' : '0.18'}
                     rx="2"
                   />
 
@@ -388,7 +639,7 @@ export const PdfViewport: React.FC = () => {
                     <rect
                       x="0"
                       y="-12"
-                      width="120"
+                      width={Math.max(120, hit.matched_text.length * 8 + 40)}
                       height="16"
                       rx="3"
                       fill="#0f172a"

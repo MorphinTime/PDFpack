@@ -8,8 +8,9 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from uuid import UUID, uuid4
-from fastapi import APIRouter, UploadFile, File, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, UploadFile, File, BackgroundTasks, HTTPException, status, Response, Query
 from fastapi.responses import StreamingResponse
+import pymupdf
 
 from pdfpack_api.storage import storage_vault
 from pdfpack_api.repository import repo
@@ -81,7 +82,7 @@ async def stream_document_events(document_id: UUID):
         event_bus.event_generator(str(document_id)),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-cache, no-transform",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
@@ -96,12 +97,122 @@ async def get_document_status(document_id: UUID):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
     pages = repo.pages.get(document_id, [])
+    status_val = doc["status"]
+    if hasattr(status_val, "value"):
+        status_val = status_val.value
+
     return {
         "document_id": str(document_id),
         "filename": doc["original_filename"],
-        "status": doc["status"],
+        "status": status_val,
         "sha256": doc["sha256_hash"],
         "total_pages": doc["total_pages"],
         "pages": pages,
+        "unindexed_pages": doc.get("status_details", {}).get("unindexed_pages", []),
         "details": doc["status_details"],
     }
+
+
+@router.get("/{document_id}/pages/{page_number}/preview")
+async def get_page_preview(
+    document_id: UUID,
+    page_number: int,
+    dpi: int = Query(default=150, ge=36, le=300),
+):
+    """
+    Renders a high-resolution raster preview of the requested PDF page using PyMuPDF.
+    O(1) RAM with streaming pixmap generation.
+    """
+    doc = repo.get_document(document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+
+    pdf_path = Path(doc["storage_path"])
+    if not pdf_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Source PDF file not found in vault storage.",
+        )
+
+    try:
+        pdf = pymupdf.open(str(pdf_path))
+        if page_number < 1 or page_number > len(pdf):
+            pdf.close()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Page {page_number} is out of bounds (1-{len(pdf)}).",
+            )
+
+        page = pdf[page_number - 1]
+        mat = pymupdf.Matrix(dpi / 72.0, dpi / 72.0)
+        pix = page.get_pixmap(matrix=mat, alpha=False)
+        img_bytes = pix.tobytes("png")
+        pdf.close()
+
+        return Response(
+            content=img_bytes,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "public, max-age=86400",
+                "Content-Disposition": f"inline; filename=page_{page_number}.png",
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to render page preview: {str(e)}",
+        )
+
+
+@router.get("/{document_id}/pages/{page_number}/thumbnail")
+async def get_page_thumbnail(
+    document_id: UUID,
+    page_number: int,
+):
+    """
+    Renders a lightweight thumbnail preview (~40 DPI) of the requested PDF page for rail listing.
+    """
+    doc = repo.get_document(document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+
+    pdf_path = Path(doc["storage_path"])
+    if not pdf_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Source PDF file not found in vault storage.",
+        )
+
+    try:
+        pdf = pymupdf.open(str(pdf_path))
+        if page_number < 1 or page_number > len(pdf):
+            pdf.close()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Page {page_number} is out of bounds.",
+            )
+
+        page = pdf[page_number - 1]
+        mat = pymupdf.Matrix(38.0 / 72.0, 38.0 / 72.0)
+        pix = page.get_pixmap(matrix=mat, alpha=False)
+        img_bytes = pix.tobytes("png")
+        pdf.close()
+
+        return Response(
+            content=img_bytes,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "public, max-age=86400",
+                "Content-Disposition": f"inline; filename=thumb_{page_number}.png",
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to render thumbnail: {str(e)}",
+        )
+

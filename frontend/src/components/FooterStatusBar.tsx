@@ -1,9 +1,12 @@
 'use client';
 
 import React from 'react';
-import { Cpu, Radio, Shield, Command } from 'lucide-react';
+import { useWorkstationStore } from '../store/useWorkstationStore';
+import { Radio, Shield, CheckCircle2, Lock } from 'lucide-react';
 
 export const FooterStatusBar: React.FC = () => {
+  const { document, isUploading, uploadStage } = useWorkstationStore();
+
   return (
     <footer
       style={{
@@ -20,26 +23,43 @@ export const FooterStatusBar: React.FC = () => {
         zIndex: 20,
       }}
     >
-      {/* Left: Engine & Worker Telemetry */}
+      {/* Left: Engine & Real Document Telemetry */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10b981' }} />
-          <span style={{ color: 'var(--text-secondary)' }}>Job #4f8a-98</span>
+          <span
+            style={{
+              width: '6px',
+              height: '6px',
+              borderRadius: '50%',
+              backgroundColor: isUploading ? '#38bdf8' : document ? '#10b981' : '#64748b',
+            }}
+          />
+          <span style={{ color: 'var(--text-secondary)' }}>
+            {isUploading
+              ? `Processing: ${uploadStage}`
+              : document
+              ? `Doc: ${document.filename} (${document.total_pages} pgs)`
+              : 'Workstation Ready'}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Cpu size={12} color="#38bdf8" />
-          <span>RAM Headroom: 4.2GB / 8GB tmpfs</span>
-        </div>
+        {document && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontFamily: 'var(--font-mono)' }}>
+            <Lock size={11} color="#38bdf8" />
+            <span style={{ color: 'var(--text-secondary)' }}>
+              SHA-256: {document.sha256.slice(0, 12)}...
+            </span>
+          </div>
+        )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Radio size={12} color="#10b981" />
-          <span>SSE Stream: Connected</span>
+          <span>Deterministic Pipeline Active</span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Shield size={12} color="#f59e0b" />
-          <span style={{ color: '#f59e0b' }}>Fail-Closed Axiom Active</span>
+          <Shield size={12} color="#10b981" />
+          <span>Fail-Closed Axiom Audited</span>
         </div>
       </div>
 

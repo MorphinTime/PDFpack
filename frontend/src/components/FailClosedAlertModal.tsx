@@ -2,12 +2,14 @@
 
 import React from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
-import { AlertTriangle, ShieldAlert, X, FileQuestion, ArrowRight } from 'lucide-react';
+import { ShieldAlert, X, FileQuestion, ArrowRight } from 'lucide-react';
 
 export const FailClosedAlertModal: React.FC = () => {
   const { warningDrawerOpen, setWarningDrawer, document, setActivePage } = useWorkstationStore();
 
-  if (!warningDrawerOpen) return null;
+  if (!warningDrawerOpen || !document) return null;
+
+  const unindexed = document.unindexed_pages || [];
 
   return (
     <div
@@ -85,73 +87,84 @@ export const FailClosedAlertModal: React.FC = () => {
               lineHeight: '1.5',
             }}
           >
-            <strong style={{ color: '#f59e0b' }}>Axiom 4 Compliance:</strong> In accordance with strict industrial safety protocols, PDFpack prohibits misleading 100% search coverage claims when any page extraction has degraded or timed out.
+            <strong style={{ color: '#f59e0b' }}>Industrial Integrity Axiom:</strong> In accordance with strict engineering safety protocols, PDFpack prohibits misleading 100% search coverage claims when any page extraction has degraded or timed out.
           </div>
 
           {/* Unindexed Pages Card */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-tertiary)' }}>
-              Unindexed Pages ({document.unindexed_pages?.length || 0})
+              Unindexed Pages ({unindexed.length})
             </span>
 
-            {document.unindexed_pages?.map((pageNum) => (
-              <div
-                key={pageNum}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '12px',
-                  backgroundColor: 'var(--bg-surface)',
-                  borderRadius: '6px',
-                  border: '1px solid var(--border-hairline)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <FileQuestion size={18} color="#f59e0b" />
-                  <div>
-                    <span className="font-mono" style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
-                      Sheet {pageNum}
-                    </span>
-                    <span
-                      className="font-mono"
+            {unindexed.length === 0 ? (
+              <div style={{ padding: '16px', color: 'var(--text-muted)', fontSize: '12px', textAlign: 'center' }}>
+                All pages in this document have been fully verified and indexed with 100% coverage.
+              </div>
+            ) : (
+              unindexed.map((pageNum) => {
+                const pg = (document.pages || []).find((p) => p.page_number === pageNum);
+                const warningMsg = pg?.warning_details || 'EXTRACTION_TIMEOUT_OR_UNINDEXED';
+
+                return (
+                  <div
+                    key={pageNum}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '12px',
+                      backgroundColor: 'var(--bg-surface)',
+                      borderRadius: '6px',
+                      border: '1px solid var(--border-hairline)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <FileQuestion size={18} color="#f59e0b" />
+                      <div>
+                        <span className="font-mono" style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
+                          Sheet {pageNum}
+                        </span>
+                        <span
+                          className="font-mono"
+                          style={{
+                            display: 'block',
+                            fontSize: '10px',
+                            color: '#f59e0b',
+                            marginTop: '2px',
+                          }}
+                        >
+                          {warningMsg}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActivePage(pageNum);
+                        setWarningDrawer(false);
+                      }}
                       style={{
-                        display: 'block',
-                        fontSize: '10px',
-                        color: '#f59e0b',
-                        marginTop: '2px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '6px 10px',
+                        borderRadius: '4px',
+                        background: 'var(--bg-surface-active)',
+                        border: '1px solid var(--border-subtle)',
+                        color: '#38bdf8',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
                       }}
                     >
-                      ERR_CODE: OCR_TIMEOUT_DENSE_DRAWING_EXCEEDED_45S
-                    </span>
+                      Inspect Sheet {pageNum}
+                      <ArrowRight size={12} />
+                    </button>
                   </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActivePage(pageNum);
-                    setWarningDrawer(false);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    padding: '6px 10px',
-                    borderRadius: '4px',
-                    background: 'var(--bg-surface-active)',
-                    border: '1px solid var(--border-subtle)',
-                    color: '#38bdf8',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Inspect Sheet {pageNum}
-                  <ArrowRight size={12} />
-                </button>
-              </div>
-            ))}
+                );
+              })
+            )}
           </div>
         </div>
 
