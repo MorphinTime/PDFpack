@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPagePreviewUrl } from '../lib/api';
 import {
@@ -8,6 +8,7 @@ import {
   ZoomOut,
   RotateCw,
   Maximize2,
+  Minimize2,
   CheckSquare,
   Square,
   Crosshair,
@@ -18,8 +19,13 @@ import {
   FileCheck2,
   ShieldCheck,
   Cpu,
+  Hand,
+  MousePointer,
+  ChevronDown,
 } from 'lucide-react';
 import { MatchTier } from '../types';
+
+const ZOOM_PRESETS = [25, 50, 75, 100, 125, 150, 200, 300, 400, 500];
 
 export const PdfViewport: React.FC = () => {
   const {
@@ -45,6 +51,10 @@ export const PdfViewport: React.FC = () => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
+  const [isPanMode, setIsPanMode] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [showZoomPresets, setShowZoomPresets] = useState(false);
+  const dragStartRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
 
   // Active page metadata
   const currentPage = (document?.pages || []).find((p) => p.page_number === activePageNumber) || {
@@ -71,6 +81,11 @@ export const PdfViewport: React.FC = () => {
   const canvasWidth = currentPage.width_points * scale;
   const canvasHeight = currentPage.height_points * scale;
 
+  // Geometry calculations for rotation (90 / 270 swap visual aspect ratio)
+  const isRotated90or270 = rotation % 180 !== 0;
+  const visualWidth = isRotated90or270 ? canvasHeight : canvasWidth;
+  const visualHeight = isRotated90or270 ? canvasWidth : canvasHeight;
+
   const getTierColor = (tier: MatchTier): string => {
     switch (tier) {
       case 'EXACT_NATIVE':
@@ -87,6 +102,111 @@ export const PdfViewport: React.FC = () => {
         return 'var(--tier-1-native)';
     }
   };
+
+  // Fit Width handler
+  const handleFitWidth = useCallback(() => {
+    if (!containerRef.current) return;
+    const availableWidth = containerRef.current.clientWidth - 80;
+    const effectiveWidth = isRotated90or270 ? currentPage.height_points : currentPage.width_points;
+    if (effectiveWidth > 0 && availableWidth > 0) {
+      const targetZoom = Math.round((availableWidth / effectiveWidth) * 100);
+      setZoom(Math.max(25, Math.min(500, targetZoom)));
+    }
+  }, [currentPage.height_points, currentPage.width_points, isRotated90or270, setZoom]);
+
+  // Fit Page handler (Fit to Window)
+  const handleFitPage = useCallback(() => {
+    if (!containerRef.current) return;
+    const availableWidth = containerRef.current.clientWidth - 80;
+    const availableHeight = containerRef.current.clientHeight - 80;
+    const effectiveWidth = isRotated90or270 ? currentPage.height_points : currentPage.width_points;
+    const effectiveHeight = isRotated90or270 ? currentPage.width_points : currentPage.height_points;
+    if (effectiveWidth > 0 && effectiveHeight > 0) {
+      const zoomW = (availableWidth / effectiveWidth) * 100;
+      const zoomH = (availableHeight / effectiveHeight) * 100;
+      const targetZoom = Math.round(Math.min(zoomW, zoomH));
+      setZoom(Math.max(25, Math.min(500, targetZoom)));
+    }
+  }, [currentPage.height_points, currentPage.width_points, isRotated90or270, setZoom]);
+
+  // Mouse wheel zoom with Ctrl/Cmd or trackpad pinch
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.15 : 0.85;
+        setZoom((z) => Math.max(25, Math.min(500, Math.round(z * factor))));
+      }
+    };
+
+    container.addEventListener('wheel', handleWheel, { passive: false });
+    return () => container.removeEventListener('wheel', handleWheel);
+  }, [setZoom]);
+
+  // Mouse drag panning handlers
+  const handleMouseDown = (e: React.MouseEvent) => {
+    // Left-click with Pan mode active or middle click anytime
+    if (isPanMode || e.button === 1) {
+      e.preventDefault();
+      setIsDragging(true);
+      if (containerRef.current) {
+        dragStartRef.current = {
+          x: e.clientX,
+          y: e.clientY,
+          scrollLeft: containerRef.current.scrollLeft,
+          scrollTop: containerRef.current.scrollTop,
+        };
+      }
+    }
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    if (isDragging && dragStartRef.current && containerRef.current) {
+      e.preventDefault();
+      const dx = e.clientX - dragStartRef.current.x;
+      const dy = e.clientY - dragStartRef.current.y;
+      containerRef.current.scrollLeft = dragStartRef.current.scrollLeft - dx;
+      containerRef.current.scrollTop = dragStartRef.current.scrollTop - dy;
+    }
+  };
+
+  const handleMouseUp = () => {
+    setIsDragging(false);
+    dragStartRef.current = null;
+  };
+
+  // Close zoom presets dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = () => setShowZoomPresets(false);
+    if (showZoomPresets) {
+      window.addEventListener('click', handleClickOutside);
+      return () => window.removeEventListener('click', handleClickOutside);
+    }
+  }, [showZoomPresets]);
+
+  // Auto-center on active search hit
+  useEffect(() => {
+    if (!containerRef.current || !activeHit || activeHit.page_number !== activePageNumber) return;
+
+    const svgX = activeHit.bbox.x;
+    const svgY = currentPage.height_points - (activeHit.bbox.y + activeHit.bbox.height);
+
+    const hitCenterX = (svgX + activeHit.bbox.width / 2) * scale;
+    const hitCenterY = (svgY + activeHit.bbox.height / 2) * scale;
+
+    const container = containerRef.current;
+    const targetScrollLeft = hitCenterX - container.clientWidth / 2;
+    const targetScrollTop = hitCenterY - container.clientHeight / 2;
+
+    container.scrollTo({
+      left: Math.max(0, targetScrollLeft),
+      top: Math.max(0, targetScrollTop),
+      behavior: 'smooth',
+    });
+  }, [activeHitIndex, activePageNumber, scale, activeHit, currentPage.height_points]);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -394,11 +514,52 @@ export const PdfViewport: React.FC = () => {
           </span>
         </div>
 
-        {/* Center: Zoom and Coordinate Tools */}
+        {/* Center: Tools, Zoom, Fit and Rotation Controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {/* Tool Modes: Pointer vs Hand */}
+          <div style={{ display: 'flex', alignItems: 'center', backgroundColor: 'var(--bg-surface)', borderRadius: '4px', border: '1px solid var(--border-hairline)', padding: '2px' }}>
+            <button
+              type="button"
+              onClick={() => setIsPanMode(false)}
+              style={{
+                background: !isPanMode ? 'rgba(56, 189, 248, 0.2)' : 'transparent',
+                border: 'none',
+                color: !isPanMode ? '#38bdf8' : 'var(--text-secondary)',
+                padding: '3px 6px',
+                borderRadius: '3px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+              }}
+              title="Pointer / Select Tool"
+            >
+              <MousePointer size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPanMode(true)}
+              style={{
+                background: isPanMode ? 'rgba(56, 189, 248, 0.2)' : 'transparent',
+                border: 'none',
+                color: isPanMode ? '#38bdf8' : 'var(--text-secondary)',
+                padding: '3px 6px',
+                borderRadius: '3px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+              }}
+              title="Pan / Hand Tool (Drag to Pan)"
+            >
+              <Hand size={13} />
+            </button>
+          </div>
+
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--border-subtle)', margin: '0 2px' }} />
+
+          {/* Zoom Out Button */}
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(50, z - 25))}
+            onClick={() => setZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25))}
             style={{
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
@@ -409,27 +570,91 @@ export const PdfViewport: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
             }}
-            title="Zoom Out"
+            title="Zoom Out (Ctrl + Scroll Down)"
           >
             <ZoomOut size={14} />
           </button>
 
-          <span
-            className="font-mono"
-            style={{
-              fontSize: '12px',
-              fontWeight: 600,
-              minWidth: '45px',
-              textAlign: 'center',
-              color: 'var(--text-primary)',
-            }}
-          >
-            {zoom}%
-          </span>
+          {/* Zoom Preset Dropdown / Indicator */}
+          <div style={{ position: 'relative' }}>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowZoomPresets((p) => !p);
+              }}
+              className="font-mono"
+              style={{
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-hairline)',
+                color: 'var(--text-primary)',
+                padding: '4px 6px 4px 8px',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                fontSize: '12px',
+                fontWeight: 600,
+                minWidth: '65px',
+                justifyContent: 'space-between',
+              }}
+              title="Select Zoom Preset"
+            >
+              <span>{zoom}%</span>
+              <ChevronDown size={12} color="var(--text-tertiary)" />
+            </button>
 
+            {showZoomPresets && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  position: 'absolute',
+                  top: '100%',
+                  left: 0,
+                  marginTop: '4px',
+                  backgroundColor: '#0c101d',
+                  border: '1px solid var(--border-hairline)',
+                  borderRadius: '6px',
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.7)',
+                  zIndex: 50,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  padding: '4px',
+                  minWidth: '90px',
+                }}
+              >
+                {ZOOM_PRESETS.map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => {
+                      setZoom(lvl);
+                      setShowZoomPresets(false);
+                    }}
+                    style={{
+                      background: zoom === lvl ? 'rgba(56, 189, 248, 0.15)' : 'transparent',
+                      color: zoom === lvl ? '#38bdf8' : '#cbd5e1',
+                      border: 'none',
+                      borderRadius: '4px',
+                      padding: '4px 8px',
+                      textAlign: 'left',
+                      fontSize: '11px',
+                      fontFamily: 'var(--font-mono)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {lvl}%
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Zoom In Button */}
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(300, z + 25))}
+            onClick={() => setZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25))}
             style={{
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
@@ -440,14 +665,15 @@ export const PdfViewport: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
             }}
-            title="Zoom In"
+            title="Zoom In (Ctrl + Scroll Up)"
           >
             <ZoomIn size={14} />
           </button>
 
+          {/* Fit Width Button */}
           <button
             type="button"
-            onClick={() => setZoom(100)}
+            onClick={handleFitWidth}
             style={{
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
@@ -461,14 +687,59 @@ export const PdfViewport: React.FC = () => {
               fontSize: '11px',
               fontWeight: 500,
             }}
-            title="Reset Zoom to 100%"
+            title="Fit Width to Viewport"
           >
             <Maximize2 size={12} />
+            Fit Width
+          </button>
+
+          {/* Fit Page Button */}
+          <button
+            type="button"
+            onClick={handleFitPage}
+            style={{
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-hairline)',
+              color: 'var(--text-secondary)',
+              padding: '4px 8px',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              fontSize: '11px',
+              fontWeight: 500,
+            }}
+            title="Fit Whole Page to Window"
+          >
+            <Minimize2 size={12} />
+            Fit Page
+          </button>
+
+          {/* 100% Reset Button */}
+          <button
+            type="button"
+            onClick={() => setZoom(100)}
+            style={{
+              background: zoom === 100 ? 'rgba(56, 189, 248, 0.15)' : 'var(--bg-surface)',
+              border: zoom === 100 ? '1px solid rgba(56, 189, 248, 0.4)' : '1px solid var(--border-hairline)',
+              color: zoom === 100 ? '#38bdf8' : 'var(--text-secondary)',
+              padding: '4px 8px',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              fontSize: '11px',
+              fontWeight: 500,
+            }}
+            title="Reset Zoom to 100% (1:1)"
+          >
             100%
           </button>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--border-subtle)', margin: '0 4px' }} />
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--border-subtle)', margin: '0 2px' }} />
 
+          {/* Rotation Control */}
           <button
             type="button"
             onClick={rotateClockwise}
@@ -485,7 +756,7 @@ export const PdfViewport: React.FC = () => {
               fontSize: '11px',
               fontWeight: 500,
             }}
-            title="Rotate Clockwise"
+            title="Rotate Clockwise (90°)"
           >
             <RotateCw size={12} />
             {rotation}°
@@ -519,148 +790,181 @@ export const PdfViewport: React.FC = () => {
       </div>
 
       {/* Main High-DPI Canvas Viewport & Coordinate Overlay */}
+      {/* Container uses margin: auto child pattern to prevent top/left scroll clipping */}
       <div
         ref={containerRef}
+        onMouseDown={handleMouseDown}
+        onMouseMove={handleMouseMove}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseUp}
         style={{
           flex: 1,
           overflow: 'auto',
+          position: 'relative',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '40px',
+          backgroundColor: '#05070c',
+          padding: '32px',
+          cursor: isPanMode ? (isDragging ? 'grabbing' : 'grab') : 'default',
+          userSelect: isDragging ? 'none' : 'auto',
         }}
       >
+        {/* Centering Wrapper: margin: auto provides centered framing when small, and starts at (0,0) when overflowing */}
         <div
           style={{
-            width: `${canvasWidth}px`,
-            height: `${canvasHeight}px`,
-            backgroundColor: '#0c101d',
-            borderRadius: '4px',
-            boxShadow: '0 12px 40px rgba(0, 0, 0, 0.8)',
-            border: '1px solid rgba(255, 255, 255, 0.12)',
+            margin: 'auto',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
             position: 'relative',
-            transform: `rotate(${rotation}deg)`,
-            transformOrigin: 'center center',
-            transition: 'transform 0.2s ease, width 0.1s ease, height 0.1s ease',
-            overflow: 'hidden',
           }}
         >
-          {/* Loading Placeholder */}
-          {!imageLoaded && !imageError && (
+          {/* Outer Visual Boundary: accommodates 90°/270° rotation without clipping */}
+          <div
+            style={{
+              width: `${visualWidth}px`,
+              height: `${visualHeight}px`,
+              position: 'relative',
+              flexShrink: 0,
+              transition: 'width 0.15s ease, height 0.15s ease',
+            }}
+          >
+            {/* Inner Transformed Page Container */}
             <div
               style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
+                width: `${canvasWidth}px`,
+                height: `${canvasHeight}px`,
                 backgroundColor: '#0c101d',
-                color: '#94a3b8',
-                gap: '12px',
-                zIndex: 2,
+                borderRadius: '4px',
+                boxShadow: '0 12px 40px rgba(0, 0, 0, 0.8)',
+                border: '1px solid rgba(255, 255, 255, 0.12)',
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+                transformOrigin: 'center center',
+                transition: 'transform 0.2s ease, width 0.1s ease, height 0.1s ease',
+                overflow: 'hidden',
               }}
             >
-              <Loader2 size={28} color="#38bdf8" className="spin-slow" />
-              <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)' }}>
-                Rendering Page {activePageNumber} Stream...
-              </span>
+              {/* Loading Placeholder */}
+              {!imageLoaded && !imageError && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: '#0c101d',
+                    color: '#94a3b8',
+                    gap: '12px',
+                    zIndex: 2,
+                  }}
+                >
+                  <Loader2 size={28} color="#38bdf8" className="spin-slow" />
+                  <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)' }}>
+                    Rendering Page {activePageNumber} Stream...
+                  </span>
+                </div>
+              )}
+
+              {/* Hidden image element to detect real load */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewUrl}
+                alt={`Page ${activePageNumber} preview`}
+                style={{ display: 'none' }}
+                onLoad={() => setImageLoaded(true)}
+                onError={() => setImageError(true)}
+              />
+
+              {/* Real PDF Page Render & Pulsing Highlight Overlay */}
+              <svg
+                width="100%"
+                height="100%"
+                viewBox={`0 0 ${currentPage.width_points} ${currentPage.height_points}`}
+                style={{ display: 'block' }}
+              >
+                {/* The Actual Rendered PDF Page Image from PyMuPDF */}
+                <image
+                  href={previewUrl}
+                  x="0"
+                  y="0"
+                  width={currentPage.width_points}
+                  height={currentPage.height_points}
+                  preserveAspectRatio="none"
+                />
+
+                {/* Pulsing SVG Coordinate Highlights for Detected Search Hits */}
+                {pageHits.map((hit, idx) => {
+                  // Convert canonical PDF bottom-left origin to SVG top-left origin:
+                  // svg_y = page_height - (bbox.y + bbox.height)
+                  const svgX = hit.bbox.x;
+                  const svgY = currentPage.height_points - (hit.bbox.y + hit.bbox.height);
+                  const color = getTierColor(hit.match_tier);
+                  const isTargetHit = activeHit && activeHit.matched_text === hit.matched_text;
+
+                  return (
+                    <g key={idx} transform={`translate(${svgX}, ${svgY})`}>
+                      {/* Outer Pulsing Highlight Rectangle */}
+                      <rect
+                        x="-4"
+                        y="-4"
+                        width={hit.bbox.width + 8}
+                        height={hit.bbox.height + 8}
+                        rx="3"
+                        fill="none"
+                        stroke={color}
+                        strokeWidth={isTargetHit ? '3' : '1.8'}
+                        strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
+                        className="pulsing-box"
+                        style={{
+                          ['--pulse-color' as any]: color,
+                        }}
+                      />
+
+                      {/* Inner Shaded Highlight */}
+                      <rect
+                        x="0"
+                        y="0"
+                        width={hit.bbox.width}
+                        height={hit.bbox.height}
+                        fill={color}
+                        fillOpacity={isTargetHit ? '0.28' : '0.18'}
+                        rx="2"
+                      />
+
+                      {/* Coordinate Marker Badge */}
+                      <g transform={`translate(0, -10)`}>
+                        <rect
+                          x="0"
+                          y="-12"
+                          width={Math.max(120, hit.matched_text.length * 8 + 40)}
+                          height="16"
+                          rx="3"
+                          fill="#0f172a"
+                          stroke={color}
+                          strokeWidth="1"
+                        />
+                        <text
+                          x="6"
+                          y="0"
+                          fill="#ffffff"
+                          fontSize="9"
+                          fontWeight="700"
+                          fontFamily="monospace"
+                        >
+                          {hit.matched_text} ({Math.round(hit.confidence * 100)}%)
+                        </text>
+                      </g>
+                    </g>
+                  );
+                })}
+              </svg>
             </div>
-          )}
-
-          {/* Hidden image element to detect real load */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={previewUrl}
-            alt={`Page ${activePageNumber} preview`}
-            style={{ display: 'none' }}
-            onLoad={() => setImageLoaded(true)}
-            onError={() => setImageError(true)}
-          />
-
-          {/* Real PDF Page Render & Pulsing Highlight Overlay */}
-          <svg
-            width="100%"
-            height="100%"
-            viewBox={`0 0 ${currentPage.width_points} ${currentPage.height_points}`}
-            style={{ display: 'block' }}
-          >
-            {/* The Actual Rendered PDF Page Image from PyMuPDF */}
-            <image
-              href={previewUrl}
-              x="0"
-              y="0"
-              width={currentPage.width_points}
-              height={currentPage.height_points}
-              preserveAspectRatio="none"
-            />
-
-            {/* Pulsing SVG Coordinate Highlights for Detected Search Hits */}
-            {pageHits.map((hit, idx) => {
-              // Convert canonical PDF bottom-left origin to SVG top-left origin:
-              // svg_y = page_height - (bbox.y + bbox.height)
-              const svgX = hit.bbox.x;
-              const svgY = currentPage.height_points - (hit.bbox.y + hit.bbox.height);
-              const color = getTierColor(hit.match_tier);
-              const isTargetHit = activeHit && activeHit.matched_text === hit.matched_text;
-
-              return (
-                <g key={idx} transform={`translate(${svgX}, ${svgY})`}>
-                  {/* Outer Pulsing Highlight Rectangle */}
-                  <rect
-                    x="-4"
-                    y="-4"
-                    width={hit.bbox.width + 8}
-                    height={hit.bbox.height + 8}
-                    rx="3"
-                    fill="none"
-                    stroke={color}
-                    strokeWidth={isTargetHit ? '3' : '1.8'}
-                    strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
-                    className="pulsing-box"
-                    style={{
-                      ['--pulse-color' as any]: color,
-                    }}
-                  />
-
-                  {/* Inner Shaded Highlight */}
-                  <rect
-                    x="0"
-                    y="0"
-                    width={hit.bbox.width}
-                    height={hit.bbox.height}
-                    fill={color}
-                    fillOpacity={isTargetHit ? '0.28' : '0.18'}
-                    rx="2"
-                  />
-
-                  {/* Coordinate Marker Badge */}
-                  <g transform={`translate(0, -10)`}>
-                    <rect
-                      x="0"
-                      y="-12"
-                      width={Math.max(120, hit.matched_text.length * 8 + 40)}
-                      height="16"
-                      rx="3"
-                      fill="#0f172a"
-                      stroke={color}
-                      strokeWidth="1"
-                    />
-                    <text
-                      x="6"
-                      y="0"
-                      fill="#ffffff"
-                      fontSize="9"
-                      fontWeight="700"
-                      fontFamily="monospace"
-                    >
-                      {hit.matched_text} ({Math.round(hit.confidence * 100)}%)
-                    </text>
-                  </g>
-                </g>
-              );
-            })}
-          </svg>
+          </div>
         </div>
       </div>
     </main>

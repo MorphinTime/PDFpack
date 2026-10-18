@@ -11,6 +11,7 @@ import {
   searchDocument,
   exportWorkPack,
   uploadDocument,
+  getDocument,
 } from '../lib/api';
 
 interface WorkstationState {
@@ -33,6 +34,7 @@ interface WorkstationState {
   uploadError: string | null;
 
   // Actions
+  loadDocumentById: (docId: string) => Promise<void>;
   setActivePage: (page: number) => void;
   setZoom: (zoom: number | ((prev: number) => number)) => void;
   rotateClockwise: () => void;
@@ -71,12 +73,40 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   uploadStage: '',
   uploadError: null,
 
+  loadDocumentById: async (docId: string) => {
+    try {
+      const doc = await getDocument(docId);
+      set({
+        document: doc,
+        activePageNumber: 1,
+        selectedPages: [],
+        uploadProgress: 100,
+        uploadStage: 'INDEXED',
+        uploadError: null,
+      });
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('pdfpack_active_doc_id', docId);
+        const url = new URL(window.location.href);
+        url.searchParams.set('documentId', docId);
+        window.history.replaceState({}, '', url.toString());
+      }
+      if (get().searchQuery.trim()) {
+        await get().runSearch();
+      }
+    } catch (err: any) {
+      console.warn(`Failed to auto-restore document ${docId}:`, err);
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('pdfpack_active_doc_id');
+      }
+    }
+  },
+
   setActivePage: (page) => set({ activePageNumber: page }),
 
   setZoom: (updater) =>
     set((state) => {
       const nextZoom = typeof updater === 'function' ? updater(state.zoom) : updater;
-      return { zoom: Math.max(50, Math.min(300, nextZoom)) };
+      return { zoom: Math.max(25, Math.min(500, Math.round(nextZoom))) };
     }),
 
   rotateClockwise: () =>
@@ -141,6 +171,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         uploadStage: 'INDEXED',
         uploadError: null,
       });
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('pdfpack_active_doc_id', newDoc.document_id);
+        const url = new URL(window.location.href);
+        url.searchParams.set('documentId', newDoc.document_id);
+        window.history.replaceState({}, '', url.toString());
+      }
       if (get().searchQuery.trim()) {
         await get().runSearch();
       }
@@ -217,7 +253,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   setWarningDrawer: (open) => set({ warningDrawerOpen: open }),
   setExportModal: (open) => set({ exportModalOpen: open }),
-  resetDocument: () =>
+  resetDocument: () => {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('pdfpack_active_doc_id');
+      const url = new URL(window.location.href);
+      url.searchParams.delete('documentId');
+      window.history.replaceState({}, '', url.toString());
+    }
     set({
       document: null,
       activePageNumber: 1,
@@ -227,5 +269,6 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       activeHitIndex: -1,
       exportResult: null,
       uploadError: null,
-    }),
+    });
+  },
 }));

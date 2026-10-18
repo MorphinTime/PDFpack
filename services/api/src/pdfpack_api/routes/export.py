@@ -104,12 +104,24 @@ async def export_work_pack(
 async def download_work_pack(export_id: UUID, filename: Optional[str] = None):
     """Streams validated lossless work pack PDF for download with RFC 5987 / 6266 headers."""
     record = repo.get_export(export_id)
-    if not record:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export not found or expired.")
+    file_path: Optional[Path] = None
 
-    file_path = Path(record["file_path"])
-    if not file_path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Work pack file missing.")
+    if record and "file_path" in record:
+        candidate_path = Path(record["file_path"])
+        if candidate_path.exists():
+            file_path = candidate_path
+
+    # Resilient fallback: Check disk directly if memory record was purged or API restarted
+    if file_path is None:
+        disk_candidate = settings.VAULT_DIR / "exports" / f"{export_id}.pdf"
+        if disk_candidate.exists():
+            file_path = disk_candidate
+
+    if not file_path or not file_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Work pack export file not found or expired.",
+        )
 
     download_filename = filename or record.get("filename") or f"PDFpack_WorkPack_{export_id}.pdf"
     if not download_filename.lower().endswith(".pdf"):

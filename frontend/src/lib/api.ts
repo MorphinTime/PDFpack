@@ -67,15 +67,19 @@ export function getExportDownloadUrl(downloadUrl: string): string {
   if (downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')) {
     return downloadUrl;
   }
+  const cleanPath = downloadUrl.startsWith('/') ? downloadUrl : `/${downloadUrl}`;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}${cleanPath}`;
+  }
   if (API_BASE.startsWith('http://') || API_BASE.startsWith('https://')) {
     try {
       const origin = new URL(API_BASE).origin;
-      return `${origin}${downloadUrl.startsWith('/') ? '' : '/'}${downloadUrl}`;
+      return `${origin}${cleanPath}`;
     } catch {
-      return downloadUrl;
+      return cleanPath;
     }
   }
-  return downloadUrl;
+  return cleanPath;
 }
 
 export function triggerDirectDownload(downloadUrl: string, filename: string): void {
@@ -87,9 +91,72 @@ export function triggerDirectDownload(downloadUrl: string, filename: string): vo
   link.setAttribute('download', targetFilename);
   link.target = '_self';
   link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
+  setTimeout(() => {
+    if (document.body.contains(link)) {
+      document.body.removeChild(link);
+    }
+  }, 1000);
+}
+
+export async function downloadWorkPackBlob(
+  downloadUrl: string,
+  filename: string
+): Promise<void> {
+  const fullUrl = getExportDownloadUrl(downloadUrl);
+  const targetFilename = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+
+  try {
+    const res = await fetch(fullUrl, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/pdf',
+      },
+    });
+
+    if (!res.ok) {
+      let errDetail = `Export download returned HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        if (errJson.detail) errDetail = errJson.detail;
+      } catch {
+        // Not JSON
+      }
+      throw new Error(errDetail);
+    }
+
+    const blob = await res.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.setAttribute('download', targetFilename);
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+
+    setTimeout(() => {
+      if (document.body.contains(link)) {
+        document.body.removeChild(link);
+      }
+      window.URL.revokeObjectURL(blobUrl);
+    }, 2000);
+  } catch (err: any) {
+    console.warn('Programmatic blob download failed, trying direct link fallback:', err);
+    triggerDirectDownload(fullUrl, targetFilename);
+    throw err;
+  }
+}
+
+export async function getDocument(docId: string): Promise<DocumentMeta> {
+  const res = await fetch(`${API_BASE}/documents/${docId}`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Document not found' }));
+    throw new Error(err.detail || 'Document not found');
+  }
+  return await res.json();
 }
 
 

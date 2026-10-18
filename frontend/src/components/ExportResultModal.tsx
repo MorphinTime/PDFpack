@@ -2,12 +2,14 @@
 
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
-import { CheckCircle2, Download, X, ShieldCheck, FileText } from 'lucide-react';
-import { getExportDownloadUrl } from '../lib/api';
+import { CheckCircle2, Download, X, ShieldCheck, FileText, Loader2, AlertCircle } from 'lucide-react';
+import { getExportDownloadUrl, downloadWorkPackBlob } from '../lib/api';
 
 export const ExportResultModal: React.FC = () => {
   const { exportModalOpen, setExportModal, exportResult, document } = useWorkstationStore();
+  const [isDownloading, setIsDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   if (!exportModalOpen || !exportResult) return null;
 
@@ -17,9 +19,19 @@ export const ExportResultModal: React.FC = () => {
   const finalFilename = cleanFilename.toLowerCase().endsWith('.pdf') ? cleanFilename : `${cleanFilename}.pdf`;
   const finalDownloadUrl = getExportDownloadUrl(exportResult.download_url);
 
-  const handleDownloadClick = () => {
-    setDownloadSuccess(true);
-    setTimeout(() => setDownloadSuccess(false), 4000);
+  const handleDownload = async () => {
+    setIsDownloading(true);
+    setDownloadError(null);
+    try {
+      await downloadWorkPackBlob(exportResult.download_url, finalFilename);
+      setDownloadSuccess(true);
+      setTimeout(() => setDownloadSuccess(false), 4000);
+    } catch (err: any) {
+      console.error('Work pack download failed:', err);
+      setDownloadError(err.message || 'Download failed');
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
 
@@ -235,6 +247,26 @@ export const ExportResultModal: React.FC = () => {
           </div>
         </div>
 
+        {downloadError && (
+          <div
+            style={{
+              padding: '10px 14px',
+              backgroundColor: 'rgba(239, 68, 68, 0.12)',
+              border: '1px solid rgba(239, 68, 68, 0.3)',
+              borderRadius: '6px',
+              color: '#f87171',
+              fontSize: '12px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              margin: '0 20px 10px 20px',
+            }}
+          >
+            <AlertCircle size={16} />
+            <span>{downloadError}</span>
+          </div>
+        )}
+
         {/* Modal Footer */}
         <div
           style={{
@@ -246,9 +278,25 @@ export const ExportResultModal: React.FC = () => {
             justifyContent: 'space-between',
           }}
         >
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            Zero-distortion lossless PDF stream container
-          </span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+              Zero-distortion lossless PDF stream container
+            </span>
+            <a
+              href={finalDownloadUrl}
+              download={finalFilename}
+              target="_self"
+              rel="noopener noreferrer"
+              style={{
+                fontSize: '11px',
+                color: '#38bdf8',
+                textDecoration: 'underline',
+                cursor: 'pointer',
+              }}
+            >
+              Direct browser link (alternative)
+            </a>
+          </div>
 
           <div style={{ display: 'flex', gap: '8px' }}>
             <button
@@ -268,10 +316,11 @@ export const ExportResultModal: React.FC = () => {
               Close
             </button>
 
-            <a
-              href={finalDownloadUrl}
-              download={finalFilename}
-              onClick={handleDownloadClick}
+            <button
+              type="button"
+              id="download-workpack-btn"
+              onClick={handleDownload}
+              disabled={isDownloading}
               style={{
                 padding: '8px 16px',
                 borderRadius: '6px',
@@ -279,18 +328,24 @@ export const ExportResultModal: React.FC = () => {
                   ? 'linear-gradient(135deg, #059669 0%, #047857 100%)'
                   : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
                 color: '#ffffff',
-                textDecoration: 'none',
+                border: 'none',
                 fontSize: '12px',
                 fontWeight: 700,
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
                 boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
-                cursor: 'pointer',
+                cursor: isDownloading ? 'wait' : 'pointer',
                 transition: 'all 0.15s ease',
+                opacity: isDownloading ? 0.8 : 1,
               }}
             >
-              {downloadSuccess ? (
+              {isDownloading ? (
+                <>
+                  <Loader2 size={14} className="spin-slow" />
+                  Streaming Work Pack...
+                </>
+              ) : downloadSuccess ? (
                 <>
                   <CheckCircle2 size={14} color="#ffffff" />
                   Work Pack Downloaded!
@@ -301,7 +356,7 @@ export const ExportResultModal: React.FC = () => {
                   Download Work Pack (.PDF)
                 </>
               )}
-            </a>
+            </button>
           </div>
         </div>
       </div>

@@ -491,6 +491,32 @@ Processing Worker (Celery)
 
 Export ID/time, tenant/actor/audit ID, source document/version/hash, processing run and pipeline/config versions, ordered page list, selection revision, export library/runtime version, output hash/size, validation checks/results/warnings, and fidelity limitations.
 
+### Work Pack Download & Delivery Contract
+
+To prevent download regressions and ensure high availability in air-gapped environments, the system strictly enforces the following delivery contract:
+
+1. **RFC 6266 / RFC 5987 Header Standardization**:
+   * All `/api/v1/exports/{id}/download` and `/api/v1/exports/{id}/download/{filename}` endpoints must return:
+     * `Content-Disposition: attachment; filename="{clean_name}.pdf"; filename*=UTF-8''{quoted_name}.pdf`
+     * `Content-Type: application/pdf`
+     * `Cache-Control: private, no-cache, no-store, must-revalidate`
+   * The `.pdf` file extension is mandatory and strictly normalized.
+
+2. **Dual-Mode Client Download Resilience**:
+   * **Primary Delivery (Blob Streaming)**: The frontend executes a programmatic `fetch()` GET request for the PDF binary, wraps it into a same-origin `blob:` URL (`URL.createObjectURL`), and programmatically triggers the download. This prevents:
+     * Browser cross-origin download blocking when accessed via reverse proxies or varying ports.
+     * React DOM mutation races where `setState` during anchor `onClick` cancels native browser download events.
+     * Silent download failures, by catching HTTP errors (404/500) and presenting actionable diagnostic alerts.
+   * **Secondary Fallback (Direct Browser Link)**: A direct anchor link is provided alongside programmatic streaming for manual or automated recovery.
+
+3. **Storage & Worker Resilience**:
+   * The API export download endpoint must verify both the in-memory cache and local vault storage (`settings.VAULT_DIR / "exports" / f"{export_id}.pdf"`).
+   * Even if container memory is cleared or workers restart, valid export artifacts on disk remain immediately downloadable.
+
+4. **Workstation Document Rehydration**:
+   * The active `document_id` must synchronize to URL query parameters (`?documentId=<uuid>`) and local storage.
+   * On page reload or navigation, the workstation automatically rehydrates the document from `GET /api/v1/documents/{id}`, preventing blank workstation resets.
+
 ---
 
 # Durable Jobs & Recovery

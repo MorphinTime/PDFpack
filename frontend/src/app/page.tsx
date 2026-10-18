@@ -14,6 +14,7 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 export default function WorkstationPage() {
   const {
     document,
+    loadDocumentById,
     jumpToNextHit,
     jumpToPrevHit,
     togglePageSelection,
@@ -22,6 +23,20 @@ export default function WorkstationPage() {
     setWarningDrawer,
     setExportModal,
   } = useWorkstationStore();
+
+  // Auto-restore document from URL (?documentId=...) or localStorage on mount
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const urlParams = new URLSearchParams(window.location.search);
+      const urlDocId = urlParams.get('documentId');
+      const savedDocId = localStorage.getItem('pdfpack_active_doc_id');
+      const targetDocId = urlDocId || savedDocId;
+
+      if (targetDocId && !document) {
+        loadDocumentById(targetDocId);
+      }
+    }
+  }, [document, loadDocumentById]);
 
   // Keyboard-first hotkey bindings per Architecture.md Section 5.3
   useEffect(() => {
