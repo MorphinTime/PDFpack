@@ -1,0 +1,106 @@
+'use client';
+
+import React, { useEffect } from 'react';
+import { Header } from '../components/Header';
+import { ThumbnailRail } from '../components/ThumbnailRail';
+import { PdfViewport } from '../components/PdfViewport';
+import { EvidenceMatrix } from '../components/EvidenceMatrix';
+import { WorkPackManifest } from '../components/WorkPackManifest';
+import { FooterStatusBar } from '../components/FooterStatusBar';
+import { FailClosedAlertModal } from '../components/FailClosedAlertModal';
+import { ExportResultModal } from '../components/ExportResultModal';
+import { useWorkstationStore } from '../store/useWorkstationStore';
+
+export default function WorkstationPage() {
+  const {
+    jumpToNextHit,
+    jumpToPrevHit,
+    togglePageSelection,
+    activePageNumber,
+    triggerExport,
+    setWarningDrawer,
+    setExportModal,
+  } = useWorkstationStore();
+
+  // Keyboard-first hotkey bindings per Architecture.md Section 5.3
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't intercept when user is typing inside an input
+      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+        return;
+      }
+
+      if (e.key === 'j' || e.key === 'J') {
+        e.preventDefault();
+        jumpToNextHit();
+      } else if (e.key === 'k' || e.key === 'K') {
+        e.preventDefault();
+        jumpToPrevHit();
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        togglePageSelection(activePageNumber);
+      } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        triggerExport();
+      } else if (e.key === 'Escape') {
+        setWarningDrawer(false);
+        setExportModal(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    jumpToNextHit,
+    jumpToPrevHit,
+    togglePageSelection,
+    activePageNumber,
+    triggerExport,
+    setWarningDrawer,
+    setExportModal,
+  ]);
+
+  return (
+    <div
+      style={{
+        width: '100vw',
+        height: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        backgroundColor: 'var(--bg-app)',
+      }}
+    >
+      {/* Top Header */}
+      <Header />
+
+      {/* 4-Pane Industrial Workstation Layout */}
+      <div
+        style={{
+          flex: 1,
+          display: 'flex',
+          overflow: 'hidden',
+        }}
+      >
+        {/* Pane 1: Virtualized 200-Page Thumbnail Rail */}
+        <ThumbnailRail />
+
+        {/* Pane 2: High-Res Viewport with Pulsing SVG Highlights */}
+        <PdfViewport />
+
+        {/* Pane 3: Evidence & Match Matrix */}
+        <EvidenceMatrix />
+
+        {/* Pane 4: Export Work Pack Manifest */}
+        <WorkPackManifest />
+      </div>
+
+      {/* Bottom Telemetry Status Bar */}
+      <FooterStatusBar />
+
+      {/* Modals & Diagnostic Drawers */}
+      <FailClosedAlertModal />
+      <ExportResultModal />
+    </div>
+  );
+}

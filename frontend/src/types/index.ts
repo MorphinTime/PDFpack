@@ -1,0 +1,62 @@
+export type MatchTier =
+  | 'EXACT_NATIVE'
+  | 'EXACT_OCR'
+  | 'NORMALIZED_VARIANT'
+  | 'OCR_CONFUSION'
+  | 'FUZZY_CANDIDATE';
+
+export interface BoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface SearchHit {
+  page_number: number;
+  match_tier: MatchTier;
+  matched_text: string;
+  confidence: number;
+  bbox: BoundingBox;
+  context_snippet: string;
+}
+
+export interface SearchResponse {
+  search_run_id: string;
+  query_normalized: string;
+  total_hits: number;
+  coverage_status: 'FULL_COVERAGE' | 'PARTIAL_WARNING';
+  unindexed_pages: number[];
+  hits: SearchHit[];
+}
+
+export interface DocumentPage {
+  id?: string;
+  page_number: number;
+  width_points: number;
+  height_points: number;
+  rotation_degrees: number;
+  route: string;
+  status: string;
+  warning_details?: string | null;
+}
+
+export interface DocumentMeta {
+  document_id: string;
+  filename: string;
+  status: string;
+  sha256: string;
+  total_pages: number;
+  pages: DocumentPage[];
+  unindexed_pages: number[];
+}
+
+export interface ExportResponse {
+  export_id: string;
+  status: string;
+  output_pages: number;
+  source_sha256: string;
+  output_sha256: string;
+  integrity_verified: boolean;
+  download_url: string;
+}

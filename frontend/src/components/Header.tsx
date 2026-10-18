@@ -1,0 +1,318 @@
+'use client';
+
+import React, { useState } from 'react';
+import { useWorkstationStore } from '../store/useWorkstationStore';
+import {
+  Search,
+  ShieldAlert,
+  CheckCircle2,
+  SlidersHorizontal,
+  FileText,
+  ArrowRight,
+  Upload,
+  Loader2,
+} from 'lucide-react';
+
+export const Header: React.FC = () => {
+  const {
+    document,
+    searchQuery,
+    setSearchQuery,
+    exactOnly,
+    toggleExactOnly,
+    runSearch,
+    setWarningDrawer,
+    searchResponse,
+    isUploading,
+    uploadProgress,
+    uploadStage,
+    uploadFile,
+  } = useWorkstationStore();
+
+  const [inputVal, setInputVal] = useState(searchQuery);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (inputVal.trim()) {
+      setSearchQuery(inputVal.trim());
+      runSearch();
+    }
+  };
+
+  const hasWarnings = (document.unindexed_pages?.length || 0) > 0;
+  const coveragePercent = document.total_pages > 0
+    ? (((document.total_pages - (document.unindexed_pages?.length || 0)) / document.total_pages) * 100).toFixed(1)
+    : '100.0';
+
+  return (
+    <header
+      style={{
+        height: 'var(--header-height)',
+        backgroundColor: 'var(--bg-header)',
+        borderBottom: '1px solid var(--border-hairline)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: '0 16px',
+        userSelect: 'none',
+        zIndex: 20,
+      }}
+    >
+      {/* Brand & Document Identity */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div
+            style={{
+              width: '30px',
+              height: '30px',
+              borderRadius: '6px',
+              background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 700,
+              fontSize: '13px',
+              color: '#ffffff',
+              boxShadow: '0 2px 8px rgba(2, 132, 199, 0.4)',
+            }}
+          >
+            P
+          </div>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontWeight: 700, fontSize: '15px', letterSpacing: '-0.02em', color: '#f8fafc' }}>
+                PDFpack
+              </span>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  padding: '1px 5px',
+                  borderRadius: '3px',
+                  backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                  color: '#38bdf8',
+                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                }}
+              >
+                AIR-GAP v1.0
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ height: '20px', width: '1px', backgroundColor: 'var(--border-subtle)' }} />
+
+        {/* Document Metadata Pill */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <FileText size={14} color="var(--text-tertiary)" />
+          <span
+            style={{
+              fontSize: '13px',
+              fontWeight: 500,
+              color: 'var(--text-secondary)',
+              maxWidth: '240px',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+            title={document.filename}
+          >
+            {document.filename}
+          </span>
+          <span
+            style={{
+              fontSize: '11px',
+              color: 'var(--text-muted)',
+              backgroundColor: 'var(--bg-surface)',
+              padding: '2px 6px',
+              borderRadius: '4px',
+              border: '1px solid var(--border-hairline)',
+            }}
+          >
+            {document.total_pages} pgs
+          </span>
+        </div>
+      </div>
+
+      {/* Center Search Console */}
+      <form
+        onSubmit={handleSubmit}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          flex: '1',
+          maxWidth: '540px',
+          margin: '0 20px',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: '6px',
+            padding: '4px 8px',
+            width: '100%',
+            transition: 'border-color 0.15s ease',
+          }}
+        >
+          <Search size={16} color="var(--text-tertiary)" style={{ marginRight: '8px' }} />
+          <input
+            type="text"
+            className="font-mono"
+            value={inputVal}
+            onChange={(e) => setInputVal(e.target.value)}
+            placeholder="Search Equipment Tag (e.g. PT 001A, 10-FV-102B)..."
+            style={{
+              background: 'transparent',
+              border: 'none',
+              outline: 'none',
+              color: 'var(--text-primary)',
+              fontSize: '13px',
+              fontWeight: 600,
+              letterSpacing: '0.02em',
+              width: '100%',
+            }}
+          />
+          <button
+            type="submit"
+            style={{
+              background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+              border: 'none',
+              color: '#ffffff',
+              padding: '4px 10px',
+              borderRadius: '4px',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+            }}
+          >
+            Search
+            <ArrowRight size={12} />
+          </button>
+        </div>
+
+        {/* Exact Only Mode Toggle */}
+        <button
+          type="button"
+          onClick={toggleExactOnly}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '6px 12px',
+            borderRadius: '6px',
+            fontSize: '12px',
+            fontWeight: 500,
+            cursor: 'pointer',
+            backgroundColor: exactOnly ? 'rgba(16, 185, 129, 0.15)' : 'var(--bg-surface)',
+            color: exactOnly ? '#10b981' : 'var(--text-secondary)',
+            border: exactOnly
+              ? '1px solid rgba(16, 185, 129, 0.4)'
+              : '1px solid var(--border-hairline)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <SlidersHorizontal size={13} />
+          {exactOnly ? 'Exact Only: ON' : 'All Tiers'}
+        </button>
+      </form>
+
+      {/* Right Telemetry & Fail-Closed Policy Indicator */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        {/* Upload Master PDF Button */}
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '5px 12px',
+            borderRadius: '6px',
+            backgroundColor: isUploading ? 'rgba(56, 189, 248, 0.2)' : 'var(--bg-surface)',
+            border: isUploading ? '1px solid #38bdf8' : '1px solid var(--border-hairline)',
+            color: isUploading ? '#38bdf8' : 'var(--text-secondary)',
+            fontSize: '12px',
+            fontWeight: 600,
+            cursor: isUploading ? 'not-allowed' : 'pointer',
+            transition: 'all 0.15s ease',
+          }}
+          title="Upload an engineering drawing book or master PDF"
+        >
+          {isUploading ? (
+            <>
+              <Loader2 size={13} className="spin-slow" />
+              <span>{uploadStage}: {uploadProgress}%</span>
+            </>
+          ) : (
+            <>
+              <Upload size={13} />
+              <span>Upload PDF</span>
+            </>
+          )}
+          <input
+            type="file"
+            accept=".pdf"
+            disabled={isUploading}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                uploadFile(file);
+                e.target.value = '';
+              }
+            }}
+            style={{ display: 'none' }}
+          />
+        </label>
+
+        {/* Coverage Diagnostic Indicator */}
+        <button
+          type="button"
+          onClick={() => setWarningDrawer(true)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '5px 12px',
+            borderRadius: '6px',
+            backgroundColor: hasWarnings ? 'rgba(245, 158, 11, 0.12)' : 'rgba(16, 185, 129, 0.1)',
+            border: hasWarnings
+              ? '1px solid rgba(245, 158, 11, 0.3)'
+              : '1px solid rgba(16, 185, 129, 0.25)',
+            cursor: 'pointer',
+            color: hasWarnings ? '#f59e0b' : '#10b981',
+            fontSize: '12px',
+            fontWeight: 600,
+          }}
+          title="Click to view fail-closed coverage diagnostics"
+        >
+          <span
+            className={hasWarnings ? 'live-beacon' : ''}
+            style={{
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              backgroundColor: hasWarnings ? '#f59e0b' : '#10b981',
+              display: 'inline-block',
+            }}
+          />
+          {hasWarnings ? (
+            <>
+              Coverage: {coveragePercent}% ({document.unindexed_pages?.length} Warn)
+              <ShieldAlert size={14} style={{ marginLeft: '4px' }} />
+            </>
+          ) : (
+            <>
+              Coverage: 100% (Audited)
+              <CheckCircle2 size={14} style={{ marginLeft: '4px' }} />
+            </>
+          )}
+        </button>
+      </div>
+    </header>
+  );
+};

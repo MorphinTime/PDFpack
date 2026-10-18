@@ -1,0 +1,216 @@
+'use client';
+
+import React from 'react';
+import { useWorkstationStore } from '../store/useWorkstationStore';
+import { CheckCircle2, Download, X, Lock, FileCheck, ShieldCheck } from 'lucide-react';
+
+export const ExportResultModal: React.FC = () => {
+  const { exportModalOpen, setExportModal, exportResult } = useWorkstationStore();
+
+  if (!exportModalOpen || !exportResult) return null;
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        backgroundColor: 'rgba(0, 0, 0, 0.75)',
+        backdropFilter: 'blur(6px)',
+        zIndex: 50,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '20px',
+      }}
+      onClick={() => setExportModal(false)}
+    >
+      <div
+        className="glass-panel"
+        style={{
+          width: '580px',
+          borderRadius: '10px',
+          overflow: 'hidden',
+          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.8)',
+          border: '1px solid rgba(16, 185, 129, 0.4)',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal Header */}
+        <div
+          style={{
+            padding: '16px 20px',
+            borderBottom: '1px solid var(--border-hairline)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <CheckCircle2 size={22} color="#10b981" />
+            <div>
+              <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
+                Lossless Work Pack Generated & Validated
+              </h3>
+              <p style={{ fontSize: '11px', color: '#94a3b8' }}>
+                Status: {exportResult.status} (Two-Phase Gate Passed)
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setExportModal(false)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+            }}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        {/* Modal Content */}
+        <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div
+              style={{
+                padding: '12px',
+                backgroundColor: 'var(--bg-surface)',
+                borderRadius: '6px',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              <span style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>Output Pages</span>
+              <p style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', marginTop: '2px' }}>
+                {exportResult.output_pages} Sliced Sheets
+              </p>
+            </div>
+
+            <div
+              style={{
+                padding: '12px',
+                backgroundColor: 'var(--bg-surface)',
+                borderRadius: '6px',
+                border: '1px solid var(--border-hairline)',
+              }}
+            >
+              <span style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>Integrity Verification</span>
+              <p style={{ fontSize: '14px', fontWeight: 700, color: '#10b981', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <ShieldCheck size={16} />
+                Bit-Stream Validated
+              </p>
+            </div>
+          </div>
+
+          {/* Cryptographic Hashes */}
+          <div
+            style={{
+              padding: '12px 14px',
+              backgroundColor: 'var(--bg-app)',
+              borderRadius: '6px',
+              border: '1px solid var(--border-hairline)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div>
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                Output PDF SHA-256 Checksum:
+              </span>
+              <p
+                className="font-mono"
+                style={{
+                  fontSize: '11px',
+                  color: '#38bdf8',
+                  wordBreak: 'break-all',
+                  marginTop: '2px',
+                }}
+              >
+                {exportResult.output_sha256}
+              </p>
+            </div>
+
+            <div style={{ height: '1px', backgroundColor: 'var(--border-hairline)' }} />
+
+            <div>
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                Source PDF Master SHA-256:
+              </span>
+              <p
+                className="font-mono"
+                style={{
+                  fontSize: '11px',
+                  color: 'var(--text-secondary)',
+                  wordBreak: 'break-all',
+                  marginTop: '2px',
+                }}
+              >
+                {exportResult.source_sha256}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal Footer */}
+        <div
+          style={{
+            padding: '16px 20px',
+            borderTop: '1px solid var(--border-hairline)',
+            backgroundColor: 'var(--bg-header)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+            Single-Use Signed Download Token Active
+          </span>
+
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={() => setExportModal(false)}
+              style={{
+                padding: '8px 14px',
+                borderRadius: '6px',
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--text-secondary)',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Close
+            </button>
+
+            <a
+              href={exportResult.download_url}
+              download
+              style={{
+                padding: '8px 16px',
+                borderRadius: '6px',
+                background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                color: '#ffffff',
+                textDecoration: 'none',
+                fontSize: '12px',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
+              }}
+            >
+              <Download size={14} />
+              Download Work Pack (.PDF)
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

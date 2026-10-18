@@ -1,0 +1,176 @@
+"""
+PDFpack Common Domain Models and Enums
+Strictly aligned with Docs/Architecture.md Section 4 & Section 6.
+"""
+
+from __future__ import annotations
+
+import enum
+from typing import List, Optional, Dict, Any
+from uuid import UUID, uuid4
+from pydantic import BaseModel, Field
+
+
+# ------------------------------------------------------------------------------
+# Core Enums
+# ------------------------------------------------------------------------------
+
+class DocStatus(str, enum.Enum):
+    CREATED = "CREATED"
+    UPLOADING = "UPLOADING"
+    VALIDATING = "VALIDATING"
+    INVENTORYING = "INVENTORYING"
+    EXTRACTING = "EXTRACTING"
+    INDEXING = "INDEXING"
+    READY_FOR_SEARCH = "READY_FOR_SEARCH"
+    COMPLETED_WITH_WARNINGS = "COMPLETED_WITH_WARNINGS"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+    EXPIRED = "EXPIRED"
+
+
+class PageRoute(str, enum.Enum):
+    NATIVE_DIGITAL = "NATIVE_DIGITAL"
+    SCANNED_RASTER = "SCANNED_RASTER"
+    HYBRID_MIXED = "HYBRID_MIXED"
+    LARGE_DRAWING = "LARGE_DRAWING"
+    SKIPPED_BY_POLICY = "SKIPPED_BY_POLICY"
+
+
+class PageStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    NATIVE_DONE = "NATIVE_DONE"
+    OCR_QUEUED = "OCR_QUEUED"
+    OCR_RUNNING = "OCR_RUNNING"
+    INDEXED = "INDEXED"
+    PARTIAL_WARNING = "PARTIAL_WARNING"
+    FAILED = "FAILED"
+    SKIPPED = "SKIPPED"
+
+
+class MatchTier(str, enum.Enum):
+    EXACT_NATIVE = "EXACT_NATIVE"
+    EXACT_OCR = "EXACT_OCR"
+    NORMALIZED_VARIANT = "NORMALIZED_VARIANT"
+    OCR_CONFUSION = "OCR_CONFUSION"
+    FUZZY_CANDIDATE = "FUZZY_CANDIDATE"
+
+
+class MatchTierConfidence:
+    """Fixed confidence baseline weights per Architecture.md Section 3.4."""
+    EXACT_NATIVE: float = 1.00
+    EXACT_OCR: float = 0.95
+    NORMALIZED_VARIANT: float = 0.90
+    OCR_CONFUSION: float = 0.75
+    FUZZY_CANDIDATE: float = 0.50
+
+
+# ------------------------------------------------------------------------------
+# Geometry & Spatial Models
+# ------------------------------------------------------------------------------
+
+class BoundingBox(BaseModel):
+    """
+    Standard PDF coordinate bounding box in 72 DPI points.
+    Origin: Bottom-Left (PDF Standard User Space).
+    """
+    x: float = Field(..., description="Bottom-left X coordinate in 72-DPI PDF points")
+    y: float = Field(..., description="Bottom-left Y coordinate in 72-DPI PDF points")
+    width: float = Field(..., gt=0, description="Width in points")
+    height: float = Field(..., gt=0, description="Height in points")
+
+    def to_rect(self) -> tuple[float, float, float, float]:
+        """Returns (x0, y0, x1, y1) in PDF space."""
+        return (self.x, self.y, self.x + self.width, self.y + self.height)
+
+    def to_dict(self) -> Dict[str, float]:
+        return {
+            "x": round(self.x, 2),
+            "y": round(self.y, 2),
+            "width": round(self.width, 2),
+            "height": round(self.height, 2),
+        }
+
+
+# ------------------------------------------------------------------------------
+# Text Region & Page Models
+# ------------------------------------------------------------------------------
+
+class PageTextRegion(BaseModel):
+    id: UUID = Field(default_factory=uuid4)
+    page_id: UUID
+    document_id: UUID
+    source_type: str = Field(..., pattern="^(NATIVE|OCR)$")
+    raw_text: str
+    normalized_text: str
+    bbox: BoundingBox
+    confidence: Optional[float] = None
+    reading_order: int = 0
+
+
+class PageInventoryRecord(BaseModel):
+    page_number: int  # 1-indexed
+    width_points: float
+    height_points: float
+    rotation_degrees: int = 0
+    route: PageRoute
+    native_char_count: int = 0
+    embedded_images_count: int = 0
+    embedded_fonts_count: int = 0
+    is_large_format: bool = False
+
+
+# ------------------------------------------------------------------------------
+# Search Contracts
+# ------------------------------------------------------------------------------
+
+class SearchQueryRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=255)
+    modes: List[MatchTier] = Field(
+        default=[
+            MatchTier.EXACT_NATIVE,
+            MatchTier.EXACT_OCR,
+            MatchTier.NORMALIZED_VARIANT,
+            MatchTier.OCR_CONFUSION,
+        ]
+    )
+    include_fuzzy: bool = False
+    case_sensitive: bool = False
+
+
+class SearchHit(BaseModel):
+    page_number: int
+    match_tier: MatchTier
+    matched_text: str
+    confidence: float
+    bbox: BoundingBox
+    context_snippet: str
+
+
+class SearchResponse(BaseModel):
+    search_run_id: UUID
+    query_normalized: str
+    total_hits: int
+    coverage_status: str  # e.g., 'FULL_COVERAGE' | 'PARTIAL_WARNING'
+    unindexed_pages: List[int] = []
+    hits: List[SearchHit]
+
+
+# ------------------------------------------------------------------------------
+# Export Contracts
+# ------------------------------------------------------------------------------
+
+class ExportRequest(BaseModel):
+    selected_pages: List[int] = Field(..., min_length=1)
+    preserve_order: bool = True
+    insert_manifest_cover: bool = False
+
+
+class ExportResponse(BaseModel):
+    export_id: UUID
+    status: str
+    output_pages: int
+    source_sha256: str
+    output_sha256: Optional[str] = None
+    integrity_verified: bool
+    download_url: Optional[str] = None

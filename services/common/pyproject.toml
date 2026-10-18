@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdfpack-common"
+version = "1.0.0"
+description = "PDFpack Common Domain Library and Coordinate Math Engine"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2.9.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

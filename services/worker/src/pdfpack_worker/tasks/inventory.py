@@ -1,0 +1,122 @@
+"""
+PDFpack Page Inventory & Route Classifier Worker Task.
+Strictly implements Docs/Architecture.md Section 3.2.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import List, Dict, Any, Tuple
+import pymupdf
+from pdfpack_common.models import PageRoute, PageInventoryRecord
+
+
+# Dimension threshold for large format engineering drawings: > 17" x 22" in 72 DPI points
+LARGE_FORMAT_WIDTH_THRESHOLD = 17.0 * 72.0   # 1224 points
+LARGE_FORMAT_HEIGHT_THRESHOLD = 22.0 * 72.0  # 1584 points
+
+
+def classify_page_route(
+    width_points: float,
+    height_points: float,
+    char_count: int,
+    image_coverage_ratio: float,
+    font_count: int,
+) -> PageRoute:
+    """
+    Route Classification Matrix per Section 3.2:
+    - If dimensions > 17" x 22" (ANSI D/E, ISO A2/A1/A0): LARGE_DRAWING
+    - If char_count > 150 & font_count > 0: NATIVE_DIGITAL
+    - If char_count < 20 & image_coverage_ratio > 0.80: SCANNED_RASTER
+    - If char_count >= 20 & image_coverage_ratio > 0.50: HYBRID_MIXED
+    - Fallback: NATIVE_DIGITAL if char_count > 0 else SCANNED_RASTER
+    """
+    # 1. Large-format check (P&ID drawings, electrical schematics)
+    max_dim = max(width_points, height_points)
+    min_dim = min(width_points, height_points)
+    if max_dim >= LARGE_FORMAT_HEIGHT_THRESHOLD or min_dim >= LARGE_FORMAT_WIDTH_THRESHOLD:
+        return PageRoute.LARGE_DRAWING
+
+    # 2. Native Digital Check
+    if char_count > 150 and font_count > 0:
+        return PageRoute.NATIVE_DIGITAL
+
+    # 3. Scanned Raster Check
+    if char_count < 20 and image_coverage_ratio >= 0.80:
+        return PageRoute.SCANNED_RASTER
+
+    # 4. Hybrid Mixed Check
+    if char_count >= 20 and image_coverage_ratio >= 0.50:
+        return PageRoute.HYBRID_MIXED
+
+    # 5. Deterministic fallback
+    if char_count > 0:
+        return PageRoute.NATIVE_DIGITAL
+    return PageRoute.SCANNED_RASTER
+
+
+class PageInventoryEngine:
+    """
+    Rapidly extracts document structure and page-level metadata in milliseconds
+    without loading full rasters into memory.
+    """
+
+    @classmethod
+    def inventory_document(cls, pdf_path: Path) -> List[PageInventoryRecord]:
+        doc = pymupdf.open(str(pdf_path))
+        inventory: List[PageInventoryRecord] = []
+
+        try:
+            for page_idx, page in enumerate(doc):
+                page_num = page_idx + 1
+                rect = page.rect
+                w = float(rect.width)
+                h = float(rect.height)
+                rot = int(page.rotation) % 360
+
+                # Extract text statistics
+                text = page.get_text()
+                char_count = len(text.strip())
+
+                # Analyze image coverage
+                images = page.get_images()
+                img_count = len(images)
+                total_page_area = w * h
+                image_area = 0.0
+
+                for img in images:
+                    # Look up image rect on page if available
+                    for rect_info in page.get_image_rects(img[0]):
+                        image_area += rect_info.width * rect_info.height
+
+                coverage_ratio = min(1.0, image_area / total_page_area) if total_page_area > 0 else 0.0
+                fonts = page.get_fonts()
+                font_count = len(fonts)
+
+                route = classify_page_route(
+                    width_points=w,
+                    height_points=h,
+                    char_count=char_count,
+                    image_coverage_ratio=coverage_ratio,
+                    font_count=font_count,
+                )
+
+                is_large = (route == PageRoute.LARGE_DRAWING)
+
+                record = PageInventoryRecord(
+                    page_number=page_num,
+                    width_points=round(w, 2),
+                    height_points=round(h, 2),
+                    rotation_degrees=rot,
+                    route=route,
+                    native_char_count=char_count,
+                    embedded_images_count=img_count,
+                    embedded_fonts_count=font_count,
+                    is_large_format=is_large,
+                )
+                inventory.append(record)
+
+            return inventory
+
+        finally:
+            doc.close()

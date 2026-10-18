@@ -1,0 +1,7 @@
+Metadata-Version: 2.4
+Name: pdfpack-common
+Version: 1.0.0
+Summary: PDFpack Common Domain Library and Coordinate Math Engine
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: pydantic>=2.9.0
