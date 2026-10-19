@@ -28,6 +28,7 @@ export const Header: React.FC = () => {
     uploadStage,
     uploadFile,
     resetDocument,
+    isBackgroundIndexing,
   } = useWorkstationStore();
 
   const [inputVal, setInputVal] = useState(searchQuery);
@@ -277,9 +278,9 @@ export const Header: React.FC = () => {
             gap: '6px',
             padding: '5px 12px',
             borderRadius: '6px',
-            backgroundColor: isUploading ? 'rgba(56, 189, 248, 0.2)' : 'var(--bg-surface)',
-            border: isUploading ? '1px solid #38bdf8' : '1px solid var(--border-hairline)',
-            color: isUploading ? '#38bdf8' : 'var(--text-secondary)',
+            backgroundColor: (isUploading || isBackgroundIndexing) ? 'rgba(56, 189, 248, 0.2)' : 'var(--bg-surface)',
+            border: (isUploading || isBackgroundIndexing) ? '1px solid #38bdf8' : '1px solid var(--border-hairline)',
+            color: (isUploading || isBackgroundIndexing) ? '#38bdf8' : 'var(--text-secondary)',
             fontSize: '12px',
             fontWeight: 600,
             cursor: isUploading ? 'not-allowed' : 'pointer',
@@ -291,6 +292,11 @@ export const Header: React.FC = () => {
             <>
               <Loader2 size={13} className="spin-slow" />
               <span>{uploadStage}: {uploadProgress}%</span>
+            </>
+          ) : isBackgroundIndexing ? (
+            <>
+              <Loader2 size={13} className="spin-slow" />
+              <span>Indexing: {uploadProgress}%</span>
             </>
           ) : (
             <>

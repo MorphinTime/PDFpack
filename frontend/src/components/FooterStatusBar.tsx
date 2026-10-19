@@ -5,7 +5,7 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { Radio, Shield, CheckCircle2, Lock } from 'lucide-react';
 
 export const FooterStatusBar: React.FC = () => {
-  const { document, isUploading, uploadStage } = useWorkstationStore();
+  const { document, isUploading, uploadProgress, uploadStage, isBackgroundIndexing } = useWorkstationStore();
 
   return (
     <footer
@@ -31,12 +31,14 @@ export const FooterStatusBar: React.FC = () => {
               width: '6px',
               height: '6px',
               borderRadius: '50%',
-              backgroundColor: isUploading ? '#38bdf8' : document ? '#10b981' : '#64748b',
+              backgroundColor: isUploading || isBackgroundIndexing ? '#38bdf8' : document ? '#10b981' : '#64748b',
             }}
           />
-          <span style={{ color: 'var(--text-secondary)' }}>
+          <span style={{ color: isUploading || isBackgroundIndexing ? '#38bdf8' : 'var(--text-secondary)', fontWeight: isUploading || isBackgroundIndexing ? 600 : 400 }}>
             {isUploading
-              ? `Processing: ${uploadStage}`
+              ? `Uploading: ${uploadStage || 'Transmitting'} (${uploadProgress}%)`
+              : isBackgroundIndexing
+              ? `Indexing: ${uploadStage || 'Processing pages'} (${uploadProgress}%)`
               : document
               ? `Doc: ${document.filename} (${document.total_pages} pgs)`
               : 'Workstation Ready'}

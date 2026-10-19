@@ -25,19 +25,21 @@ def classify_page_route(
 ) -> PageRoute:
     """
     Route Classification Matrix per Section 3.2:
+    - If char_count > 150 & font_count > 0: NATIVE_DIGITAL (unless true large-format drawing)
     - If dimensions > 17" x 22" (ANSI D/E, ISO A2/A1/A0): LARGE_DRAWING
-    - If char_count > 150 & font_count > 0: NATIVE_DIGITAL
     - If char_count < 20 & image_coverage_ratio > 0.80: SCANNED_RASTER
     - If char_count >= 20 & image_coverage_ratio > 0.50: HYBRID_MIXED
     - Fallback: NATIVE_DIGITAL if char_count > 0 else SCANNED_RASTER
     """
-    # 1. Large-format check (P&ID drawings, electrical schematics)
-    max_dim = max(width_points, height_points)
     min_dim = min(width_points, height_points)
-    if max_dim >= LARGE_FORMAT_HEIGHT_THRESHOLD or min_dim >= LARGE_FORMAT_WIDTH_THRESHOLD:
+    max_dim = max(width_points, height_points)
+    is_true_large_format = (min_dim >= LARGE_FORMAT_WIDTH_THRESHOLD and max_dim >= LARGE_FORMAT_HEIGHT_THRESHOLD)
+
+    # 1. True large-format check (ANSI D/E, ISO A2/A1/A0 P&ID drawings)
+    if is_true_large_format:
         return PageRoute.LARGE_DRAWING
 
-    # 2. Native Digital Check
+    # 2. Native Digital Check (e.g. standard reports, continuous statements, specifications)
     if char_count > 150 and font_count > 0:
         return PageRoute.NATIVE_DIGITAL
 

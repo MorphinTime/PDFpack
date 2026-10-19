@@ -122,3 +122,69 @@ async def test_e2e_document_upload_search_export(tmp_path):
         assert thumb_res.headers["content-type"] == "image/png"
         assert len(thumb_res.content) > 200
 
+
+@pytest.mark.anyio
+async def test_chunked_multipart_upload():
+    """Verifies chunked multipart upload session initialization, chunking, and assembly."""
+    assert DIGITAL_PDF.exists()
+    content = DIGITAL_PDF.read_bytes()
+    total_size = len(content)
+    midpoint = total_size // 2
+    chunk1 = content[:midpoint]
+    chunk2 = content[midpoint:]
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Step 1: Init
+        init_res = await client.post(
+            "/api/v1/documents/upload/init",
+            json={
+                "filename": "chunked_digital.pdf",
+                "total_size": total_size,
+                "total_chunks": 2,
+            },
+        )
+        assert init_res.status_code == 200
+        init_data = init_res.json()
+        upload_id = init_data["upload_id"]
+        assert init_data["status"] == "INITIALIZED"
+
+        # Step 2: Upload Chunk 0
+        c0_res = await client.post(
+            "/api/v1/documents/upload/chunk",
+            data={"upload_id": upload_id, "chunk_index": 0},
+            files={"chunk_file": ("part0.part", chunk1, "application/octet-stream")},
+        )
+        assert c0_res.status_code == 200
+        assert c0_res.json()["status"] == "CHUNK_RECEIVED"
+
+        # Step 3: Upload Chunk 1
+        c1_res = await client.post(
+            "/api/v1/documents/upload/chunk",
+            data={"upload_id": upload_id, "chunk_index": 1},
+            files={"chunk_file": ("part1.part", chunk2, "application/octet-stream")},
+        )
+        assert c1_res.status_code == 200
+        assert c1_res.json()["status"] == "CHUNK_RECEIVED"
+
+        # Step 4: Complete
+        comp_res = await client.post(
+            "/api/v1/documents/upload/complete",
+            json={
+                "upload_id": upload_id,
+                "filename": "chunked_digital.pdf",
+                "total_chunks": 2,
+            },
+        )
+        assert comp_res.status_code == 202
+        comp_data = comp_res.json()
+        doc_id = comp_data["document_id"]
+        assert comp_data["status"] == "VALIDATING"
+        assert comp_data["sha256"] is not None
+
+        # Verify document exists in repo
+        status_res = await client.get(f"/api/v1/documents/{doc_id}")
+        assert status_res.status_code == 200
+        assert status_res.json()["filename"] == "chunked_digital.pdf"
+
+

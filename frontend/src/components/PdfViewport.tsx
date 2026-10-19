@@ -41,8 +41,6 @@ export const PdfViewport: React.FC = () => {
     togglePageSelection,
     uploadFile,
     isUploading,
-    uploadProgress,
-    uploadStage,
     uploadError,
   } = useWorkstationStore();
 
@@ -271,9 +269,9 @@ export const PdfViewport: React.FC = () => {
         <div
           onClick={() => fileInputRef.current?.click()}
           style={{
-            maxWidth: '620px',
+            maxWidth: '520px',
             width: '100%',
-            padding: '48px 36px',
+            padding: '40px 28px',
             borderRadius: '16px',
             backgroundColor: isDragOver ? 'rgba(2, 132, 199, 0.08)' : 'rgba(13, 18, 31, 0.75)',
             border: isDragOver
@@ -290,11 +288,11 @@ export const PdfViewport: React.FC = () => {
           }}
         >
           {isUploading ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', width: '100%' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', padding: '16px 0' }}>
               <div
                 style={{
-                  width: '64px',
-                  height: '64px',
+                  width: '56px',
+                  height: '56px',
                   borderRadius: '50%',
                   background: 'rgba(56, 189, 248, 0.1)',
                   border: '1px solid rgba(56, 189, 248, 0.3)',
@@ -303,67 +301,39 @@ export const PdfViewport: React.FC = () => {
                   justifyContent: 'center',
                 }}
               >
-                <Loader2 size={32} color="#38bdf8" className="spin-slow" />
+                <Loader2 size={28} color="#38bdf8" className="spin-slow" />
               </div>
-
-              <div>
-                <h3 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', marginBottom: '4px' }}>
-                  Processing Document Pipeline
-                </h3>
-                <p style={{ fontSize: '13px', color: '#94a3b8' }}>
-                  Stage: <span style={{ color: '#38bdf8', fontWeight: 600 }}>{uploadStage || 'INGESTING'}</span> ({uploadProgress}%)
-                </p>
-              </div>
-
-              {/* Progress Bar */}
-              <div
-                style={{
-                  width: '100%',
-                  height: '6px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                  borderRadius: '3px',
-                  overflow: 'hidden',
-                  marginTop: '8px',
-                }}
-              >
-                <div
-                  style={{
-                    height: '100%',
-                    width: `${uploadProgress}%`,
-                    background: 'linear-gradient(90deg, #0284c7 0%, #38bdf8 100%)',
-                    transition: 'width 0.3s ease',
-                  }}
-                />
-              </div>
-
-              <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}>
-                Validating cryptographic SHA-256 & inventorying vector layers...
-              </span>
+              <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc', margin: 0 }}>
+                Uploading PDF Document...
+              </h3>
+              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
+                Streaming to vault. Tracking progress in header and footer.
+              </p>
             </div>
           ) : (
             <>
               <div
                 style={{
-                  width: '72px',
-                  height: '72px',
-                  borderRadius: '18px',
+                  width: '64px',
+                  height: '64px',
+                  borderRadius: '16px',
                   background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.2) 0%, rgba(56, 189, 248, 0.05) 100%)',
                   border: '1px solid rgba(56, 189, 248, 0.3)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  marginBottom: '20px',
+                  marginBottom: '16px',
                   color: '#38bdf8',
                   boxShadow: '0 8px 24px rgba(2, 132, 199, 0.2)',
                 }}
               >
-                <Upload size={32} />
+                <Upload size={28} />
               </div>
 
-              <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#f8fafc', marginBottom: '8px' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', marginBottom: '8px' }}>
                 Load Master PDF Document
               </h2>
-              <p style={{ fontSize: '13px', color: '#94a3b8', maxWidth: '440px', lineHeight: '1.5', marginBottom: '24px' }}>
+              <p style={{ fontSize: '13px', color: '#94a3b8', maxWidth: '380px', lineHeight: '1.5', marginBottom: '20px' }}>
                 Drag and drop your engineering drawing book, P&ID master set, or specification document here, or click to browse.
               </p>
 
@@ -373,8 +343,8 @@ export const PdfViewport: React.FC = () => {
                   background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
                   border: 'none',
                   color: '#ffffff',
-                  padding: '10px 24px',
-                  borderRadius: '8px',
+                  padding: '9px 20px',
+                  borderRadius: '7px',
                   fontSize: '13px',
                   fontWeight: 600,
                   cursor: 'pointer',
@@ -384,18 +354,18 @@ export const PdfViewport: React.FC = () => {
                   boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
                 }}
               >
-                <FileText size={16} />
+                <FileText size={15} />
                 Select PDF File
               </button>
 
               {uploadError && (
                 <div
                   style={{
-                    marginTop: '20px',
+                    marginTop: '16px',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '8px',
-                    padding: '8px 14px',
+                    padding: '8px 12px',
                     borderRadius: '6px',
                     backgroundColor: 'rgba(239, 68, 68, 0.12)',
                     border: '1px solid rgba(239, 68, 68, 0.3)',
@@ -407,50 +377,6 @@ export const PdfViewport: React.FC = () => {
                   <span>{uploadError}</span>
                 </div>
               )}
-
-              {/* Security & Pipeline Guarantees */}
-              <div
-                style={{
-                  marginTop: '32px',
-                  paddingTop: '20px',
-                  borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: '16px',
-                  width: '100%',
-                  textAlign: 'left',
-                }}
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#38bdf8', fontSize: '12px', fontWeight: 600, marginBottom: '2px' }}>
-                    <ShieldCheck size={14} />
-                    <span>Air-Gapped Vault</span>
-                  </div>
-                  <p style={{ fontSize: '11px', color: '#64748b' }}>
-                    0400 read-only isolation with on-the-fly SHA-256 verification.
-                  </p>
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#10b981', fontSize: '12px', fontWeight: 600, marginBottom: '2px' }}>
-                    <FileCheck2 size={14} />
-                    <span>Lossless Preservation</span>
-                  </div>
-                  <p style={{ fontSize: '11px', color: '#64748b' }}>
-                    Zero vector re-compression or stream distortion during export.
-                  </p>
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f59e0b', fontSize: '12px', fontWeight: 600, marginBottom: '2px' }}>
-                    <Cpu size={14} />
-                    <span>A0 Drawing Ready</span>
-                  </div>
-                  <p style={{ fontSize: '11px', color: '#64748b' }}>
-                    Tiled OCR for massive dense drawings up to 500 MB.
-                  </p>
-                </div>
-              </div>
             </>
           )}
         </div>
@@ -473,27 +399,31 @@ export const PdfViewport: React.FC = () => {
       {/* Floating Viewport Controls Header */}
       <div
         style={{
-          height: '42px',
+          height: '38px',
           borderBottom: '1px solid var(--border-hairline)',
           backgroundColor: 'rgba(13, 18, 31, 0.95)',
           backdropFilter: 'blur(10px)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 16px',
+          padding: '0 12px',
           zIndex: 10,
+          overflowX: 'auto',
+          whiteSpace: 'nowrap',
+          gap: '8px',
         }}
       >
         {/* Left: Active Page Navigation Info */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           <button
             type="button"
             onClick={() => togglePageSelection(activePageNumber)}
+            title="Select Sheet for Work Pack [Space]"
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '6px',
-              padding: '4px 8px',
+              gap: '5px',
+              padding: '3px 8px',
               borderRadius: '4px',
               background: isSelected ? 'rgba(16, 185, 129, 0.15)' : 'var(--bg-surface)',
               border: isSelected
@@ -501,21 +431,21 @@ export const PdfViewport: React.FC = () => {
                 : '1px solid var(--border-subtle)',
               color: isSelected ? 'var(--tier-1-native)' : 'var(--text-secondary)',
               cursor: 'pointer',
-              fontSize: '12px',
+              fontSize: '11px',
               fontWeight: 600,
             }}
           >
-            {isSelected ? <CheckSquare size={14} /> : <Square size={14} />}
-            {isSelected ? 'Sheet Selected in Work Pack' : 'Select Sheet for Work Pack [Space]'}
+            {isSelected ? <CheckSquare size={13} /> : <Square size={13} />}
+            <span>{isSelected ? 'Selected' : 'Select'}</span>
           </button>
 
-          <span style={{ fontSize: '12px', color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}>
-            Sheet {activePageNumber} of {document.total_pages}
+          <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}>
+            Sheet {activePageNumber}/{document.total_pages}
           </span>
         </div>
 
         {/* Center: Tools, Zoom, Fit and Rotation Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
           {/* Tool Modes: Pointer vs Hand */}
           <div style={{ display: 'flex', alignItems: 'center', backgroundColor: 'var(--bg-surface)', borderRadius: '4px', border: '1px solid var(--border-hairline)', padding: '2px' }}>
             <button
@@ -525,7 +455,7 @@ export const PdfViewport: React.FC = () => {
                 background: !isPanMode ? 'rgba(56, 189, 248, 0.2)' : 'transparent',
                 border: 'none',
                 color: !isPanMode ? '#38bdf8' : 'var(--text-secondary)',
-                padding: '3px 6px',
+                padding: '3px 5px',
                 borderRadius: '3px',
                 cursor: 'pointer',
                 display: 'flex',
@@ -533,7 +463,7 @@ export const PdfViewport: React.FC = () => {
               }}
               title="Pointer / Select Tool"
             >
-              <MousePointer size={13} />
+              <MousePointer size={12} />
             </button>
             <button
               type="button"
@@ -542,7 +472,7 @@ export const PdfViewport: React.FC = () => {
                 background: isPanMode ? 'rgba(56, 189, 248, 0.2)' : 'transparent',
                 border: 'none',
                 color: isPanMode ? '#38bdf8' : 'var(--text-secondary)',
-                padding: '3px 6px',
+                padding: '3px 5px',
                 borderRadius: '3px',
                 cursor: 'pointer',
                 display: 'flex',
@@ -550,11 +480,11 @@ export const PdfViewport: React.FC = () => {
               }}
               title="Pan / Hand Tool (Drag to Pan)"
             >
-              <Hand size={13} />
+              <Hand size={12} />
             </button>
           </div>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--border-subtle)', margin: '0 2px' }} />
+          <div style={{ width: '1px', height: '14px', backgroundColor: 'var(--border-subtle)', margin: '0 1px' }} />
 
           {/* Zoom Out Button */}
           <button
@@ -564,7 +494,7 @@ export const PdfViewport: React.FC = () => {
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
               color: 'var(--text-secondary)',
-              padding: '4px 8px',
+              padding: '3px 6px',
               borderRadius: '4px',
               cursor: 'pointer',
               display: 'flex',
@@ -572,7 +502,7 @@ export const PdfViewport: React.FC = () => {
             }}
             title="Zoom Out (Ctrl + Scroll Down)"
           >
-            <ZoomOut size={14} />
+            <ZoomOut size={13} />
           </button>
 
           {/* Zoom Preset Dropdown / Indicator */}
@@ -588,21 +518,21 @@ export const PdfViewport: React.FC = () => {
                 background: 'var(--bg-surface)',
                 border: '1px solid var(--border-hairline)',
                 color: 'var(--text-primary)',
-                padding: '4px 6px 4px 8px',
+                padding: '3px 5px',
                 borderRadius: '4px',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '4px',
-                fontSize: '12px',
+                gap: '3px',
+                fontSize: '11px',
                 fontWeight: 600,
-                minWidth: '65px',
+                minWidth: '52px',
                 justifyContent: 'space-between',
               }}
               title="Select Zoom Preset"
             >
               <span>{zoom}%</span>
-              <ChevronDown size={12} color="var(--text-tertiary)" />
+              <ChevronDown size={11} color="var(--text-tertiary)" />
             </button>
 
             {showZoomPresets && (
@@ -659,7 +589,7 @@ export const PdfViewport: React.FC = () => {
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
               color: 'var(--text-secondary)',
-              padding: '4px 8px',
+              padding: '3px 6px',
               borderRadius: '4px',
               cursor: 'pointer',
               display: 'flex',
@@ -667,7 +597,7 @@ export const PdfViewport: React.FC = () => {
             }}
             title="Zoom In (Ctrl + Scroll Up)"
           >
-            <ZoomIn size={14} />
+            <ZoomIn size={13} />
           </button>
 
           {/* Fit Width Button */}
@@ -678,42 +608,19 @@ export const PdfViewport: React.FC = () => {
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
               color: 'var(--text-secondary)',
-              padding: '4px 8px',
+              padding: '3px 6px',
               borderRadius: '4px',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '4px',
+              gap: '3px',
               fontSize: '11px',
               fontWeight: 500,
             }}
             title="Fit Width to Viewport"
           >
-            <Maximize2 size={12} />
-            Fit Width
-          </button>
-
-          {/* Fit Page Button */}
-          <button
-            type="button"
-            onClick={handleFitPage}
-            style={{
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border-hairline)',
-              color: 'var(--text-secondary)',
-              padding: '4px 8px',
-              borderRadius: '4px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              fontSize: '11px',
-              fontWeight: 500,
-            }}
-            title="Fit Whole Page to Window"
-          >
-            <Minimize2 size={12} />
-            Fit Page
+            <Maximize2 size={11} />
+            Fit
           </button>
 
           {/* 100% Reset Button */}
@@ -724,7 +631,7 @@ export const PdfViewport: React.FC = () => {
               background: zoom === 100 ? 'rgba(56, 189, 248, 0.15)' : 'var(--bg-surface)',
               border: zoom === 100 ? '1px solid rgba(56, 189, 248, 0.4)' : '1px solid var(--border-hairline)',
               color: zoom === 100 ? '#38bdf8' : 'var(--text-secondary)',
-              padding: '4px 8px',
+              padding: '3px 6px',
               borderRadius: '4px',
               cursor: 'pointer',
               display: 'flex',
@@ -734,10 +641,10 @@ export const PdfViewport: React.FC = () => {
             }}
             title="Reset Zoom to 100% (1:1)"
           >
-            100%
+            1:1
           </button>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--border-subtle)', margin: '0 2px' }} />
+          <div style={{ width: '1px', height: '14px', backgroundColor: 'var(--border-subtle)', margin: '0 1px' }} />
 
           {/* Rotation Control */}
           <button
@@ -747,24 +654,24 @@ export const PdfViewport: React.FC = () => {
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-hairline)',
               color: 'var(--text-secondary)',
-              padding: '4px 8px',
+              padding: '3px 6px',
               borderRadius: '4px',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '4px',
+              gap: '3px',
               fontSize: '11px',
               fontWeight: 500,
             }}
             title="Rotate Clockwise (90°)"
           >
-            <RotateCw size={12} />
+            <RotateCw size={11} />
             {rotation}°
           </button>
         </div>
 
         {/* Right: Hit Indicator */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
           {pageHits.length > 0 ? (
             <span
               style={{
@@ -772,19 +679,19 @@ export const PdfViewport: React.FC = () => {
                 fontWeight: 600,
                 color: '#38bdf8',
                 backgroundColor: 'rgba(56, 189, 248, 0.12)',
-                padding: '3px 8px',
+                padding: '2px 6px',
                 borderRadius: '4px',
                 border: '1px solid rgba(56, 189, 248, 0.3)',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '5px',
+                gap: '4px',
               }}
             >
-              <Crosshair size={12} />
-              {pageHits.length} Tag Target{pageHits.length > 1 ? 's' : ''} on Sheet
+              <Crosshair size={11} />
+              {pageHits.length} hit{pageHits.length > 1 ? 's' : ''}
             </span>
           ) : (
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>0 Hits on this Sheet</span>
+            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>0 hits</span>
           )}
         </div>
       </div>

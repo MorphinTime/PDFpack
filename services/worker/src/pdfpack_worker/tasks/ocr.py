@@ -158,11 +158,13 @@ class TiledOCREngine:
         out_regions: List[Dict[str, Any]],
     ) -> None:
         """
-        Runs multi-angle passes:
-        1. Pass 0°: PSM 11 (Sparse text)
+        Runs multi-angle passes per Architecture Section 3.3:
+        1. Pass 0°: PSM 11 (Sparse text, standard drawing and doc tags)
         2. Pass 90°: Rotated image pass for vertical instrument tags along pipe runs
         """
-        # Pass 1: 0 degrees
+        initial_count = len(out_regions)
+
+        # Pass 1: 0 degrees (horizontal)
         cls._extract_image_words(
             img=img,
             angle=0,
@@ -183,27 +185,17 @@ class TiledOCREngine:
             out_regions=out_regions,
         )
 
-        # Pass 3: 180 degrees (for inverted text on drawings)
-        rotated_180 = img.rotate(180, expand=True)
-        cls._extract_image_words(
-            img=rotated_180,
-            angle=180,
-            transform=transform,
-            tile_offset_x=tile_offset_x,
-            tile_offset_y=tile_offset_y,
-            out_regions=out_regions,
-        )
-
-        # Pass 4: 270 degrees (for downward vertical text)
-        rotated_270 = img.rotate(270, expand=True)
-        cls._extract_image_words(
-            img=rotated_270,
-            angle=270,
-            transform=transform,
-            tile_offset_x=tile_offset_x,
-            tile_offset_y=tile_offset_y,
-            out_regions=out_regions,
-        )
+        # Adaptive deep pass: Only if tile has no recognized text, test inverted angles
+        if len(out_regions) == initial_count:
+            rotated_180 = img.rotate(180, expand=True)
+            cls._extract_image_words(
+                img=rotated_180,
+                angle=180,
+                transform=transform,
+                tile_offset_x=tile_offset_x,
+                tile_offset_y=tile_offset_y,
+                out_regions=out_regions,
+            )
 
     @classmethod
     def _extract_image_words(
@@ -215,9 +207,8 @@ class TiledOCREngine:
         tile_offset_y: int,
         out_regions: List[Dict[str, Any]],
     ) -> None:
-        # Run multiple passes: standard sparse (PSM 11) and uniform enclosed block (PSM 6)
-        # Also run morphological border-thinning pass for text inside circles or table gridlines
-        ocr_configs = ["--psm 11", "--psm 6"]
+        # Standard sparse text PSM 11 is optimal for engineering drawings and documents
+        ocr_configs = ["--psm 11"]
         images_to_test = [img]
 
         # Border-thinning filter: expands white pixels to dissolve 1-pixel circular borders and table lines

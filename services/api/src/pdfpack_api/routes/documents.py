@@ -8,17 +8,132 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 from uuid import UUID, uuid4
-from fastapi import APIRouter, UploadFile, File, BackgroundTasks, HTTPException, status, Response, Query
+from pydantic import BaseModel
+from fastapi import APIRouter, UploadFile, File, Form, BackgroundTasks, HTTPException, status, Response, Query
 from fastapi.responses import StreamingResponse
 import pymupdf
 
+from pdfpack_api.config import settings
 from pdfpack_api.storage import storage_vault
 from pdfpack_api.repository import repo
 from pdfpack_api.events import event_bus
 from pdfpack_api.services.document_service import DocumentService
 
 
+class ChunkedUploadInit(BaseModel):
+    filename: str
+    total_size: int
+    total_chunks: int
+
+
+class ChunkedUploadComplete(BaseModel):
+    upload_id: str
+    filename: str
+    total_chunks: int
+
+
 router = APIRouter(prefix="/documents", tags=["Documents"])
+
+
+@router.post("/upload/init", status_code=status.HTTP_200_OK)
+async def init_chunked_upload(payload: ChunkedUploadInit):
+    """Initializes a resumable chunked multipart upload session."""
+    if not payload.filename or not payload.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid file format. Only PDF documents are supported.",
+        )
+    if payload.total_size > settings.MAX_FILE_SIZE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File exceeds maximum size limit of {settings.MAX_FILE_SIZE_BYTES} bytes.",
+        )
+    if payload.total_chunks < 1 or payload.total_chunks > 10000:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid total_chunks count.",
+        )
+
+    upload_id = str(uuid4())
+    chunk_dir = storage_vault.base_dir / "chunks" / upload_id
+    chunk_dir.mkdir(parents=True, exist_ok=True)
+
+    return {
+        "upload_id": upload_id,
+        "filename": payload.filename,
+        "total_chunks": payload.total_chunks,
+        "status": "INITIALIZED",
+    }
+
+
+@router.post("/upload/chunk", status_code=status.HTTP_200_OK)
+async def upload_chunk(
+    upload_id: str = Form(...),
+    chunk_index: int = Form(...),
+    chunk_file: UploadFile = File(...),
+):
+    """Receives and stores an individual chunk for an upload session."""
+    chunk_dir = storage_vault.base_dir / "chunks" / upload_id
+    if not chunk_dir.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Upload session '{upload_id}' not found or expired.",
+        )
+    try:
+        bytes_written = await storage_vault.save_chunk(
+            upload_id=upload_id,
+            chunk_index=chunk_index,
+            upload_file=chunk_file,
+        )
+        return {
+            "upload_id": upload_id,
+            "chunk_index": chunk_index,
+            "bytes_written": bytes_written,
+            "status": "CHUNK_RECEIVED",
+        }
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.post("/upload/complete", status_code=status.HTTP_202_ACCEPTED)
+async def complete_chunked_upload(
+    payload: ChunkedUploadComplete,
+    background_tasks: BackgroundTasks,
+):
+    """
+    Assembles stored chunks, verifies SHA-256 and PDF structure,
+    commits file to vault, and triggers background processing pipeline.
+    """
+    try:
+        sha256_hash, vault_path, file_size = storage_vault.assemble_chunks(
+            upload_id=payload.upload_id,
+            total_chunks=payload.total_chunks,
+        )
+        doc_id = uuid4()
+
+        repo.create_document(
+            doc_id=doc_id,
+            filename=payload.filename,
+            storage_path=str(vault_path),
+            sha256=sha256_hash,
+            file_size=file_size,
+        )
+
+        background_tasks.add_task(
+            DocumentService.process_document_pipeline,
+            document_id=doc_id,
+            pdf_path=vault_path,
+        )
+
+        return {
+            "document_id": str(doc_id),
+            "status": "VALIDATING",
+            "sha256": sha256_hash,
+            "sse_stream_url": f"/api/v1/documents/{doc_id}/events",
+        }
+    except Exception as e:
+        storage_vault.cleanup_chunks(payload.upload_id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post("/upload", status_code=status.HTTP_202_ACCEPTED)

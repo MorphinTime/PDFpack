@@ -186,28 +186,195 @@ export async function exportWorkPack(
   return await res.json();
 }
 
+export interface UploadProgressDetails {
+  speedMBps?: number;
+  uploadedBytes?: number;
+  totalBytes?: number;
+  currentChunk?: number;
+  totalChunks?: number;
+  isChunked?: boolean;
+}
+
+const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks for high reliability and memory bound
+
 export async function uploadDocument(
   file: File,
-  onProgress?: (percent: number, stage: string) => void
+  onProgress?: (percent: number, stage: string, details?: UploadProgressDetails) => void,
+  onReadyForView?: (meta: DocumentMeta) => void
 ): Promise<DocumentMeta> {
-  const formData = new FormData();
-  formData.append('file', file);
+  let docId: string;
+  const startTime = Date.now();
 
-  const res = await fetch(`${API_BASE}/documents/upload`, {
-    method: 'POST',
-    body: formData,
-  });
+  if (file.size > CHUNK_SIZE) {
+    // -------------------------------------------------------------------------
+    // Method 1: Robust Resumable Chunked Multipart Upload
+    // -------------------------------------------------------------------------
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Upload failed' }));
-    throw new Error(err.detail || 'Upload failed');
+    // 1. Initialize upload session
+    const initRes = await fetch(`${API_BASE}/documents/upload/init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filename: file.name,
+        total_size: file.size,
+        total_chunks: totalChunks,
+      }),
+    });
+
+    if (!initRes.ok) {
+      const err = await initRes.json().catch(() => ({ detail: 'Failed to initialize chunked upload' }));
+      throw new Error(err.detail || 'Failed to initialize chunked upload');
+    }
+
+    const initData = await initRes.json();
+    const uploadId = initData.upload_id;
+
+    let uploadedBytes = 0;
+
+    // Helper to upload a single chunk with automatic retry
+    const uploadSingleChunk = async (chunkIndex: number, attempt = 1): Promise<void> => {
+      const start = chunkIndex * CHUNK_SIZE;
+      const end = Math.min(file.size, start + CHUNK_SIZE);
+      const chunkBlob = file.slice(start, end);
+
+      const chunkForm = new FormData();
+      chunkForm.append('upload_id', uploadId);
+      chunkForm.append('chunk_index', chunkIndex.toString());
+      chunkForm.append('chunk_file', chunkBlob, `part_${chunkIndex}.part`);
+
+      try {
+        const chunkRes = await fetch(`${API_BASE}/documents/upload/chunk`, {
+          method: 'POST',
+          body: chunkForm,
+        });
+
+        if (!chunkRes.ok) {
+          throw new Error(`Chunk ${chunkIndex + 1} rejected with status ${chunkRes.status}`);
+        }
+
+        uploadedBytes += (end - start);
+        const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
+        const speedMBps = Number((uploadedBytes / (1024 * 1024) / elapsedSec).toFixed(1));
+        const pct = Math.min(88, Math.round((uploadedBytes / file.size) * 88));
+
+        if (onProgress) {
+          onProgress(pct, `UPLOADING CHUNK ${chunkIndex + 1}/${totalChunks}`, {
+            speedMBps,
+            uploadedBytes,
+            totalBytes: file.size,
+            currentChunk: chunkIndex + 1,
+            totalChunks,
+            isChunked: true,
+          });
+        }
+      } catch (err: any) {
+        if (attempt <= 3) {
+          // Retry with exponential backoff
+          await new Promise((r) => setTimeout(r, attempt * 500));
+          return uploadSingleChunk(chunkIndex, attempt + 1);
+        }
+        throw new Error(`Failed to upload chunk ${chunkIndex + 1} after 3 attempts: ${err.message}`);
+      }
+    };
+
+    // Upload chunks with 2 concurrent workers for high throughput without saturating browser connection
+    const chunkIndices = Array.from({ length: totalChunks }, (_, i) => i);
+    const workerPool = async () => {
+      while (chunkIndices.length > 0) {
+        const nextIdx = chunkIndices.shift();
+        if (nextIdx !== undefined) {
+          await uploadSingleChunk(nextIdx);
+        }
+      }
+    };
+
+    const workers = [workerPool(), workerPool()];
+    await Promise.all(workers);
+
+    // 2. Complete and assemble chunks
+    if (onProgress) {
+      onProgress(90, 'ASSEMBLING & CRYPTOGRAPHIC VERIFICATION', {
+        uploadedBytes: file.size,
+        totalBytes: file.size,
+        currentChunk: totalChunks,
+        totalChunks,
+        isChunked: true,
+      });
+    }
+
+    const completeRes = await fetch(`${API_BASE}/documents/upload/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        upload_id: uploadId,
+        filename: file.name,
+        total_chunks: totalChunks,
+      }),
+    });
+
+    if (!completeRes.ok) {
+      const err = await completeRes.json().catch(() => ({ detail: 'Failed to finalize chunked upload' }));
+      throw new Error(err.detail || 'Failed to finalize chunked upload');
+    }
+
+    const completeData = await completeRes.json();
+    docId = completeData.document_id;
+
+  } else {
+    // -------------------------------------------------------------------------
+    // Standard Direct Upload for smaller files with XHR Progress
+    // -------------------------------------------------------------------------
+    docId = await new Promise<string>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE}/documents/upload`);
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) {
+          const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
+          const speedMBps = Number((e.loaded / (1024 * 1024) / elapsedSec).toFixed(1));
+          const pct = Math.min(88, Math.round((e.loaded / e.total) * 88));
+          onProgress(pct, 'TRANSMITTING', {
+            speedMBps,
+            uploadedBytes: e.loaded,
+            totalBytes: e.total,
+            isChunked: false,
+          });
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const data = JSON.parse(xhr.responseText);
+            resolve(data.document_id);
+          } catch (e) {
+            reject(new Error('Invalid response from server'));
+          }
+        } else {
+          try {
+            const err = JSON.parse(xhr.responseText);
+            reject(new Error(err.detail || 'Upload failed'));
+          } catch (_) {
+            reject(new Error(`Upload failed with HTTP ${xhr.status}`));
+          }
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error during upload'));
+
+      const formData = new FormData();
+      formData.append('file', file);
+      xhr.send(formData);
+    });
   }
 
-  const uploadData = await res.json();
-  const docId = uploadData.document_id;
-
+  // ---------------------------------------------------------------------------
+  // Pipeline Progress & Progressive Unlock Monitoring
+  // ---------------------------------------------------------------------------
   return new Promise((resolve, reject) => {
     let resolved = false;
+    let unlocked = false;
     let eventSource: EventSource | null = null;
     let pollInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -220,6 +387,14 @@ export async function uploadDocument(
       if (eventSource) {
         eventSource.close();
         eventSource = null;
+      }
+    };
+
+    const tryUnlockView = async (meta: DocumentMeta) => {
+      if (unlocked || resolved) return;
+      if (meta && meta.total_pages > 0 && onReadyForView) {
+        unlocked = true;
+        onReadyForView(meta);
       }
     };
 
@@ -245,6 +420,12 @@ export async function uploadDocument(
         const checkRes = await fetch(`${API_BASE}/documents/${docId}`);
         if (checkRes.ok) {
           const meta = await checkRes.json();
+
+          // Progressive Unlock: trigger immediate workstation access as soon as pages are inventoried
+          if (meta.total_pages > 0 && meta.status !== 'VALIDATING') {
+            await tryUnlockView(meta);
+          }
+
           if (
             meta.status === 'READY_FOR_SEARCH' ||
             meta.status === 'COMPLETED_WITH_WARNINGS'
@@ -266,27 +447,43 @@ export async function uploadDocument(
               (p: any) => p.status === 'INDEXED'
             ).length;
             const pct = Math.min(
-              95,
-              Math.round(10 + (pagesIndexed / meta.total_pages) * 85)
+              98,
+              Math.round(15 + (pagesIndexed / meta.total_pages) * 80)
             );
-            if (onProgress) onProgress(pct, 'EXTRACTING');
+            if (onProgress) onProgress(pct, `INDEXING PAGES (${pagesIndexed}/${meta.total_pages})`);
           } else if (meta.status === 'INVENTORYING') {
-            if (onProgress) onProgress(10, 'INVENTORYING');
+            if (onProgress) onProgress(12, 'PAGE INVENTORY');
           }
         }
       } catch (_) {}
     };
 
-    // 1. Setup EventSource for real-time SSE stream
+    // 1. SSE Live Events
     try {
       eventSource = new EventSource(`${API_BASE}/documents/${docId}/events`);
+
+      eventSource.addEventListener('ready_for_view', async (e: MessageEvent) => {
+        if (resolved) return;
+        try {
+          const data = JSON.parse(e.data);
+          const metaRes = await fetch(`${API_BASE}/documents/${docId}`);
+          if (metaRes.ok) {
+            const meta = await metaRes.json();
+            await tryUnlockView(meta);
+          }
+        } catch (_) {}
+      });
 
       eventSource.addEventListener('progress', (e: MessageEvent) => {
         if (resolved) return;
         try {
           const data = JSON.parse(e.data);
-          if (onProgress)
-            onProgress(data.percent || 10, data.stage || 'PROCESSING');
+          if (onProgress) {
+            const stageText = data.pages_completed !== undefined
+              ? `INDEXING PAGES (${data.pages_completed}/${data.pages_total || '?'})`
+              : (data.stage || 'INDEXING');
+            onProgress(data.percent || 15, stageText);
+          }
         } catch (_) {}
       });
 
@@ -294,7 +491,12 @@ export async function uploadDocument(
         if (resolved) return;
         try {
           const data = JSON.parse(e.data);
-          if (onProgress) onProgress(data.percent || 50, 'EXTRACTING');
+          if (onProgress && data.pages_completed !== undefined) {
+            onProgress(
+              data.percent || 50,
+              `INDEXING PAGES (${data.pages_completed}/${data.pages_total})`
+            );
+          }
         } catch (_) {}
       });
 
@@ -312,16 +514,15 @@ export async function uploadDocument(
             return;
           } catch (_) {}
         }
-        // If transport connection closed or errored, query terminal status
         checkStatus();
       });
     } catch (e) {
-      console.warn('EventSource initialization error:', e);
+      console.warn('EventSource initialization warning:', e);
     }
 
-    // 2. Active Polling Fallback (every 800ms) to guarantee no UI hangs
-    pollInterval = setInterval(checkStatus, 800);
-    // Initial check immediately
+    // 2. Active Polling Fallback (every 750ms) to guarantee no UI hangs
+    pollInterval = setInterval(checkStatus, 750);
     checkStatus();
   });
 }
+

@@ -74,5 +74,106 @@ class StorageVault:
             temp_path.unlink(missing_ok=True)
             raise
 
+    async def save_chunk(
+        self,
+        upload_id: str,
+        chunk_index: int,
+        upload_file: UploadFile,
+    ) -> int:
+        """
+        Saves a single chunk of a multipart upload session.
+        """
+        chunk_dir = self.base_dir / "chunks" / upload_id
+        chunk_dir.mkdir(parents=True, exist_ok=True)
+        chunk_path = chunk_dir / f"chunk_{chunk_index:05d}.part"
+
+        bytes_written = 0
+        with open(chunk_path, "wb") as f:
+            while chunk := await upload_file.read(1024 * 1024):
+                bytes_written += len(chunk)
+                f.write(chunk)
+        return bytes_written
+
+    def assemble_chunks(
+        self,
+        upload_id: str,
+        total_chunks: int,
+        max_bytes: int = settings.MAX_FILE_SIZE_BYTES,
+    ) -> Tuple[str, Path, int]:
+        """
+        Assembles all stored chunks in strict numerical order while calculating
+        SHA-256 on the fly. Enforces max_bytes and valid %PDF- magic bytes.
+        Returns: (sha256_hash, final_vault_path, total_bytes_written)
+        """
+        chunk_dir = self.base_dir / "chunks" / upload_id
+        if not chunk_dir.exists():
+            raise ValueError(f"Upload session '{upload_id}' not found or already completed.")
+
+        # Verify all parts exist before starting assembly
+        missing_parts = []
+        for i in range(total_chunks):
+            part_file = chunk_dir / f"chunk_{i:05d}.part"
+            if not part_file.exists():
+                missing_parts.append(i)
+
+        if missing_parts:
+            raise ValueError(f"Incomplete upload: missing chunks {missing_parts[:10]}")
+
+        temp_path = self.base_dir / f"tmp_assembled_{os.urandom(8).hex()}.part"
+        hasher = hashlib.sha256()
+        total_bytes = 0
+
+        try:
+            with open(temp_path, "wb") as out_f:
+                for i in range(total_chunks):
+                    part_file = chunk_dir / f"chunk_{i:05d}.part"
+                    with open(part_file, "rb") as in_f:
+                        while chunk := in_f.read(1024 * 1024):
+                            total_bytes += len(chunk)
+                            if total_bytes > max_bytes:
+                                raise ValueError(f"Uploaded file exceeds limit of {max_bytes} bytes.")
+                            hasher.update(chunk)
+                            out_f.write(chunk)
+
+            # Validate %PDF- magic header
+            with open(temp_path, "rb") as check_f:
+                header = check_f.read(5)
+                if header != b"%PDF-":
+                    raise ValueError("Security Violation: Assembled file lacks valid %PDF- header.")
+
+            sha256_hash = hasher.hexdigest()
+            final_path = self.get_storage_path(sha256_hash)
+            final_path.parent.mkdir(parents=True, exist_ok=True)
+
+            if final_path.exists():
+                temp_path.unlink(missing_ok=True)
+            else:
+                temp_path.rename(final_path)
+                try:
+                    os.chmod(final_path, 0o400)
+                except OSError:
+                    pass
+
+            # Cleanup temporary chunks directory
+            self.cleanup_chunks(upload_id)
+
+            return (sha256_hash, final_path, total_bytes)
+
+        except Exception:
+            temp_path.unlink(missing_ok=True)
+            raise
+
+    def cleanup_chunks(self, upload_id: str) -> None:
+        """Removes temporary chunk files for an upload session."""
+        chunk_dir = self.base_dir / "chunks" / upload_id
+        if chunk_dir.exists():
+            for p in chunk_dir.glob("*.part"):
+                p.unlink(missing_ok=True)
+            try:
+                chunk_dir.rmdir()
+            except OSError:
+                pass
+
 
 storage_vault = StorageVault()
+

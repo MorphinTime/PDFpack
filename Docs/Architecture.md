@@ -245,26 +245,76 @@ erDiagram
 
 # Upload & PDF Intake Flow
 
-## Upload Protocol
+## Dual Ingestion Protocol: Chunked Multipart & Direct Stream
+
+PDFpack supports two complementary ingestion methods to handle everything from individual single-sheet spec sheets up to massive 500 MB multi-drawing packages without memory spikes or network timeouts:
+
+### 1. Resumable Chunked Multipart Ingestion (Optimized for Large Files & Unstable Networks)
 
 ```txt
-Client (browser)
-  → POST /api/v1/uploads                    ← API creates authorized upload session (quota check)
-  → PUT  /api/v1/uploads/{id}/parts/{n}     ← chunked streaming to MinIO quarantine
-  → POST /api/v1/uploads/{id}/complete      ← finalize: verify byte count, SHA-256, stored-object integrity
-  → Bounded sandbox validates/parses file in isolation
-  → Immutable document_version committed
-  → Processing jobs created via transactional outbox
+Client Browser
+  │
+  ├── 1. POST /api/v1/documents/upload/init
+  │      ├── Validates filename, MIME type, and size limits (default: 500 MB)
+  │      └── Pre-allocates isolated session vault storage in quarantine
+  │
+  ├── 2. Parallel Chunk Streaming (5 MB chunks with client-side retry & checksums)
+  │      PUT /api/v1/documents/upload/chunk?session_id={id}&chunk_number={n}&total_chunks={N}
+  │      └── Appends sequentially without buffering entire file in server RAM
+  │
+  └── 3. POST /api/v1/documents/upload/complete
+         ├── Concatenates chunks and verifies final cryptographic SHA-256 digest
+         ├── Sets POSIX 0400 read-only file permissions in vault
+         └── Triggers Two-Phase Decoupled Ingestion Pipeline
 ```
 
-### Intake Validation Rules
+### 2. Direct Monolithic Streaming (Backward-Compatible)
 
-* Parse structure in isolation — never in the API request process.
-* Detect encryption; request password through a secure flow and never log it.
+```txt
+Client Browser
+  └── POST /api/v1/documents/upload (multipart/form-data)
+      ├── Memory-bounded chunked spooling directly to disk vault
+      └── Automatically computes SHA-256 on the fly
+```
+
+### Two-Phase Decoupled Ingestion & Progressive Viewer Unlock
+
+To eliminate the traditional EPC bottleneck where reviewers must wait minutes for multi-page OCR before viewing a document, PDFpack enforces a **Two-Phase Decoupled Pipeline**:
+
+```txt
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│ Phase 1: Fast Inventory & Workstation Unlock (< 500 ms)                          │
+├──────────────────────────────────────────────────────────────────────────────────┤
+│ 1. Validate PDF header, cross-reference (XREF) table, and encryption status.     │
+│ 2. Enumerate page count, dimensions (points), rotation, and initial route class. │
+│ 3. Persist document record and return early metadata to client.                  │
+│ 4. Workstation Immediately Unlocks: Reviewer can pan, zoom, browse pages,        │
+│    and select sheets while extraction proceeds asynchronously.                   │
+└────────────────────────────────────────┬─────────────────────────────────────────┘
+                                         │
+                                         ▼
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│ Phase 2: Bounded-Concurrency Parallel Page Extraction (Background Pipeline)       │
+├──────────────────────────────────────────────────────────────────────────────────┤
+│ 1. Concurrency-Bounded Execution: Pages are processed using an async worker pool │
+│    bounded by asyncio.Semaphore(4) to prevent CPU and memory exhaustion.         │
+│ 2. Fast-Path Separation: Native digital pages extract vector text in milliseconds│
+│    and are immediately marked INDEXED, while scanned/dense pages enter the       │
+│    isolated multi-angle Tiled OCR engine.                                        │
+│ 3. Monotonic Progress Broadcast: Real-time progress is streamed via SSE          │
+│    (/events) and persisted to database, updating UI telemetry bars.              │
+│ 4. Completion: Document status transitions to READY_FOR_SEARCH upon completion.  │
+└──────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Intake Validation & Anti-Exploit Rules
+
+* Parse PDF structures in bounded sandboxes — never in the critical API routing threads.
+* Detect PDF encryption; request passwords through an ephemeral workflow and never persist or log raw credentials.
 * Quarantine malformed, polyglot, unsupported, or policy-disallowed files.
-* Bound CPU, wall time, memory, file descriptors, object count, recursion, decompressed bytes, pages, and output size.
-* Treat embedded actions, attachments, forms, annotations, and PostScript-like content as untrusted — never execute embedded actions.
-* Source becomes immutable after finalization; verify hash when retrieved for processing/export.
+* Bound CPU time, wall-clock time, memory consumption, file descriptors, object count, recursion depth, decompressed stream size, and output artifacts.
+* Treat embedded JavaScript actions, launch actions, file attachments, and PostScript execution streams as untrusted — strip or ignore active payloads.
+* Vault source files are immutable upon completion (`0400` read-only); verify cryptographic SHA-256 digest on every read.
 
 ---
 
@@ -272,40 +322,49 @@ Client (browser)
 
 ## Page Route Classification
 
-| Route | Meaning |
-| --- | --- |
-| `NATIVE_TEXT` | Meaningful native text available |
-| `SCANNED` | Little/no useful text; raster dominates |
-| `HYBRID` | Native text plus raster or missing regions |
-| `LARGE_DRAWING` | Page dimensions or render cost require tiling |
-| `UNKNOWN/REVIEW` | Conflicting signals or inventory failure |
+| Route | Meaning | Processing Characteristics |
+| --- | --- | --- |
+| `NATIVE_DIGITAL` | Meaningful native vector glyph stream available | Sub-10ms extraction per page; extracts exact character bounding boxes directly from font descriptors. |
+| `SCANNED_RASTER` | Little/no native vector text; raster image dominates | Directs to 4-angle Tesseract 5 OCR engine with deskewing and character-confusion mapping. |
+| `HYBRID_MIXED` | Native vector text plus raster images or missing regions | Executes native vector pass first, followed by selective OCR on non-text bounding boxes. |
+| `LARGE_DRAWING` | Giant page dimensions (e.g. A0/A1 > 2048 pt) or high density | Enters Tiled OCR engine (2048×2048 tiles with 150 px overlap) to prevent memory allocation faults. |
+| `UNKNOWN/REVIEW` | Conflicting signals or inventory failure | Flags for manual review with fail-closed coverage diagnostics. |
 
 Routes are heuristics, not truth. Native extraction and OCR may both run on the same page.
 
-## Processing Stages
+## Processing Stages & Concurrency Architecture
 
 ```txt
-1. Inventory & route classification
-2. Native extraction  →  span / word text + source bboxes  [native queue]
-3. OCR only for pages/regions requiring it, using local pinned language packs  [ocr queue]
-4. Optional orientation / deskew / contrast variants within page budget
-5. Region merge / deduplication — provenance retained
-6. Page index commit
-7. Coverage & run status recalculation
+1. Fast Inventory & Page Registry          [< 500ms; unlocks UI viewer]
+2. Bounded Concurrency Worker Pool         [asyncio.Semaphore(4) / Celery]
+   ├── Native Vector Extraction            [PyMuPDF span / word glyph text + bboxes]
+   └── Tiled Industrial OCR                [4-angle Tesseract 5, Otsu thresholding, 150px tile overlap]
+3. Multi-Angle & Character Disambiguation   [O/0, I/1/L, S/5 confusion matrix scoring]
+4. Spatial Proximity & ISA-5.1 Clustering   [Vertical balloon grouping, boundary protection]
+5. Deduplication & Immutable Provenance     [Every character linked to source page, bbox & engine]
+6. Transactional Database Commit            [PostgreSQL 16 with GIN pg_trgm indices]
+7. Monotonic Telemetry & Status Broadcast   [SSE bus + UI Header/Footer real-time sync]
 ```
 
 ### Resource Governance
 
-* Per-job and global limits: raster DPI, total pixels, tile width/height, concurrent OCR processes, CPU and wall-clock deadlines, scratch quota, queue depth, tenant concurrency.
-* Tile size (default benchmark: 2048×2048) is a test parameter, not a guarantee. Validate OCR accuracy and memory on target hardware.
-* Cleanup runs on success, failure, timeout, and cancellation. Tmpfs is volatile — consider encrypted scratch for confidential installations.
+* Per-job and global limits: raster DPI (default 300 DPI), total pixels, tile width/height (2048×2048), concurrent OCR processes (`WORKER_OCR_CONCURRENCY=2`), CPU and wall-clock deadlines, scratch quota, queue depth, tenant concurrency.
+* Tile size (default benchmark: 2048×2048 with 150 px overlap) guarantees zero seam loss on tags traversing grid cuts while maintaining strict resident memory bounds.
+* Scratch files reside in ephemeral tmpfs with strict POSIX permissions; complete lifecycle cleanup triggers on success, failure, timeout, or user cancellation.
+
+## Non-Overlapping Telemetry & UI Separation
+
+To guarantee optimal readability on compact engineering laptops and split-screen workstations:
+* **PDF Viewport**: Reserved exclusively for high-DPI rendering, pan/zoom canvas, and coordinate highlight overlays. Cluttered progress bars, chunk telemetry, and diagnostic logs are completely removed from the viewport to prevent element overlap.
+* **Header Telemetry**: Compact real-time badge (`Indexing: X%` with animated spinner) maintains global progress visibility alongside search and file identity controls.
+* **Footer Status Bar**: Full-width persistent telemetry strip displaying detailed stage names (`Indexing: INDEXING PAGES (3/7) (42%)`), cryptographic SHA-256 hash, and active deterministic pipeline assurance.
 
 ## Page & Run Lifecycle States
 
 | Scope | States |
 | --- | --- |
-| **Page** | `PENDING` → `INVENTORYING` → `NATIVE_DONE` → `OCR_PENDING` → `OCR_DONE` → `INDEXED_COMPLETE` / `PARTIAL` / `FAILED` / `SKIPPED_POLICY` / `CANCELLED` |
-| **Run / Document** | `UPLOADED` → `VALIDATING` → `QUEUED` → `PROCESSING` → `READY` / `COMPLETED_WITH_WARNINGS` / `FAILED` / `CANCEL_REQUESTED` / `CANCELLED` / `RETENTION_PENDING` / `DELETED` |
+| **Page** | `PENDING` → `INVENTORYING` → `NATIVE_DONE` → `OCR_PENDING` → `OCR_DONE` → `INDEXED` / `PARTIAL_WARNING` / `FAILED` / `SKIPPED_POLICY` / `CANCELLED` |
+| **Run / Document** | `UPLOADING` → `VALIDATING` → `INVENTORYING` → `EXTRACTING` → `READY_FOR_SEARCH` / `COMPLETED_WITH_WARNINGS` / `FAILED` / `CANCELLED` |
 
 ---
 

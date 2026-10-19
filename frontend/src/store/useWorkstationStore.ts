@@ -12,6 +12,7 @@ import {
   exportWorkPack,
   uploadDocument,
   getDocument,
+  UploadProgressDetails,
 } from '../lib/api';
 
 interface WorkstationState {
@@ -32,6 +33,8 @@ interface WorkstationState {
   uploadProgress: number;
   uploadStage: string;
   uploadError: string | null;
+  uploadDetails: UploadProgressDetails | null;
+  isBackgroundIndexing: boolean;
 
   // Actions
   loadDocumentById: (docId: string) => Promise<void>;
@@ -77,26 +80,63 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   uploadProgress: 0,
   uploadStage: '',
   uploadError: null,
+  uploadDetails: null,
+  isBackgroundIndexing: false,
 
   loadDocumentById: async (docId: string) => {
     try {
       const doc = await getDocument(docId);
+      const isExtracting = doc.status === 'EXTRACTING' || doc.status === 'INVENTORYING' || doc.status === 'VALIDATING';
+      const pagesIndexed = (doc.pages || []).filter((p: any) => p.status === 'INDEXED').length;
+      const initialPct = doc.total_pages > 0 ? Math.min(99, Math.round((pagesIndexed / doc.total_pages) * 100)) : 50;
+
       set({
         document: doc,
         activePageNumber: 1,
         selectedPages: [],
-        uploadProgress: 100,
-        uploadStage: 'INDEXED',
+        uploadProgress: isExtracting ? initialPct : 100,
+        uploadStage: isExtracting ? `INDEXING PAGES (${pagesIndexed}/${doc.total_pages})` : 'INDEXED',
+        isBackgroundIndexing: isExtracting,
         uploadError: null,
       });
+
       if (typeof window !== 'undefined') {
         localStorage.setItem('pdfpack_active_doc_id', docId);
         const url = new URL(window.location.href);
         url.searchParams.set('documentId', docId);
         window.history.replaceState({}, '', url.toString());
       }
-      if (get().searchQuery.trim()) {
-        await get().runSearch();
+
+      if (isExtracting) {
+        // Poll status until pipeline completes
+        const poll = setInterval(async () => {
+          try {
+            const updated = await getDocument(docId);
+            const stillBusy = updated.status === 'EXTRACTING' || updated.status === 'INVENTORYING' || updated.status === 'VALIDATING';
+            const donePages = (updated.pages || []).filter((p: any) => p.status === 'INDEXED').length;
+            const pct = updated.total_pages > 0 ? Math.min(99, Math.round((donePages / updated.total_pages) * 100)) : 50;
+
+            set({
+              document: updated,
+              uploadProgress: pct,
+              uploadStage: stillBusy ? `INDEXING PAGES (${donePages}/${updated.total_pages})` : 'INDEXED',
+              isBackgroundIndexing: stillBusy,
+            });
+
+            if (!stillBusy) {
+              clearInterval(poll);
+              if (get().searchQuery.trim()) {
+                await get().runSearch();
+              }
+            }
+          } catch (_) {
+            clearInterval(poll);
+          }
+        }, 800);
+      } else {
+        if (get().searchQuery.trim()) {
+          await get().runSearch();
+        }
       }
     } catch (err: any) {
       console.warn(`Failed to auto-restore document ${docId}:`, err);
@@ -157,31 +197,99 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
 
   uploadFile: async (file: File) => {
+    // Client-side validation to prevent human errors immediately
+    if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+      set({
+        uploadError: 'Selected file is not a valid PDF document. Only .pdf files are supported.',
+        uploadStage: 'FAILED',
+        isUploading: false,
+      });
+      return;
+    }
+
+    if (file.size > 524288000) {
+      set({
+        uploadError: 'File exceeds maximum limit of 500 MB.',
+        uploadStage: 'FAILED',
+        isUploading: false,
+      });
+      return;
+    }
+
+    // Safety guard against accidental window closure during active file transfer
+    const beforeUnloadHandler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = 'Upload in progress. Leaving this page will cancel the upload.';
+      return e.returnValue;
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('beforeunload', beforeUnloadHandler);
+    }
+
     set({
       isUploading: true,
-      uploadProgress: 5,
-      uploadStage: 'TRANSMITTING',
+      uploadProgress: 2,
+      uploadStage: file.size > 5 * 1024 * 1024 ? 'INITIALIZING CHUNKED UPLOAD' : 'TRANSMITTING',
       uploadError: null,
+      uploadDetails: {
+        totalBytes: file.size,
+        uploadedBytes: 0,
+        speedMBps: 0,
+        isChunked: file.size > 5 * 1024 * 1024,
+      },
+      isBackgroundIndexing: false,
     });
+
     try {
-      const newDoc = await uploadDocument(file, (percent, stage) => {
-        set({ uploadProgress: percent, uploadStage: stage });
-      });
+      const newDoc = await uploadDocument(
+        file,
+        (percent, stage, details) => {
+          set({
+            uploadProgress: percent,
+            uploadStage: stage,
+            uploadDetails: details || get().uploadDetails,
+          });
+        },
+        (earlyMeta) => {
+          // Method 2: Progressive Viewer Unlock!
+          // As soon as inventory completes (~300ms), unlock viewer and let user work immediately!
+          set({
+            document: earlyMeta,
+            activePageNumber: 1,
+            isUploading: false,
+            isBackgroundIndexing: true,
+            uploadStage: 'INDEXING_IN_BACKGROUND',
+            uploadError: null,
+          });
+          if (typeof window !== 'undefined') {
+            localStorage.setItem('pdfpack_active_doc_id', earlyMeta.document_id);
+            const url = new URL(window.location.href);
+            url.searchParams.set('documentId', earlyMeta.document_id);
+            window.history.replaceState({}, '', url.toString());
+          }
+        }
+      );
+
+      // Full extraction completed
       set({
         document: newDoc,
-        activePageNumber: 1,
-        selectedPages: [],
+        activePageNumber: get().activePageNumber || 1,
+        selectedPages: get().selectedPages || [],
         isUploading: false,
+        isBackgroundIndexing: false,
         uploadProgress: 100,
-        uploadStage: 'INDEXED',
+        uploadStage: 'READY_FOR_SEARCH',
+        uploadDetails: null,
         uploadError: null,
       });
+
       if (typeof window !== 'undefined') {
         localStorage.setItem('pdfpack_active_doc_id', newDoc.document_id);
         const url = new URL(window.location.href);
         url.searchParams.set('documentId', newDoc.document_id);
         window.history.replaceState({}, '', url.toString());
       }
+
       if (get().searchQuery.trim()) {
         await get().runSearch();
       }
@@ -189,9 +297,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       console.error('Document upload failed:', err);
       set({
         isUploading: false,
+        isBackgroundIndexing: false,
         uploadStage: 'FAILED',
         uploadError: err?.message || 'Upload processing failed. Please verify the PDF format.',
       });
+    } finally {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('beforeunload', beforeUnloadHandler);
+      }
     }
   },
 

@@ -80,6 +80,18 @@ class DocumentService:
                 page_id_map[inv.page_number] = page_id
 
             repo.update_document_status(document_id, DocStatus.EXTRACTING)
+            
+            # Progressive Unlock: Emit ready_for_view immediately so client can view PDF in seconds
+            await event_bus.publish(
+                str(document_id),
+                "ready_for_view",
+                {
+                    "document_id": str(document_id),
+                    "total_pages": total_pages,
+                    "status": "EXTRACTING",
+                    "filename": doc_entry.get("original_filename", "") if doc_entry else "",
+                },
+            )
             await event_bus.publish(
                 str(document_id),
                 "progress",
@@ -91,33 +103,44 @@ class DocumentService:
                 },
             )
 
-            # Step 3: Page Extraction Pipeline
+            # Step 3: Concurrent Page Extraction Pipeline with Bounded Semaphore
             unindexed_pages: List[int] = []
             warnings: List[dict] = []
+            completed_count = 0
+            lock = asyncio.Lock()
+            # Bounded concurrency: up to 4 parallel workers (prevents OOM while maximizing CPU throughput)
+            import os
+            concurrency = min(os.cpu_count() or 4, 4)
+            sem = asyncio.Semaphore(concurrency)
 
-            for idx, inv in enumerate(inventory):
+            def _extract_worker(p_num: int, inv_rec: PageInventoryRecord, p_id: UUID) -> List[PageTextRegion]:
+                # If page contains native text, always extract native vector text (instant, 100% precision)
+                if inv_rec.native_char_count > 50 or inv_rec.route == PageRoute.NATIVE_DIGITAL:
+                    return NativeExtractionEngine.extract_page_text_regions(
+                        pdf_path=pdf_path,
+                        page_number=p_num,
+                        document_id=document_id,
+                        page_id=p_id,
+                    )
+                elif inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED):
+                    return TiledOCREngine.process_page_ocr(
+                        pdf_path=pdf_path,
+                        page_number=p_num,
+                        document_id=document_id,
+                        page_id=p_id,
+                    )
+                return []
+
+            async def _process_page_task(inv: PageInventoryRecord) -> None:
+                nonlocal completed_count
                 page_num = inv.page_number
                 page_id = page_id_map[page_num]
 
                 try:
-                    if inv.route == PageRoute.NATIVE_DIGITAL:
-                        regions = NativeExtractionEngine.extract_page_text_regions(
-                            pdf_path=pdf_path,
-                            page_number=page_num,
-                            document_id=document_id,
-                            page_id=page_id,
-                        )
-                        repo.add_regions(document_id, regions)
-                        repo.update_page_status(document_id, page_num, PageStatus.INDEXED)
+                    async with sem:
+                        regions = await asyncio.to_thread(_extract_worker, page_num, inv, page_id)
 
-                    elif inv.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED):
-                        # Run OCR task
-                        regions = TiledOCREngine.process_page_ocr(
-                            pdf_path=pdf_path,
-                            page_number=page_num,
-                            document_id=document_id,
-                            page_id=page_id,
-                        )
+                    if regions:
                         repo.add_regions(document_id, regions)
                         repo.update_page_status(document_id, page_num, PageStatus.INDEXED)
                     else:
@@ -131,13 +154,16 @@ class DocumentService:
                         PageStatus.PARTIAL_WARNING,
                         warning=str(ex),
                     )
-                    unindexed_pages.append(page_num)
-                    warnings.append({"page": page_num, "code": "EXTRACTION_FAILED", "detail": str(ex)})
+                    async with lock:
+                        unindexed_pages.append(page_num)
+                        warnings.append({"page": page_num, "code": "EXTRACTION_FAILED", "detail": str(ex)})
 
-                # Emit page_done SSE event
-                pages_done = idx + 1
-                percent = round(10.0 + (pages_done / total_pages) * 85.0, 1)
+                async with lock:
+                    completed_count += 1
+                    pages_done = completed_count
+                    percent = round(10.0 + (pages_done / total_pages) * 85.0, 1)
 
+                # Emit page_done & progress SSE events
                 await event_bus.publish(
                     str(document_id),
                     "page_done",
@@ -145,6 +171,9 @@ class DocumentService:
                         "page_number": page_num,
                         "route": inv.route.value,
                         "status": "INDEXED" if page_num not in unindexed_pages else "PARTIAL_WARNING",
+                        "pages_completed": pages_done,
+                        "pages_total": total_pages,
+                        "percent": percent,
                     },
                 )
                 await event_bus.publish(
@@ -158,6 +187,13 @@ class DocumentService:
                         "percent": percent,
                     },
                 )
+
+            # Prioritize native digital pages first for instantaneous search availability
+            sorted_inventory = sorted(
+                inventory,
+                key=lambda x: 0 if x.route == PageRoute.NATIVE_DIGITAL else 1,
+            )
+            await asyncio.gather(*[_process_page_task(inv) for inv in sorted_inventory])
 
             # Step 4: Finalize Document State with Fail-Closed Semantics
             final_status = (
