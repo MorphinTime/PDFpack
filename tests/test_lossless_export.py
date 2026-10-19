@@ -70,3 +70,37 @@ def test_out_of_bounds_page_rejection(tmp_path):
             selected_pages=[1, 99],
             output_pdf_path=out_pdf,
         )
+
+
+def test_custom_page_sequence_reordering(tmp_path):
+    """
+    Verifies that pages reordered by user (e.g. [3, 1]) are exported
+    in exact requested order with full two-phase verification gate validation.
+    """
+    source_sha256 = LosslessExportEngine.calculate_sha256(DIGITAL_SAMPLE)
+    out_pdf = tmp_path / "work_pack_reordered_3_1.pdf"
+
+    result = LosslessExportEngine.slice_and_validate(
+        source_pdf_path=DIGITAL_SAMPLE,
+        expected_source_sha256=source_sha256,
+        selected_pages=[3, 1],
+        output_pdf_path=out_pdf,
+    )
+
+    assert result["status"] == "VALIDATED_AND_READY"
+    assert result["output_pages"] == 2
+    assert result["integrity_verified"] is True
+
+    # Verify physical file page order
+    doc = pymupdf.open(str(out_pdf))
+    assert len(doc) == 2
+
+    # In reordered output [3, 1], first page must be original page 3, second page must be original page 1
+    t1 = doc[0].get_text()
+    assert "CALIBRATION CERTIFICATE" in t1, "First page must be original sheet 3"
+
+    t2 = doc[1].get_text()
+    assert "SUCTION LINE TRANSMITTER" in t2, "Second page must be original sheet 1"
+
+    doc.close()
+

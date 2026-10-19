@@ -48,6 +48,11 @@ interface WorkstationState {
   togglePageSelection: (page: number) => void;
   removeSelectedPage: (page: number) => void;
   clearSelection: () => void;
+  reorderSelectedPages: (startIndex: number, endIndex: number) => void;
+  moveSelectedPage: (index: number, direction: 'up' | 'down') => void;
+  sortSelectedPages: (direction?: 'asc' | 'desc') => void;
+  reverseSelectedPages: () => void;
+  setSelectedPages: (pages: number[]) => void;
   triggerExport: () => Promise<void>;
   setWarningDrawer: (open: boolean) => void;
   setExportModal: (open: boolean) => void;
@@ -222,7 +227,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       return {
         selectedPages: exists
           ? state.selectedPages.filter((p) => p !== page)
-          : [...state.selectedPages, page].sort((a, b) => a - b),
+          : [...state.selectedPages, page],
       };
     }),
 
@@ -232,6 +237,51 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     })),
 
   clearSelection: () => set({ selectedPages: [] }),
+
+  reorderSelectedPages: (startIndex: number, endIndex: number) =>
+    set((state) => {
+      if (
+        startIndex < 0 ||
+        startIndex >= state.selectedPages.length ||
+        endIndex < 0 ||
+        endIndex >= state.selectedPages.length ||
+        startIndex === endIndex
+      ) {
+        return state;
+      }
+      const updated = [...state.selectedPages];
+      const [movedItem] = updated.splice(startIndex, 1);
+      updated.splice(endIndex, 0, movedItem);
+      return { selectedPages: updated };
+    }),
+
+  moveSelectedPage: (index: number, direction: 'up' | 'down') =>
+    set((state) => {
+      const targetIndex = direction === 'up' ? index - 1 : index + 1;
+      if (targetIndex < 0 || targetIndex >= state.selectedPages.length) {
+        return state;
+      }
+      const updated = [...state.selectedPages];
+      const temp = updated[index];
+      updated[index] = updated[targetIndex];
+      updated[targetIndex] = temp;
+      return { selectedPages: updated };
+    }),
+
+  sortSelectedPages: (direction = 'asc') =>
+    set((state) => {
+      const sorted = [...state.selectedPages].sort((a, b) =>
+        direction === 'asc' ? a - b : b - a
+      );
+      return { selectedPages: sorted };
+    }),
+
+  reverseSelectedPages: () =>
+    set((state) => ({
+      selectedPages: [...state.selectedPages].reverse(),
+    })),
+
+  setSelectedPages: (pages: number[]) => set({ selectedPages: pages }),
 
   triggerExport: async () => {
     const { document, selectedPages } = get();

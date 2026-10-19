@@ -6,7 +6,7 @@ import { CheckCircle2, Download, X, ShieldCheck, FileText, Loader2, AlertCircle 
 import { getExportDownloadUrl, downloadWorkPackBlob } from '../lib/api';
 
 export const ExportResultModal: React.FC = () => {
-  const { exportModalOpen, setExportModal, exportResult, document } = useWorkstationStore();
+  const { exportModalOpen, setExportModal, exportResult, document, selectedPages } = useWorkstationStore();
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -245,6 +245,53 @@ export const ExportResultModal: React.FC = () => {
               </p>
             </div>
           </div>
+
+          {/* Sliced Sheet Sequence */}
+          {selectedPages.length > 0 && (
+            <div
+              style={{
+                padding: '10px 14px',
+                backgroundColor: 'var(--bg-app)',
+                borderRadius: '6px',
+                border: '1px solid var(--border-hairline)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  Validated Output Sequence ({selectedPages.length} Sheets)
+                </span>
+                <span style={{ fontSize: '10px', color: '#10b981', fontWeight: 600 }}>
+                  Order Preserved
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                {selectedPages.map((p, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '3px 8px',
+                      borderRadius: '4px',
+                      backgroundColor: 'rgba(56, 189, 248, 0.08)',
+                      border: '1px solid rgba(56, 189, 248, 0.25)',
+                    }}
+                  >
+                    <span className="font-mono" style={{ fontSize: '10px', color: '#38bdf8', fontWeight: 700 }}>
+                      #{i + 1}
+                    </span>
+                    <span className="font-mono" style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc' }}>
+                      Sheet {p}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {downloadError && (
