@@ -111,6 +111,7 @@
 | **Sanitized Production Filename** | Generates human-readable filename: `{DocStem}_WorkPack_{N}p.pdf` with strict RFC 5987 / 6266 encoding | Sec 7.4 | [`export.py`](file:///Users/janakrathod/AppDev/PDFpack/services/api/src/pdfpack_api/routes/export.py#L63-L72), [`api.ts`](file:///Users/janakrathod/AppDev/PDFpack/frontend/src/lib/api.ts#L105-L125) | [x] |
 | **Dual-Mode Download Delivery** | Primary client programmatic `fetch()` blob streaming (`URL.createObjectURL`) + secondary direct fallback link | Sec 7.4 | [`ExportResultModal.tsx`](file:///Users/janakrathod/AppDev/PDFpack/frontend/src/components/ExportResultModal.tsx#L22-L36), [`api.ts`](file:///Users/janakrathod/AppDev/PDFpack/frontend/src/lib/api.ts#L130-L165) | [x] |
 | **Storage & Worker Reboot Resilience** | Verifies both in-memory cache and persistent disk storage (`settings.VAULT_DIR/exports/{id}.pdf`) on download | Sec 7.4 | [`export.py`](file:///Users/janakrathod/AppDev/PDFpack/services/api/src/pdfpack_api/routes/export.py#L106-L125) | [x] |
+| **Custom Page Sequence Reordering** | Slices and validates exported pages in arbitrary user-specified sequence (drag-and-drop / sort controls) | Sec 7.1, 7.4 | [`exporter.py`](file:///Users/janakrathod/AppDev/PDFpack/services/common/src/pdfpack_common/exporter.py#L45-L75), [`WorkPackManifest.tsx`](file:///Users/janakrathod/AppDev/PDFpack/frontend/src/components/WorkPackManifest.tsx) | [x] |
 | **Audit Log Trail for Exports** | Logs actor, tenant, timestamp, selected pages, and export SHA-256 | Sec 3.1, 7.1 | [`export.py`](file:///Users/janakrathod/AppDev/PDFpack/services/api/src/pdfpack_api/routes/export.py#L75-L86) | [x] |
 
 ---
@@ -202,11 +203,11 @@
 | **Tag Normalization & Permutations** | Tests tokenization, alphanumeric lookaround boundaries, whitespace and punctuation variations | [`test_normalizer.py`](file:///Users/janakrathod/AppDev/PDFpack/tests/test_normalizer.py) | 5 | [x] Passed |
 | **5-Tier Match Classification** | Tests exact native/OCR categorization, lookalike confusion classes, and fuzzy candidate boundaries | [`test_matching.py`](file:///Users/janakrathod/AppDev/PDFpack/tests/test_matching.py) | 6 | [x] Passed |
 | **Multi-Modal Powerful Search** | Tests `TAG`, `PHRASE`, `BOOLEAN`, `PROXIMITY`, `WILDCARD`, `REGEX`, `AUTO`, and ISA-5.1 vertical bubble stacking | [`test_powerful_search.py`](file:///Users/janakrathod/AppDev/PDFpack/tests/test_powerful_search.py) | 6 | [x] Passed |
-| **Lossless Work Pack Slicing** | Tests master PDF page slicing, stream preservation, two-phase validation gate, and SHA-256 manifest locking | [`test_lossless_export.py`](file:///Users/janakrathod/AppDev/PDFpack/tests/test_lossless_export.py) | 3 | [x] Passed |
+| **Lossless Work Pack Slicing** | Tests master PDF page slicing, stream preservation, two-phase validation gate, custom page reordering, and SHA-256 manifest locking | [`test_lossless_export.py`](file:///Users/janakrathod/AppDev/PDFpack/tests/test_lossless_export.py) | 4 | [x] Passed |
 | **OCR & Native Ingestion Pipeline** | Tests digital vector extraction, table cell parsing, and Tesseract 4-angle OCR processing | [`test_ocr_and_native.py`](file:///Users/janakrathod/AppDev/PDFpack/tests/test_ocr_and_native.py) | 3 | [x] Passed |
 | **API Endpoints & Delivery** | Tests upload, SSE streaming, preview rendering, search queries, and RFC 6266 / 5987 export download | [`test_api_endpoints.py`](file:///Users/janakrathod/AppDev/PDFpack/tests/test_api_endpoints.py) | 2 | [x] Passed |
 | **Synthetic Golden Corpus** | Generated vector test PDFs, scanned raster PDFs, and large-format A0 technical drawings | [`tests/corpus/`](file:///Users/janakrathod/AppDev/PDFpack/tests/corpus) | — | [x] Verified |
-| **Total Test Suite Status** | **31 / 31 passing automated unit and integration tests** | — | **31** | **[x] All Green** |
+| **Total Test Suite Status** | **32 / 32 passing automated unit and integration tests** | — | **32** | **[x] All Green** |
 
 ---
 

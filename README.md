@@ -1,0 +1,665 @@
+# PDFpack 📑⚡
+
+> **Provenance-First Engineering PDF Search, Sub-Millimeter Coordinate Verification & Lossless Work-Pack Slicing Workstation**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Deployment: Air-Gapped](https://img.shields.io/badge/Deployment-Air--Gapped%20%2F%20Zero--Cloud-009688.svg)](#air-gap-security--network-isolation)
+[![Python: 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![Next.js: 16](https://img.shields.io/badge/Next.js-16%20App%20Router-black.svg?logo=next.js&logoColor=white)](https://nextjs.org/)
+[![PostgreSQL: 16](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pg__trgm-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Worker: Celery + Redis 7](https://img.shields.io/badge/Workers-Celery%20%2B%20Redis%207-CC0000.svg?logo=redis&logoColor=white)](https://docs.celeryq.dev/)
+[![Engine: PyMuPDF + Tesseract 5](https://img.shields.io/badge/Engines-PyMuPDF%20%2B%20Tesseract%205-4B8BBE.svg)](https://pymupdf.readthedocs.io/)
+[![Tests: 32 Passing](https://img.shields.io/badge/Tests-32%20Passing-brightgreen.svg)](#testing--verification)
+
+---
+
+## Table of Contents
+
+- [Overview & The Problem](#overview--the-problem)
+- [Design Philosophy & Architectural Non-Negotiables](#design-philosophy--architectural-non-negotiables)
+- [System Architecture](#system-architecture)
+- [Core Capabilities](#core-capabilities)
+  - [1. Multi-Modal Deterministic Search Engine](#1-multi-modal-deterministic-search-engine)
+  - [2. 5-Tier Match Hierarchy & Confidence Scoring](#2-5-tier-match-hierarchy--confidence-scoring)
+  - [3. Sub-Millimeter Coordinate Geometry & Affine Transforms](#3-sub-millimeter-coordinate-geometry--affine-transforms)
+  - [4. Industrial OCR & Denoising Engine](#4-industrial-ocr--denoising-engine)
+  - [5. Lossless Work-Pack Slicing & Two-Phase Verification Gate](#5-lossless-work-pack-slicing--two-phase-verification-gate)
+  - [6. Real-Time Telemetry & Server-Sent Events (SSE)](#6-real-time-telemetry--server-sent-events-sse)
+  - [7. Next.js 16 Reviewer Workstation](#7-nextjs-16-reviewer-workstation)
+- [Repository Structure](#repository-structure)
+- [Prerequisites & Tech Stack](#prerequisites--tech-stack)
+- [Quick Start: Docker Compose](#quick-start-docker-compose)
+- [Local Development Setup](#local-development-setup)
+- [Environment Configuration (`.env`)](#environment-configuration-env)
+- [API Reference](#api-reference)
+- [Testing & Verification](#testing--verification)
+- [Air-Gap Security & Network Isolation](#air-gap-security--network-isolation)
+- [License](#license)
+
+---
+
+## Overview & The Problem
+
+Large-scale engineering, procurement, and construction (EPC) projects—spanning oil & gas facilities, nuclear plants, offshore platforms, and manufacturing sites—rely on massive technical drawing packages, P&ID diagrams, instrument loops, equipment schedules, and calibration certificates.
+
+Conventional PDF viewers, enterprise search engines, and modern LLM-based RAG solutions routinely fail in these mission-critical environments:
+1. **Cloud SaaS & Security Prohibitions**: Military, nuclear, and industrial infrastructure regulations prohibit transmitting confidential schematics to external clouds or third-party AI APIs.
+2. **Tag Format Variations & Delimiter Mismatches**: An instrument tag such as `PT-001A` can appear in vector text as `PT 001A`, `10-PT-001A`, or split across lines. Standard search engines either return dozens of false positives (matching `PT-001AB`) or miss the tag entirely.
+3. **Vertically Stacked P&ID Balloons (ISA-5.1)**: Engineering drawings frequently represent tags inside circular instrument balloons with the functional identifier on top (`PT`) and loop number below (`001A`). Standard line-based readers perceive these as two disconnected tokens.
+4. **Degradation from Slicing / Re-encoding**: Typical PDF splitting libraries re-compress, rasterize, or strip font descriptors and vector precision, invalidating calibration sheets and CAD layer accuracy.
+5. **Silent Conflation of OCR Lookalikes**: Degraded blueprints often lead OCR engines to confuse `0` with `O`, `1` with `I` or `L`, and `5` with `S`. Treating OCR guesses as exact hits creates hazardous field errors during turnarounds.
+
+**PDFpack** is purpose-built to solve these challenges. It provides an air-gapped, provenance-first platform that extracts digital vector glyphs and executes multi-angle local OCR, indexing every character down to sub-millimeter PDF point coordinates. It enables engineers to deterministically locate tags, review hits with pulsing overlays on high-DPI canvases, curate and reorder sheets, and export byte-level lossless work packs guarded by cryptographic verification gates.
+
+---
+
+## Design Philosophy & Architectural Non-Negotiables
+
+PDFpack enforces seven strict architectural invariants:
+
+1. **Strictly Air-Gapped / Zero External SaaS**: Absolutely zero external network calls. No cloud LLMs, no remote OCR, no analytics, no third-party CDNs, and no external Google Fonts. All assets and processing run locally.
+2. **Provenance-First Evidence**: Every search result explicitly identifies its source document SHA-256, version ID, processing run, page number, extraction engine (`NATIVE` vs `OCR`), confidence score, and exact bounding box coordinates.
+3. **Exact is Exact (Zero False-Promotion Rule)**: OCR candidates and fuzzy matches are strictly classified into distinct tiers. They are visibly surfaced to the reviewer with confidence scores and can **never** be silently promoted to exact matches.
+4. **Immutable Source Bytes**: Source PDFs are stored in Content-Addressable Storage (CAS) keyed by their cryptographic SHA-256 digest. Source files are strictly read-only and verified on every access.
+5. **Lossless Byte-Stream Preservation**: Slicing pages for an export package preserves the original vector glyph streams, fonts, annotations, and vector precision directly from the master PDF. It never rasterizes or re-encodes pages.
+6. **Visible Incompleteness (Fail-Closed Coverage)**: If any page in a document fails extraction or remains unindexed, the search API marks the run with `PARTIAL_WARNING` and names the affected pages. A negative result on an incomplete document means *"no indexed match found"*, never *"tag absent"*.
+7. **PostgreSQL as Sole Durable Truth**: PostgreSQL 16 is the authoritative system of record. Redis and Celery act as transient delivery brokers; jobs and events are persisted transactionally via the Outbox Pattern.
+
+---
+
+## System Architecture
+
+PDFpack utilizes a segmented multi-tier architecture designed for containerized single-host deployments or private Kubernetes clusters:
+
+```mermaid
+flowchart TD
+    subgraph Edge Tier [Edge / Ingress Tier (pdfpack_edge_net)]
+        User([Reviewer Browser]) <-->|HTTPS / Port 80, 443, 3000| Nginx[Nginx Reverse Proxy\nCap-Dropped, Read-Only FS]
+        Nginx <-->|HTTP / Reverse Proxy| Frontend[Next.js 16 Reviewer Workstation\n4-Pane Layout / PDF.js]
+    end
+
+    subgraph Control Tier [Application & Control Tier (pdfpack_edge_net + pdfpack_data_net)]
+        Nginx <-->|HTTP / REST API & SSE| API[FastAPI Control Plane\nAsyncpg, Pydantic V2, Storage Client]
+        API <-->|Redis Pub/Sub| SSEBus[(SSE Event Dispatcher)]
+    end
+
+    subgraph Data Tier [Durable Storage Tier (pdfpack_data_net)]
+        API <-->|Port 5432| DB[(PostgreSQL 16\npg_trgm, Outbox, GIN Indexes)]
+        API <-->|Port 6379| Redis[(Redis 7 Broker\nJob Queues & Cache)]
+        API <-->|Port 9000| MinIO[(MinIO S3 Vault\nSHA-256 CAS Storage)]
+    end
+
+    subgraph Worker Tier [Isolated Processing Plane (pdfpack_worker_net - NO EGRESS)]
+        Worker[Celery Worker Fleet\nNon-Root, Memory Bounded]
+        Worker <-->|Port 6379| Redis
+        Worker <-->|Port 5432| DB
+        Worker -->|Read-Only Vault Mount| MinIO
+        
+        Worker --> TaskInv[Task: Inventory & Route Classifier]
+        Worker --> TaskNative[Task: PyMuPDF Vector Text & Tables]
+        Worker --> TaskOCR[Task: 4-Angle Tesseract 5 OCR & Denoising]
+        Worker --> TaskExport[Task: Lossless Slicing & Validation Gate]
+    end
+```
+
+### Network Isolation & Egress Controls
+
+| Network Name | Driver | External Routing | Connected Services |
+| :--- | :--- | :---: | :--- |
+| `pdfpack_edge_net` | Bridge | Ingress Only | `reverse-proxy`, `frontend`, `api` |
+| `pdfpack_data_net` | Bridge | Internal | `api`, `worker`, `postgres`, `redis`, `minio` |
+| `pdfpack_worker_net` | Bridge | **Blocked (`internal: true`)** | `worker` (Strict air-gap: no default gateway, no WAN access) |
+
+---
+
+## Core Capabilities
+
+### 1. Multi-Modal Deterministic Search Engine
+
+PDFpack features an advanced multi-modal search engine tailored specifically for engineering drawings and technical documentation:
+
+| Mode | Trigger Syntax | Capabilities & Algorithmic Implementation |
+| :---: | :--- | :--- |
+| **`TAG`** | `PT 001A`, `10-FV-102B` | Alphanumeric tag search with strict negative lookaround boundary regex `(?<![A-Za-z0-9])TAG(?![A-Za-z0-9])`. Prevents false-positive substring bleed (e.g. searching for `PT 001A` will not match `PT 001AB` or `10PT 001A`). Normalizes delimiters (`-`, `_`, `/`, `.`, whitespace). |
+| **`PHRASE`** | `"FEEDWATER CONTROL"` | Multi-word spatial phrase reassembly across contiguous word boxes using baseline alignment ($\Delta y \le 0.8 \times \text{height}$) and reading flow. Synthesizes a unified rectangular envelope bounding box enclosing all component words. |
+| **`BOOLEAN`** | `AND`, `OR`, `NOT`, `( )` | Full Shunting-yard Reverse Polish Notation (RPN) evaluator. Evaluates boolean expressions on a per-page basis and returns all constituent evidence hits satisfying the logic. |
+| **`PROXIMITY`** | `NEAR/N` | Spatial proximity evaluation calculating Euclidean distance between word box centers ($\le N$ PDF points) on the same sheet (e.g. `SUCTION NEAR/100 TRANSMITTER`). |
+| **`WILDCARD`** | `*` and `?` | Prefix, suffix, and infix wildcard matching with boundary protection (e.g. `PID-*`, `*001A`, `TI-?001`). |
+| **`REGEX`** | `/pattern/` or `regex:...` | Safe regular expression execution directly against page text streams (e.g. `/PID-\d+/`). |
+| **`AUTO`** | Any text | Analyzes input query syntax dynamically and routes the request to the optimal search engine. |
+| **`ISA-5.1`** | Stacked P&ID Bubbles | Detects vertically stacked instrument balloon tags (top functional code `PT` over bottom loop number `001A`) via horizontal center alignment ($|\Delta c_x| \le 0.9 \times w_{\max}$) and vertical proximity, generating canonical compound tags `PT-001A`. |
+
+---
+
+### 2. 5-Tier Match Hierarchy & Confidence Scoring
+
+Every hit returned by the search engine is classified into an immutable 5-tier taxonomy:
+
+```
+[Tier 1] EXACT_NATIVE     (1.00) ── Exact character match in vector glyph streams
+[Tier 2] EXACT_OCR        (0.95) ── Exact character match recognized by Tesseract OCR
+[Tier 3] NORMALIZED_VAR   (0.90) ── Match across whitespace, case, or delimiter variants
+[Tier 4] OCR_CONFUSION    (0.75) ── Optical lookalikes (O/0, I/1/L, S/5, B/8, Z/2)
+[Tier 5] FUZZY_CANDIDATE  (0.50) ── Levenshtein edit distance ≤ 1 for degraded scans
+```
+
+- **Zero False-Promotion**: Tier 4 lookalikes and Tier 5 fuzzy candidates are highlighted in distinctive visual warning styles on the workstation and are **never** grouped with exact hits.
+- **Fail-Closed Coverage Audit**: If a document has unindexed or failed pages, `coverage_status` is flagged as `PARTIAL_WARNING` with the specific list of `unindexed_pages`.
+
+---
+
+### 3. Sub-Millimeter Coordinate Geometry & Affine Transforms
+
+PDF coordinates operate in a bottom-left 72 DPI coordinate space ($x$ increasing right, $y$ increasing upward). Browsers render in a top-left pixel space ($x$ increasing right, $y$ increasing downward).
+
+PDFpack implements reversible affine transformation matrices in [`pdfpack_common/coordinates.py`](services/common/src/pdfpack_common/coordinates.py):
+- **User Points $\leftrightarrow$ Screen Pixels**: Dynamically converts bounding boxes based on viewport DPI and zoom factors:
+  $$\text{pixel}_x = \text{point}_x \times \frac{\text{DPI}}{72}, \quad \text{pixel}_y = (\text{page\_height} - \text{point}_y - \text{bbox\_height}) \times \frac{\text{DPI}}{72}$$
+- **Multi-Angle Coordinate Rotation**: Transposes bounding boxes accurately across $0^\circ, 90^\circ, 180^\circ,$ and $270^\circ$ orientations.
+- **CropBox / MediaBox Calibration**: Corrects for non-zero CropBox origins and printer margins common in engineering CAD plots.
+- **Tiled Sub-Region Reassembly**: Automatically maps sub-tile coordinates from large-format scans back to global page coordinates with overlap deduplication.
+
+---
+
+### 4. Industrial OCR & Denoising Engine
+
+For scanned schematics, hybrid drawings, and legacy blueprints, PDFpack employs an isolated OCR worker pipeline:
+- **Air-Gapped Tesseract 5**: Uses pinned local language packs without cloud dependencies.
+- **Dual PSM Passes**: Executes `--psm 11` (sparse text callouts for P&IDs) and `--psm 6` (dense uniform tabular blocks for equipment schedules).
+- **Morphological Line-Thinning & Denoising**: Applies `ImageFilter.MaxFilter(3)` to dissolve 1-pixel circular balloon borders and gridlines before character recognition, eliminating OCR character merging.
+- **4-Quadrant Multi-Angle OCR**: Performs passes at $0^\circ, 90^\circ, 180^\circ,$ and $270^\circ$ to extract isometric piping labels and vertical equipment schedule callouts.
+- **Tiled Processing for Large Formats**: Automatically splits A0/A1 drawings into memory-bounded overlapping tiles (default: 2048×2048 px with 150 px overlap).
+
+---
+
+### 5. Lossless Work-Pack Slicing & Two-Phase Verification Gate
+
+Exporting reviewed work packs requires absolute fidelity. PDFpack implements a dedicated slicing engine in [`pdfpack_common/exporter.py`](services/common/src/pdfpack_common/exporter.py):
+
+```
+Step 1: Phase 1 Pre-Slice Verification Gate
+        Verify master PDF existence and compute SHA-256. Compare with database record.
+                          │
+                          ▼
+Step 2: Byte-Level Stream Slicing (PyMuPDF / QPDF)
+        Extract only requested pages in user-specified sequence (supports reordering).
+        No decompression, no re-encoding, no rasterization.
+                          │
+                          ▼
+Step 3: Phase 2 Post-Slice Verification Gate
+        Independently reopen generated artifact.
+        Validate:
+          ✓ Output file is non-empty and structurally parseable
+          ✓ Output page count equals selected page count
+          ✓ Vector text streams remain intact
+          ✓ Compute Output SHA-256
+                          │
+                          ▼
+Step 4: Immutable Manifest Commitment
+        Atomic DB record linking Source SHA-256, Output SHA-256, page order, and user audit.
+                          │
+                          ▼
+Step 5: Resilient Work Pack Download Delivery
+        Dual-mode delivery via RFC 6266 / RFC 5987 headers:
+        - Primary: Programmatic fetch() blob streaming (URL.createObjectURL)
+        - Secondary: Direct authenticated download fallback link
+```
+
+- **Arbitrary Sheet Reordering**: Reviewers can freely arrange selected sheets in the UI (drag-and-drop, Move Up/Down, Sort 1→N, or Reverse). The exported PDF matches the specified order exactly.
+- **Worker Reboot Resilience**: Verified work packs persist to `/data/vault/exports/{id}.pdf`, ensuring downloads remain available even across container or worker restarts.
+
+---
+
+### 6. Real-Time Telemetry & Server-Sent Events (SSE)
+
+PDFpack provides real-time streaming updates across the ingestion and processing lifecycle:
+- **Transactional Outbox**: All pipeline state transitions are committed to PostgreSQL before being dispatched to Redis Pub/Sub.
+- **Unbuffered Nginx Streaming**: Nginx reverse proxy routes SSE streams (`/api/v1/documents/{id}/events`) with `proxy_buffering off` and `X-Accel-Buffering: no`.
+- **Client Auto-Recovery**: Frontend `EventSource` automatically reconnects and re-synchronizes document state without full-page reloads.
+
+---
+
+### 7. Next.js 16 Reviewer Workstation
+
+An industrial-grade reviewer workstation built with Next.js 16 (App Router), React 19, and Zustand:
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│  HEADER: Document Title, Master SHA-256, Search Omnibox, Exact Filter, Progress Bar   │
+├───────────────┬───────────────────────────────┬────────────────────────┬───────────────┤
+│    PANE 1     │            PANE 2             │         PANE 3         │    PANE 4     │
+│   Thumbnail   │         High-DPI Canvas       │     Evidence Matrix    │   Work Pack   │
+│     Rail      │        Viewport with SVG      │    Search Hit Cards    │   Manifest    │
+│               │       Pulsing Highlights      │                        │               │
+│ • Sheet list  │ • 150 DPI render              │ • 5-Tier badges        │ • Selected    │
+│ • Hit badges  │ • Zoom (25% - 500%)           │ • Confidence score     │   sheet order │
+│ • Page route  │ • 90° CW rotation             │ • Bounding box metrics │ • Move Up/Down│
+│   indicators  │ • Sub-millimeter highlights   │ • Context snippet      │ • Drag & Drop │
+│ • Checkboxes  │ • Auto-centering on click     │ • Jump-to-hit action   │ • Export btn  │
+├───────────────┴───────────────────────────────┴────────────────────────┴───────────────┤
+│  FOOTER: Active Sheet Number, Zoom %, Rotation °, Hit Navigation, Telemetry Status     │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Keyboard-First Hotkeys**:
+  - `J` / `K`: Navigate to Next / Previous hit
+  - `Space`: Toggle current sheet selection for work pack
+  - `E`: Trigger Work Pack Export modal
+  - `Esc`: Close open modals and drawers
+- **State Persistence & Rehydration**: Synchronizes active `document_id` with URL query parameters (`?documentId=<uuid>`) and `localStorage` to prevent state loss on browser refresh.
+- **Zero Cloud Assets**: Fully self-contained CSS design system with zero external web fonts or CDN scripts.
+
+---
+
+## Repository Structure
+
+```
+PDFpack/
+├── Docs/
+│   └── Architecture.md                  # Comprehensive architectural specification
+├── Feature checklist.md                 # Complete feature capability & status matrix
+├── docker/
+│   ├── api/
+│   │   └── Dockerfile                   # FastAPI orchestration gateway image
+│   ├── frontend/
+│   │   └── Dockerfile                   # Next.js 16 standalone production image
+│   ├── nginx/
+│   │   ├── Dockerfile                   # Hardened reverse proxy image
+│   │   └── nginx.conf                   # Reverse proxy configuration with unbuffered SSE
+│   ├── postgres/
+│   │   └── init.sql                     # PostgreSQL 16 schema, enums, GIN trigram indexes
+│   └── worker/
+│       └── Dockerfile                   # Celery worker (PyMuPDF + Tesseract 5 + QPDF)
+├── docker-compose.yml                   # Production-grade multi-network Compose configuration
+├── frontend/                            # Next.js 16 Reviewer Workstation
+│   ├── package.json
+│   ├── src/
+│   │   ├── app/
+│   │   │   ├── globals.css              # Custom industrial dark theme (no external fonts)
+│   │   │   ├── layout.tsx
+│   │   │   └── page.tsx                 # 4-Pane Workstation host with keyboard hotkeys
+│   │   ├── components/
+│   │   │   ├── EvidenceMatrix.tsx       # Pane 3: 5-Tier hit cards & filter tabs
+│   │   │   ├── ExportResultModal.tsx    # Lossless export dialog & dual-mode download
+│   │   │   ├── FailClosedAlertModal.tsx # Diagnostic drawer for unindexed pages
+│   │   │   ├── FooterStatusBar.tsx      # Bottom telemetry status bar
+│   │   │   ├── Header.tsx               # Omnibox, search filters & live upload progress
+│   │   │   ├── PdfViewport.tsx          # Pane 2: High-DPI canvas & SVG pulsing highlights
+│   │   │   ├── ThumbnailRail.tsx        # Pane 1: Virtualized sheet previews & hit count
+│   │   │   └── WorkPackManifest.tsx     # Pane 4: Selection drawer & sheet reordering
+│   │   ├── lib/
+│   │   │   └── api.ts                   # Typed API client, SSE listener & blob downloader
+│   │   ├── store/
+│   │   │   └── useWorkstationStore.ts   # Zustand state management
+│   │   └── types/                       # TypeScript interfaces
+├── services/
+│   ├── common/                          # Shared domain logic & algorithms
+│   │   ├── pyproject.toml
+│   │   └── src/pdfpack_common/
+│   │       ├── boolean_eval.py          # Shunting-yard RPN parser & proximity matcher
+│   │       ├── coordinates.py           # Affine geometry & coordinate transforms
+│   │       ├── exporter.py              # Lossless slicing & two-phase verification gate
+│   │       ├── matching.py              # 5-tier classification & OCR confusion logic
+│   │       ├── models.py                # Pydantic V2 schemas & database enums
+│   │       ├── normalizer.py            # Tag tokenizer, boundary regex & auto-detect
+│   │       └── phrase_matcher.py        # Spatial phrase reassembly & ISA-5.1 bubbles
+│   ├── api/                             # FastAPI Control Plane
+│   │   ├── pyproject.toml
+│   │   └── src/pdfpack_api/
+│   │       ├── config.py                # Pydantic Settings configuration
+│   │       ├── events.py                # Redis Pub/Sub & SSE stream generator
+│   │       ├── main.py                  # FastAPI application entry point
+│   │       ├── repository.py            # Asyncpg database access layer
+│   │       ├── routes/
+│   │       │   ├── documents.py         # Upload, metadata, previews & SSE routes
+│   │       │   ├── export.py            # Work pack slice dispatch & RFC 6266 download
+│   │       │   ├── health.py            # System healthcheck endpoint
+│   │       │   └── search.py            # Multi-modal search endpoint
+│   │       ├── services/
+│   │       │   ├── document_service.py  # Ingestion & inventory coordinator
+│   │       │   └── search_service.py    # Search execution & coverage auditing
+│   │       └── storage.py               # MinIO S3 chunked streaming client
+│   └── worker/                          # Distributed Celery Worker Fleet
+│       ├── pyproject.toml
+│       └── src/pdfpack_worker/
+│           ├── __main__.py              # Worker entry point & queue dispatcher
+│           └── tasks/
+│               ├── inventory.py         # Page geometry extraction & route classifier
+│               ├── native.py            # PyMuPDF vector text & table cell extraction
+│               └── ocr.py               # Tiled 4-angle Tesseract OCR & denoising
+└── tests/                               # Comprehensive Automated Test Suite
+    ├── corpus/                          # Synthetic Golden Test PDFs
+    ├── generate_test_corpus.py          # Script generating multi-page vector & scan samples
+    ├── test_api_endpoints.py            # Integration tests for upload, search & export APIs
+    ├── test_coordinates.py              # Affine math, rotation & CropBox unit tests
+    ├── test_lossless_export.py          # Slicing, hash gates & page reordering tests
+    ├── test_matching.py                 # 5-Tier match hierarchy & confusion unit tests
+    ├── test_normalizer.py               # Tag regex boundary & permutation unit tests
+    ├── test_ocr_and_native.py           # Vector & OCR extraction integration tests
+    └── test_powerful_search.py          # Phrase, boolean, proximity & wildcard tests
+```
+
+---
+
+## Prerequisites & Tech Stack
+
+### Core Technologies
+
+| Layer | Technology | Version | Purpose |
+| :--- | :--- | :--- | :--- |
+| **API Gateway** | FastAPI | 0.115+ | Async REST control plane, Pydantic V2, SSE |
+| **Frontend** | Next.js / React | 16 / 19 | 4-Pane reviewer workstation, PDF.js canvas |
+| **Database** | PostgreSQL | 16-alpine | Durable metadata, `pg_trgm`, outbox pattern |
+| **Queue / Cache** | Redis | 7-alpine | Celery broker, pub/sub event bus |
+| **Storage Vault** | MinIO | S3-Compatible | Content-addressable master PDF storage |
+| **Parsing** | PyMuPDF (`fitz`) | 1.25+ | Vector text, table extraction, lossless slicing |
+| **OCR** | Tesseract OCR | 5.x | Air-gapped OCR with PSM 11/6 & morphology |
+| **PDF Tools** | QPDF | 11.x | Slicing, linearizing, structural validation |
+
+### System Requirements
+
+- **Operating System**: Linux (Ubuntu 22.04+, RHEL 9+), macOS (Apple Silicon / Intel)
+- **Container Runtime**: Docker 24.0+ and Docker Compose v2.20+
+- **Memory**: Minimum 4 GB RAM (8 GB+ recommended for large-format A0 drawings)
+- **Disk**: 10 GB+ free space for vault storage and database volumes
+
+---
+
+## Quick Start: Docker Compose
+
+The fastest way to deploy the entire air-gapped system is using Docker Compose.
+
+### 1. Clone & Configure
+
+```bash
+git clone https://github.com/your-org/PDFpack.git
+cd PDFpack
+
+# Create environment configuration from template
+cp .env.example .env
+```
+
+Review `.env` and configure strong passwords for PostgreSQL, Redis, and MinIO if deploying to staging or production.
+
+### 2. Start the Stack
+
+```bash
+docker compose up -d --build
+```
+
+Docker Compose spins up six segmented containers:
+1. `pdfpack-postgres-1`: PostgreSQL 16 with schema & GIN trigram indexes
+2. `pdfpack-redis-1`: Redis 7 broker & pub/sub bus
+3. `pdfpack-minio-1`: Private S3-compatible vault
+4. `pdfpack-api-1`: FastAPI control plane gateway
+5. `pdfpack-worker-1`: Celery worker fleet (isolated in `pdfpack_worker_net`)
+6. `pdfpack-frontend-1`: Next.js 16 workstation
+7. `pdfpack-reverse-proxy-1`: Hardened Nginx edge proxy
+
+### 3. Access the Workstation
+
+Open your browser to:
+- **Workstation UI**: [http://localhost](http://localhost) (or [http://localhost:3000](http://localhost:3000))
+- **Interactive OpenAPI Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
+- **MinIO Console**: [http://localhost:9001](http://localhost:9001)
+
+---
+
+## Local Development Setup
+
+For local Python and frontend development without running everything inside containers:
+
+### 1. Python Environment Setup
+
+Requires **Python 3.12+**, `tesseract-ocr`, and `qpdf`.
+
+```bash
+# macOS (Homebrew)
+brew install tesseract tesseract-lang qpdf
+
+# Ubuntu / Debian
+sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng qpdf libgl1
+
+# Create and activate virtual environment
+python3 -m venv .venv
+source .venv/bin/activate
+
+# Install packages in editable mode
+pip install -e services/common
+pip install -e services/api
+pip install -e services/worker
+pip install pytest pytest-asyncio httpx
+```
+
+### 2. Start Database & Infrastructure
+
+You can run just the backing infrastructure via Docker:
+
+```bash
+docker compose up -d postgres redis minio
+```
+
+### 3. Run FastAPI Backend
+
+```bash
+export PYTHONPATH="services/common/src:services/api/src:services/worker/src"
+python -m uvicorn pdfpack_api.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### 4. Run Frontend Workstation
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend will run on [http://localhost:3000](http://localhost:3000).
+
+---
+
+## Environment Configuration (`.env`)
+
+| Variable | Default Value | Description |
+| :--- | :--- | :--- |
+| `AIRGAP_STRICT_MODE` | `true` | Enforces air-gap compliance; disables any outbound web calls |
+| `DATABASE_URL` | `postgresql+asyncpg://...` | Async PostgreSQL connection string |
+| `REDIS_URL` | `redis://...` | Redis broker and cache URL |
+| `VAULT_DIR` | `/data/vault` | Local persistent directory for file storage fallback |
+| `MAX_FILE_SIZE_BYTES` | `524288000` (500 MB) | Maximum permitted upload file size |
+| `MAX_PAGE_COUNT` | `500` | Maximum pages allowed per master PDF |
+| `OCR_PAGE_TIMEOUT_SECONDS`| `45` | Maximum execution time allotted per page for OCR |
+| `OCR_DEFAULT_DPI` | `300` | Raster rendering DPI for OCR analysis |
+| `OCR_TILE_SIZE` | `2048` | Pixel dimension for large-format drawing tiles |
+| `OCR_TILE_OVERLAP` | `150` | Overlap in pixels between adjacent raster tiles |
+| `WORKER_NATIVE_CONCURRENCY`| `4` | Concurrency limit for native extraction tasks |
+| `WORKER_OCR_CONCURRENCY` | `2` | Concurrency limit for OCR tasks |
+| `WORKER_EXPORT_CONCURRENCY`| `2` | Concurrency limit for export slice tasks |
+
+---
+
+## API Reference
+
+All endpoints are versioned under `/api/v1`.
+
+### Document Ingestion & Telemetry
+
+#### Upload Master PDF
+```http
+POST /api/v1/documents/upload
+Content-Type: multipart/form-data
+```
+Streams the PDF to the vault in memory-bounded chunks, validates structure, computes SHA-256 digest on the fly, and registers background inventory jobs.
+
+#### Get Document Details
+```http
+GET /api/v1/documents/{document_id}
+```
+Returns document status, SHA-256 hash, page inventory, and route classifications (`NATIVE_DIGITAL`, `SCANNED_RASTER`, `HYBRID_MIXED`, `LARGE_DRAWING`).
+
+#### Stream Real-Time Pipeline Events (SSE)
+```http
+GET /api/v1/documents/{document_id}/events
+Accept: text/event-stream
+```
+Streams monotonic progress updates (`UPLOADING` $\to$ `VALIDATING` $\to$ `INVENTORYING` $\to$ `EXTRACTING` $\to$ `READY_FOR_SEARCH`).
+
+#### Render Sheet Preview Image
+```http
+GET /api/v1/documents/{document_id}/pages/{page_number}/preview?dpi=38
+```
+Returns a lightweight JPEG raster preview of the specified page for thumbnail rails.
+
+---
+
+### Multi-Modal Search
+
+#### Execute Search
+```http
+POST /api/v1/documents/{document_id}/search
+Content-Type: application/json
+```
+
+**Request Body:**
+```json
+{
+  "query": "PT 001A",
+  "search_type": "AUTO",
+  "modes": [
+    "EXACT_NATIVE",
+    "EXACT_OCR",
+    "NORMALIZED_VARIANT",
+    "OCR_CONFUSION"
+  ],
+  "include_fuzzy": false,
+  "case_sensitive": false,
+  "proximity_distance": 100.0
+}
+```
+
+**Response Body:**
+```json
+{
+  "search_run_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "query_normalized": "PT-001A",
+  "total_hits": 2,
+  "coverage_status": "FULL_COVERAGE",
+  "unindexed_pages": [],
+  "search_type_applied": "TAG",
+  "execution_time_ms": 4.12,
+  "hits": [
+    {
+      "page_number": 1,
+      "match_tier": "EXACT_NATIVE",
+      "matched_text": "PT-001A",
+      "confidence": 1.0,
+      "bbox": {
+        "x": 142.5,
+        "y": 512.0,
+        "width": 64.2,
+        "height": 10.8
+      },
+      "context_snippet": "SUCTION LINE TRANSMITTER PT-001A VERIFIED",
+      "is_phrase": false,
+      "matched_tokens": ["PT-001A"]
+    }
+  ]
+}
+```
+
+---
+
+### Lossless Work-Pack Slicing & Delivery
+
+#### Request Work Pack Slice
+```http
+POST /api/v1/documents/{document_id}/export
+Content-Type: application/json
+```
+
+**Request Body:**
+```json
+{
+  "selected_pages": [3, 1]
+}
+```
+*Note: Pages are exported in the exact sequence requested in `selected_pages`.*
+
+**Response Body:**
+```json
+{
+  "export_id": "d3b07384-d113-4ec4-9d56-788e001f3f33",
+  "status": "VALIDATED_AND_READY",
+  "source_sha256": "4a5c68...9e",
+  "output_sha256": "8f3b21...4a",
+  "total_pages_exported": 2,
+  "selected_pages": [3, 1],
+  "download_url": "/api/v1/exports/d3b07384-d113-4ec4-9d56-788e001f3f33/download",
+  "created_at": "2026-10-19T13:20:00Z"
+}
+```
+
+#### Download Work Pack
+```http
+GET /api/v1/exports/{export_id}/download
+GET /api/v1/exports/{export_id}/download/{filename}
+```
+Returns the validated PDF artifact with standardized headers:
+- `Content-Disposition: attachment; filename="{DocStem}_WorkPack_2p.pdf"`
+- `Content-Type: application/pdf`
+- `Cache-Control: private, no-cache, no-store, must-revalidate`
+
+---
+
+## Testing & Verification
+
+PDFpack includes a comprehensive test suite of **32 automated unit and integration tests** validating coordinate math, tag normalization, multi-modal search, OCR denoising, and lossless export gates.
+
+### Generating the Synthetic Golden Corpus
+
+The test suite uses synthetic test PDFs containing vector text, instrument tables, scanned rasters, and multi-page layouts:
+
+```bash
+PYTHONPATH="services/common/src:services/api/src:services/worker/src" \
+python tests/generate_test_corpus.py
+```
+
+### Running the Test Suite
+
+Execute the full suite using `pytest`:
+
+```bash
+PYTHONPATH="services/common/src:services/api/src:services/worker/src" \
+pytest -v
+```
+
+### Test Suite Breakdown
+
+| Test Module | Coverage Scope | Status |
+| :--- | :--- | :---: |
+| [`tests/test_coordinates.py`](tests/test_coordinates.py) | PDF points $\leftrightarrow$ pixels affine transforms, $0^\circ/90^\circ/180^\circ/270^\circ$ rotation matrices, CropBox offsets | **Passed (6/6)** |
+| [`tests/test_normalizer.py`](tests/test_normalizer.py) | Alphanumeric negative lookaround boundaries, delimiter invariance, search type auto-detection | **Passed (5/5)** |
+| [`tests/test_matching.py`](tests/test_matching.py) | 5-Tier match hierarchy classification, OCR optical lookalike confusion classes, fuzzy edit distance | **Passed (6/6)** |
+| [`tests/test_powerful_search.py`](tests/test_powerful_search.py) | Multi-word phrase bounding box unions, Boolean RPN evaluation, `NEAR/N` proximity, wildcards, regex | **Passed (6/6)** |
+| [`tests/test_lossless_export.py`](tests/test_lossless_export.py) | Byte-stream preservation, Two-Phase Verification Gate, tampered hash rejection, custom page reordering | **Passed (4/4)** |
+| [`tests/test_ocr_and_native.py`](tests/test_ocr_and_native.py) | PyMuPDF vector text extraction, table cell preservation, Tesseract 4-angle OCR pipeline | **Passed (3/3)** |
+| [`tests/test_api_endpoints.py`](tests/test_api_endpoints.py) | End-to-end integration: upload, SSE progress streaming, multi-modal search, RFC 6266 export delivery | **Passed (2/2)** |
+| **Total Automated Tests** | **32 / 32 Passed** | **100% Green** |
+
+---
+
+## Air-Gap Security & Network Isolation
+
+PDFpack is designed from the ground up for strict air-gap compliance:
+
+1. **Docker Worker Network (`internal: true`)**: The `pdfpack_worker_net` Docker bridge network is configured without a gateway, preventing worker containers from initiating or receiving traffic to/from the external internet.
+2. **Capability Drops & Security Options**: Nginx and worker containers run with `cap_drop: ALL` and `security_opt: [no-new-privileges:true]`.
+3. **Read-Only Filesystem & Memory Scratch**: Production containers execute with read-only root filesystems and volatile, memory-backed `tmpfs` mounts (`/tmp:rw,noexec,nosuid`) to prevent unauthorized file execution.
+4. **Self-Contained Frontend Assets**: All CSS tokens, fonts, and icons are bundled locally in the Next.js build. Zero web requests are made to Google Fonts, FontAwesome, or public CDNs.
+5. **Audit Logging**: All searches, page views, and export generations are recorded with append-only timestamps, user IDs, and cryptographic hashes in PostgreSQL.
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
