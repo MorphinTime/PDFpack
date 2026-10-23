@@ -10,19 +10,30 @@ from pdfpack_common.models import MatchTier, MatchTierConfidence
 from pdfpack_common.normalizer import TagNormalizer
 
 
-# Common OCR visual confusion equivalence classes
+# Common OCR visual confusion equivalence classes for engineering drawings
 CONFUSION_MAP = {
     "0": {"O", "D", "Q"},
     "O": {"0", "D", "Q"},
+    "D": {"0", "O"},
+    "Q": {"0", "O"},
     "1": {"I", "L", "T", "|"},
-    "I": {"1", "L", "|"},
+    "I": {"1", "L", "T", "|"},
     "L": {"1", "I"},
+    "T": {"1", "I"},
+    "|": {"1", "I"},
     "8": {"B"},
     "B": {"8"},
     "5": {"S"},
     "S": {"5"},
     "2": {"Z"},
     "Z": {"2"},
+    "6": {"G"},
+    "G": {"6", "C"},
+    "C": {"G"},
+    "V": {"U"},
+    "U": {"V"},
+    "3": {"E"},
+    "E": {"3"},
 }
 
 

@@ -185,8 +185,19 @@ class TiledOCREngine:
             out_regions=out_regions,
         )
 
-        # Adaptive deep pass: Only if tile has no recognized text, test inverted angles
-        if len(out_regions) == initial_count:
+        # Pass 3: 270 degrees counter-clockwise (for reverse-vertical text along pipes)
+        rotated_270 = img.rotate(270, expand=True)
+        cls._extract_image_words(
+            img=rotated_270,
+            angle=270,
+            transform=transform,
+            tile_offset_x=tile_offset_x,
+            tile_offset_y=tile_offset_y,
+            out_regions=out_regions,
+        )
+
+        # Pass 4: 180 degrees (for inverted text, drawings rotated 180°, or upside-down scans)
+        if len(out_regions) == initial_count or len(out_regions) < 4:
             rotated_180 = img.rotate(180, expand=True)
             cls._extract_image_words(
                 img=rotated_180,
@@ -241,8 +252,8 @@ class TiledOCREngine:
                     if not word or conf < 30.0:
                         continue
 
-                    norm = TagNormalizer.normalize_text(word)
-                    if not norm:
+                    norm = TagNormalizer.normalize_text(word) or word.upper()
+                    if not norm.strip():
                         continue
 
                     x = data["left"][i]

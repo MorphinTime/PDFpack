@@ -55,18 +55,8 @@ export const FooterStatusBar: React.FC = () => {
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Radio size={12} color="#10b981" />
-          <span>Deterministic Pipeline Active</span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Shield size={12} color="#10b981" />
-          <span>Fail-Closed Axiom Audited</span>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Lock size={12} color="#10b981" />
-          <span>This app created by Janak Rathod for personal use.</span>
+          <span>This app created by Janak Rathod</span>
         </div>
       </div>
 

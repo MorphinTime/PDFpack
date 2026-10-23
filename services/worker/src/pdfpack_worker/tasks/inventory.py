@@ -104,12 +104,14 @@ class PageInventoryEngine:
                 )
 
                 is_large = (route == PageRoute.LARGE_DRAWING)
+                content_rot = cls.detect_page_content_rotation(page, char_count)
 
                 record = PageInventoryRecord(
                     page_number=page_num,
                     width_points=round(w, 2),
                     height_points=round(h, 2),
                     rotation_degrees=rot,
+                    detected_content_rotation=content_rot,
                     route=route,
                     native_char_count=char_count,
                     embedded_images_count=img_count,
@@ -122,3 +124,39 @@ class PageInventoryEngine:
 
         finally:
             doc.close()
+
+    @classmethod
+    def detect_page_content_rotation(cls, page: pymupdf.Page, native_char_count: int) -> int:
+        """
+        Detects effective visual content rotation (0, 90, 180, 270) even if PDF metadata rotation is 0.
+        Analyzes vector glyph direction vectors and span orientations.
+        """
+        rot = int(page.rotation) % 360
+        if native_char_count >= 15:
+            try:
+                raw = page.get_text("rawdict")
+                angle_votes = {0: 0, 90: 0, 180: 0, 270: 0}
+                for block in raw.get("blocks", []):
+                    for line in block.get("lines", []):
+                        for span in line.get("spans", []):
+                            span_text = span.get("text", "").strip()
+                            if not span_text:
+                                continue
+                            dx, dy = span.get("dir", (1.0, 0.0))
+                            weight = len(span_text)
+                            if abs(dx - 1.0) < 0.2 and abs(dy) < 0.2:
+                                angle_votes[0] += weight
+                            elif abs(dx) < 0.2 and abs(dy - 1.0) < 0.2:
+                                angle_votes[90] += weight
+                            elif abs(dx + 1.0) < 0.2 and abs(dy) < 0.2:
+                                angle_votes[180] += weight
+                            elif abs(dx) < 0.2 and abs(dy + 1.0) < 0.2:
+                                angle_votes[270] += weight
+
+                dominant_angle = max(angle_votes, key=angle_votes.get)
+                if angle_votes[dominant_angle] > 0:
+                    return (rot + dominant_angle) % 360
+            except Exception:
+                pass
+
+        return rot

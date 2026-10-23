@@ -449,7 +449,7 @@ class DurableRepository:
                         r.bbox.y,
                         r.bbox.width,
                         r.bbox.height,
-                        r.confidence,
+                        r.confidence if r.confidence is not None else 1.0,
                         r.reading_order,
                     )
                     for r in new_regions
@@ -481,6 +481,7 @@ class DurableRepository:
                     regions.append(
                         PageTextRegion(
                             id=UUID(row["id"]),
+                            document_id=doc_id,
                             page_id=UUID(row["page_id"]),
                             source_type=row["source_type"],
                             raw_text=row["raw_text"],

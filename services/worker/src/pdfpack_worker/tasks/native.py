@@ -36,6 +36,8 @@ class NativeExtractionEngine:
         try:
             page = doc[page_number - 1]
             page_height = float(page.rect.height)
+            rot_mat = page.rotation_matrix
+            has_rotation = (int(page.rotation) % 360 != 0)
 
             # 1. Extract words: returns (x0, y0, x1, y1, word, block_no, line_no, word_no)
             words = page.get_text("words")
@@ -49,11 +51,16 @@ class NativeExtractionEngine:
 
                 norm_word = TagNormalizer.normalize_text(raw_word)
 
+                # Transform coordinates through page rotation matrix if page is rotated
+                w_rect = pymupdf.Rect(x0, y0, x1, y1)
+                if has_rotation:
+                    w_rect = w_rect * rot_mat
+
                 # Convert PyMuPDF top-left origin to canonical PDF bottom-left origin
-                bbox_x = float(x0)
-                bbox_y = page_height - float(y1)
-                bbox_w = float(x1 - x0)
-                bbox_h = float(y1 - y0)
+                bbox_x = float(w_rect.x0)
+                bbox_y = page_height - float(w_rect.y1)
+                bbox_w = float(w_rect.width)
+                bbox_h = float(w_rect.height)
 
                 bbox = BoundingBox(
                     x=round(bbox_x, 2),
@@ -86,17 +93,18 @@ class NativeExtractionEngine:
                         for cell_text in row:
                             if cell_text and len(cell_text.strip()) > 1:
                                 raw_cell = cell_text.strip()
-                                # Clean line breaks inside table cells
                                 clean_cell = " ".join(raw_cell.split())
                                 norm_cell = TagNormalizer.normalize_text(clean_cell)
 
-                                # Use table bbox if cell bbox not directly exposed
-                                tx0, ty0, tx1, ty1 = table.bbox
+                                t_rect = pymupdf.Rect(table.bbox)
+                                if has_rotation:
+                                    t_rect = t_rect * rot_mat
+
                                 t_bbox = BoundingBox(
-                                    x=round(float(tx0), 2),
-                                    y=round(page_height - float(ty1), 2),
-                                    width=round(float(tx1 - tx0), 2),
-                                    height=round(float(ty1 - ty0), 2),
+                                    x=round(float(t_rect.x0), 2),
+                                    y=round(page_height - float(t_rect.y1), 2),
+                                    width=round(float(t_rect.width), 2),
+                                    height=round(float(t_rect.height), 2),
                                 )
                                 regions.append(
                                     PageTextRegion(
@@ -122,15 +130,17 @@ class NativeExtractionEngine:
                     if len(b) >= 5 and isinstance(b[4], str):
                         block_text = b[4].strip()
                         if block_text and "\n" in block_text:
-                            # Reassemble multi-line block/cell into continuous phrase
                             clean_block = " ".join(block_text.split())
                             norm_block = TagNormalizer.normalize_text(clean_block)
-                            bx0, by0, bx1, by1 = b[0], b[1], b[2], b[3]
+                            b_rect = pymupdf.Rect(b[0], b[1], b[2], b[3])
+                            if has_rotation:
+                                b_rect = b_rect * rot_mat
+
                             b_bbox = BoundingBox(
-                                x=round(float(bx0), 2),
-                                y=round(page_height - float(by1), 2),
-                                width=round(float(bx1 - bx0), 2),
-                                height=round(float(by1 - by0), 2),
+                                x=round(float(b_rect.x0), 2),
+                                y=round(page_height - float(b_rect.y1), 2),
+                                width=round(float(b_rect.width), 2),
+                                height=round(float(b_rect.height), 2),
                             )
                             regions.append(
                                 PageTextRegion(
@@ -149,7 +159,7 @@ class NativeExtractionEngine:
             except Exception:
                 pass
 
-            # 4. Synthesize Vertical Stacked Instrument Balloon / Bubble Tags (P&ID circles)
+            # 4. Synthesize Multi-Directional & Rotated Instrument Balloon / Bubble Tags (P&ID circles)
             bubble_regions = cls._assemble_vertical_bubble_tags(
                 word_regions=word_regions,
                 document_id=document_id,
@@ -172,9 +182,11 @@ class NativeExtractionEngine:
         start_order: int,
     ) -> List[PageTextRegion]:
         """
-        Locates vertically stacked text tokens inside instrument circles / bubbles
-        (e.g., top: 'PT', bottom: '001A') and synthesizes compound tag regions.
+        Locates vertically stacked or rotated text tokens inside instrument circles / bubbles
+        (e.g., top: 'PT', bottom: '001A') across any page rotation angle (0°, 90°, 180°, 270°)
+        and synthesizes compound tag regions.
         """
+        import math
         bubble_regions: List[PageTextRegion] = []
         n = len(word_regions)
         order = start_order
@@ -186,6 +198,9 @@ class NativeExtractionEngine:
             if not re.match(r"^[A-Za-z0-9]{1,6}$", r_top.raw_text):
                 continue
 
+            top_cx = r_top.bbox.x + r_top.bbox.width / 2.0
+            top_cy = r_top.bbox.y + r_top.bbox.height / 2.0
+
             for j in range(n):
                 if i == j:
                     continue
@@ -193,49 +208,67 @@ class NativeExtractionEngine:
                 if not re.match(r"^[A-Za-z0-9_\-]{1,8}$", r_bot.raw_text):
                     continue
 
-                # Check vertical alignment: r_top is directly above r_bot
-                # In PDF User Space, larger y is higher up
-                y_gap = r_top.bbox.y - (r_bot.bbox.y + r_bot.bbox.height)
+                bot_cx = r_bot.bbox.x + r_bot.bbox.width / 2.0
+                bot_cy = r_bot.bbox.y + r_bot.bbox.height / 2.0
+
                 max_h = max(r_top.bbox.height, r_bot.bbox.height)
+                max_w = max(r_top.bbox.width, r_bot.bbox.width)
+                max_dim = max(max_h, max_w)
 
-                # Vertical stacking range: -0.5x to 2.5x font height
-                if -0.5 * max_h <= y_gap <= 2.5 * max_h:
-                    # Check horizontal center alignment
-                    top_cx = r_top.bbox.x + r_top.bbox.width / 2.0
-                    bot_cx = r_bot.bbox.x + r_bot.bbox.width / 2.0
-                    max_w = max(r_top.bbox.width, r_bot.bbox.width)
+                # Check 4 cardinal orientations and circular bubble proximity:
+                # 1. Vertical standard (0°: r_top is higher on page than r_bot)
+                y_gap_std = r_top.bbox.y - (r_bot.bbox.y + r_bot.bbox.height)
+                is_vert_std = (-0.5 * max_h <= y_gap_std <= 2.5 * max_h) and (abs(top_cx - bot_cx) <= max_w * 0.9)
 
-                    if abs(top_cx - bot_cx) <= max_w * 0.9:
-                        compound_tag = f"{r_top.raw_text}-{r_bot.raw_text}"
-                        if compound_tag in seen_pairs:
-                            continue
-                        seen_pairs.add(compound_tag)
+                # 2. Inverted vertical (180°: r_bot is higher than r_top)
+                y_gap_inv = r_bot.bbox.y - (r_top.bbox.y + r_top.bbox.height)
+                is_vert_inv = (-0.5 * max_h <= y_gap_inv <= 2.5 * max_h) and (abs(top_cx - bot_cx) <= max_w * 0.9)
 
-                        min_x = min(r_top.bbox.x, r_bot.bbox.x)
-                        min_y = min(r_bot.bbox.y, r_top.bbox.y)
-                        max_x = max(r_top.bbox.x + r_top.bbox.width, r_bot.bbox.x + r_bot.bbox.width)
-                        max_y = max(r_top.bbox.y + r_top.bbox.height, r_bot.bbox.y + r_bot.bbox.height)
+                # 3. Horizontal adjacent LTR (90°: r_top is to the left of r_bot)
+                x_gap_ltr = r_bot.bbox.x - (r_top.bbox.x + r_top.bbox.width)
+                is_horiz_ltr = (-0.5 * max_w <= x_gap_ltr <= 2.5 * max_w) and (abs(top_cy - bot_cy) <= max_h * 0.9)
 
-                        union_bbox = BoundingBox(
-                            x=round(min_x, 2),
-                            y=round(min_y, 2),
-                            width=round(max_x - min_x, 2),
-                            height=round(max_y - min_y, 2),
+                # 4. Horizontal adjacent RTL (270°: r_bot is to the left of r_top)
+                x_gap_rtl = r_top.bbox.x - (r_bot.bbox.x + r_bot.bbox.width)
+                is_horiz_rtl = (-0.5 * max_w <= x_gap_rtl <= 2.5 * max_w) and (abs(top_cy - bot_cy) <= max_h * 0.9)
+
+                # 5. General circular radial proximity inside bubble
+                center_dist = math.hypot(top_cx - bot_cx, top_cy - bot_cy)
+                is_bubble_rad = center_dist <= (max_dim * 2.2) and (
+                    abs(top_cx - bot_cx) <= max_dim * 1.2 or abs(top_cy - bot_cy) <= max_dim * 1.2
+                )
+
+                if is_vert_std or is_vert_inv or is_horiz_ltr or is_horiz_rtl or is_bubble_rad:
+                    compound_tag = f"{r_top.raw_text}-{r_bot.raw_text}"
+                    if compound_tag in seen_pairs:
+                        continue
+                    seen_pairs.add(compound_tag)
+
+                    min_x = min(r_top.bbox.x, r_bot.bbox.x)
+                    min_y = min(r_bot.bbox.y, r_top.bbox.y)
+                    max_x = max(r_top.bbox.x + r_top.bbox.width, r_bot.bbox.x + r_bot.bbox.width)
+                    max_y = max(r_top.bbox.y + r_top.bbox.height, r_bot.bbox.y + r_bot.bbox.height)
+
+                    union_bbox = BoundingBox(
+                        x=round(min_x, 2),
+                        y=round(min_y, 2),
+                        width=round(max_x - min_x, 2),
+                        height=round(max_y - min_y, 2),
+                    )
+
+                    bubble_regions.append(
+                        PageTextRegion(
+                            id=uuid4(),
+                            page_id=page_id,
+                            document_id=document_id,
+                            source_type="NATIVE",
+                            raw_text=compound_tag,
+                            normalized_text=TagNormalizer.normalize_text(compound_tag),
+                            bbox=union_bbox,
+                            confidence=1.00,
+                            reading_order=order,
                         )
-
-                        bubble_regions.append(
-                            PageTextRegion(
-                                id=uuid4(),
-                                page_id=page_id,
-                                document_id=document_id,
-                                source_type="NATIVE",
-                                raw_text=compound_tag,
-                                normalized_text=TagNormalizer.normalize_text(compound_tag),
-                                bbox=union_bbox,
-                                confidence=1.00,
-                                reading_order=order,
-                            )
-                        )
-                        order += 1
+                    )
+                    order += 1
 
         return bubble_regions

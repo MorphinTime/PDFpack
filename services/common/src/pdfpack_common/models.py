@@ -122,6 +122,7 @@ class PageInventoryRecord(BaseModel):
     width_points: float
     height_points: float
     rotation_degrees: int = 0
+    detected_content_rotation: int = 0
     route: PageRoute
     native_char_count: int = 0
     embedded_images_count: int = 0

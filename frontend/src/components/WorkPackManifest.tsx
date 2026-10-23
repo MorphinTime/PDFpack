@@ -318,8 +318,8 @@ export const WorkPackManifest: React.FC = () => {
                       ? '1px solid #38bdf8'
                       : '1px solid #38bdf8'
                     : isActiveInViewport
-                    ? '1px solid var(--border-focus)'
-                    : '1px solid var(--border-hairline)',
+                      ? '1px solid var(--border-focus)'
+                      : '1px solid var(--border-hairline)',
                   boxShadow: isDropTarget
                     ? dropPosition === 'before'
                       ? '0 -2px 0 0 #38bdf8'
@@ -491,9 +491,6 @@ export const WorkPackManifest: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-tertiary)' }}>
             Integrity & Security Gate
-          </span>
-          <span className="font-mono" style={{ fontSize: '10px', color: 'var(--tier-1-native)' }}>
-            Sequence Locked
           </span>
         </div>
 

@@ -128,6 +128,132 @@ class TagNormalizer:
         return re.compile(pattern, re.IGNORECASE)
 
     @staticmethod
+    def build_confusion_boundary_regex(tag_query: str) -> re.Pattern:
+        """
+        Builds a boundary regex where alphanumeric characters with known visual OCR confusions
+        are replaced by their confusion character classes (e.g. '0' -> '[0ODQ]', '1' -> '[1ILT|]').
+        Enables catching damaged or lookalike OCR tag hits embedded inside engineering callout lines.
+        """
+        from pdfpack_common.matching import CONFUSION_MAP
+
+        norm = TagNormalizer.normalize_text(tag_query)
+        raw_parts = [p for p in TAG_SPLIT_REGEX.split(norm) if p]
+
+        if not raw_parts:
+            raw_parts = [tag_query.strip()]
+
+        expanded_parts = []
+        for p in raw_parts:
+            part_regex = []
+            for ch in p.upper():
+                alts = CONFUSION_MAP.get(ch, set())
+                if alts:
+                    all_chars = sorted(set([ch] + list(alts)))
+                    escaped_chars = "".join(re.escape(c) for c in all_chars)
+                    part_regex.append(f"[{escaped_chars}]")
+                else:
+                    part_regex.append(re.escape(ch))
+            expanded_parts.append("".join(part_regex))
+
+        sep_pattern = r"[\s\-_]?"
+        inner_pattern = sep_pattern.join(expanded_parts)
+
+        pattern = (
+            r"(?<![A-Z0-9])"
+            r"(?<![A-Z0-9][\-_/])"
+            rf"(?:{inner_pattern})"
+            r"(?![A-Z0-9])"
+            r"(?![\-_/][A-Z0-9])"
+        )
+        return re.compile(pattern, re.IGNORECASE)
+
+    @staticmethod
+    def classify_query_type(query: str) -> str:
+        """
+        Classifies query into exact human-readable category:
+        - REGEX: /pattern/ or regex:pattern
+        - BOOLEAN: contains AND, OR, NOT, NEAR/N
+        - WILDCARD: contains * or ?
+        - PHRASE: multi-word natural text or quoted phrase
+        - TAG: industrial tag format (e.g. PT-001A, 10-FV-102B, PT 001A)
+        - NUMBER: pure numeric callout (e.g. 102, 4500)
+        - SPEC / SYMBOL: signs and dimensions (e.g. 3/4", #101, 100%, +24V, P&ID)
+        - WORD: standard alphabetic keyword (e.g. VALVE, WATER, PUMP, PIPING)
+        """
+        s = query.strip()
+        if not s:
+            return "WORD"
+
+        # Regex detection
+        if (s.startswith("/") and s.endswith("/") and len(s) > 2) or s.lower().startswith("regex:"):
+            return "REGEX"
+
+        # Explicit quotes
+        if (s.startswith('"') and s.endswith('"') and len(s) > 1) or (
+            s.startswith("'") and s.endswith("'") and len(s) > 1
+        ):
+            return "PHRASE"
+
+        # Boolean / Proximity operators
+        upper = s.upper()
+        if any(f" {op} " in f" {upper} " for op in ("AND", "OR", "NOT")) or re.search(r"\bNEAR/\d+\b", upper):
+            return "BOOLEAN"
+
+        # Wildcards
+        if "*" in s or "?" in s:
+            return "WILDCARD"
+
+        tokens = s.split()
+        if len(tokens) > 1:
+            # Check if 2 tokens forming a standard tag like "PT 001A"
+            if len(tokens) == 2 and re.match(r"^[A-Za-z]{1,4}$", tokens[0]) and re.match(r"^\d+[A-Za-z]?$", tokens[1]):
+                return "TAG"
+            return "PHRASE"
+
+        # Single token inspection
+        has_alpha = bool(re.search(r"[A-Za-z]", s))
+        has_digit = bool(re.search(r"\d", s))
+        has_sym = bool(re.search(r"[^A-Za-z0-9]", s))
+
+        if has_alpha and has_digit and (has_sym or len(s) >= 4):
+            return "TAG"
+        elif has_digit and not has_alpha:
+            return "NUMBER" if not has_sym else "SPEC / SYMBOL"
+        elif has_sym and not has_digit:
+            return "SPEC / SYMBOL" if has_sym and ("/" in s or "\"" in s or "#" in s or "%" in s or "+" in s or "&" in s) else "WORD"
+        else:
+            return "WORD"
+
+    @staticmethod
+    def build_universal_regex(query: str, case_sensitive: bool = False) -> re.Pattern:
+        """
+        Builds a high-precision boundary-aware regex that works for:
+        - Words (VALVE, WATER, PUMP)
+        - Numbers (102, 4500)
+        - Symbols & Signs (3/4", #101, 100%, P&ID, +24V, -40C, A/B)
+        - Phrases (WATER PUMP, BALL VALVE)
+        - Hyphenated / Punctuation-attached terms (CHECK-VALVE, (VALVE), VALVE,)
+        Enforces alphanumeric boundary assertions only when tokens begin or end with alphanumeric chars,
+        allowing symbols/signs to match without boundary failure.
+        """
+        clean_q = query.strip()
+        tokens = clean_q.split()
+        if not tokens:
+            return re.compile(re.escape(clean_q))
+
+        escaped_tokens = [re.escape(t) for t in tokens]
+        inner = r"\s+".join(escaped_tokens)
+
+        # Lookbehind only if query starts with alphanumeric
+        prefix = r"(?<![A-Za-z0-9])" if re.match(r"^[A-Za-z0-9]", clean_q) else ""
+        # Lookahead only if query ends with alphanumeric
+        suffix = r"(?![A-Za-z0-9])" if re.search(r"[A-Za-z0-9]$", clean_q) else ""
+
+        pattern = f"{prefix}{inner}{suffix}"
+        flags = 0 if case_sensitive else re.IGNORECASE
+        return re.compile(pattern, flags)
+
+    @staticmethod
     def detect_search_type(query: str) -> str:
         """
         Infers the search type based on query syntax:
@@ -136,38 +262,15 @@ class TagNormalizer:
         - PHRASE: enclosed in quotes or multi-word natural text
         - WILDCARD: contains '*' or '?'
         - TAG: standard industrial tag / identifier
+        - WORD: general word / keyword
         """
-        q = query.strip()
-        if not q:
+        classified = TagNormalizer.classify_query_type(query)
+        if classified in ("REGEX", "BOOLEAN", "WILDCARD", "PHRASE"):
+            return classified
+        elif classified == "TAG":
             return "TAG"
-
-        # Regex detection
-        if (q.startswith("/") and q.endswith("/") and len(q) > 2) or q.lower().startswith("regex:"):
-            return "REGEX"
-
-        # Explicit phrase in quotes
-        if (q.startswith('"') and q.endswith('"') and len(q) > 1) or (
-            q.startswith("'") and q.endswith("'") and len(q) > 1
-        ):
-            return "PHRASE"
-
-        # Proximity / Boolean operators
-        upper = q.upper()
-        if any(f" {op} " in f" {upper} " for op in ("AND", "OR", "NOT")) or re.search(r"\bNEAR/\d+\b", upper):
-            return "BOOLEAN"
-
-        # Wildcards
-        if "*" in q or "?" in q:
-            return "WILDCARD"
-
-        # Multi-word phrase heuristic (e.g. "HYDROCARBON PROCESSING UNIT")
-        words = q.split()
-        if len(words) > 1 and not re.match(r"^[A-Z0-9]+[\-_/\s][A-Z0-9]+$", q, re.IGNORECASE):
-            # If it's not a simple two-token tag like "PT 001A", treat multi-word as PHRASE
-            if len(words) > 2 or any(len(w) > 4 for w in words):
-                return "PHRASE"
-
-        return "TAG"
+        else:
+            return "WORD"
 
     @staticmethod
     def parse_phrase_tokens(phrase_query: str) -> List[str]:

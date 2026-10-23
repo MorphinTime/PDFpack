@@ -55,50 +55,98 @@ Overlapping OCR/Native bounding boxes are merged using Intersection-over-Union:
 $$\text{IoU}(A, B) = \frac{\text{Area}(A \cap B)}{\text{Area}(A \cup B)}$$
 If $\text{IoU} > 0.40$, regions are coalesced, preserving the higher-confidence candidate.
 
+### Rotation-Aware Coordinate Normalization & Vector Stream Projection
+* **Page Rotation Matrix Alignment**: Word, table cell, and block bounding boxes in `native.py` are mapped through `page.rotation_matrix` so that all vector text anchors accurately match the visual orientation rendered by `get_pixmap()` and the browser SVG overlay across $\theta \in \{0^\circ, 90^\circ, 180^\circ, 270^\circ\}$.
+* **Rotation-Invariant Balloon / Bubble Synthesizer**: Detects split instrument circles (e.g. `PT` on top of `001A`) regardless of drawing rotation:
+  - Vertical standard ($0^\circ$) & Inverted vertical ($180^\circ$)
+  - Horizontal adjacent LTR ($90^\circ$) & RTL ($270^\circ$)
+  - Radial Euclidean proximity clustering within circular bubble diameter ($R \le 2.2 \times \text{font\_dim}$).
+
 ---
 
 ## 3. Tiled OCR Engine for Large Format Drawings (`ocr.py`)
 
 * **Memory-Governed Tiling**: A0/A1 drawings at 300 DPI exceed 1 GB if fully rasterized. The worker partitions pages into $2048 \times 2048$ px tiles with a **150 px boundary overlap** to avoid slicing through tag text.
-* **Multi-Angle Passes**:
-  - Pass 1 (0°): Extracts standard horizontal annotations.
-  - Pass 2 (90°): Extracts vertical piping and instrument callouts.
+* **Multi-Angle 360° Passes**:
+  - Pass 1 ($0^\circ$): Standard horizontal annotations.
+  - Pass 2 ($90^\circ$): Vertical piping and instrument callouts.
+  - Pass 3 ($270^\circ$): Reverse vertical annotations and flow lines.
+  - Pass 4 ($180^\circ$): Inverted text and upside-down drawing scans.
   - Tesseract parameters: Page Segmentation Modes `PSM 11` (sparse text) and `PSM 12` (sparse text with OSD).
 * **Affine Re-mapping**: Tile-relative bboxes are projected back to absolute PDF page coordinates.
 
 ---
 
-## 4. Deterministic Tag Normalization & Boundary Engine (`normalizer.py`)
+## 4. Deterministic Normalization & Universal Regex Engine (`normalizer.py`)
 
 ### Normalization Logic
 1. **Unicode NFKC**: Canonical decomposition followed by canonical composition.
 2. **Case Folding**: Uppercase transformation.
-3. **Delimiter Preservation**: Internal delimiters `[\s\-_/.]` are retained; leading/trailing punctuation is stripped.
-4. **Canonical Form**: Tag components joined with hyphens (e.g., `"10 PT 001 A"` $\to$ `"10-PT-001A"`).
+3. **Delimiter Preservation**: Internal delimiters `[\s\-_/.]` are retained; leading/trailing punctuation is stripped for equipment tags.
+4. **Selective Canonicalization**:
+   - **Industrial Equipment Tags**: Joined with hyphens (e.g., `"PT 001A"` $\to$ `"PT-001A"`, `"10_FV_102B"` $\to$ `"10-FV-102B"`).
+   - **Words, Phrases, Numbers & Symbols**: Preserved exactly as entered (e.g. `"WATER PUMP"`, `"3/4\""`, `"#101"`, `"VALVE"` are never hyphenated).
 
 ### Permutation Generator
-Generates syntactic lookup variants for engineering search:
+Generates syntactic lookup variants for equipment tag lookups:
 `"PT-001A"` $\to$ `["PT-001A", "PT 001A", "PT_001A", "PT001A"]`.
 
-### Strict Boundary Lookaround Regex
-Prevents substring leakage (e.g., query `"PT 001A"` must NOT match `"PT 001AB"` or `"10PT 001A"`):
+### Universal Word & Symbol Regex Engine (`build_universal_regex`)
+Handles single words, numbers, and symbol strings with conditional edge lookarounds:
+- **Alphanumeric Lookbehind**: `(?<![A-Za-z0-9])` prepended only if the query begins with an alphanumeric character.
+- **Alphanumeric Lookahead**: `(?![A-Za-z0-9])` appended only if the query ends with an alphanumeric character.
+- **Symbol / Punctuation Resilience**: Terms like `3/4"`, `#101`, `100%`, `+24V`, `P&ID`, and `A/B` match without boundary choking.
+- **Boundary Leakage Rejection**: Searching `"VALVE"` matches `"VALVE"`, `"VALVE,"`, `"(VALVE)"`, `"VALVE."`, and `"CHECK-VALVE"` but strictly rejects suffix expansions like `"VALVULAR"`.
+
+### Strict Tag Boundary Lookaround Regex (`build_strict_boundary_regex`)
+Prevents compound tag expansion (e.g., query `"PT 001A"` strictly rejects `"PT 001AB"` or `"10PT 001A"`):
 ```regex
 (?<![A-Za-z0-9])(?<![A-Za-z0-9][\s\-_/.])(?:PATTERN)(?![A-Za-z0-9])(?![-\s_/.][A-Za-z0-9])
 ```
 
+### OCR Confusion Boundary Regex (`build_confusion_boundary_regex`)
+Dynamically maps query characters to industrial font lookalike sets (e.g., `0` $\to$ `[0ODQ]`, `1` $\to$ `[1ILT|]`, `8` $\to$ `[8B]`, `5` $\to$ `[5S]`), isolating visual OCR errors embedded inside callout sentences while retaining strict alphanumeric boundary lookaround.
+
+### Intelligent Query Classifier (`classify_query_type`)
+Automatically inspects query tokens and categorizes search intent without artificial search silos:
+- `WORD`: Alphabetic terms (`VALVE`, `water`, `PUMP`, `Emergency`).
+- `PHRASE`: Multi-word text or quoted expressions (`"WATER PUMP"`, `"3/4\" BALL VALVE"`).
+- `TAG`: Industrial equipment tags (`PT-001A`, `10-FV-102B`, `PT 001A`).
+- `SPEC / SYMBOL`: Dimensional and engineering signs (`3/4"`, `#101`, `100%`, `+24V`, `A/B`).
+- `NUMBER`: Pure numerical values (`102`, `4500`, `3.14`).
+- `BOOLEAN`: Queries with `AND`, `OR`, `NOT`, `NEAR/N`.
+- `WILDCARD`: Queries with `*` or `?`.
+- `REGEX`: `/pattern/` or `regex:pattern`.
+
 ---
 
-## 5. Five-Tier Search Classification & Confusion Engine (`matching.py`)
+## 5. Five-Tier Search Classification & Universal Search Engine (`matching.py` & `search_service.py`)
+
+PDFpack implements a unified **Universal Multi-Strategy Search Engine** that treats tags as words and words as searchable tokens across all engineering and document domains without artificial restrictions.
+
+### Multi-Strategy Concurrent Retrieval
+When a user enters any query (word, tag, phrase, symbol, or alphanumeric string):
+1. **Spatial Multi-Word Phrase Matcher (`PhraseMatcher`)**:
+   Stitches individual adjacent words across whitespace, line breaks, and vertical/rotated drawing callouts into unified bounding box highlights with flexible whitespace (`\s+`) and symbol tolerance (e.g. `"FEEDWATER CONTROL"`, `"3/4\" BALL VALVE"`).
+2. **Deterministic Tag & Delimiter Normalizer (`TagNormalizer`)**:
+   Synthesizes delimiter permutations (`PT-001A`, `PT 001A`, `PT_001A`, `PT001A`) and matches stacked/rotated bubble tags across all 4 cardinal angles ($0^\circ, 90^\circ, 180^\circ, 270^\circ$).
+3. **Symbol & Sign Preserving Word Engine**:
+   Preserves punctuation and engineering symbols (`P&ID`, `3/4"`, `DN-50`, `#101`, `100%`, `+24V`, `A/B`, `(TYP.)`, `REV. 0`), matching exact terms and word-boundary substrings.
+4. **Spatial Deduplication (`calculate_iou`)**:
+   Deduplicates overlapping bounding boxes across strategies on each sheet (IoU $\ge 0.40$), prioritizing tight word bounding boxes over multi-line text blocks with optimal confidence scoring.
+
+### Five-Tier Result Hierarchy
 
 Every search hit is classified deterministically without probabilistic score drift:
 
 | Tier | Enum | Confidence | Logic / Technique |
-| :--- | :--- | :---: | :--- |
+| :--- | :--- | :--- | :--- |
 | **Tier 1** | `EXACT_NATIVE` | **1.00** | Strict character-for-character match in PyMuPDF vector stream. |
 | **Tier 2** | `EXACT_OCR` | **0.95** | Exact character match inside Tesseract OCR output. |
-| **Tier 3** | `NORMALIZED_VARIANT` | **0.85** | Match achieved via delimiter/spacing permutation (e.g. `PT-001` vs `PT 001`). |
-| **Tier 4** | `OCR_CONFUSION` | **0.75** | Match via visual lookalike substitutions (`0`↔`O`/`D`, `1`↔`I`/`L`/`\|`, `8`↔`B`, `5`↔`S`, `2`↔`Z`). |
-| **Tier 5** | `FUZZY_CANDIDATE` | **0.60** | Levenshtein edit distance $\le 2$ on damaged drawing scans. |
+| **Tier 3** | `NORMALIZED_VARIANT` | **0.90** | Match achieved via delimiter/spacing permutation (e.g. `PT-001` vs `PT 001`). |
+| **Tier 4** | `OCR_CONFUSION` | **0.75** | Match via visual lookalike substitutions (`0`↔`O`/`D`/`Q`, `1`↔`I`/`L`/`T`/`\|`, `8`↔`B`, `5`↔`S`, `2`↔`Z`, `6`↔`G`, `V`↔`U`, `3`↔`E`). |
+| **Tier 5** | `FUZZY_CANDIDATE` | **0.50** | Levenshtein edit distance $\le 1$ on damaged drawing scans or prefix stems. |
+
 
 ---
 

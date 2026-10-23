@@ -29,6 +29,7 @@ from pdfpack_common.normalizer import TagNormalizer
 from pdfpack_common.matching import MatchClassifier
 from pdfpack_common.phrase_matcher import PhraseMatcher
 from pdfpack_common.boolean_eval import BooleanQueryEvaluator
+from pdfpack_common.coordinates import calculate_iou
 from pdfpack_api.repository import repo
 
 
@@ -52,9 +53,10 @@ class SearchService:
         search_run_id = uuid4()
         raw_query = request.query.strip()
 
-        # Determine effective search mode
+        # Determine effective search mode and query classification
+        classified_type = TagNormalizer.classify_query_type(raw_query)
         if request.search_type == SearchType.AUTO:
-            detected_mode = TagNormalizer.detect_search_type(raw_query)
+            detected_mode = classified_type
         else:
             detected_mode = request.search_type.value
 
@@ -82,14 +84,6 @@ class SearchService:
                 case_sensitive=request.case_sensitive,
             )
             canonical_query = raw_query
-        elif detected_mode == "PHRASE":
-            hits = cls._execute_phrase_search(
-                regions_by_page=regions_by_page,
-                phrase=raw_query,
-                allowed_modes=allowed_modes,
-                case_sensitive=request.case_sensitive,
-            )
-            canonical_query = raw_query
         elif detected_mode == "WILDCARD":
             hits = cls._execute_wildcard_search(
                 regions_by_page=regions_by_page,
@@ -106,14 +100,18 @@ class SearchService:
             )
             canonical_query = raw_query
         else:
-            # Standard Deterministic Tag Search
-            hits = cls._execute_tag_search(
+            # Universal Word, Phrase, Tag, Number & Symbol Search Pipeline
+            hits = cls._execute_universal_search(
                 regions_by_page=regions_by_page,
                 query=raw_query,
                 allowed_modes=allowed_modes,
                 include_fuzzy=request.include_fuzzy,
+                case_sensitive=request.case_sensitive,
             )
-            canonical_query = TagNormalizer.canonicalize_tag(raw_query)
+            if classified_type == "TAG":
+                canonical_query = TagNormalizer.canonicalize_tag(raw_query)
+            else:
+                canonical_query = raw_query
 
         # Audit document coverage status for fail-closed transparency
         unindexed: List[int] = []
@@ -145,60 +143,158 @@ class SearchService:
         )
 
     @classmethod
-    def _execute_tag_search(
+    def _execute_universal_search(
         cls,
         regions_by_page: Dict[int, List[PageTextRegion]],
         query: str,
         allowed_modes: Set[MatchTier],
         include_fuzzy: bool,
+        case_sensitive: bool = False,
     ) -> List[SearchHit]:
-        boundary_regex = TagNormalizer.build_strict_boundary_regex(query)
+        clean_q = query.strip()
+        tokens = clean_q.split()
+
+        universal_regex = TagNormalizer.build_universal_regex(clean_q, case_sensitive=case_sensitive)
+        strict_tag_regex = TagNormalizer.build_strict_boundary_regex(clean_q)
+        confusion_regex = None
+        if MatchTier.OCR_CONFUSION in allowed_modes or include_fuzzy:
+            confusion_regex = TagNormalizer.build_confusion_boundary_regex(clean_q)
+
         hits: List[SearchHit] = []
 
         for p_num, regions in regions_by_page.items():
-            for region in regions:
-                target_str = region.raw_text
-                match = boundary_regex.search(target_str)
-                if not match:
-                    match = boundary_regex.search(region.normalized_text)
+            page_hits: List[SearchHit] = []
 
-                matched_text = match.group(0) if match else region.raw_text
-
-                classification = MatchClassifier.classify(
-                    query=query,
-                    matched_text=matched_text,
-                    source_type=region.source_type,
+            # 1. Spatial Phrase matching across multiple adjacent word regions
+            if len(tokens) > 1:
+                phrase_hits = PhraseMatcher.find_phrase_hits_on_page(
+                    page_number=p_num,
+                    regions=regions,
+                    phrase_query=clean_q,
+                    allowed_modes=allowed_modes,
+                    case_sensitive=case_sensitive,
                 )
+                page_hits.extend(phrase_hits)
 
-                if not classification:
-                    continue
-
-                tier, conf = classification
-                if tier not in allowed_modes:
-                    continue
-
-                snippet = f"TAG [{region.raw_text}] RECORDED ON PAGE {p_num}"
-                hits.append(
-                    SearchHit(
-                        page_number=p_num,
-                        match_tier=tier,
-                        matched_text=region.raw_text,
-                        confidence=round(conf, 2),
-                        bbox=region.bbox,
-                        context_snippet=snippet,
-                    )
-                )
-
-            # Also check for vertically stacked instrument balloon / bubble tags (e.g. 'PT' above '001A')
+            # 2. Multi-Directional & Rotated Instrument Balloon / Bubble Tags (0°, 90°, 180°, 270°)
             bubble_hits = PhraseMatcher.find_stacked_bubble_hits_on_page(
                 page_number=p_num,
                 regions=regions,
-                tag_query=query,
+                tag_query=clean_q,
                 allowed_modes=allowed_modes,
+                case_sensitive=case_sensitive,
             )
-            hits.extend(bubble_hits)
+            page_hits.extend(bubble_hits)
+
+            # 3. Single region word, tag, sign, and symbol matching
+            for region in regions:
+                target_str = region.raw_text
+                target_norm = region.normalized_text
+
+                # Priority 1: Universal word/symbol regex
+                match = universal_regex.search(target_str)
+                if not match and target_norm:
+                    match = universal_regex.search(target_norm)
+
+                # Priority 2: Strict tag regex
+                if not match:
+                    match = strict_tag_regex.search(target_str) or (target_norm and strict_tag_regex.search(target_norm))
+
+                # Priority 3: OCR visual confusion regex
+                is_confusion = False
+                if not match and confusion_regex:
+                    match = confusion_regex.search(target_str) or (target_norm and confusion_regex.search(target_norm))
+                    if match:
+                        is_confusion = True
+
+                # Priority 4: Exact Substring Containment fallback (for signs like 3/4", #101, P&ID)
+                if not match:
+                    q_cmp = clean_q if case_sensitive else clean_q.upper()
+                    t_cmp = target_str if case_sensitive else target_str.upper()
+                    if q_cmp in t_cmp:
+                        idx = t_cmp.find(q_cmp)
+                        valid_before = (idx == 0 or not t_cmp[idx - 1].isalnum())
+                        end_idx = idx + len(q_cmp)
+                        valid_after = (end_idx == len(t_cmp) or not t_cmp[end_idx].isalnum())
+                        if valid_before and valid_after:
+                            match = True
+                            matched_text = target_str[idx:end_idx]
+
+                if match:
+                    matched_text = match.group(0) if hasattr(match, "group") else clean_q
+                    source_is_native = (region.source_type.upper() == "NATIVE")
+
+                    if is_confusion:
+                        tier = MatchTier.OCR_CONFUSION
+                        conf = MatchTierConfidence.OCR_CONFUSION
+                    else:
+                        classification = MatchClassifier.classify(
+                            query=clean_q,
+                            matched_text=matched_text,
+                            source_type=region.source_type,
+                        )
+                        if classification:
+                            tier, conf = classification
+                        else:
+                            q_cmp = clean_q if case_sensitive else clean_q.upper()
+                            m_cmp = matched_text if case_sensitive else matched_text.upper()
+                            if q_cmp == m_cmp:
+                                tier = MatchTier.EXACT_NATIVE if source_is_native else MatchTier.EXACT_OCR
+                                conf = 1.00 if source_is_native else 0.95
+                            else:
+                                tier = MatchTier.NORMALIZED_VARIANT
+                                conf = 0.90
+
+                    if tier in allowed_modes:
+                        snippet = f"MATCH [{matched_text}] FOUND ON PAGE {p_num}"
+                        page_hits.append(
+                            SearchHit(
+                                page_number=p_num,
+                                match_tier=tier,
+                                matched_text=region.raw_text if len(region.raw_text) <= len(matched_text) + 12 else matched_text,
+                                confidence=round(conf, 2),
+                                bbox=region.bbox,
+                                context_snippet=snippet,
+                            )
+                        )
+                elif include_fuzzy:
+                    q_cmp = clean_q if case_sensitive else clean_q.upper()
+                    t_cmp = target_str if case_sensitive else target_str.upper()
+                    if q_cmp in t_cmp or (len(q_cmp) > 3 and levenshtein_distance(q_cmp, t_cmp) <= 1):
+                        tier = MatchTier.FUZZY_CANDIDATE
+                        if tier in allowed_modes:
+                            page_hits.append(
+                                SearchHit(
+                                    page_number=p_num,
+                                    match_tier=tier,
+                                    matched_text=region.raw_text,
+                                    confidence=0.60,
+                                    bbox=region.bbox,
+                                    context_snippet=f"FUZZY [{region.raw_text}] FOUND ON PAGE {p_num}",
+                                )
+                            )
+
+            # Deduplicate overlapping page hits: prefer higher confidence, then tighter bbox
+            page_hits.sort(key=lambda h: (-h.confidence, (h.bbox.width * h.bbox.height)))
+            deduped_page_hits: List[SearchHit] = []
+            for h in page_hits:
+                is_duplicate = False
+                for existing in deduped_page_hits:
+                    if calculate_iou(existing.bbox, h.bbox) > 0.40 or (
+                        existing.matched_text == h.matched_text
+                        and calculate_iou(existing.bbox, h.bbox) > 0.05
+                    ):
+                        is_duplicate = True
+                        break
+                if not is_duplicate:
+                    deduped_page_hits.append(h)
+
+            hits.extend(deduped_page_hits)
 
         return hits
+
+    # Backwards-compatibility alias
+    _execute_tag_search = _execute_universal_search
 
     @classmethod
     def _execute_phrase_search(
