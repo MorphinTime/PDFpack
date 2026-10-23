@@ -4,15 +4,13 @@ Strictly implements Docs/Architecture.md Section 2 & 3 air-gapped worker tier.
 """
 from __future__ import annotations
 
-import logging
 import os
 import time
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
-logger = logging.getLogger("pdfpack_worker")
+from pdfpack_common.logger import configure_logging, get_logger
+
+configure_logging(service_name="pdfpack-worker")
+logger = get_logger("pdfpack_worker")
 
 
 def main() -> None:
