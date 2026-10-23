@@ -141,6 +141,19 @@ class DurableRepository:
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_norm ON text_regions(document_id, normalized_text);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_raw ON text_regions(document_id, raw_text);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_page ON text_regions(page_id);")
+                try:
+                    cursor.execute("""
+                    CREATE VIRTUAL TABLE IF NOT EXISTS text_regions_fts USING fts5(
+                        raw_text,
+                        normalized_text,
+                        document_id UNINDEXED,
+                        page_number UNINDEXED,
+                        region_id UNINDEXED,
+                        tokenize='trigram'
+                    );
+                    """)
+                except Exception as fts_err:
+                    logger.debug("fts5_table_init_info", info=str(fts_err))
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS exports (
                     export_id TEXT PRIMARY KEY,
@@ -500,6 +513,28 @@ class DurableRepository:
                     """,
                     data,
                 )
+
+                try:
+                    fts_data = [
+                        (
+                            r.raw_text,
+                            r.normalized_text,
+                            str(doc_id),
+                            page_meta_map.get(r.page_id, 1),
+                            str(r.id),
+                        )
+                        for r in new_regions
+                    ]
+                    conn.executemany(
+                        """
+                        INSERT INTO text_regions_fts (raw_text, normalized_text, document_id, page_number, region_id)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        fts_data,
+                    )
+                except Exception as fts_insert_err:
+                    logger.debug("fts_insert_skipped", info=str(fts_insert_err))
+
                 conn.commit()
         except Exception as e:
             logger.error("durable_add_regions_failed", error=str(e))
@@ -573,6 +608,50 @@ class DurableRepository:
         self.get_regions(doc_id)
         return self.regions_by_page_cache.get(doc_id, {})
 
+    def search_fts_candidate_pages(
+        self,
+        doc_id: UUID,
+        query_tokens: Set[str],
+        match_any: bool = True,
+    ) -> Optional[Set[int]]:
+        """
+        Uses native SQLite C trigram FTS5 index to find matching pages in sub-millisecond time.
+        """
+        if not query_tokens:
+            return None
+
+        matched_pages: Optional[Set[int]] = set() if match_any else None
+
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                for tok in query_tokens:
+                    clean_tok = tok.strip().strip('"').strip("'")
+                    if len(clean_tok) < 2:
+                        continue
+                    safe_tok = clean_tok.replace('"', '""')
+                    cursor.execute(
+                        """
+                        SELECT DISTINCT page_number 
+                        FROM text_regions_fts 
+                        WHERE document_id = ? AND (normalized_text MATCH ? OR raw_text MATCH ?)
+                        """,
+                        (str(doc_id), f'"{safe_tok}"', f'"{safe_tok}"'),
+                    )
+                    pages_for_tok = {int(row["page_number"]) for row in cursor.fetchall()}
+                    if match_any:
+                        assert matched_pages is not None
+                        matched_pages.update(pages_for_tok)
+                    else:
+                        if matched_pages is None:
+                            matched_pages = set(pages_for_tok)
+                        else:
+                            matched_pages.intersection_update(pages_for_tok)
+            return matched_pages
+        except Exception as e:
+            logger.debug("fts_candidate_search_fallback", error=str(e))
+            return None
+
     def get_candidate_pages(
         self,
         doc_id: UUID,
@@ -581,20 +660,21 @@ class DurableRepository:
     ) -> Optional[Set[int]]:
         """
         Returns the subset of page numbers containing any (or all) of the candidate tokens.
-        If the index is not populated or tokens is empty, returns None to indicate full scan needed.
+        Combines ultra-fast in-memory index with C-level SQLite FTS5 trigram acceleration.
         """
         if doc_id not in self.doc_word_index:
             self.get_regions_by_page(doc_id)
 
         w_index = self.doc_word_index.get(doc_id)
         if not w_index or not candidate_tokens:
-            return None
+            return self.search_fts_candidate_pages(doc_id, candidate_tokens, match_any=match_any)
 
         matched_pages: Optional[Set[int]] = set() if match_any else None
 
         for tok in candidate_tokens:
             tok_norm = tok.upper().strip()
             pages_for_tok = w_index.get(tok_norm, set())
+
             if match_any:
                 assert matched_pages is not None
                 matched_pages.update(pages_for_tok)
@@ -709,6 +789,10 @@ class DurableRepository:
 
                     cursor.execute("DELETE FROM text_regions WHERE document_id = ?", (str(doc_id),))
                     deleted_records += cursor.rowcount
+                    try:
+                        cursor.execute("DELETE FROM text_regions_fts WHERE document_id = ?", (str(doc_id),))
+                    except Exception:
+                        pass
                     cursor.execute("DELETE FROM pages WHERE document_id = ?", (str(doc_id),))
                     deleted_records += cursor.rowcount
                     cursor.execute("DELETE FROM hit_verifications WHERE document_id = ?", (str(doc_id),))

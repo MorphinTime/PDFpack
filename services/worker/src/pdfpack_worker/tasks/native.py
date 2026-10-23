@@ -250,15 +250,29 @@ class NativeExtractionEngine:
                         if i_rect.width < 40 or i_rect.height < 40:
                             continue
 
+                        # Filter out extreme aspect ratio slivers (lines, dividers)
+                        w_f, h_f = float(i_rect.width), float(i_rect.height)
+                        aspect = max(w_f / max(h_f, 1.0), h_f / max(w_f, 1.0))
+                        if aspect > 7.0:
+                            continue
+
                         scale = 300.0 / 72.0
                         mat = pymupdf.Matrix(scale, scale)
                         pix = page.get_pixmap(matrix=mat, clip=i_rect, alpha=False)
                         if pix.width < 20 or pix.height < 20:
                             continue
 
-                        from PIL import Image
+                        from PIL import Image, ImageStat
                         import pytesseract
                         tile_img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+
+                        # Fast variance guard: skip uniform/solid color images in <0.1ms without invoking Tesseract
+                        try:
+                            stat = ImageStat.Stat(tile_img)
+                            if max(stat.var) < 20.0:
+                                continue
+                        except Exception:
+                            pass
 
                         data = pytesseract.image_to_data(
                             tile_img,

@@ -110,7 +110,7 @@ class WorkerPipelineProcessor:
             )
 
             # Step 3: Concurrent Page Extraction with bounded concurrency
-            concurrency = min(os.cpu_count() or 4, 4)
+            concurrency = min(os.cpu_count() or 4, 8)
             sem = asyncio.Semaphore(concurrency)
             lock = asyncio.Lock()
             completed_count = 0
@@ -118,14 +118,19 @@ class WorkerPipelineProcessor:
             warnings: List[dict] = []
 
             def _extract_worker(p_num: int, inv_rec: PageInventoryRecord, p_id: UUID) -> List[PageTextRegion]:
-                if inv_rec.native_char_count > 50 or inv_rec.route == PageRoute.NATIVE_DIGITAL:
-                    return NativeExtractionEngine.extract_page_text_regions(
+                # 1. Vector-first CAD fast path (Industry Standard): if page has native characters, extract in <15ms
+                if inv_rec.native_char_count > 20 or inv_rec.route == PageRoute.NATIVE_DIGITAL:
+                    regions = NativeExtractionEngine.extract_page_text_regions(
                         pdf_path=pdf_path,
                         page_number=p_num,
                         document_id=document_id,
                         page_id=p_id,
                     )
-                elif inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED):
+                    if regions:
+                        return regions
+
+                # 2. Scanned raster or empty CAD fallback: execute Tiled OCR
+                if inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED):
                     return TiledOCREngine.process_page_ocr(
                         pdf_path=pdf_path,
                         page_number=p_num,

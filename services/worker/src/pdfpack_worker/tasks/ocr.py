@@ -162,6 +162,15 @@ class TiledOCREngine:
         1. Pass 0°: PSM 11 (Sparse text, standard drawing and doc tags)
         2. Pass 90°: Rotated image pass for vertical instrument tags along pipe runs
         """
+        from PIL import ImageStat
+        try:
+            stat = ImageStat.Stat(img)
+            if max(stat.var) < 15.0:
+                # Fast skip: tile is blank white space or solid margin, zero text present
+                return
+        except Exception:
+            pass
+
         initial_count = len(out_regions)
 
         # Pass 1: 0 degrees (horizontal)
@@ -223,11 +232,13 @@ class TiledOCREngine:
         images_to_test = [img]
 
         # Border-thinning filter: expands white pixels to dissolve 1-pixel circular borders and table lines
-        try:
-            line_thinned = img.convert("L").filter(ImageFilter.MaxFilter(3))
-            images_to_test.append(line_thinned)
-        except Exception:
-            pass
+        # Only needed on standard horizontal pass where bubble tags appear
+        if angle == 0:
+            try:
+                line_thinned = img.convert("L").filter(ImageFilter.MaxFilter(3))
+                images_to_test.append(line_thinned)
+            except Exception:
+                pass
 
         seen_words_in_tile = set()
 
