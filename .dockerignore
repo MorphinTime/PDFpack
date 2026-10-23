@@ -3,12 +3,19 @@
 .DS_Store
 *.md
 !Docs/*.md
+
+# Frontend build artifacts
 node_modules
+**/node_modules
 .next
+**/.next
 out
 build
 dist
+
+# Python bytecode & packages
 __pycache__
+**/__pycache__
 *.pyc
 *.pyo
 *.pyd
@@ -16,8 +23,12 @@ __pycache__
 env/
 venv/
 .venv/
+*.egg-info
+**/*.egg-info
 pip-log.txt
 pip-delete-this-directory.txt
+
+# Testing & Coverage
 .tox/
 .coverage
 .coverage.*
@@ -27,11 +38,19 @@ coverage.xml
 *.cover
 *.log
 .pytest_cache/
+tests/
+
+# Vault runtime storage and databases (prevents sending 240MB+ local db to daemon)
+data/
+data/vault/*.db
+data/vault/*.sqlite*
 *.pdf
+
+# Temp and environment
 tmp/
 scratch/
 .env
-.env.local
-.env.production
+.env.*
+!.env.example
 .idea/
 .vscode/
