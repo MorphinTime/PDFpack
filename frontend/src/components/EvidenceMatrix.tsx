@@ -358,6 +358,60 @@ export const EvidenceMatrix: React.FC = () => {
                   {hit.context_snippet}
                 </div>
 
+                {/* Optical Lookalike Disambiguation & Verification Gate (Finding F-08) */}
+                {hit.requires_verification && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '5px 8px',
+                      borderRadius: '4px',
+                      backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                    }}
+                  >
+                    <span style={{ fontSize: '10px', color: '#f59e0b', fontWeight: 700 }}>
+                      ⚠️ Optical Guess (Verify)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        if (document) {
+                          try {
+                            const { verifySearchHit } = await import('../lib/api');
+                            await verifySearchHit(
+                              document.document_id,
+                              hit.page_number,
+                              hit.matched_text,
+                              'ACCEPTED',
+                              'Lead Engineer'
+                            );
+                            hit.requires_verification = false;
+                            hit.verification_status = 'ACCEPTED';
+                            setActiveHit(idx);
+                          } catch (err) {
+                            console.error('Failed to verify hit:', err);
+                          }
+                        }
+                      }}
+                      style={{
+                        padding: '2px 7px',
+                        borderRadius: '3px',
+                        fontSize: '9px',
+                        fontWeight: 700,
+                        backgroundColor: '#10b981',
+                        color: '#ffffff',
+                        border: 'none',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {hit.verification_status === 'ACCEPTED' ? '✓ Verified' : 'Verify'}
+                    </button>
+                  </div>
+                )}
+
                 {/* Coordinate Metrics Footer */}
                 <div
                   style={{

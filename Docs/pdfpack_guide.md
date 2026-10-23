@@ -19,7 +19,17 @@ PDFpack is an air-gapped, deterministic PDF search and work-pack export system f
    - `POST /upload/init`: Pre-allocates session, registers expected chunks and total bytes.
    - `POST /upload/chunk`: Uploads numbered binary parts saved to temporary staging.
    - `POST /upload/complete`: Sequential byte reassembly streaming directly into the CAS vault while computing SHA-256 on the fly, preventing worker OOM.
-3. **Pipeline Stages**: `VALIDATING` → `EXTRACTING_NATIVE` → `OCR_PROCESSING` → `INDEXING` → `READY_FOR_SEARCH`. State transitions broadcast via Redis Pub/Sub to SSE (`/events`).
+3. **Pipeline Stages & Progressive Unlock**:
+   - `VALIDATING` → `INVENTORYING` → `EXTRACTING` → `READY_FOR_SEARCH`.
+   - **Progressive Unlock**: Emits `ready_for_view` via SSE immediately after page inventory (< 1.0s) with known `total_pages`, unlocking immediate workstation navigation while concurrent worker extraction completes in the background.
+
+### Document Offload & Vault Purge Protocol
+* **In-Memory Cache Eviction (`POST /documents/{id}/offload?purge_vault=false`)**:
+  - Evicts parsed text regions, page metadata, and raster caches from active RAM.
+  - Cleans up ephemeral upload chunks and preview caches to prevent workstation memory leaks while keeping the master PDF intact in the CAS vault for future sessions.
+* **Vault Purge (`DELETE /documents/{id}` or `purge_vault=true`)**:
+  - Permanently unlinks the master PDF from the content-addressable storage path (`vault/{sha256[0:2]}/{sha256[2:4]}/{sha256}.pdf`).
+  - Purges all records from `documents`, `pages`, `text_regions`, and `hit_verifications` tables.
 
 ---
 
@@ -113,3 +123,20 @@ Every search hit is classified deterministically without probabilistic score dri
 * **Request Tracing**: `structured_logging_middleware` assigns an `X-Request-ID` UUID to every HTTP transaction and binds it to contextvars.
 * **RFC 7807 Error Responses**: Global exception handlers format all 4xx/5xx responses into RFC 7807 Problem Details (`type`, `title`, `detail`, `instance`).
 * **Frontend Error Isolation**: `frontend/src/app/error.tsx` provides a client Error Boundary catching render exceptions with diagnostic digests and recovery buttons ("Try Again", "Reload Page").
+
+---
+
+## 9. Multi-Process Storage & Distributed Sync (`repository.py` & `main.py`)
+
+* **Shared Durable Repository (`pdfpack_common.repository`)**:
+  - Unifies relational persistence across the API Gateway and the worker fleet without cross-service locking conflicts.
+  - Configures SQLite in Write-Ahead Logging mode with extended busy timeouts:
+    `PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 30000; PRAGMA synchronous = NORMAL;`
+  - Eliminates `database is locked` exceptions under heavy parallel extraction.
+* **On-Demand Memory Re-hydration**:
+  - `get_document()` inspects SQLite whenever document status is non-terminal (`CREATED`, `VALIDATING`, `INVENTORYING`, `EXTRACTING`).
+  - `get_regions()` re-hydrates indexed spatial boxes on demand, avoiding multi-hundred-megabyte permanent RAM consumption.
+* **Redis Pub/Sub Event Relay**:
+  - Worker publishes milestone and page progress events to channel `pdfpack:events:{document_id}`.
+  - API Gateway maintains a long-lived async listener (`_redis_event_relay`) inside its lifespan context, bridging Redis messages directly into the browser SSE event stream (`event_bus.publish`) with sub-millisecond latency.
+

@@ -1,15 +1,42 @@
-'use client';
-
-import React from 'react';
+import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
-import { ShieldAlert, X, FileQuestion, ArrowRight } from 'lucide-react';
+import { ShieldAlert, X, FileQuestion, ArrowRight, Lock, CheckCircle2 } from 'lucide-react';
 
 export const FailClosedAlertModal: React.FC = () => {
-  const { warningDrawerOpen, setWarningDrawer, document, setActivePage } = useWorkstationStore();
+  const {
+    warningDrawerOpen,
+    setWarningDrawer,
+    document,
+    setActivePage,
+    triggerExport,
+    selectedPages,
+    isExporting,
+  } = useWorkstationStore();
+
+  const [authorizedBy, setAuthorizedBy] = useState('Lead Project Engineer');
+  const [overrideReason, setOverrideReason] = useState('');
+  const [overrideError, setOverrideError] = useState<string | null>(null);
 
   if (!warningDrawerOpen || !document) return null;
 
   const unindexed = document.unindexed_pages || [];
+
+  const handleAuthorizedExport = async () => {
+    if (!overrideReason || overrideReason.trim().length < 8) {
+      setOverrideError('A detailed justification (minimum 8 characters) is required by process safety compliance.');
+      return;
+    }
+    setOverrideError(null);
+    try {
+      await triggerExport({
+        reason: overrideReason.trim(),
+        authorizedBy: authorizedBy.trim(),
+      });
+      setWarningDrawer(false);
+    } catch (err: any) {
+      setOverrideError(err.message || 'Export failed');
+    }
+  };
 
   return (
     <div
@@ -29,9 +56,10 @@ export const FailClosedAlertModal: React.FC = () => {
       <div
         className="glass-panel"
         style={{
-          width: '560px',
+          width: '620px',
+          maxHeight: '90vh',
           borderRadius: '10px',
-          overflow: 'hidden',
+          overflowY: 'auto',
           boxShadow: '0 20px 40px rgba(0, 0, 0, 0.8)',
           border: '1px solid rgba(245, 158, 11, 0.4)',
         }}
@@ -52,10 +80,10 @@ export const FailClosedAlertModal: React.FC = () => {
             <ShieldAlert size={20} color="#f59e0b" />
             <div>
               <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
-                Fail-Closed Policy: Coverage Diagnostic Report
+                Fail-Closed Policy: Coverage Diagnostic & Safety Gate
               </h3>
               <p style={{ fontSize: '11px', color: '#94a3b8' }}>
-                Document Status: {document.status}
+                Document Status: {document.status} | Unindexed Sheets: {unindexed.length}
               </p>
             </div>
           </div>
@@ -87,18 +115,18 @@ export const FailClosedAlertModal: React.FC = () => {
               lineHeight: '1.5',
             }}
           >
-            <strong style={{ color: '#f59e0b' }}>Industrial Integrity Axiom:</strong> In accordance with strict engineering safety protocols, PDFpack prohibits misleading 100% search coverage claims when any page extraction has degraded or timed out.
+            <strong style={{ color: '#f59e0b' }}>Industrial Integrity Axiom:</strong> In accordance with strict OSHA 1910 PSM protocols, work-pack export is blocked by default when unindexed sheets exist to prevent incomplete field isolation packages.
           </div>
 
-          {/* Unindexed Pages Card */}
+          {/* Unindexed Pages List */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-tertiary)' }}>
-              Unindexed Pages ({unindexed.length})
+              Unindexed Sheets ({unindexed.length})
             </span>
 
             {unindexed.length === 0 ? (
-              <div style={{ padding: '16px', color: 'var(--text-muted)', fontSize: '12px', textAlign: 'center' }}>
-                All pages in this document have been fully verified and indexed with 100% coverage.
+              <div style={{ padding: '16px', color: '#10b981', fontSize: '12px', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+                <CheckCircle2 size={16} /> All pages in this document have been fully verified with 100% deterministic coverage.
               </div>
             ) : (
               unindexed.map((pageNum) => {
@@ -112,7 +140,7 @@ export const FailClosedAlertModal: React.FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      padding: '12px',
+                      padding: '10px 12px',
                       backgroundColor: 'var(--bg-surface)',
                       borderRadius: '6px',
                       border: '1px solid var(--border-hairline)',
@@ -166,6 +194,103 @@ export const FailClosedAlertModal: React.FC = () => {
               })
             )}
           </div>
+
+          {/* Safety Override Protocol Form */}
+          {unindexed.length > 0 && selectedPages.length > 0 && (
+            <div
+              style={{
+                marginTop: '10px',
+                padding: '14px',
+                backgroundColor: 'rgba(239, 68, 68, 0.06)',
+                borderRadius: '8px',
+                border: '1px solid rgba(239, 68, 68, 0.3)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Lock size={16} color="#ef4444" />
+                <span style={{ fontSize: '12px', fontWeight: 700, color: '#ef4444' }}>
+                  Safety Officer Dual-Authorization Protocol
+                </span>
+              </div>
+              <p style={{ fontSize: '11px', color: '#cbd5e1', lineHeight: '1.4' }}>
+                To override the export block and generate this work-pack with a permanent red safety banner and audit certificate, provide formal justification:
+              </p>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '10px', color: '#94a3b8', marginBottom: '4px' }}>
+                  Authorized Signer / Title:
+                </label>
+                <input
+                  type="text"
+                  value={authorizedBy}
+                  onChange={(e) => setAuthorizedBy(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '6px 10px',
+                    fontSize: '12px',
+                    backgroundColor: 'var(--bg-surface)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: '4px',
+                    color: '#f8fafc',
+                  }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '10px', color: '#94a3b8', marginBottom: '4px' }}>
+                  Override Justification / Field Verification Details:
+                </label>
+                <textarea
+                  rows={2}
+                  value={overrideReason}
+                  placeholder="e.g., Physical line walk-down completed; valve isolation confirmed in field."
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '6px 10px',
+                    fontSize: '12px',
+                    backgroundColor: 'var(--bg-surface)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: '4px',
+                    color: '#f8fafc',
+                    resize: 'none',
+                  }}
+                />
+              </div>
+
+              {overrideError && (
+                <div style={{ color: '#ef4444', fontSize: '11px', fontWeight: 600 }}>
+                  {overrideError}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={isExporting}
+                onClick={handleAuthorizedExport}
+                style={{
+                  alignSelf: 'flex-start',
+                  padding: '8px 14px',
+                  borderRadius: '6px',
+                  backgroundColor: '#dc2626',
+                  border: 'none',
+                  color: '#ffffff',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: isExporting ? 'not-allowed' : 'pointer',
+                  opacity: isExporting ? 0.6 : 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                {isExporting ? 'Exporting with Watermark...' : 'Authorize Quarantine Release & Export Work-Pack'}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Modal Footer */}
@@ -199,3 +324,4 @@ export const FailClosedAlertModal: React.FC = () => {
     </div>
   );
 };
+

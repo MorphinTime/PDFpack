@@ -160,31 +160,83 @@ export async function getDocument(docId: string): Promise<DocumentMeta> {
 }
 
 
+export interface ExportWorkPackOptions {
+  insertManifestCover?: boolean;
+  overrideUnindexedWarning?: boolean;
+  overrideReason?: string;
+  authorizedBy?: string;
+  allowDuplicates?: boolean;
+}
+
 export async function exportWorkPack(
   docId: string,
-  selectedPages: number[]
+  selectedPages: number[],
+  options: ExportWorkPackOptions = {}
 ): Promise<ExportResponse> {
   if (!docId || selectedPages.length === 0) {
     throw new Error('Please select at least one sheet to export a work pack.');
   }
 
+  const payload = {
+    selected_pages: selectedPages,
+    preserve_order: true,
+    insert_manifest_cover: options.insertManifestCover ?? true,
+    allow_duplicates: options.allowDuplicates ?? false,
+    override_unindexed_warning: options.overrideUnindexedWarning ?? false,
+    override_reason: options.overrideReason || null,
+    authorized_by: options.authorizedBy || null,
+  };
+
   const res = await fetch(`${API_BASE}/documents/${docId}/export`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      selected_pages: selectedPages,
-      preserve_order: true,
-      insert_manifest_cover: false,
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Work pack export failed' }));
-    throw new Error(err.detail || 'Work pack export failed');
+    let errDetail = 'Work pack export failed';
+    try {
+      const errJson = await res.json();
+      if (errJson.detail) {
+        if (typeof errJson.detail === 'object') {
+          errDetail = errJson.detail.message || JSON.stringify(errJson.detail);
+        } else {
+          errDetail = errJson.detail;
+        }
+      }
+    } catch {
+      // Not JSON
+    }
+    const err = new Error(errDetail);
+    (err as any).status = res.status;
+    throw err;
   }
 
   return await res.json();
 }
+
+export async function verifySearchHit(
+  docId: string,
+  pageNumber: number,
+  hitText: string,
+  userDecision: 'ACCEPTED' | 'REJECTED' = 'ACCEPTED',
+  reviewer: string = 'Lead Engineer',
+  notes?: string
+): Promise<any> {
+  const res = await fetch(`${API_BASE}/documents/${docId}/verify-hit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      hit_text: hitText,
+      page_number: pageNumber,
+      user_decision: userDecision,
+      reviewer,
+      notes,
+    }),
+  });
+  return await res.json();
+}
+
 
 export interface UploadProgressDetails {
   speedMBps?: number;
@@ -525,4 +577,30 @@ export async function uploadDocument(
     checkStatus();
   });
 }
+
+export async function offloadDocument(
+  docId: string,
+  purgeVault: boolean = false
+): Promise<{ document_id: string; status: string; evicted_pages: number; evicted_regions: number; purged_file: boolean; purge_vault: boolean }> {
+  const res = await fetch(`${API_BASE}/documents/${docId}/offload?purge_vault=${purgeVault}`, {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to offload document' }));
+    throw new Error(err.detail || 'Failed to offload document');
+  }
+  return await res.json();
+}
+
+export async function deleteDocument(docId: string): Promise<any> {
+  const res = await fetch(`${API_BASE}/documents/${docId}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to delete document from vault' }));
+    throw new Error(err.detail || 'Failed to delete document from vault');
+  }
+  return await res.json();
+}
+
 

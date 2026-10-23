@@ -11,6 +11,7 @@ import {
   searchDocument,
   exportWorkPack,
   uploadDocument,
+  offloadDocument,
   getDocument,
   UploadProgressDetails,
 } from '../lib/api';
@@ -56,10 +57,11 @@ interface WorkstationState {
   sortSelectedPages: (direction?: 'asc' | 'desc') => void;
   reverseSelectedPages: () => void;
   setSelectedPages: (pages: number[]) => void;
-  triggerExport: () => Promise<void>;
+  triggerExport: (overrideOptions?: { reason?: string; authorizedBy?: string }) => Promise<void>;
   setWarningDrawer: (open: boolean) => void;
   setExportModal: (open: boolean) => void;
   resetDocument: () => void;
+  offloadActiveDocument: (purgeVault?: boolean) => Promise<void>;
 }
 
 export const useWorkstationStore = create<WorkstationState>((set, get) => ({
@@ -396,21 +398,31 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   setSelectedPages: (pages: number[]) => set({ selectedPages: pages }),
 
-  triggerExport: async () => {
+  triggerExport: async (overrideOptions?: { reason?: string; authorizedBy?: string }) => {
     const { document, selectedPages } = get();
     if (!document || selectedPages.length === 0) return;
 
     set({ isExporting: true });
     try {
-      const res = await exportWorkPack(document.document_id, selectedPages);
+      const res = await exportWorkPack(document.document_id, selectedPages, {
+        insertManifestCover: true,
+        allowDuplicates: false,
+        overrideUnindexedWarning: Boolean(overrideOptions?.reason),
+        overrideReason: overrideOptions?.reason,
+        authorizedBy: overrideOptions?.authorizedBy,
+      });
       set({
         exportResult: res,
         exportModalOpen: true,
         isExporting: false,
       });
-    } catch (err) {
+    } catch (err: any) {
       console.error('Work pack export failed:', err);
       set({ isExporting: false });
+      if (err.status === 409) {
+        set({ warningDrawerOpen: true });
+      }
+      throw err;
     }
   },
 
@@ -433,5 +445,16 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       exportResult: null,
       uploadError: null,
     });
+  },
+  offloadActiveDocument: async (purgeVault: boolean = false) => {
+    const doc = get().document;
+    if (!doc) return;
+    try {
+      await offloadDocument(doc.document_id, purgeVault);
+    } catch (err) {
+      console.warn('Offload error:', err);
+    } finally {
+      get().resetDocument();
+    }
   },
 }));

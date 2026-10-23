@@ -20,6 +20,11 @@ from pdfpack_api.repository import repo
 from pdfpack_api.config import settings
 
 
+import datetime
+from pdfpack_api.auth import get_current_identity, UserIdentity
+from fastapi import Depends
+
+
 router = APIRouter(tags=["Exports"])
 
 
@@ -31,10 +36,12 @@ router = APIRouter(tags=["Exports"])
 async def export_work_pack(
     document_id: UUID,
     request: ExportRequest,
+    identity: UserIdentity = Depends(get_current_identity),
 ):
     """
     Slices requested pages directly from original master PDF with byte-level stream preservation.
-    Enforces Two-Phase Validation Gate and locks cryptographic SHA-256 hash.
+    Enforces Strict Fail-Closed Coverage Gate, Optional Provenance Cover Sheet,
+    Safety Override Authorization, and Output Integrity Verification.
     """
     doc = repo.get_document(document_id)
     if not doc:
@@ -47,24 +54,78 @@ async def export_work_pack(
             detail="Source PDF missing from vault storage.",
         )
 
+    # 1. Enforce Fail-Closed Coverage Audit Gate (Finding F-01)
+    doc_status = doc.get("status")
+    if hasattr(doc_status, "value"):
+        doc_status = doc_status.value
+
+    unindexed_list = doc.get("unindexed_pages", []) or []
+    unindexed_set = set(unindexed_list)
+    selected_set = set(request.selected_pages)
+    unindexed_intersection = selected_set.intersection(unindexed_set)
+
+    has_coverage_warning = (doc_status == "COMPLETED_WITH_WARNINGS") or bool(unindexed_intersection)
+
+    if has_coverage_warning and not request.override_unindexed_warning:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error_code": "UNINDEXED_COVERAGE_HAZARD",
+                "message": "Export blocked: requested pages or source document contain unindexed regions.",
+                "unindexed_pages": list(unindexed_intersection) if unindexed_intersection else unindexed_list,
+                "resolution": "Explicit safety officer override required (set override_unindexed_warning=True with authorized_by and override_reason).",
+            },
+        )
+
+    if has_coverage_warning and request.override_unindexed_warning:
+        if not request.override_reason or len(request.override_reason.strip()) < 8:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A detailed override_reason (minimum 8 characters) is required to bypass unindexed coverage warnings.",
+            )
+
     export_id = uuid4()
     export_dir = settings.VAULT_DIR / "exports"
     export_dir.mkdir(parents=True, exist_ok=True)
     out_pdf_path = export_dir / f"{export_id}.pdf"
 
+    # Deduplicate pages if requested
+    pages = request.selected_pages
+    if not request.allow_duplicates:
+        pages = list(dict.fromkeys(request.selected_pages))
+
+    warning_watermark = (
+        "SAFETY NOTICE: CONTAINS UNINDEXED OR OVERRIDDEN PAGES — NOT CERTIFIED FOR UNVERIFIED FIELD ISOLATION"
+        if has_coverage_warning else None
+    )
+
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    expires_at = (now_utc + datetime.timedelta(days=7)).isoformat()
+
+    manifest_meta = {
+        "export_id": str(export_id),
+        "timestamp": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "authorized_by": request.authorized_by or identity.user_id,
+        "override_reason": request.override_reason,
+    }
+
     try:
         result = LosslessExportEngine.slice_and_validate(
             source_pdf_path=src_pdf_path,
             expected_source_sha256=doc["sha256_hash"],
-            selected_pages=request.selected_pages,
+            selected_pages=pages,
             output_pdf_path=out_pdf_path,
+            insert_manifest_cover=request.insert_manifest_cover,
+            manifest_metadata=manifest_meta,
+            warning_watermark=warning_watermark,
+            allow_duplicates=request.allow_duplicates,
         )
 
-        # Derive clean, human-readable production filename from original document
+        # Derive clean, human-readable production filename
         orig_filename = doc.get("original_filename") or doc.get("filename") or "document.pdf"
         orig_stem = Path(orig_filename).stem
         clean_stem = re.sub(r"[^\w\-.]", "_", orig_stem).strip("_") or "WorkPack"
-        pages_count = len(request.selected_pages)
+        pages_count = len(pages)
         pages_tag = f"{pages_count}p" if pages_count > 1 else "1p"
         export_filename = f"{clean_stem}_WorkPack_{pages_tag}.pdf"
 
@@ -81,6 +142,8 @@ async def export_work_pack(
             "integrity_verified": True,
             "download_url": download_url,
             "filename": export_filename,
+            "expires_at": expires_at,
+            "warning_watermark_applied": bool(warning_watermark),
         }
         repo.save_export(export_record)
 
@@ -93,8 +156,12 @@ async def export_work_pack(
             integrity_verified=True,
             download_url=download_url,
             filename=export_filename,
+            expires_at=expires_at,
+            warning_watermark_applied=bool(warning_watermark),
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -106,10 +173,26 @@ async def download_work_pack(export_id: UUID, filename: Optional[str] = None):
     record = repo.get_export(export_id)
     file_path: Optional[Path] = None
 
-    if record and "file_path" in record:
-        candidate_path = Path(record["file_path"])
-        if candidate_path.exists():
-            file_path = candidate_path
+    if record:
+        # Check Expiration TTL (Finding F-10)
+        exp_at_str = record.get("expires_at")
+        if exp_at_str:
+            try:
+                exp_dt = datetime.datetime.fromisoformat(exp_at_str)
+                if datetime.datetime.now(datetime.timezone.utc) > exp_dt:
+                    raise HTTPException(
+                        status_code=status.HTTP_410_GONE,
+                        detail="Work pack export file has expired (7-day TTL). Please regenerate from master document.",
+                    )
+            except HTTPException:
+                raise
+            except Exception:
+                pass
+
+        if "file_path" in record:
+            candidate_path = Path(record["file_path"])
+            if candidate_path.exists():
+                file_path = candidate_path
 
     # Resilient fallback: Check disk directly if memory record was purged or API restarted
     if file_path is None:
@@ -123,7 +206,7 @@ async def download_work_pack(export_id: UUID, filename: Optional[str] = None):
             detail="Work pack export file not found or expired.",
         )
 
-    download_filename = filename or record.get("filename") or f"PDFpack_WorkPack_{export_id}.pdf"
+    download_filename = filename or (record.get("filename") if record else None) or f"PDFpack_WorkPack_{export_id}.pdf"
     if not download_filename.lower().endswith(".pdf"):
         download_filename = f"{download_filename}.pdf"
 
@@ -141,4 +224,5 @@ async def download_work_pack(export_id: UUID, filename: Optional[str] = None):
         filename=download_filename,
         headers=headers,
     )
+
 

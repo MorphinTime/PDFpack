@@ -145,7 +145,7 @@ services:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-pdfpack_admin}:${POSTGRES_PASSWORD:-CHANGE_ME_SECURE_POSTGRES_PASSWORD_998877}@postgres:5432/${POSTGRES_DB:-pdfpack_db}
       - VAULT_DIR=/data/vault
     volumes:
-      - api_vault:/data/vault:ro
+      - api_vault:/data/vault
     networks:
       - pdfpack_worker_net
       - pdfpack_data_net

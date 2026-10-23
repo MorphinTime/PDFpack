@@ -21,6 +21,8 @@ export interface SearchHit {
   context_snippet: string;
   matched_tokens?: string[];
   is_phrase?: boolean;
+  requires_verification?: boolean;
+  verification_status?: string;
 }
 
 export interface SearchResponse {
@@ -64,5 +66,8 @@ export interface ExportResponse {
   integrity_verified: boolean;
   download_url: string;
   filename?: string;
+  expires_at?: string;
+  warning_watermark_applied?: boolean;
 }
+
 

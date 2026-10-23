@@ -23,13 +23,72 @@ configure_logging(service_name="pdfpack-api")
 logger = get_logger("pdfpack_api")
 
 
+async def _redis_event_relay():
+    """Background consumer relaying Redis pub/sub events from worker fleet into SSE event bus."""
+    import asyncio
+    import json
+    from uuid import UUID
+    import redis.asyncio as aioredis
+    from pdfpack_api.events import event_bus
+    from pdfpack_api.repository import repo
+
+    redis_url = getattr(settings, "REDIS_URL", None)
+    if not redis_url:
+        return
+
+    while True:
+        try:
+            r = aioredis.from_url(redis_url, decode_responses=True)
+            pubsub = r.pubsub()
+            await pubsub.psubscribe("pdfpack:events:*")
+            logger.info("redis_event_relay_active", pattern="pdfpack:events:*")
+            async for message in pubsub.listen():
+                if message.get("type") == "pmessage":
+                    channel = message.get("channel", "")
+                    doc_id_str = channel.replace("pdfpack:events:", "")
+                    data_str = message.get("data", "{}")
+                    try:
+                        payload = json.loads(data_str)
+                        evt_name = payload.get("event", "progress")
+                        evt_data = payload.get("data", {})
+                        await event_bus.publish(doc_id_str, evt_name, evt_data)
+                        if evt_name in ("ready_for_view", "page_done", "complete", "error"):
+                            try:
+                                repo.refresh_document(UUID(doc_id_str))
+                            except Exception:
+                                pass
+                    except Exception as parse_err:
+                        logger.debug("redis_relay_parse_err", error=str(parse_err))
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.warning("redis_event_relay_reconnecting", error=str(e))
+            await asyncio.sleep(2)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Ensure vault directory exists
+    # Startup: Ensure vault directory exists & clean expired ephemeral artifacts
     settings.VAULT_DIR.mkdir(parents=True, exist_ok=True)
-    logger.info("PDFpack API Gateway initialized", vault_dir=str(settings.VAULT_DIR))
+    relay_task = None
+    try:
+        from pdfpack_api.storage import storage_vault
+        purged_sessions = storage_vault.cleanup_expired_sessions(max_age_hours=24)
+        purged_exports = storage_vault.cleanup_expired_exports(max_age_days=7)
+        logger.info(
+            "PDFpack API Gateway initialized",
+            vault_dir=str(settings.VAULT_DIR),
+            purged_sessions=purged_sessions,
+            purged_exports=purged_exports,
+        )
+        import asyncio
+        relay_task = asyncio.create_task(_redis_event_relay())
+    except Exception as e:
+        logger.warning("storage_startup_cleanup_failed", error=str(e))
     yield
     # Shutdown logic
+    if relay_task:
+        relay_task.cancel()
     logger.info("PDFpack API Gateway shutting down")
 
 

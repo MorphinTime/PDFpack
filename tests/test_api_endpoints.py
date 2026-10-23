@@ -188,3 +188,40 @@ async def test_chunked_multipart_upload():
         assert status_res.json()["filename"] == "chunked_digital.pdf"
 
 
+@pytest.mark.anyio
+async def test_document_offload_and_purge():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Upload
+        with open(DIGITAL_PDF, "rb") as f:
+            files = {"file": ("test_offload.pdf", f, "application/pdf")}
+            upload_res = await client.post("/api/v1/documents/upload", files=files)
+        assert upload_res.status_code == 202
+        doc_id = upload_res.json()["document_id"]
+
+        # Run extraction
+        await DocumentService.process_document_pipeline(
+            document_id=doc_id,
+            pdf_path=DIGITAL_PDF,
+        )
+
+        # Offload (evict memory)
+        offload_res = await client.post(f"/api/v1/documents/{doc_id}/offload?purge_vault=false")
+        assert offload_res.status_code == 200
+        offload_data = offload_res.json()
+        assert offload_data["status"] == "OFFLOADED"
+        assert offload_data["purge_vault"] is False
+
+        # Purge completely from vault
+        purge_res = await client.delete(f"/api/v1/documents/{doc_id}")
+        assert purge_res.status_code == 200
+        purge_data = purge_res.json()
+        assert purge_data["status"] == "OFFLOADED"
+        assert purge_data["purge_vault"] is True
+
+        # Verify not found
+        get_res = await client.get(f"/api/v1/documents/{doc_id}")
+        assert get_res.status_code == 404
+
+
+

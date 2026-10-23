@@ -166,6 +166,29 @@ export const ExportResultModal: React.FC = () => {
             </div>
           </div>
 
+          {/* Safety Watermark Warning Notice */}
+          {exportResult.warning_watermark_applied && (
+            <div
+              style={{
+                padding: '10px 12px',
+                backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                border: '1px solid rgba(239, 68, 68, 0.3)',
+                borderRadius: '6px',
+                color: '#f87171',
+                fontSize: '11px',
+                fontWeight: 600,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <AlertCircle size={16} />
+              <span>
+                Safety Override Applied: This work pack contains unindexed sheets and has been stamped with an indelible warning banner and provenance manifest.
+              </span>
+            </div>
+          )}
+
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div
               style={{

@@ -38,10 +38,10 @@ export const FooterStatusBar: React.FC = () => {
             {isUploading
               ? `Uploading: ${uploadStage || 'Transmitting'} (${uploadProgress}%)`
               : isBackgroundIndexing
-              ? `Indexing: ${uploadStage || 'Processing pages'} (${uploadProgress}%)`
-              : document
-              ? `Doc: ${document.filename} (${document.total_pages} pgs)`
-              : 'Workstation Ready'}
+                ? `Indexing: ${uploadStage || 'Processing pages'} (${uploadProgress}%)`
+                : document
+                  ? `Doc: ${document.filename} (${document.total_pages} pgs)`
+                  : 'Workstation Ready'}
           </span>
         </div>
 
@@ -62,6 +62,11 @@ export const FooterStatusBar: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Shield size={12} color="#10b981" />
           <span>Fail-Closed Axiom Audited</span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <Lock size={12} color="#10b981" />
+          <span>This app created by Janak Rathod for personal use.</span>
         </div>
       </div>
 

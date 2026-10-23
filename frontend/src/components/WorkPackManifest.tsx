@@ -515,7 +515,7 @@ export const WorkPackManifest: React.FC = () => {
         {/* Primary Action Button */}
         <button
           type="button"
-          onClick={triggerExport}
+          onClick={() => triggerExport()}
           disabled={!document || selectedPages.length === 0 || isExporting}
           style={{
             marginTop: '8px',

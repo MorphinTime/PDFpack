@@ -20,6 +20,10 @@ from pdfpack_api.events import event_bus
 from pdfpack_api.services.document_service import DocumentService
 
 
+from pdfpack_common.tasks import TaskQueue
+from pdfpack_common.models import PageStatus
+
+
 class ChunkedUploadInit(BaseModel):
     filename: str
     total_size: int
@@ -38,6 +42,9 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
 @router.post("/upload/init", status_code=status.HTTP_200_OK)
 async def init_chunked_upload(payload: ChunkedUploadInit):
     """Initializes a resumable chunked multipart upload session."""
+    # Periodic sweep of abandoned chunk directories
+    storage_vault.cleanup_expired_sessions(max_age_hours=24)
+
     if not payload.filename or not payload.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -72,7 +79,21 @@ async def upload_chunk(
     chunk_index: int = Form(...),
     chunk_file: UploadFile = File(...),
 ):
-    """Receives and stores an individual chunk for an upload session."""
+    """Receives and stores an individual chunk with strict UUID validation and chunk bounds."""
+    try:
+        UUID(upload_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid upload_id format (must be a valid UUID4).",
+        )
+
+    if chunk_index < 0 or chunk_index > 10000:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid chunk_index parameter.",
+        )
+
     chunk_dir = storage_vault.base_dir / "chunks" / upload_id
     if not chunk_dir.exists():
         raise HTTPException(
@@ -102,8 +123,16 @@ async def complete_chunked_upload(
 ):
     """
     Assembles stored chunks, verifies SHA-256 and PDF structure,
-    commits file to vault, and triggers background processing pipeline.
+    commits file to vault, and triggers worker fleet or background processing.
     """
+    try:
+        UUID(payload.upload_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid upload_id format (must be a valid UUID4).",
+        )
+
     try:
         sha256_hash, vault_path, file_size = storage_vault.assemble_chunks(
             upload_id=payload.upload_id,
@@ -119,11 +148,15 @@ async def complete_chunked_upload(
             file_size=file_size,
         )
 
-        background_tasks.add_task(
-            DocumentService.process_document_pipeline,
-            document_id=doc_id,
-            pdf_path=vault_path,
-        )
+        # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
+        if TaskQueue.is_worker_fleet_active():
+            TaskQueue.publish_task(document_id=doc_id, pdf_path=str(vault_path))
+        else:
+            background_tasks.add_task(
+                DocumentService.process_document_pipeline,
+                document_id=doc_id,
+                pdf_path=vault_path,
+            )
 
         return {
             "document_id": str(doc_id),
@@ -143,7 +176,7 @@ async def upload_document(
 ):
     """
     Streams PDF directly to storage vault while calculating SHA-256 on the fly (O(1) RAM).
-    Dispatches background validation and page processing pipeline.
+    Dispatches to Worker Fleet if active or executes background processing.
     """
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -165,12 +198,15 @@ async def upload_document(
             file_size=file_size,
         )
 
-        # Trigger background processing pipeline
-        background_tasks.add_task(
-            DocumentService.process_document_pipeline,
-            document_id=doc_id,
-            pdf_path=vault_path,
-        )
+        # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
+        if TaskQueue.is_worker_fleet_active():
+            TaskQueue.publish_task(document_id=doc_id, pdf_path=str(vault_path))
+        else:
+            background_tasks.add_task(
+                DocumentService.process_document_pipeline,
+                document_id=doc_id,
+                pdf_path=vault_path,
+            )
 
         return {
             "document_id": str(doc_id),
@@ -181,6 +217,38 @@ async def upload_document(
 
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+
+@router.get("/{document_id}/progress")
+async def get_document_progress(document_id: UUID):
+    """Instant status recovery endpoint for clients reconnecting after network disruption."""
+    doc = repo.get_document(document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+
+    pages = repo.pages.get(document_id, [])
+    total_pages = doc.get("total_pages", len(pages))
+    completed_pages = len([p for p in pages if p.get("status") == PageStatus.INDEXED])
+    unindexed = doc.get("unindexed_pages", [])
+
+    status_val = doc.get("status")
+    if hasattr(status_val, "value"):
+        status_val = status_val.value
+
+    percent = 100.0 if status_val in ("READY_FOR_SEARCH", "COMPLETED_WITH_WARNINGS") else (
+        round((completed_pages / max(1, total_pages)) * 90.0, 1) if total_pages > 0 else 10.0
+    )
+
+    return {
+        "document_id": str(document_id),
+        "status": status_val,
+        "total_pages": total_pages,
+        "pages_completed": completed_pages,
+        "unindexed_pages": unindexed,
+        "percent": percent,
+        "warnings": doc.get("status_details", {}).get("warnings", []),
+    }
+
 
 
 @router.get("/{document_id}/events")
@@ -330,4 +398,38 @@ async def get_page_thumbnail(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to render thumbnail: {str(e)}",
         )
+
+
+@router.post("/{document_id}/offload", status_code=status.HTTP_200_OK)
+async def offload_document_session(
+    document_id: UUID,
+    purge_vault: bool = Query(False, description="If True, also permanently deletes master PDF and all database records from vault storage"),
+):
+    """
+    Ultra-fast offload endpoint:
+    - Instantly evicts document and text regions from in-memory cache to free workstation RAM.
+    - Cleans up ephemeral upload chunks and preview rasters.
+    - If purge_vault=True, cryptographically unlinks the master PDF and purges database state.
+    """
+    doc = repo.get_document(document_id)
+    if not doc and not purge_vault:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found or already offloaded.")
+
+    try:
+        storage_vault.cleanup_expired_sessions(max_age_hours=0)
+    except Exception:
+        pass
+
+    result = repo.offload_document(document_id, purge_vault=purge_vault)
+    return result
+
+
+@router.delete("/{document_id}", status_code=status.HTTP_200_OK)
+async def delete_document_from_vault(document_id: UUID):
+    """
+    Permanently deletes document from vault storage, evicting all memory caches and database records.
+    """
+    result = repo.offload_document(document_id, purge_vault=True)
+    return result
+
 

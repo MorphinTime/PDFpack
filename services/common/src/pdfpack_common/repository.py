@@ -1,0 +1,631 @@
+"""
+PDFpack Storage Repository Layer with Persistent Storage & Fast In-Memory Caching.
+Persists document records, page metadata, indexed text regions, and export manifests
+to durable database storage on the vault volume, surviving container reboots.
+Shared across API and Worker fleet for unified persistence.
+"""
+
+from __future__ import annotations
+
+import gc
+import json
+import os
+import sqlite3
+from pathlib import Path
+from typing import Dict, List, Optional, Any
+from uuid import UUID, uuid4
+import structlog
+
+from pdfpack_common.models import (
+    DocStatus,
+    PageStatus,
+    PageRoute,
+    PageTextRegion,
+    PageInventoryRecord,
+    BoundingBox,
+    ExportResponse,
+)
+
+logger = structlog.get_logger("pdfpack_common.repository")
+
+
+class DurableRepository:
+    """
+    Hybrid Durable Repository:
+    - Provides sub-millisecond in-memory cache for synchronous lookups and spatial searches.
+    - Persists all state to SQLite on the persistent vault volume (/data/vault/pdfpack_store.db).
+    - Enables WAL mode for zero-contention multi-process read/write between API and worker fleets.
+    - Hydrates cache automatically on startup so container restarts retain all records.
+    - Supports full offloading (memory eviction + optional vault purging).
+    """
+
+    def __init__(self, db_path: Optional[Path] = None) -> None:
+        self.documents: Dict[UUID, dict] = {}
+        self.pages: Dict[UUID, List[dict]] = {}
+        self.regions: Dict[UUID, List[PageTextRegion]] = {}
+        self.exports: Dict[UUID, dict] = {}
+        self.verifications: Dict[UUID, List[dict]] = {}
+
+        if db_path:
+            self.db_path = db_path
+        else:
+            vault_dir = Path(os.getenv("VAULT_DIR", "/data/vault"))
+            try:
+                vault_dir.mkdir(parents=True, exist_ok=True)
+                self.db_path = vault_dir / "pdfpack_store.db"
+            except (OSError, PermissionError):
+                # Fallback to local user home or current dir if /data/vault is not writable
+                fallback_dir = Path("./data/vault")
+                fallback_dir.mkdir(parents=True, exist_ok=True)
+                self.db_path = fallback_dir / "pdfpack_store.db"
+
+        self._init_db()
+        self._hydrate_cache()
+
+    def _get_connection(self) -> sqlite3.Connection:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 30000;")
+        return conn
+
+    def _init_db(self) -> None:
+        """Initializes relational schema with WAL mode for durable document and export state."""
+        try:
+            with self._get_connection() as conn:
+                conn.execute("PRAGMA journal_mode = WAL;")
+                conn.execute("PRAGMA synchronous = NORMAL;")
+                cursor = conn.cursor()
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS documents (
+                    id TEXT PRIMARY KEY,
+                    original_filename TEXT NOT NULL,
+                    storage_path TEXT NOT NULL,
+                    sha256_hash TEXT NOT NULL,
+                    file_size_bytes INTEGER NOT NULL,
+                    total_pages INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL,
+                    status_details TEXT NOT NULL DEFAULT '{}',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS pages (
+                    id TEXT PRIMARY KEY,
+                    document_id TEXT NOT NULL,
+                    page_number INTEGER NOT NULL,
+                    width_points REAL NOT NULL,
+                    height_points REAL NOT NULL,
+                    rotation_degrees INTEGER NOT NULL DEFAULT 0,
+                    route TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    native_char_count INTEGER NOT NULL DEFAULT 0,
+                    warning_details TEXT,
+                    UNIQUE(document_id, page_number)
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS text_regions (
+                    id TEXT PRIMARY KEY,
+                    document_id TEXT NOT NULL,
+                    page_id TEXT NOT NULL,
+                    source_type TEXT NOT NULL,
+                    raw_text TEXT NOT NULL,
+                    normalized_text TEXT NOT NULL,
+                    bbox_x REAL NOT NULL,
+                    bbox_y REAL NOT NULL,
+                    bbox_width REAL NOT NULL,
+                    bbox_height REAL NOT NULL,
+                    confidence REAL NOT NULL,
+                    reading_order INTEGER NOT NULL DEFAULT 0
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc ON text_regions(document_id);")
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS exports (
+                    export_id TEXT PRIMARY KEY,
+                    document_id TEXT NOT NULL,
+                    file_path TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    output_pages INTEGER NOT NULL,
+                    source_sha256 TEXT NOT NULL,
+                    output_sha256 TEXT NOT NULL,
+                    integrity_verified INTEGER NOT NULL DEFAULT 1,
+                    download_url TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    expires_at TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS hit_verifications (
+                    id TEXT PRIMARY KEY,
+                    document_id TEXT NOT NULL,
+                    page_number INTEGER NOT NULL,
+                    hit_text TEXT NOT NULL,
+                    decision TEXT NOT NULL,
+                    reviewer TEXT NOT NULL,
+                    notes TEXT,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                """)
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_db_init_failed", error=str(e))
+
+    def _hydrate_cache(self) -> None:
+        """Loads existing state from database into in-memory lookup cache on startup."""
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("SELECT * FROM documents")
+                for row in cursor.fetchall():
+                    doc_id = UUID(row["id"])
+                    details = json.loads(row["status_details"]) if row["status_details"] else {}
+                    self.documents[doc_id] = {
+                        "id": doc_id,
+                        "original_filename": row["original_filename"],
+                        "storage_path": row["storage_path"],
+                        "sha256_hash": row["sha256_hash"],
+                        "file_size_bytes": row["file_size_bytes"],
+                        "total_pages": row["total_pages"],
+                        "status": DocStatus(row["status"]) if row["status"] in DocStatus.__members__.values() else row["status"],
+                        "status_details": details,
+                        "unindexed_pages": details.get("unindexed_pages", []),
+                    }
+                    self.pages[doc_id] = []
+                    self.regions[doc_id] = []
+
+                cursor.execute("SELECT * FROM pages ORDER BY page_number ASC")
+                for row in cursor.fetchall():
+                    doc_id = UUID(row["document_id"])
+                    if doc_id in self.pages:
+                        self.pages[doc_id].append({
+                            "id": UUID(row["id"]),
+                            "document_id": doc_id,
+                            "page_number": row["page_number"],
+                            "width_points": row["width_points"],
+                            "height_points": row["height_points"],
+                            "rotation_degrees": row["rotation_degrees"],
+                            "route": PageRoute(row["route"]) if row["route"] in PageRoute.__members__.values() else row["route"],
+                            "status": PageStatus(row["status"]) if row["status"] in PageStatus.__members__.values() else row["status"],
+                            "native_char_count": row["native_char_count"],
+                            "warning_details": row["warning_details"],
+                        })
+
+                cursor.execute("SELECT * FROM exports")
+                for row in cursor.fetchall():
+                    exp_id = UUID(row["export_id"])
+                    self.exports[exp_id] = {
+                        "export_id": exp_id,
+                        "document_id": UUID(row["document_id"]),
+                        "file_path": row["file_path"],
+                        "status": row["status"],
+                        "output_pages": row["output_pages"],
+                        "source_sha256": row["source_sha256"],
+                        "output_sha256": row["output_sha256"],
+                        "integrity_verified": bool(row["integrity_verified"]),
+                        "download_url": row["download_url"],
+                        "filename": row["filename"],
+                        "expires_at": row["expires_at"],
+                    }
+
+                logger.info(
+                    "durable_cache_hydrated",
+                    documents_count=len(self.documents),
+                    exports_count=len(self.exports),
+                )
+        except Exception as e:
+            logger.warning("hydrate_cache_failed", error=str(e))
+
+    def refresh_document(self, doc_id: UUID) -> Optional[dict]:
+        """Refreshes a document and its pages in memory directly from SQLite."""
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("SELECT * FROM documents WHERE id = ?", (str(doc_id),))
+                row = cursor.fetchone()
+                if not row:
+                    return None
+
+                details = json.loads(row["status_details"]) if row["status_details"] else {}
+                doc_record = {
+                    "id": doc_id,
+                    "original_filename": row["original_filename"],
+                    "storage_path": row["storage_path"],
+                    "sha256_hash": row["sha256_hash"],
+                    "file_size_bytes": row["file_size_bytes"],
+                    "total_pages": row["total_pages"],
+                    "status": DocStatus(row["status"]) if row["status"] in DocStatus.__members__.values() else row["status"],
+                    "status_details": details,
+                    "unindexed_pages": details.get("unindexed_pages", []),
+                }
+                self.documents[doc_id] = doc_record
+
+                # Refresh pages
+                cursor.execute("SELECT * FROM pages WHERE document_id = ? ORDER BY page_number ASC", (str(doc_id),))
+                pages = []
+                for p_row in cursor.fetchall():
+                    pages.append({
+                        "id": UUID(p_row["id"]),
+                        "document_id": doc_id,
+                        "page_number": p_row["page_number"],
+                        "width_points": p_row["width_points"],
+                        "height_points": p_row["height_points"],
+                        "rotation_degrees": p_row["rotation_degrees"],
+                        "route": PageRoute(p_row["route"]) if p_row["route"] in PageRoute.__members__.values() else p_row["route"],
+                        "status": PageStatus(p_row["status"]) if p_row["status"] in PageStatus.__members__.values() else p_row["status"],
+                        "native_char_count": p_row["native_char_count"],
+                        "warning_details": p_row["warning_details"],
+                    })
+                self.pages[doc_id] = pages
+                return doc_record
+        except Exception as e:
+            logger.error("refresh_document_failed", document_id=str(doc_id), error=str(e))
+            return self.documents.get(doc_id)
+
+    def create_document(
+        self,
+        doc_id: UUID,
+        filename: str,
+        storage_path: str,
+        sha256: str,
+        file_size: int,
+    ) -> dict:
+        doc = {
+            "id": doc_id,
+            "original_filename": filename,
+            "storage_path": storage_path,
+            "sha256_hash": sha256,
+            "file_size_bytes": file_size,
+            "total_pages": 0,
+            "status": DocStatus.CREATED,
+            "status_details": {},
+            "unindexed_pages": [],
+        }
+        self.documents[doc_id] = doc
+        self.pages[doc_id] = []
+        self.regions[doc_id] = []
+
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO documents 
+                    (id, original_filename, storage_path, sha256_hash, file_size_bytes, total_pages, status, status_details)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(doc_id),
+                        filename,
+                        storage_path,
+                        sha256,
+                        file_size,
+                        0,
+                        DocStatus.CREATED.value,
+                        "{}",
+                    ),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_create_document_failed", error=str(e))
+
+        return doc
+
+    def get_document(self, doc_id: UUID) -> Optional[dict]:
+        doc = self.documents.get(doc_id)
+        # Check SQLite if document is in non-terminal state or not yet in memory
+        status_val = doc.get("status") if doc else None
+        if hasattr(status_val, "value"):
+            status_val = status_val.value
+
+        if not doc or status_val in ("CREATED", "VALIDATING", "INVENTORYING", "EXTRACTING"):
+            refreshed = self.refresh_document(doc_id)
+            if refreshed:
+                return refreshed
+        return doc
+
+    def update_document_status(
+        self,
+        doc_id: UUID,
+        status: DocStatus,
+        details: Optional[dict] = None,
+    ) -> None:
+        status_val = status.value if hasattr(status, "value") else str(status)
+        if doc_id in self.documents:
+            self.documents[doc_id]["status"] = status
+            if details:
+                self.documents[doc_id]["status_details"].update(details)
+                if "unindexed_pages" in details:
+                    self.documents[doc_id]["unindexed_pages"] = details["unindexed_pages"]
+
+        try:
+            doc_entry = self.documents.get(doc_id)
+            total_pages = doc_entry.get("total_pages", 0) if doc_entry else 0
+            details_json = json.dumps(doc_entry.get("status_details", {})) if doc_entry else "{}"
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    UPDATE documents 
+                    SET status = ?, status_details = ?, total_pages = ?
+                    WHERE id = ?
+                    """,
+                    (status_val, details_json, total_pages, str(doc_id)),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_update_document_status_failed", error=str(e))
+
+    def add_page(self, doc_id: UUID, page_record: PageInventoryRecord) -> UUID:
+        page_id = uuid4()
+        record = {
+            "id": page_id,
+            "document_id": doc_id,
+            "page_number": page_record.page_number,
+            "width_points": page_record.width_points,
+            "height_points": page_record.height_points,
+            "rotation_degrees": page_record.rotation_degrees,
+            "route": page_record.route,
+            "status": PageStatus.PENDING,
+            "native_char_count": page_record.native_char_count,
+            "warning_details": None,
+        }
+        if doc_id not in self.pages:
+            self.pages[doc_id] = []
+        self.pages[doc_id].append(record)
+
+        route_val = page_record.route.value if hasattr(page_record.route, "value") else str(page_record.route)
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO pages 
+                    (id, document_id, page_number, width_points, height_points, rotation_degrees, route, status, native_char_count, warning_details)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(page_id),
+                        str(doc_id),
+                        page_record.page_number,
+                        page_record.width_points,
+                        page_record.height_points,
+                        page_record.rotation_degrees,
+                        route_val,
+                        PageStatus.PENDING.value,
+                        page_record.native_char_count,
+                        None,
+                    ),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_add_page_failed", error=str(e))
+
+        return page_id
+
+    def update_page_status(
+        self,
+        doc_id: UUID,
+        page_number: int,
+        status: PageStatus,
+        warning: Optional[str] = None,
+    ) -> None:
+        status_val = status.value if hasattr(status, "value") else str(status)
+        for p in self.pages.get(doc_id, []):
+            if p["page_number"] == page_number:
+                p["status"] = status
+                p["warning_details"] = warning
+                break
+
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    UPDATE pages 
+                    SET status = ?, warning_details = ?
+                    WHERE document_id = ? AND page_number = ?
+                    """,
+                    (status_val, warning, str(doc_id), page_number),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_update_page_status_failed", error=str(e))
+
+    def add_regions(self, doc_id: UUID, new_regions: List[PageTextRegion]) -> None:
+        if doc_id not in self.regions:
+            self.regions[doc_id] = []
+        self.regions[doc_id].extend(new_regions)
+
+        try:
+            with self._get_connection() as conn:
+                data = [
+                    (
+                        str(r.id),
+                        str(doc_id),
+                        str(r.page_id),
+                        r.source_type,
+                        r.raw_text,
+                        r.normalized_text,
+                        r.bbox.x,
+                        r.bbox.y,
+                        r.bbox.width,
+                        r.bbox.height,
+                        r.confidence,
+                        r.reading_order,
+                    )
+                    for r in new_regions
+                ]
+                conn.executemany(
+                    """
+                    INSERT OR REPLACE INTO text_regions
+                    (id, document_id, page_id, source_type, raw_text, normalized_text, bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    data,
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_add_regions_failed", error=str(e))
+
+    def get_regions(self, doc_id: UUID) -> List[PageTextRegion]:
+        cached = self.regions.get(doc_id)
+        if cached:
+            return cached
+
+        # Re-hydrate regions on-demand from SQLite
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("SELECT * FROM text_regions WHERE document_id = ?", (str(doc_id),))
+                regions: List[PageTextRegion] = []
+                for row in cursor.fetchall():
+                    regions.append(
+                        PageTextRegion(
+                            id=UUID(row["id"]),
+                            page_id=UUID(row["page_id"]),
+                            source_type=row["source_type"],
+                            raw_text=row["raw_text"],
+                            normalized_text=row["normalized_text"],
+                            bbox=BoundingBox(
+                                x=row["bbox_x"],
+                                y=row["bbox_y"],
+                                width=row["bbox_width"],
+                                height=row["bbox_height"],
+                            ),
+                            confidence=row["confidence"],
+                            reading_order=row["reading_order"],
+                        )
+                    )
+                self.regions[doc_id] = regions
+                return regions
+        except Exception as e:
+            logger.error("get_regions_failed", document_id=str(doc_id), error=str(e))
+            return []
+
+    def save_export(self, export_data: dict) -> None:
+        exp_id = export_data["export_id"]
+        self.exports[exp_id] = export_data
+
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO exports 
+                    (export_id, document_id, file_path, status, output_pages, source_sha256, output_sha256, integrity_verified, download_url, filename, expires_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(exp_id),
+                        str(export_data["document_id"]),
+                        str(export_data["file_path"]),
+                        str(export_data["status"]),
+                        export_data["output_pages"],
+                        str(export_data["source_sha256"]),
+                        str(export_data.get("output_sha256", "")),
+                        1 if export_data.get("integrity_verified", True) else 0,
+                        str(export_data["download_url"]),
+                        str(export_data["filename"]),
+                        export_data.get("expires_at"),
+                    ),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_save_export_failed", error=str(e))
+
+    def get_export(self, export_id: UUID) -> Optional[dict]:
+        return self.exports.get(export_id)
+
+    def record_hit_verification(
+        self,
+        document_id: UUID,
+        page_number: int,
+        hit_text: str,
+        decision: str,
+        reviewer: str,
+        notes: Optional[str] = None,
+    ) -> UUID:
+        verif_id = uuid4()
+        verif_entry = {
+            "id": verif_id,
+            "document_id": document_id,
+            "page_number": page_number,
+            "hit_text": hit_text,
+            "decision": decision,
+            "reviewer": reviewer,
+            "notes": notes,
+        }
+        self.verifications.setdefault(document_id, []).append(verif_entry)
+
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO hit_verifications (id, document_id, page_number, hit_text, decision, reviewer, notes)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (str(verif_id), str(document_id), page_number, hit_text, decision, reviewer, notes),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("record_hit_verification_failed", error=str(e))
+
+        return verif_id
+
+    def offload_document(self, doc_id: UUID, purge_vault: bool = False) -> dict:
+        """
+        Offloads a document from active memory and worker cache.
+        If purge_vault is True, also unlinks the master PDF and purges database records.
+        If purge_vault is False, evicts in-memory cached regions, pages, and objects to reclaim RAM.
+        """
+        doc_entry = self.documents.get(doc_id)
+        storage_path = doc_entry.get("storage_path") if doc_entry else None
+
+        # 1. Evict from in-memory lookup cache to immediately reclaim RAM
+        evicted_pages = len(self.pages.pop(doc_id, []))
+        evicted_regions = len(self.regions.pop(doc_id, []))
+        self.verifications.pop(doc_id, None)
+
+        purged_file = False
+        deleted_records = 0
+
+        if purge_vault:
+            self.documents.pop(doc_id, None)
+            try:
+                with self._get_connection() as conn:
+                    cursor = conn.cursor()
+                    cursor.execute("SELECT storage_path FROM documents WHERE id = ?", (str(doc_id),))
+                    row = cursor.fetchone()
+                    if row and row["storage_path"]:
+                        storage_path = row["storage_path"]
+
+                    cursor.execute("DELETE FROM text_regions WHERE document_id = ?", (str(doc_id),))
+                    deleted_records += cursor.rowcount
+                    cursor.execute("DELETE FROM pages WHERE document_id = ?", (str(doc_id),))
+                    deleted_records += cursor.rowcount
+                    cursor.execute("DELETE FROM hit_verifications WHERE document_id = ?", (str(doc_id),))
+                    deleted_records += cursor.rowcount
+                    cursor.execute("DELETE FROM documents WHERE id = ?", (str(doc_id),))
+                    deleted_records += cursor.rowcount
+                    conn.commit()
+
+                if storage_path:
+                    p = Path(storage_path)
+                    if p.exists() and p.is_file():
+                        p.unlink()
+                        purged_file = True
+            except Exception as e:
+                logger.error("purge_vault_failed", document_id=str(doc_id), error=str(e))
+
+        gc.collect()
+
+        return {
+            "document_id": str(doc_id),
+            "status": "OFFLOADED",
+            "evicted_pages": evicted_pages,
+            "evicted_regions": evicted_regions,
+            "purged_file": purged_file,
+            "purge_vault": purge_vault,
+            "deleted_records": deleted_records,
+        }
+
+
+repo = DurableRepository()

@@ -158,6 +158,8 @@ class SearchHit(BaseModel):
     context_snippet: str
     matched_tokens: Optional[List[str]] = None
     is_phrase: bool = False
+    requires_verification: bool = False
+    verification_status: Optional[str] = "UNVERIFIED"
 
 
 class SearchResponse(BaseModel):
@@ -172,13 +174,17 @@ class SearchResponse(BaseModel):
 
 
 # ------------------------------------------------------------------------------
-# Export Contracts
+# Export & Verification Contracts
 # ------------------------------------------------------------------------------
 
 class ExportRequest(BaseModel):
-    selected_pages: List[int] = Field(..., min_length=1)
+    selected_pages: List[int] = Field(..., min_length=1, max_length=500)
     preserve_order: bool = True
-    insert_manifest_cover: bool = False
+    insert_manifest_cover: bool = True
+    allow_duplicates: bool = False
+    override_unindexed_warning: bool = False
+    override_reason: Optional[str] = None
+    authorized_by: Optional[str] = None
 
 
 class ExportResponse(BaseModel):
@@ -190,4 +196,15 @@ class ExportResponse(BaseModel):
     integrity_verified: bool
     download_url: Optional[str] = None
     filename: Optional[str] = None
+    expires_at: Optional[str] = None
+    warning_watermark_applied: bool = False
+
+
+class HitVerificationRequest(BaseModel):
+    hit_text: str
+    page_number: int
+    user_decision: str = "ACCEPTED"  # 'ACCEPTED' or 'REJECTED'
+    reviewer: str = "Lead Engineer"
+    notes: Optional[str] = None
+
 

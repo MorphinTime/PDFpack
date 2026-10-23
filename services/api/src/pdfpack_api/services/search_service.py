@@ -126,6 +126,11 @@ class SearchService:
         # Sort hits stably: by page_number ascending, then confidence descending
         hits.sort(key=lambda h: (h.page_number, -h.confidence))
 
+        # Flag OCR confusion and fuzzy candidates for mandatory human verification (Finding F-08)
+        for h in hits:
+            if h.match_tier in (MatchTier.OCR_CONFUSION, MatchTier.FUZZY_CANDIDATE):
+                h.requires_verification = True
+
         elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
         return SearchResponse(

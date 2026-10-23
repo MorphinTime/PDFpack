@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import time
 from pathlib import Path
 from typing import AsyncGenerator, BinaryIO, Tuple
 from fastapi import UploadFile
@@ -79,9 +80,10 @@ class StorageVault:
         upload_id: str,
         chunk_index: int,
         upload_file: UploadFile,
+        max_chunk_bytes: int = 26214400,  # 25 MB max per individual chunk
     ) -> int:
         """
-        Saves a single chunk of a multipart upload session.
+        Saves a single chunk of a multipart upload session with strict byte bounds.
         """
         chunk_dir = self.base_dir / "chunks" / upload_id
         chunk_dir.mkdir(parents=True, exist_ok=True)
@@ -91,8 +93,50 @@ class StorageVault:
         with open(chunk_path, "wb") as f:
             while chunk := await upload_file.read(1024 * 1024):
                 bytes_written += len(chunk)
+                if bytes_written > max_chunk_bytes:
+                    chunk_path.unlink(missing_ok=True)
+                    raise ValueError(f"Chunk exceeds maximum size limit of {max_chunk_bytes} bytes.")
                 f.write(chunk)
         return bytes_written
+
+    def cleanup_expired_sessions(self, max_age_hours: int = 24) -> int:
+        """Purges abandoned chunk directories older than max_age_hours to prevent disk exhaustion."""
+        chunks_root = self.base_dir / "chunks"
+        if not chunks_root.exists():
+            return 0
+
+        purged = 0
+        cutoff = time.time() - (max_age_hours * 3600)
+        try:
+            for session_dir in chunks_root.iterdir():
+                if session_dir.is_dir():
+                    stat = session_dir.stat()
+                    if stat.st_mtime < cutoff:
+                        for p in session_dir.glob("*.part"):
+                            p.unlink(missing_ok=True)
+                        session_dir.rmdir()
+                        purged += 1
+        except Exception:
+            pass
+        return purged
+
+    def cleanup_expired_exports(self, max_age_days: int = 7) -> int:
+        """Purges old exported work pack PDFs older than max_age_days."""
+        exports_root = self.base_dir / "exports"
+        if not exports_root.exists():
+            return 0
+
+        purged = 0
+        cutoff = time.time() - (max_age_days * 86400)
+        try:
+            for exp_file in exports_root.glob("*.pdf"):
+                stat = exp_file.stat()
+                if stat.st_mtime < cutoff:
+                    exp_file.unlink(missing_ok=True)
+                    purged += 1
+        except Exception:
+            pass
+        return purged
 
     def assemble_chunks(
         self,
@@ -176,4 +220,5 @@ class StorageVault:
 
 
 storage_vault = StorageVault()
+
 

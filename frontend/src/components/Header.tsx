@@ -12,6 +12,8 @@ import {
   Upload,
   Loader2,
   XCircle,
+  LogOut,
+  Trash2,
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -28,6 +30,7 @@ export const Header: React.FC = () => {
     uploadStage,
     uploadFile,
     resetDocument,
+    offloadActiveDocument,
     isBackgroundIndexing,
   } = useWorkstationStore();
 
@@ -142,22 +145,52 @@ export const Header: React.FC = () => {
               >
                 {document.total_pages} pgs
               </span>
-              <button
-                type="button"
-                onClick={resetDocument}
-                title="Close active document"
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  cursor: 'pointer',
-                  padding: '2px',
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
-              >
-                <XCircle size={14} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => offloadActiveDocument(false)}
+                  title="Offload Document: Instantly frees workstation RAM and backend memory while preserving vault cache"
+                  style={{
+                    background: 'rgba(56, 189, 248, 0.1)',
+                    border: '1px solid rgba(56, 189, 248, 0.25)',
+                    color: '#38bdf8',
+                    borderRadius: '4px',
+                    cursor: 'pointer',
+                    padding: '2px 6px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                  }}
+                >
+                  <LogOut size={11} />
+                  <span>Offload</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`Permanently delete "${document.filename}" from vault and disk storage?`)) {
+                      offloadActiveDocument(true);
+                    }
+                  }}
+                  title="Purge from Vault: Permanently deletes master PDF and all records from disk"
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--text-muted)',
+                    cursor: 'pointer',
+                    padding: '2px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    opacity: 0.7,
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.opacity = '1'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--text-muted)'; e.currentTarget.style.opacity = '0.7'; }}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
             </>
           ) : (
             <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
