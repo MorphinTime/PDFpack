@@ -61,25 +61,33 @@ def levenshtein_distance(s1: str, s2: str) -> int:
 def is_confusion_match(str1: str, str2: str) -> bool:
     """
     Checks if str1 and str2 are identical except for known OCR lookalike confusion characters
-    (e.g., '0' vs 'O', '1' vs 'I').
+    (e.g., '0' vs 'O', '1' vs 'I') or ISA-5.1 engineering tag grammar disambiguation.
     """
     c1 = TagNormalizer.canonicalize_tag(str1)
     c2 = TagNormalizer.canonicalize_tag(str2)
 
-    if len(c1) != len(c2):
-        return False
+    if len(c1) == len(c2):
+        has_confusion = False
+        all_valid = True
+        for char1, char2 in zip(c1, c2):
+            if char1 == char2:
+                continue
+            valid_alts = CONFUSION_MAP.get(char1, set())
+            if char2 in valid_alts:
+                has_confusion = True
+            else:
+                all_valid = False
+                break
+        if has_confusion and all_valid:
+            return True
 
-    has_confusion = False
-    for char1, char2 in zip(c1, c2):
-        if char1 == char2:
-            continue
-        valid_alts = CONFUSION_MAP.get(char1, set())
-        if char2 in valid_alts:
-            has_confusion = True
-        else:
-            return False
+    # Check ISA-5.1 tag grammar disambiguation (e.g. PT-O1O1A vs PT-0101A)
+    d1 = TagNormalizer.disambiguate_isa_tag(str1)
+    d2 = TagNormalizer.disambiguate_isa_tag(str2)
+    if d1 and d2 and d1 == d2 and (c1 != c2):
+        return True
 
-    return has_confusion
+    return False
 
 
 class MatchClassifier:

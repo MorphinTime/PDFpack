@@ -85,27 +85,29 @@ class NativeExtractionEngine:
             regions.extend(word_regions)
             next_order = len(regions)
 
-            # 2. Extract Table Cells via PyMuPDF find_tables()
+            # 2. Extract Table Cells & Row Composites via PyMuPDF find_tables()
             try:
                 tables = page.find_tables()
                 for table in tables:
+                    t_rect = pymupdf.Rect(table.bbox)
+                    if has_rotation:
+                        t_rect = t_rect * rot_mat
+                    t_bbox = BoundingBox(
+                        x=round(float(t_rect.x0), 2),
+                        y=round(page_height - float(t_rect.y1), 2),
+                        width=round(float(t_rect.width), 2),
+                        height=round(float(t_rect.height), 2),
+                    )
+
                     for row in table.extract():
+                        row_cells = []
                         for cell_text in row:
                             if cell_text and len(cell_text.strip()) > 1:
                                 raw_cell = cell_text.strip()
                                 clean_cell = " ".join(raw_cell.split())
                                 norm_cell = TagNormalizer.normalize_text(clean_cell)
+                                row_cells.append(clean_cell)
 
-                                t_rect = pymupdf.Rect(table.bbox)
-                                if has_rotation:
-                                    t_rect = t_rect * rot_mat
-
-                                t_bbox = BoundingBox(
-                                    x=round(float(t_rect.x0), 2),
-                                    y=round(page_height - float(t_rect.y1), 2),
-                                    width=round(float(t_rect.width), 2),
-                                    height=round(float(t_rect.height), 2),
-                                )
                                 regions.append(
                                     PageTextRegion(
                                         id=uuid4(),
@@ -120,6 +122,25 @@ class NativeExtractionEngine:
                                     )
                                 )
                                 next_order += 1
+
+                        # Composite row entry for cross-column schedule searches (e.g. Tag + Spec + Size)
+                        if len(row_cells) > 1:
+                            composite_row = " ".join(row_cells)
+                            norm_composite = TagNormalizer.normalize_text(composite_row)
+                            regions.append(
+                                PageTextRegion(
+                                    id=uuid4(),
+                                    page_id=page_id,
+                                    document_id=document_id,
+                                    source_type="NATIVE",
+                                    raw_text=composite_row,
+                                    normalized_text=norm_composite,
+                                    bbox=t_bbox,
+                                    confidence=1.00,
+                                    reading_order=next_order,
+                                )
+                            )
+                            next_order += 1
             except Exception:
                 pass
 
@@ -167,8 +188,125 @@ class NativeExtractionEngine:
                 start_order=next_order,
             )
             regions.extend(bubble_regions)
+            next_order += len(bubble_regions)
+
+            # 5. Extract Native PDF Annotations (Redlines, Callout Notes, Stamps, FreeText)
+            try:
+                annots = page.annots()
+                for annot in annots:
+                    info = annot.info or {}
+                    annot_text = (info.get("content") or info.get("subject") or info.get("title") or "").strip()
+                    if not annot_text:
+                        try:
+                            annot_text = annot.get_text().strip()
+                        except Exception:
+                            pass
+                    if annot_text:
+                        clean_annot = " ".join(annot_text.split())
+                        norm_annot = TagNormalizer.normalize_text(clean_annot)
+                        a_rect = pymupdf.Rect(annot.rect)
+                        if has_rotation:
+                            a_rect = a_rect * rot_mat
+                        a_bbox = BoundingBox(
+                            x=round(float(a_rect.x0), 2),
+                            y=round(page_height - float(a_rect.y1), 2),
+                            width=round(float(max(a_rect.width, 10.0)), 2),
+                            height=round(float(max(a_rect.height, 10.0)), 2),
+                        )
+                        regions.append(
+                            PageTextRegion(
+                                id=uuid4(),
+                                page_id=page_id,
+                                document_id=document_id,
+                                source_type="NATIVE",
+                                raw_text=clean_annot,
+                                normalized_text=norm_annot,
+                                bbox=a_bbox,
+                                confidence=1.00,
+                                reading_order=next_order,
+                            )
+                        )
+                        next_order += 1
+            except Exception:
+                pass
+
+            # 6. Dual-Pass Embedded Raster Image Sweep (Photos, Equipment Nameplates, Stamps)
+            try:
+                images = page.get_images()
+                for img_info in images:
+                    xref = img_info[0]
+                    img_rects = page.get_image_rects(xref)
+                    for i_rect in img_rects:
+                        if i_rect.width < 40 or i_rect.height < 40:
+                            continue
+
+                        scale = 300.0 / 72.0
+                        mat = pymupdf.Matrix(scale, scale)
+                        pix = page.get_pixmap(matrix=mat, clip=i_rect, alpha=False)
+                        if pix.width < 20 or pix.height < 20:
+                            continue
+
+                        from PIL import Image
+                        import pytesseract
+                        tile_img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+
+                        data = pytesseract.image_to_data(
+                            tile_img,
+                            config="--psm 11",
+                            output_type=pytesseract.Output.DICT,
+                        )
+
+                        n_boxes = len(data.get("text", []))
+                        for idx in range(n_boxes):
+                            raw_w = data["text"][idx].strip()
+                            conf = float(data.get("conf", [0])[idx])
+                            if not raw_w or conf < 30.0:
+                                continue
+
+                            norm_w = TagNormalizer.normalize_text(raw_w)
+                            if not norm_w:
+                                continue
+
+                            px_x = data["left"][idx]
+                            px_y = data["top"][idx]
+                            px_w = data["width"][idx]
+                            px_h = data["height"][idx]
+
+                            pt_x = i_rect.x0 + (px_x / scale)
+                            pt_y = i_rect.y0 + (px_y / scale)
+                            pt_w = px_w / scale
+                            pt_h = px_h / scale
+
+                            w_rect = pymupdf.Rect(pt_x, pt_y, pt_x + pt_w, pt_y + pt_h)
+                            if has_rotation:
+                                w_rect = w_rect * rot_mat
+
+                            bbox = BoundingBox(
+                                x=round(float(w_rect.x0), 2),
+                                y=round(page_height - float(w_rect.y1), 2),
+                                width=round(float(max(w_rect.width, 4.0)), 2),
+                                height=round(float(max(w_rect.height, 4.0)), 2),
+                            )
+
+                            regions.append(
+                                PageTextRegion(
+                                    id=uuid4(),
+                                    page_id=page_id,
+                                    document_id=document_id,
+                                    source_type="NATIVE",
+                                    raw_text=raw_w,
+                                    normalized_text=norm_w,
+                                    bbox=bbox,
+                                    confidence=round(conf / 100.0, 2),
+                                    reading_order=next_order,
+                                )
+                            )
+                            next_order += 1
+            except Exception:
+                pass
 
             return regions
+
 
         finally:
             doc.close()

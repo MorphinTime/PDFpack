@@ -52,6 +52,59 @@ class TagNormalizer:
         return "-".join(parts)
 
     @staticmethod
+    def disambiguate_isa_tag(text: str) -> str:
+        """
+        Applies ISA-5.1 engineering tag grammar rules to resolve OCR lookalike character ambiguities.
+        In the numeric loop number block, characters 'O', 'D', 'Q', 'I', 'L', 'T', 'S', 'B', 'Z' are resolved to digits.
+        """
+        if not text:
+            return ""
+        norm = TagNormalizer.normalize_text(text)
+        parts = [p for p in TAG_SPLIT_REGEX.split(norm) if p]
+        if not parts:
+            return norm
+
+        if len(parts) == 1:
+            split_sub = re.findall(r"([A-Za-z]+|[0-9OODQILTSBZ]+)", parts[0])
+            if len(split_sub) > 1:
+                parts = split_sub
+
+        new_parts = []
+        for i, part in enumerate(parts):
+            # Check if this part is a loop number (following a functional prefix like PT, FV, TIC, etc.)
+            is_prev_letters = (i > 0 and bool(re.match(r"^[A-Za-z]+$", parts[i - 1])))
+            upper_part = part.upper()
+            if is_prev_letters and re.match(r"^[0-9OODQILTSBZ]{2,6}[A-Z]?$", upper_part):
+                # Check if the part ends with a standard equipment train suffix letter (A-H, J, K, M, N, P, R, X-Z)
+                # preceded by at least 2 loop digits/confusables
+                suffix_letters = set("ABCDEFGHJKMNPRXYZ")
+                if len(upper_part) >= 3 and upper_part[-1] in suffix_letters:
+                    digits_raw = upper_part[:-1]
+                    suffix = upper_part[-1]
+                else:
+                    digits_raw = upper_part
+                    suffix = ""
+
+                num_fixed = (
+                    digits_raw
+                    .replace("O", "0")
+                    .replace("D", "0")
+                    .replace("Q", "0")
+                    .replace("I", "1")
+                    .replace("L", "1")
+                    .replace("T", "1")
+                    .replace("|", "1")
+                    .replace("S", "5")
+                    .replace("B", "8")
+                    .replace("Z", "2")
+                )
+                new_parts.append(num_fixed + suffix)
+                continue
+            new_parts.append(part.upper())
+
+        return "-".join(new_parts)
+
+    @staticmethod
     def generate_tag_permutations(tag: str) -> List[str]:
         """
         Generates canonical and separator-variant permutations for industrial tag lookups:

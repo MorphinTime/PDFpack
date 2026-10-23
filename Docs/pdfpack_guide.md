@@ -61,6 +61,9 @@ If $\text{IoU} > 0.40$, regions are coalesced, preserving the higher-confidence 
   - Vertical standard ($0^\circ$) & Inverted vertical ($180^\circ$)
   - Horizontal adjacent LTR ($90^\circ$) & RTL ($270^\circ$)
   - Radial Euclidean proximity clustering within circular bubble diameter ($R \le 2.2 \times \text{font\_dim}$).
+* **Table Row Composite Synthesis**: Combines individual cell tokens into full-row composite spans to unlock multi-column schedule and BOM searches (e.g., cross-column matching of Tag + Material + Pressure Rating).
+* **Native PDF Annotation & Redline Ingestion**: Ingests vector ink annotations (`fitz.PDF_ANNOT_INK`), FreeText comments, callouts, and stamps as searchable spatial text regions.
+* **Dual-Pass Embedded Image Sweep**: Scans digital vector pages for embedded raster images (e.g., vendor stamps, equipment nameplate photos). High-res sub-rectangles are clipped at 300 DPI and OCR'd on the fly, merging photo text into the unified page coordinate index without missing photo labels.
 
 ---
 
@@ -73,6 +76,7 @@ If $\text{IoU} > 0.40$, regions are coalesced, preserving the higher-confidence 
   - Pass 3 ($270^\circ$): Reverse vertical annotations and flow lines.
   - Pass 4 ($180^\circ$): Inverted text and upside-down drawing scans.
   - Tesseract parameters: Page Segmentation Modes `PSM 11` (sparse text) and `PSM 12` (sparse text with OSD).
+* **Border-Thinning Preprocessing Filter**: Applies `ImageFilter.MaxFilter(3)` to dissolve 1-pixel circular borders and table lines so bubble tag letters inside circles aren't corrupted during OCR.
 * **Affine Re-mapping**: Tile-relative bboxes are projected back to absolute PDF page coordinates.
 
 ---
@@ -104,8 +108,11 @@ Prevents compound tag expansion (e.g., query `"PT 001A"` strictly rejects `"PT 0
 (?<![A-Za-z0-9])(?<![A-Za-z0-9][\s\-_/.])(?:PATTERN)(?![A-Za-z0-9])(?![-\s_/.][A-Za-z0-9])
 ```
 
-### OCR Confusion Boundary Regex (`build_confusion_boundary_regex`)
-Dynamically maps query characters to industrial font lookalike sets (e.g., `0` $\to$ `[0ODQ]`, `1` $\to$ `[1ILT|]`, `8` $\to$ `[8B]`, `5` $\to$ `[5S]`), isolating visual OCR errors embedded inside callout sentences while retaining strict alphanumeric boundary lookaround.
+### OCR Confusion Boundary Regex & ISA-5.1 Tag Grammar Disambiguation
+* **Character Lookalike Sets**: Dynamically maps query characters to industrial font lookalike sets (e.g., `0` $\to$ `[0ODQ]`, `1` $\to$ `[1ILT|]`, `8` $\to$ `[8B]`, `5` $\to$ `[5S]`, `2` $\to$ `[2Z]`, `6` $\to$ `[6GC]`, `V` $\to$ `[VU]`, `3` $\to$ `[3E]`).
+* **ISA-5.1 Grammar Disambiguation (`disambiguate_isa_tag`)**: Leverages ISA-5.1 industrial instrumentation standards to deterministically resolve OCR ambiguities:
+  - In loop number blocks (following functional prefixes like `PT`, `TT`, `FV`, `TIC`), letters `O/D/Q` $\to$ `0`, `I/L/T` $\to$ `1`, `S` $\to$ `5`, `B` $\to$ `8`, `Z` $\to$ `2` while preserving terminal train/sub-assembly suffix letters (`A-Z`).
+  - Resolves multi-character scanning errors (e.g., `PT-O1O1A` matches `PT-0101A`, `10-FV-I02B` matches `10-FV-102B`).
 
 ### Intelligent Query Classifier (`classify_query_type`)
 Automatically inspects query tokens and categorizes search intent without artificial search silos:
@@ -134,6 +141,8 @@ When a user enters any query (word, tag, phrase, symbol, or alphanumeric string)
    Preserves punctuation and engineering symbols (`P&ID`, `3/4"`, `DN-50`, `#101`, `100%`, `+24V`, `A/B`, `(TYP.)`, `REV. 0`), matching exact terms and word-boundary substrings.
 4. **Spatial Deduplication (`calculate_iou`)**:
    Deduplicates overlapping bounding boxes across strategies on each sheet (IoU $\ge 0.40$), prioritizing tight word bounding boxes over multi-line text blocks with optimal confidence scoring.
+5. **Table Row Composite & Annotation Stream Indexing**:
+   Indexes full row composite spans from table extractions (`page.find_tables()`), dual-pass embedded photo OCR regions, and native PDF vector annotations (`PDF_ANNOT_INK`, `FreeText`), enabling cross-column schedule searches and field redline lookups with full spatial highlighting.
 
 ### Five-Tier Result Hierarchy
 
