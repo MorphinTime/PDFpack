@@ -14,12 +14,16 @@ PDFpack is an air-gapped, deterministic PDF search and work-pack export system f
 * Files are immutable once committed. Duplicates resolve to the existing hash.
 
 ### Dual-Ingestion Intake Protocol
-1. **Direct Stream**: Single-file upload via `/api/v1/documents/upload` for standard documents (< 50 MB).
-2. **Chunked Multipart Session**: For giant packages (50 MB – 500 MB+):
+1. **Visual Orientation Confirmation & Quick Preview**:
+   - `POST /api/v1/documents/quick-preview`: Accepts the raw PDF stream and instantly renders Page 1 at 72 DPI in < 50ms with zero OCR overhead.
+   - Frontend displays Page 1 in an interactive glassmorphic modal with instant CSS rotation (`Left 90°`, `Right 90°`, `Flip 180°`, `Reset`) and an optional "Engineering Blueprint" dual-angle toggle (`is_engineering_drawing`).
+   - Confirmed orientation $\theta_{\text{user}} \in \{0^\circ, 90^\circ, 180^\circ, 270^\circ\}$ and `is_engineering_drawing` flag are dispatched with the upload payload.
+2. **Direct Stream**: Single-file upload via `POST /api/v1/documents/upload` with `orientation` and `is_engineering_drawing` form fields for standard documents (< 50 MB).
+3. **Chunked Multipart Session**: For giant packages (50 MB – 500 MB+):
    - `POST /upload/init`: Pre-allocates session, registers expected chunks and total bytes.
    - `POST /upload/chunk`: Uploads numbered binary parts saved to temporary staging.
-   - `POST /upload/complete`: Sequential byte reassembly streaming directly into the CAS vault while computing SHA-256 on the fly, preventing worker OOM.
-3. **Pipeline Stages & Progressive Unlock**:
+   - `POST /upload/complete`: Sequential byte reassembly streaming directly into the CAS vault while computing SHA-256 on the fly, committing `orientation` and `is_engineering_drawing` parameters to the task queue.
+4. **Pipeline Stages & Progressive Unlock**:
    - `VALIDATING` → `INVENTORYING` → `EXTRACTING` → `READY_FOR_SEARCH`.
    - **Progressive Unlock**: Emits `ready_for_view` via SSE immediately after page inventory (< 1.0s) with known `total_pages`, unlocking immediate workstation navigation while concurrent worker extraction completes in the background.
 
@@ -67,16 +71,20 @@ If $\text{IoU} > 0.40$, regions are coalesced, preserving the higher-confidence 
 
 ---
 
-## 3. Tiled OCR Engine for Large Format Drawings (`ocr.py`)
+## 3. High-Speed Scanned OCR & Large-Format Tiled Engine (`ocr.py`)
 
-* **Memory-Governed Tiling**: A0/A1 drawings at 300 DPI exceed 1 GB if fully rasterized. The worker partitions pages into $2048 \times 2048$ px tiles with a **150 px boundary overlap** to avoid slicing through tag text.
-* **Multi-Angle 360° Passes with Blank Margin Skip**:
-  - Image variance filter (`stat.var < 15.0`) skips empty drafting margins and blank tile space in <0.1ms without invoking Tesseract.
-  - Pass 1 ($0^\circ$): Standard horizontal annotations with selective `MaxFilter(3)` border thinning for circular bubble tags.
-  - Pass 2 ($90^\circ$): Vertical piping and instrument callouts.
-  - Pass 3 ($270^\circ$): Reverse vertical annotations and flow lines.
-  - Pass 4 ($180^\circ$): Inverted text and upside-down drawing scans (conditional fallback).
-  - Tesseract parameters: Page Segmentation Modes `PSM 11` (sparse text) and `PSM 12` (sparse text with OSD).
+* **User-Confirmed Orientation Execution**:
+  - Bypasses unreliable and high-latency automatic OSD guessing by leveraging the user's visual confirmation angle $\theta_{\text{user}} \in \{0^\circ, 90^\circ, 180^\circ, 270^\circ\}$.
+  - Maps clockwise orientation to PIL counter-clockwise angle: $\theta_{\text{PIL}} = (360 - \theta_{\text{user}}) \pmod{360}$.
+  - Coordinate Space Alignment: PyMuPDF's `page.get_pixmap()` renders pages in visual orientation (`page.rect.width` $\times$ `page.rect.height`), matching the frontend canvas. Initializing `CoordinateTransform(page.rect.width, page.rect.height, rotation_degrees=0)` ensures 1-to-1 spatial bounding box alignment without double-rotation inversions.
+* **Standard Scanned Document Fast Path ($\approx 1.5\text{s}$ per page)**:
+  - For standard document pages (`is_engineering_drawing=False` and dimensions $\le 4500\text{ px}$), the worker bypasses tile slicing entirely and executes **strictly 1 targeted OCR pass** on the full upright page.
+  - Eliminates word-splitting artifacts at tile seams and prevents multi-minute CPU saturation.
+* **Memory-Governed Tiling for Genuine Large-Format Drawings**:
+  - Triggered only on true oversized engineering drawings (dimensions $> 4500\text{ px}$ or `is_engineering_drawing=True`).
+  - Partitions pages into $2048 \times 2048$ px tiles with a **150 px boundary overlap** to prevent tag truncation.
+  - Image variance filter (`stat.var < 15.0`) skips empty drafting margins and blank title blocks in <0.1ms without invoking Tesseract.
+  - Multi-Angle Blueprint Scanning: Evaluates horizontal ($0^\circ$) and vertical piping ($90^\circ$) callouts when technical schematic mode is selected.
 * **Border-Thinning Preprocessing Filter**: Applies `ImageFilter.MaxFilter(3)` to dissolve 1-pixel circular borders and table lines so bubble tag letters inside circles aren't corrupted during OCR.
 * **Affine Re-mapping**: Tile-relative bboxes are projected back to absolute PDF page coordinates.
 

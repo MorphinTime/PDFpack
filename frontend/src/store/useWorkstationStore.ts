@@ -17,6 +17,7 @@ import {
   abortActivePipeline,
   getDocument,
   UploadProgressDetails,
+  UploadOptions,
 } from '../lib/api';
 
 let activeDocumentPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -51,6 +52,13 @@ interface WorkstationState {
   isBackgroundIndexing: boolean;
   showHighlights: boolean;
 
+  // Visual Orientation Confirmation
+  pendingUploadFile: File | null;
+  isOrientationModalOpen: boolean;
+  setPendingUploadFile: (file: File | null) => void;
+  confirmUploadWithOrientation: (orientation: number, isEngineeringDrawing: boolean) => Promise<void>;
+  cancelPendingUpload: () => void;
+
   // Actions
   loadDocumentById: (docId: string) => Promise<void>;
   setActivePage: (page: number) => void;
@@ -61,7 +69,7 @@ interface WorkstationState {
   toggleHighlights: () => void;
   setShowHighlights: (show: boolean) => void;
   runSearch: () => Promise<void>;
-  uploadFile: (file: File) => Promise<void>;
+  uploadFile: (file: File, options?: UploadOptions) => Promise<void>;
   setActiveHit: (index: number) => void;
   jumpToNextHit: () => void;
   jumpToPrevHit: () => void;
@@ -97,6 +105,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   warningDrawerOpen: false,
   exportModalOpen: false,
   indexingModalOpen: false,
+  pendingUploadFile: null,
+  isOrientationModalOpen: false,
 
   exportResult: null,
   isExporting: false,
@@ -232,7 +242,22 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
-  uploadFile: async (file: File) => {
+  setPendingUploadFile: (file: File | null) => {
+    set({ pendingUploadFile: file, isOrientationModalOpen: !!file });
+  },
+
+  confirmUploadWithOrientation: async (orientation: number, isEngineeringDrawing: boolean) => {
+    const file = get().pendingUploadFile;
+    if (!file) return;
+    set({ pendingUploadFile: null, isOrientationModalOpen: false });
+    await get().uploadFile(file, { orientation, isEngineeringDrawing });
+  },
+
+  cancelPendingUpload: () => {
+    set({ pendingUploadFile: null, isOrientationModalOpen: false });
+  },
+
+  uploadFile: async (file: File, options?: UploadOptions) => {
     // Client-side validation to prevent human errors immediately
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
       set({
@@ -248,6 +273,16 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         uploadError: 'File exceeds maximum limit of 500 MB.',
         uploadStage: 'FAILED',
         isUploading: false,
+      });
+      return;
+    }
+
+    // If options are not provided, open visual orientation confirmation first
+    if (!options) {
+      set({
+        pendingUploadFile: file,
+        isOrientationModalOpen: true,
+        uploadError: null,
       });
       return;
     }
@@ -303,7 +338,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
             url.searchParams.set('documentId', earlyMeta.document_id);
             window.history.replaceState({}, '', url.toString());
           }
-        }
+        },
+        options
       );
 
       // Full extraction completed

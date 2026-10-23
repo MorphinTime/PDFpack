@@ -57,6 +57,8 @@ class TaskQueue:
         cls,
         document_id: UUID,
         pdf_path: str,
+        orientation: int = 0,
+        is_engineering_drawing: bool = False,
         redis_client: Optional[redis.Redis] = None,
     ) -> bool:
         """Publishes document pipeline task to Redis queue."""
@@ -67,6 +69,8 @@ class TaskQueue:
             payload = json.dumps({
                 "document_id": str(document_id),
                 "pdf_path": str(pdf_path),
+                "orientation": int(orientation),
+                "is_engineering_drawing": bool(is_engineering_drawing),
                 "queued_at": time.time(),
             })
             client.rpush(QUEUE_NAME, payload)

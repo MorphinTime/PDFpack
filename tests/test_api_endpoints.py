@@ -241,5 +241,31 @@ async def test_cancel_document_indexing():
         assert cancel_data["document_id"] == doc_id
 
 
+@pytest.mark.anyio
+async def test_quick_preview_endpoint():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        with open(DIGITAL_PDF, "rb") as f:
+            files = {"file": ("digital_sample.pdf", f, "application/pdf")}
+            res = await client.post("/api/v1/documents/quick-preview", files=files)
+        assert res.status_code == 200
+        assert res.headers["content-type"] == "image/jpeg"
+        assert len(res.content) > 1000  # Valid JPEG image bytes returned
+
+
+@pytest.mark.anyio
+async def test_upload_with_orientation_options():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        with open(DIGITAL_PDF, "rb") as f:
+            files = {"file": ("digital_sample.pdf", f, "application/pdf")}
+            data = {"orientation": "90", "is_engineering_drawing": "true"}
+            res = await client.post("/api/v1/documents/upload", files=files, data=data)
+        assert res.status_code == 202
+        upload_data = res.json()
+        assert upload_data["status"] == "VALIDATING"
+        assert "document_id" in upload_data
+
+
 
 

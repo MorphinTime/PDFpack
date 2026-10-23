@@ -46,11 +46,23 @@ class WorkerPipelineProcessor:
                 logger.debug("redis_event_emit_failed", error=str(e))
 
     @classmethod
-    async def process_document(cls, document_id: UUID, pdf_path: Path) -> None:
+    async def process_document(
+        cls,
+        document_id: UUID,
+        pdf_path: Path,
+        user_orientation: int = 0,
+        is_engineering_drawing: bool = False,
+    ) -> None:
         doc_str = str(document_id)
         redis_client = get_redis_client()
 
-        logger.info("worker_pipeline_starting", document_id=doc_str, pdf_path=str(pdf_path))
+        logger.info(
+            "worker_pipeline_starting",
+            document_id=doc_str,
+            pdf_path=str(pdf_path),
+            user_orientation=user_orientation,
+            is_engineering_drawing=is_engineering_drawing,
+        )
         try:
             if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
                 logger.info("worker_pipeline_aborted_cancelled_at_start", document_id=doc_str)
@@ -136,6 +148,8 @@ class WorkerPipelineProcessor:
                         page_number=p_num,
                         document_id=document_id,
                         page_id=p_id,
+                        user_orientation=user_orientation,
+                        is_engineering_drawing=is_engineering_drawing or inv_rec.is_large_format,
                     )
                 return []
 

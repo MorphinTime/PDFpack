@@ -67,6 +67,8 @@ async def run_worker() -> None:
                     await WorkerPipelineProcessor.process_document(
                         document_id=doc_id,
                         pdf_path=pdf_path,
+                        user_orientation=task.get("orientation", 0),
+                        is_engineering_drawing=task.get("is_engineering_drawing", False),
                     )
                     logger.info("worker_task_completed", document_id=doc_id_str)
         except Exception as e:

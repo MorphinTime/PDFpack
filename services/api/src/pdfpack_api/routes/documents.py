@@ -34,9 +34,40 @@ class ChunkedUploadComplete(BaseModel):
     upload_id: str
     filename: str
     total_chunks: int
+    orientation: int = 0
+    is_engineering_drawing: bool = False
 
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
+
+
+@router.post("/quick-preview")
+async def generate_quick_preview(file: UploadFile = File(...)):
+    """
+    Renders Page 1 thumbnail at 72 DPI in < 50ms for instant client orientation confirmation.
+    Zero OCR overhead; purely renders the first page image so user can rotate if necessary.
+    """
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid file format. Only PDF documents are supported.",
+        )
+    try:
+        content = await file.read()
+        doc = pymupdf.open(stream=content, filetype="pdf")
+        if doc.page_count < 1:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PDF has no pages.")
+        
+        page = doc[0]
+        # Render at 72 DPI for ultra-fast preview generation
+        pix = page.get_pixmap(dpi=72)
+        img_bytes = pix.tobytes("jpeg")
+        doc.close()
+        return Response(content=img_bytes, media_type="image/jpeg")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Failed to generate preview: {e}")
 
 
 @router.post("/upload/init", status_code=status.HTTP_200_OK)
@@ -150,12 +181,19 @@ async def complete_chunked_upload(
 
         # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
         if TaskQueue.is_worker_fleet_active():
-            TaskQueue.publish_task(document_id=doc_id, pdf_path=str(vault_path))
+            TaskQueue.publish_task(
+                document_id=doc_id,
+                pdf_path=str(vault_path),
+                orientation=payload.orientation,
+                is_engineering_drawing=payload.is_engineering_drawing,
+            )
         else:
             background_tasks.add_task(
                 DocumentService.process_document_pipeline,
                 document_id=doc_id,
                 pdf_path=vault_path,
+                user_orientation=payload.orientation,
+                is_engineering_drawing=payload.is_engineering_drawing,
             )
 
         return {
@@ -173,6 +211,8 @@ async def complete_chunked_upload(
 async def upload_document(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
+    orientation: int = Form(0),
+    is_engineering_drawing: bool = Form(False),
 ):
     """
     Streams PDF directly to storage vault while calculating SHA-256 on the fly (O(1) RAM).
@@ -200,12 +240,19 @@ async def upload_document(
 
         # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
         if TaskQueue.is_worker_fleet_active():
-            TaskQueue.publish_task(document_id=doc_id, pdf_path=str(vault_path))
+            TaskQueue.publish_task(
+                document_id=doc_id,
+                pdf_path=str(vault_path),
+                orientation=orientation,
+                is_engineering_drawing=is_engineering_drawing,
+            )
         else:
             background_tasks.add_task(
                 DocumentService.process_document_pipeline,
                 document_id=doc_id,
                 pdf_path=vault_path,
+                user_orientation=orientation,
+                is_engineering_drawing=is_engineering_drawing,
             )
 
         return {

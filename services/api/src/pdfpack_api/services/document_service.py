@@ -55,6 +55,8 @@ class DocumentService:
         cls,
         document_id: UUID,
         pdf_path: Path,
+        user_orientation: int = 0,
+        is_engineering_drawing: bool = False,
     ) -> None:
         """
         Background pipeline:
@@ -163,6 +165,8 @@ class DocumentService:
                         page_number=p_num,
                         document_id=document_id,
                         page_id=p_id,
+                        user_orientation=user_orientation,
+                        is_engineering_drawing=is_engineering_drawing or inv_rec.is_large_format,
                     )
                 return []
 

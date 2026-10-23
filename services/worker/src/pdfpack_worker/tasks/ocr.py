@@ -40,6 +40,8 @@ class TiledOCREngine:
         dpi: int = DEFAULT_DPI,
         tile_size: int = DEFAULT_TILE_SIZE,
         tile_overlap: int = DEFAULT_TILE_OVERLAP,
+        user_orientation: int = 0,
+        is_engineering_drawing: bool = False,
     ) -> List[PageTextRegion]:
         doc = pymupdf.open(str(pdf_path))
         raw_regions: List[Dict[str, Any]] = []
@@ -48,16 +50,18 @@ class TiledOCREngine:
             page = doc[page_number - 1]
             page_w = float(page.rect.width)
             page_h = float(page.rect.height)
-            rot = page.rotation
 
             # Coordinate transformation engine for this page
+            # Note: pixmap rendered by PyMuPDF page.get_pixmap() is ALREADY rotated by page.rotation
+            # into the visual frame of reference (page.rect.width x page.rect.height).
+            # Therefore, coordinate projection to visual PDF points uses rotation_degrees=0.
             transform = CoordinateTransform(
                 page_width_points=page_w,
                 page_height_points=page_h,
-                rotation_degrees=rot,
+                rotation_degrees=0,
                 dpi=dpi,
-                crop_x=float(page.cropbox.x0),
-                crop_y=float(page.cropbox.y0),
+                crop_x=0.0,
+                crop_y=0.0,
             )
 
             # Calculate total pixel dimensions at target DPI
@@ -65,8 +69,8 @@ class TiledOCREngine:
             total_px_w = int(page_w * scale)
             total_px_h = int(page_h * scale)
 
-            # Determine whether tiling is required
-            is_large = (total_px_w > tile_size or total_px_h > tile_size)
+            # Tiling is strictly reserved for true giant engineering sheets (A0/A1 > 4500px)
+            is_large = is_engineering_drawing or (total_px_w > 4500 or total_px_h > 4500)
 
             if not is_large:
                 # Render full page raster
@@ -82,6 +86,8 @@ class TiledOCREngine:
                     tile_offset_x=0,
                     tile_offset_y=0,
                     out_regions=raw_regions,
+                    user_orientation=user_orientation,
+                    is_engineering_drawing=is_engineering_drawing,
                 )
             else:
                 # Tiled sliding window: render only sub-rectangles via PyMuPDF clipping rect
@@ -116,6 +122,8 @@ class TiledOCREngine:
                             tile_offset_x=x_offset,
                             tile_offset_y=y_offset,
                             out_regions=raw_regions,
+                            user_orientation=user_orientation,
+                            is_engineering_drawing=is_engineering_drawing,
                         )
 
                         x_offset += step
@@ -156,11 +164,15 @@ class TiledOCREngine:
         tile_offset_x: int,
         tile_offset_y: int,
         out_regions: List[Dict[str, Any]],
+        user_orientation: int = 0,
+        is_engineering_drawing: bool = False,
     ) -> None:
         """
-        Runs multi-angle passes per Architecture Section 3.3:
-        1. Pass 0°: PSM 11 (Sparse text, standard drawing and doc tags)
-        2. Pass 90°: Rotated image pass for vertical instrument tags along pipe runs
+        Runs orientation-targeted OCR passes:
+        - For standard scanned documents:
+          Runs a SINGLE pass directly at the user-confirmed orientation.
+        - For large-format engineering drawings (P&ID blueprints):
+          Runs multi-angle passes (0°, 90°, 270°, 180°) for vertical & horizontal instrument tags.
         """
         from PIL import ImageStat
         try:
@@ -171,9 +183,30 @@ class TiledOCREngine:
         except Exception:
             pass
 
-        initial_count = len(out_regions)
+        if not is_engineering_drawing:
+            # -------------------------------------------------------------
+            # Ultra-Fast Single-Pass at User-Confirmed Orientation
+            # -------------------------------------------------------------
+            # user_orientation is in clockwise degrees (0, 90, 180, 270)
+            # Convert to PIL counter-clockwise rotation:
+            pil_angle = (360 - user_orientation) % 360 if user_orientation != 0 else 0
+            cur_img = img if pil_angle == 0 else img.rotate(pil_angle, expand=True)
 
-        # Pass 1: 0 degrees (horizontal)
+            cls._extract_image_words(
+                img=cur_img,
+                angle=pil_angle,
+                transform=transform,
+                tile_offset_x=tile_offset_x,
+                tile_offset_y=tile_offset_y,
+                out_regions=out_regions,
+                enable_line_thinning=False,
+            )
+            return
+
+        # -----------------------------------------------------------------
+        # Multi-Angle Passes for True Large Format Blueprints (Section 3.3)
+        # -----------------------------------------------------------------
+        # Pass 1: 0 degrees (horizontal annotations & bubble tags)
         cls._extract_image_words(
             img=img,
             angle=0,
@@ -181,6 +214,7 @@ class TiledOCREngine:
             tile_offset_x=tile_offset_x,
             tile_offset_y=tile_offset_y,
             out_regions=out_regions,
+            enable_line_thinning=True,
         )
 
         # Pass 2: 90 degrees counter-clockwise (for vertical text)
@@ -192,6 +226,7 @@ class TiledOCREngine:
             tile_offset_x=tile_offset_x,
             tile_offset_y=tile_offset_y,
             out_regions=out_regions,
+            enable_line_thinning=False,
         )
 
         # Pass 3: 270 degrees counter-clockwise (for reverse-vertical text along pipes)
@@ -203,19 +238,20 @@ class TiledOCREngine:
             tile_offset_x=tile_offset_x,
             tile_offset_y=tile_offset_y,
             out_regions=out_regions,
+            enable_line_thinning=False,
         )
 
         # Pass 4: 180 degrees (for inverted text, drawings rotated 180°, or upside-down scans)
-        if len(out_regions) == initial_count or len(out_regions) < 4:
-            rotated_180 = img.rotate(180, expand=True)
-            cls._extract_image_words(
-                img=rotated_180,
-                angle=180,
-                transform=transform,
-                tile_offset_x=tile_offset_x,
-                tile_offset_y=tile_offset_y,
-                out_regions=out_regions,
-            )
+        rotated_180 = img.rotate(180, expand=True)
+        cls._extract_image_words(
+            img=rotated_180,
+            angle=180,
+            transform=transform,
+            tile_offset_x=tile_offset_x,
+            tile_offset_y=tile_offset_y,
+            out_regions=out_regions,
+            enable_line_thinning=False,
+        )
 
     @classmethod
     def _extract_image_words(
@@ -226,14 +262,15 @@ class TiledOCREngine:
         tile_offset_x: int,
         tile_offset_y: int,
         out_regions: List[Dict[str, Any]],
+        enable_line_thinning: bool = False,
     ) -> None:
         # Standard sparse text PSM 11 is optimal for engineering drawings and documents
         ocr_configs = ["--psm 11"]
         images_to_test = [img]
 
         # Border-thinning filter: expands white pixels to dissolve 1-pixel circular borders and table lines
-        # Only needed on standard horizontal pass where bubble tags appear
-        if angle == 0:
+        # Only needed on blueprint horizontal pass where bubble tags appear
+        if enable_line_thinning and angle == 0:
             try:
                 line_thinned = img.convert("L").filter(ImageFilter.MaxFilter(3))
                 images_to_test.append(line_thinned)

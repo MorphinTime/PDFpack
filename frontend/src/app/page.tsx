@@ -10,6 +10,7 @@ import { FooterStatusBar } from '../components/FooterStatusBar';
 import { FailClosedAlertModal } from '../components/FailClosedAlertModal';
 import { ExportResultModal } from '../components/ExportResultModal';
 import { IndexingStatusModal } from '../components/IndexingStatusModal';
+import { OrientationConfirmationModal } from '../components/OrientationConfirmationModal';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 export default function WorkstationPage() {
@@ -24,12 +25,9 @@ export default function WorkstationPage() {
     setWarningDrawer,
     setExportModal,
     setIndexingModal,
+    cancelPendingUpload,
     toggleHighlights,
   } = useWorkstationStore();
-
-
-
-
 
   // Auto-restore document from URL (?documentId=...) or localStorage on mount
   useEffect(() => {
@@ -57,6 +55,7 @@ export default function WorkstationPage() {
         setWarningDrawer(false);
         setExportModal(false);
         setIndexingModal(false);
+        cancelPendingUpload();
         return;
       }
 
@@ -138,6 +137,7 @@ export default function WorkstationPage() {
       <FailClosedAlertModal />
       <ExportResultModal />
       <IndexingStatusModal />
+      <OrientationConfirmationModal />
     </div>
   );
 }

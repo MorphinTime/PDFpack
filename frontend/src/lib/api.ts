@@ -265,13 +265,34 @@ export function abortActivePipeline(docId?: string): void {
   }
 }
 
+export interface UploadOptions {
+  orientation?: number; // 0, 90, 180, 270
+  isEngineeringDrawing?: boolean;
+}
+
+export async function generateQuickPreview(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await fetch(`${API_BASE}/documents/quick-preview`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to generate quick preview' }));
+    throw new Error(err.detail || 'Failed to generate quick preview');
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks for high reliability and memory bound
 
 
 export async function uploadDocument(
   file: File,
   onProgress?: (percent: number, stage: string, details?: UploadProgressDetails) => void,
-  onReadyForView?: (meta: DocumentMeta) => void
+  onReadyForView?: (meta: DocumentMeta) => void,
+  options?: UploadOptions
 ): Promise<DocumentMeta> {
   let docId: string;
   const startTime = Date.now();
@@ -381,6 +402,8 @@ export async function uploadDocument(
         upload_id: uploadId,
         filename: file.name,
         total_chunks: totalChunks,
+        orientation: options?.orientation ?? 0,
+        is_engineering_drawing: options?.isEngineeringDrawing ?? false,
       }),
     });
 
@@ -436,6 +459,8 @@ export async function uploadDocument(
 
       const formData = new FormData();
       formData.append('file', file);
+      formData.append('orientation', (options?.orientation ?? 0).toString());
+      formData.append('is_engineering_drawing', (options?.isEngineeringDrawing ?? false).toString());
       xhr.send(formData);
     });
   }
