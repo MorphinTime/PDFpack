@@ -48,6 +48,7 @@ class DurableRepository:
         self.regions_by_page_cache: Dict[UUID, Dict[int, List[PageTextRegion]]] = {}
         self.exports: Dict[UUID, dict] = {}
         self.verifications: Dict[UUID, List[dict]] = {}
+        self.cancelled_documents: Set[UUID] = set()
 
         if db_path:
             self.db_path = db_path
@@ -64,6 +65,19 @@ class DurableRepository:
 
         self._init_db()
         self._hydrate_cache()
+
+    def cancel_document(self, doc_id: UUID) -> None:
+        """Marks a document as cancelled to halt active and pending background pipelines."""
+        self.cancelled_documents.add(doc_id)
+        logger.info("repository_document_cancelled", document_id=str(doc_id))
+
+    def uncancel_document(self, doc_id: UUID) -> None:
+        """Removes cancellation state for document re-ingestion."""
+        self.cancelled_documents.discard(doc_id)
+
+    def is_cancelled(self, doc_id: UUID) -> bool:
+        """Checks if document has been cancelled."""
+        return doc_id in self.cancelled_documents
 
     def _get_connection(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -292,6 +306,7 @@ class DurableRepository:
         self.documents[doc_id] = doc
         self.pages[doc_id] = []
         self.regions[doc_id] = []
+        self.uncancel_document(doc_id)
 
         try:
             with self._get_connection() as conn:
@@ -668,6 +683,9 @@ class DurableRepository:
         """
         doc_entry = self.documents.get(doc_id)
         storage_path = doc_entry.get("storage_path") if doc_entry else None
+
+        # 0. Immediately mark document as cancelled to abort all background/worker indexing pipelines
+        self.cancel_document(doc_id)
 
         # 1. Evict from in-memory lookup cache to immediately reclaim RAM
         evicted_pages = len(self.pages.pop(doc_id, []))

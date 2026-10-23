@@ -415,6 +415,11 @@ async def offload_document_session(
     if not doc and not purge_vault:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found or already offloaded.")
 
+    # Immediately halt any active or queued background extraction jobs
+    DocumentService.cancel_pipeline(document_id)
+    TaskQueue.cancel_document(document_id)
+    repo.cancel_document(document_id)
+
     try:
         storage_vault.cleanup_expired_sessions(max_age_hours=0)
     except Exception:
@@ -428,8 +433,30 @@ async def offload_document_session(
 async def delete_document_from_vault(document_id: UUID):
     """
     Permanently deletes document from vault storage, evicting all memory caches and database records.
+    Immediately halts any ongoing indexing pipeline.
     """
+    # Immediately halt any active or queued background extraction jobs
+    DocumentService.cancel_pipeline(document_id)
+    TaskQueue.cancel_document(document_id)
+    repo.cancel_document(document_id)
+
     result = repo.offload_document(document_id, purge_vault=True)
     return result
+
+
+@router.post("/{document_id}/cancel", status_code=status.HTTP_200_OK)
+async def cancel_document_indexing(document_id: UUID):
+    """
+    Aborts active background extraction/indexing for a document without offloading it.
+    """
+    stopped = DocumentService.cancel_pipeline(document_id)
+    TaskQueue.cancel_document(document_id)
+    repo.cancel_document(document_id)
+    return {
+        "document_id": str(document_id),
+        "status": "CANCELLED",
+        "pipeline_stopped": stopped,
+    }
+
 
 

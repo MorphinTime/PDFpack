@@ -22,7 +22,10 @@ import {
   Hand,
   MousePointer,
   ChevronDown,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
+
 import { MatchTier } from '../types';
 
 const ZOOM_PRESETS = [25, 50, 75, 100, 125, 150, 200, 300, 400, 500];
@@ -42,7 +45,10 @@ export const PdfViewport: React.FC = () => {
     uploadFile,
     isUploading,
     uploadError,
+    showHighlights,
+    toggleHighlights,
   } = useWorkstationStore();
+
 
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -670,18 +676,44 @@ export const PdfViewport: React.FC = () => {
           </button>
         </div>
 
-        {/* Right: Hit Indicator */}
+        {/* Right: Hit Indicator & Highlight Box Toggle */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          {/* Highlight Box Toggle Button */}
+          {(searchResponse?.hits?.length || 0) > 0 && (
+            <button
+              type="button"
+              onClick={toggleHighlights}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '2px 8px',
+                borderRadius: '4px',
+                fontSize: '11px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+                backgroundColor: showHighlights ? 'rgba(56, 189, 248, 0.15)' : 'rgba(255, 255, 255, 0.05)',
+                border: showHighlights ? '1px solid rgba(56, 189, 248, 0.4)' : '1px solid var(--border-hairline)',
+                color: showHighlights ? '#38bdf8' : 'var(--text-muted)',
+              }}
+              title={showHighlights ? "Highlight Boxes Visible: Click to hide bounding boxes (Hotkey: H)" : "Highlight Boxes Hidden: Click to reveal bounding boxes (Hotkey: H)"}
+            >
+              {showHighlights ? <Eye size={11} /> : <EyeOff size={11} />}
+              <span>{showHighlights ? 'Highlights: ON' : 'Highlights: OFF'}</span>
+            </button>
+          )}
+
           {pageHits.length > 0 ? (
             <span
               style={{
                 fontSize: '11px',
                 fontWeight: 600,
-                color: '#38bdf8',
-                backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                color: showHighlights ? '#38bdf8' : 'var(--text-muted)',
+                backgroundColor: showHighlights ? 'rgba(56, 189, 248, 0.12)' : 'rgba(255, 255, 255, 0.04)',
                 padding: '2px 6px',
                 borderRadius: '4px',
-                border: '1px solid rgba(56, 189, 248, 0.3)',
+                border: showHighlights ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid var(--border-hairline)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '4px',
@@ -694,6 +726,7 @@ export const PdfViewport: React.FC = () => {
             <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>0 hits</span>
           )}
         </div>
+
       </div>
 
       {/* Main High-DPI Canvas Viewport & Coordinate Overlay */}
@@ -805,7 +838,8 @@ export const PdfViewport: React.FC = () => {
                 />
 
                 {/* Pulsing SVG Coordinate Highlights for Detected Search Hits */}
-                {pageHits.map((hit, idx) => {
+                {showHighlights && pageHits.map((hit, idx) => {
+
                   // Convert canonical PDF bottom-left origin to SVG top-left origin:
                   // svg_y = page_height - (bbox.y + bbox.height)
                   const svgX = hit.bbox.x;

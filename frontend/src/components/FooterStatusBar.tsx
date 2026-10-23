@@ -5,7 +5,7 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { Radio, Shield, CheckCircle2, Lock } from 'lucide-react';
 
 export const FooterStatusBar: React.FC = () => {
-  const { document, isUploading, uploadProgress, uploadStage, isBackgroundIndexing } = useWorkstationStore();
+  const { document, isUploading, uploadProgress, uploadStage, isBackgroundIndexing, setIndexingModal } = useWorkstationStore();
 
   return (
     <footer
@@ -25,7 +25,24 @@ export const FooterStatusBar: React.FC = () => {
     >
       {/* Left: Engine & Real Document Telemetry */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <button
+          type="button"
+          onClick={() => {
+            if (document || isBackgroundIndexing) {
+              setIndexingModal(true);
+            }
+          }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            background: 'transparent',
+            border: 'none',
+            padding: 0,
+            cursor: document || isBackgroundIndexing ? 'pointer' : 'default',
+          }}
+          title={document || isBackgroundIndexing ? 'Click to open indexing and pipeline diagnostics' : undefined}
+        >
           <span
             style={{
               width: '6px',
@@ -43,7 +60,8 @@ export const FooterStatusBar: React.FC = () => {
                   ? `Doc: ${document.filename} (${document.total_pages} pgs)`
                   : 'Workstation Ready'}
           </span>
-        </div>
+        </button>
+
 
         {document && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontFamily: 'var(--font-mono)' }}>

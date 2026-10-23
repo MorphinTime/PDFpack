@@ -95,3 +95,41 @@ class TaskQueue:
             redis_client.set(HEARTBEAT_KEY, str(time.time()), ex=60)
         except Exception:
             pass
+
+    @classmethod
+    def cancel_document(cls, document_id: UUID, redis_client: Optional[redis.Redis] = None) -> bool:
+        """Sets cancellation key in Redis to notify any active or queued workers to abort."""
+        client = redis_client or get_redis_client()
+        if not client:
+            return False
+        try:
+            client.set(f"pdfpack:cancelled:{document_id}", "1", ex=3600)
+            logger.info("task_cancellation_flag_set_in_redis", document_id=str(document_id))
+            return True
+        except Exception as e:
+            logger.debug("redis_cancel_document_failed", error=str(e))
+            return False
+
+    @classmethod
+    def is_cancelled(cls, document_id: UUID, redis_client: Optional[redis.Redis] = None) -> bool:
+        """Checks if document has been cancelled via Redis flag."""
+        client = redis_client or get_redis_client()
+        if not client:
+            return False
+        try:
+            return bool(client.exists(f"pdfpack:cancelled:{document_id}"))
+        except Exception:
+            return False
+
+    @classmethod
+    def uncancel_document(cls, document_id: UUID, redis_client: Optional[redis.Redis] = None) -> bool:
+        """Clears cancellation key when a new document upload or retry starts."""
+        client = redis_client or get_redis_client()
+        if not client:
+            return False
+        try:
+            client.delete(f"pdfpack:cancelled:{document_id}")
+            return True
+        except Exception:
+            return False
+

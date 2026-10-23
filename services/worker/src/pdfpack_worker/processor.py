@@ -22,7 +22,7 @@ from pdfpack_common.models import (
     PageInventoryRecord,
     PageTextRegion,
 )
-from pdfpack_common.tasks import get_redis_client
+from pdfpack_common.tasks import get_redis_client, TaskQueue
 from pdfpack_common.repository import repo
 from pdfpack_worker.tasks.inventory import PageInventoryEngine
 from pdfpack_worker.tasks.native import NativeExtractionEngine
@@ -52,6 +52,10 @@ class WorkerPipelineProcessor:
 
         logger.info("worker_pipeline_starting", document_id=doc_str, pdf_path=str(pdf_path))
         try:
+            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                logger.info("worker_pipeline_aborted_cancelled_at_start", document_id=doc_str)
+                return
+
             repo.update_document_status(document_id, DocStatus.VALIDATING)
             await cls.emit_event(doc_str, "progress", {"stage": "VALIDATING", "percent": 5.0}, redis_client)
 
@@ -67,11 +71,19 @@ class WorkerPipelineProcessor:
                 raise ValueError("Encrypted PDFs requiring passwords are not supported.")
             doc_inspect.close()
 
+            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                logger.info("worker_pipeline_aborted_cancelled_before_inventory", document_id=doc_str)
+                return
+
             # Step 2: Page Inventory
             repo.update_document_status(document_id, DocStatus.INVENTORYING)
             await cls.emit_event(doc_str, "progress", {"stage": "INVENTORYING", "percent": 8.0}, redis_client)
             inventory: List[PageInventoryRecord] = PageInventoryEngine.inventory_document(pdf_path)
             total_pages = len(inventory)
+
+            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                logger.info("worker_pipeline_aborted_cancelled_after_inventory", document_id=doc_str)
+                return
 
             doc_entry = repo.get_document(document_id)
             if doc_entry:
@@ -124,12 +136,20 @@ class WorkerPipelineProcessor:
 
             async def _process_page_task(inv: PageInventoryRecord) -> None:
                 nonlocal completed_count
+                if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                    return
+
                 page_num = inv.page_number
                 page_id = page_id_map[page_num]
 
                 try:
                     async with sem:
+                        if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                            return
                         regions = await asyncio.to_thread(_extract_worker, page_num, inv, page_id)
+
+                    if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                        return
 
                     if regions:
                         repo.add_regions(document_id, regions)
@@ -138,6 +158,8 @@ class WorkerPipelineProcessor:
                         repo.update_page_status(document_id, page_num, PageStatus.SKIPPED)
 
                 except Exception as ex:
+                    if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                        return
                     # Fail-closed semantics: mark page with warning, don't abort entire job
                     repo.update_page_status(
                         document_id,
@@ -148,6 +170,9 @@ class WorkerPipelineProcessor:
                     async with lock:
                         unindexed_pages.append(page_num)
                         warnings.append({"page": page_num, "code": "EXTRACTION_FAILED", "detail": str(ex)})
+
+                if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                    return
 
                 async with lock:
                     completed_count += 1
@@ -171,6 +196,10 @@ class WorkerPipelineProcessor:
             tasks = [_process_page_task(inv) for inv in inventory]
             await asyncio.gather(*tasks)
 
+            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                logger.info("worker_pipeline_aborted_cancelled_before_finalize", document_id=doc_str)
+                return
+
             # Step 4: Finalize
             final_status = DocStatus.COMPLETED_WITH_WARNINGS if unindexed_pages else DocStatus.READY_FOR_SEARCH
             repo.update_document_status(
@@ -178,6 +207,7 @@ class WorkerPipelineProcessor:
                 final_status,
                 details={"unindexed_pages": unindexed_pages, "warnings": warnings},
             )
+
 
             await cls.emit_event(
                 doc_str,

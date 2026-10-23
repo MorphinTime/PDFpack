@@ -9,6 +9,7 @@ import { WorkPackManifest } from '../components/WorkPackManifest';
 import { FooterStatusBar } from '../components/FooterStatusBar';
 import { FailClosedAlertModal } from '../components/FailClosedAlertModal';
 import { ExportResultModal } from '../components/ExportResultModal';
+import { IndexingStatusModal } from '../components/IndexingStatusModal';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 export default function WorkstationPage() {
@@ -22,7 +23,13 @@ export default function WorkstationPage() {
     triggerExport,
     setWarningDrawer,
     setExportModal,
+    setIndexingModal,
+    toggleHighlights,
   } = useWorkstationStore();
+
+
+
+
 
   // Auto-restore document from URL (?documentId=...) or localStorage on mount
   useEffect(() => {
@@ -49,6 +56,7 @@ export default function WorkstationPage() {
       if (e.key === 'Escape') {
         setWarningDrawer(false);
         setExportModal(false);
+        setIndexingModal(false);
         return;
       }
 
@@ -66,6 +74,9 @@ export default function WorkstationPage() {
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
         triggerExport();
+      } else if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        toggleHighlights();
       }
     };
 
@@ -80,7 +91,10 @@ export default function WorkstationPage() {
     triggerExport,
     setWarningDrawer,
     setExportModal,
+    setIndexingModal,
+    toggleHighlights,
   ]);
+
 
   return (
     <div
@@ -123,6 +137,8 @@ export default function WorkstationPage() {
       {/* Modals & Diagnostic Drawers */}
       <FailClosedAlertModal />
       <ExportResultModal />
+      <IndexingStatusModal />
     </div>
   );
 }
+

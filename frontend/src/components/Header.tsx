@@ -14,6 +14,8 @@ import {
   XCircle,
   LogOut,
   Trash2,
+  Info,
+  Cpu,
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -32,7 +34,11 @@ export const Header: React.FC = () => {
     resetDocument,
     offloadActiveDocument,
     isBackgroundIndexing,
+    setIndexingModal,
   } = useWorkstationStore();
+
+
+
 
   const [inputVal, setInputVal] = useState(searchQuery);
 
@@ -301,56 +307,124 @@ export const Header: React.FC = () => {
         </button>
       </form>
 
+
+
       {/* Right Telemetry & Fail-Closed Policy Indicator */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        {/* Upload Master PDF Button */}
-        <label
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '5px 12px',
-            borderRadius: '6px',
-            backgroundColor: (isUploading || isBackgroundIndexing) ? 'rgba(56, 189, 248, 0.2)' : 'var(--bg-surface)',
-            border: (isUploading || isBackgroundIndexing) ? '1px solid #38bdf8' : '1px solid var(--border-hairline)',
-            color: (isUploading || isBackgroundIndexing) ? '#38bdf8' : 'var(--text-secondary)',
-            fontSize: '12px',
-            fontWeight: 600,
-            cursor: isUploading ? 'not-allowed' : 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-          title="Upload an engineering drawing book or master PDF"
-        >
-          {isUploading ? (
-            <>
-              <Loader2 size={13} className="spin-slow" />
-              <span>{uploadStage}: {uploadProgress}%</span>
-            </>
-          ) : isBackgroundIndexing ? (
-            <>
-              <Loader2 size={13} className="spin-slow" />
-              <span>Indexing: {uploadProgress}%</span>
-            </>
-          ) : (
-            <>
-              <Upload size={13} />
-              <span>Upload PDF</span>
-            </>
-          )}
-          <input
-            type="file"
-            accept=".pdf"
-            disabled={isUploading}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) {
-                uploadFile(file);
-                e.target.value = '';
-              }
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {/* Indexing Diagnostics Indicator Button (Opens detailed indexing information modal) */}
+        {(isBackgroundIndexing || (document && (document.status === 'EXTRACTING' || document.status === 'INVENTORYING' || document.status === 'VALIDATING'))) ? (
+          <button
+            type="button"
+            onClick={() => setIndexingModal(true)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '5px 12px',
+              borderRadius: '6px',
+              backgroundColor: 'rgba(56, 189, 248, 0.18)',
+              border: '1px solid #38bdf8',
+              color: '#38bdf8',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              boxShadow: '0 0 12px rgba(56, 189, 248, 0.25)',
+              transition: 'all 0.15s ease',
             }}
-            style={{ display: 'none' }}
-          />
-        </label>
+            title="Click to view live extraction diagnostics, sheet routes, and indexing progress"
+          >
+            <Loader2 size={13} className="spin-slow" />
+            <span>Indexing: {uploadProgress}%</span>
+            <span
+              style={{
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                backgroundColor: '#38bdf8',
+                boxShadow: '0 0 6px #38bdf8',
+              }}
+            />
+          </button>
+        ) : document && !isUploading ? (
+          <button
+            type="button"
+            onClick={() => setIndexingModal(true)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '5px 10px',
+              borderRadius: '6px',
+              backgroundColor: 'rgba(16, 185, 129, 0.1)',
+              border: '1px solid rgba(16, 185, 129, 0.3)',
+              color: '#10b981',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+            }}
+            title="Extraction Complete: Click to view sheet routing matrix and pipeline diagnostics"
+          >
+            <CheckCircle2 size={13} />
+            <span>Indexed</span>
+          </button>
+        ) : null}
+
+        {/* Upload Master PDF Button (Transmitting state or Clean File Picker) */}
+        {isUploading ? (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '5px 12px',
+              borderRadius: '6px',
+              backgroundColor: 'rgba(56, 189, 248, 0.15)',
+              border: '1px solid #38bdf8',
+              color: '#38bdf8',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            <Loader2 size={13} className="spin-slow" />
+            <span>{uploadStage || 'Uploading'}: {uploadProgress}%</span>
+          </div>
+        ) : (
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '5px 12px',
+              borderRadius: '6px',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-hairline)',
+              color: 'var(--text-secondary)',
+              fontSize: '12px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+            }}
+            title={document ? 'Upload a new PDF to replace active document' : 'Upload an engineering drawing book or master PDF'}
+          >
+            <Upload size={13} />
+            <span>{document ? 'Upload New' : 'Upload PDF'}</span>
+            <input
+              type="file"
+              accept=".pdf"
+              disabled={isUploading}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  uploadFile(file);
+                  e.target.value = '';
+                }
+              }}
+              style={{ display: 'none' }}
+            />
+          </label>
+        )}
+
 
         {/* Coverage Diagnostic Indicator */}
         {document ? (

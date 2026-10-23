@@ -224,4 +224,22 @@ async def test_document_offload_and_purge():
         assert get_res.status_code == 404
 
 
+@pytest.mark.anyio
+async def test_cancel_document_indexing():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        with open(DIGITAL_PDF, "rb") as f:
+            files = {"file": ("test_cancel.pdf", f, "application/pdf")}
+            upload_res = await client.post("/api/v1/documents/upload", files=files)
+        assert upload_res.status_code == 202
+        doc_id = upload_res.json()["document_id"]
+
+        cancel_res = await client.post(f"/api/v1/documents/{doc_id}/cancel")
+        assert cancel_res.status_code == 200
+        cancel_data = cancel_res.json()
+        assert cancel_data["status"] == "CANCELLED"
+        assert cancel_data["document_id"] == doc_id
+
+
+
 

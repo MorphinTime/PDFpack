@@ -36,14 +36,18 @@ export interface SearchResponse {
   execution_time_ms?: number;
 }
 
+export type PageRoute = 'NATIVE_DIGITAL' | 'SCANNED_RASTER' | 'LARGE_DRAWING' | 'HYBRID_MIXED' | string;
+export type PageStatus = 'PENDING' | 'INDEXED' | 'PARTIAL_WARNING' | 'SKIPPED' | string;
+
 export interface DocumentPage {
   id?: string;
   page_number: number;
   width_points: number;
   height_points: number;
   rotation_degrees: number;
-  route: string;
-  status: string;
+  route: PageRoute;
+  status: PageStatus;
+  native_char_count?: number;
   warning_details?: string | null;
 }
 
@@ -53,9 +57,11 @@ export interface DocumentMeta {
   status: string;
   sha256: string;
   total_pages: number;
+  file_size_bytes?: number;
   pages: DocumentPage[];
   unindexed_pages: number[];
 }
+
 
 export interface ExportResponse {
   export_id: string;

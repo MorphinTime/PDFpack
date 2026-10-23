@@ -12,9 +12,21 @@ import {
   exportWorkPack,
   uploadDocument,
   offloadDocument,
+  deleteDocument,
+  cancelDocument,
+  abortActivePipeline,
   getDocument,
   UploadProgressDetails,
 } from '../lib/api';
+
+let activeDocumentPollTimer: ReturnType<typeof setInterval> | null = null;
+
+function clearActiveDocumentPoll() {
+  if (activeDocumentPollTimer) {
+    clearInterval(activeDocumentPollTimer);
+    activeDocumentPollTimer = null;
+  }
+}
 
 interface WorkstationState {
   document: DocumentMeta | null;
@@ -28,6 +40,7 @@ interface WorkstationState {
   selectedPages: number[];
   warningDrawerOpen: boolean;
   exportModalOpen: boolean;
+  indexingModalOpen: boolean;
   exportResult: ExportResponse | null;
   isExporting: boolean;
   isUploading: boolean;
@@ -36,6 +49,7 @@ interface WorkstationState {
   uploadError: string | null;
   uploadDetails: UploadProgressDetails | null;
   isBackgroundIndexing: boolean;
+  showHighlights: boolean;
 
   // Actions
   loadDocumentById: (docId: string) => Promise<void>;
@@ -44,6 +58,8 @@ interface WorkstationState {
   rotateClockwise: () => void;
   setSearchQuery: (query: string) => void;
   toggleExactOnly: () => void;
+  toggleHighlights: () => void;
+  setShowHighlights: (show: boolean) => void;
   runSearch: () => Promise<void>;
   uploadFile: (file: File) => Promise<void>;
   setActiveHit: (index: number) => void;
@@ -60,9 +76,12 @@ interface WorkstationState {
   triggerExport: (overrideOptions?: { reason?: string; authorizedBy?: string }) => Promise<void>;
   setWarningDrawer: (open: boolean) => void;
   setExportModal: (open: boolean) => void;
+  setIndexingModal: (open: boolean) => void;
   resetDocument: () => void;
   offloadActiveDocument: (purgeVault?: boolean) => Promise<void>;
+  cancelIndexing: () => Promise<void>;
 }
+
 
 export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   document: null,
@@ -71,11 +90,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   rotation: 0,
   searchQuery: '',
   exactOnly: false,
+  showHighlights: true,
   searchResponse: EMPTY_SEARCH_RESPONSE,
   activeHitIndex: -1,
   selectedPages: [],
   warningDrawerOpen: false,
   exportModalOpen: false,
+  indexingModalOpen: false,
+
   exportResult: null,
   isExporting: false,
   isUploading: false,
@@ -86,6 +108,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   isBackgroundIndexing: false,
 
   loadDocumentById: async (docId: string) => {
+    clearActiveDocumentPoll();
     try {
       const doc = await getDocument(docId);
       const isExtracting = doc.status === 'EXTRACTING' || doc.status === 'INVENTORYING' || doc.status === 'VALIDATING';
@@ -111,7 +134,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
       if (isExtracting) {
         // Poll status until pipeline completes
-        const poll = setInterval(async () => {
+        activeDocumentPollTimer = setInterval(async () => {
           try {
             const updated = await getDocument(docId);
             const stillBusy = updated.status === 'EXTRACTING' || updated.status === 'INVENTORYING' || updated.status === 'VALIDATING';
@@ -126,13 +149,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
             });
 
             if (!stillBusy) {
-              clearInterval(poll);
+              clearActiveDocumentPoll();
               if (get().searchQuery.trim()) {
                 await get().runSearch();
               }
             }
           } catch (_) {
-            clearInterval(poll);
+            clearActiveDocumentPoll();
           }
         }, 800);
       } else {
@@ -141,7 +164,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         }
       }
     } catch (err: any) {
+      clearActiveDocumentPoll();
       console.warn(`Failed to auto-restore document ${docId}:`, err);
+
       if (typeof window !== 'undefined') {
         localStorage.removeItem('pdfpack_active_doc_id');
       }
@@ -167,6 +192,15 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set((state) => ({ exactOnly: !state.exactOnly }));
     get().runSearch();
   },
+
+  toggleHighlights: () => {
+    set((state) => ({ showHighlights: !state.showHighlights }));
+  },
+
+  setShowHighlights: (show) => {
+    set({ showHighlights: show });
+  },
+
 
   runSearch: async () => {
     const { document, searchQuery, exactOnly } = get();
@@ -428,7 +462,10 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   setWarningDrawer: (open) => set({ warningDrawerOpen: open }),
   setExportModal: (open) => set({ exportModalOpen: open }),
+  setIndexingModal: (open) => set({ indexingModalOpen: open }),
   resetDocument: () => {
+    clearActiveDocumentPoll();
+    abortActivePipeline();
     if (typeof window !== 'undefined') {
       localStorage.removeItem('pdfpack_active_doc_id');
       const url = new URL(window.location.href);
@@ -444,10 +481,26 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       activeHitIndex: -1,
       exportResult: null,
       uploadError: null,
+      isUploading: false,
+      isBackgroundIndexing: false,
+      uploadProgress: 0,
+      uploadStage: '',
+      uploadDetails: null,
+      indexingModalOpen: false,
     });
   },
   offloadActiveDocument: async (purgeVault: boolean = false) => {
     const doc = get().document;
+    // Halt all client-side indexing activities and close modal immediately
+    clearActiveDocumentPoll();
+    abortActivePipeline(doc?.document_id);
+    set({
+      isUploading: false,
+      isBackgroundIndexing: false,
+      uploadProgress: 0,
+      uploadStage: '',
+      indexingModalOpen: false,
+    });
     if (!doc) return;
     try {
       await offloadDocument(doc.document_id, purgeVault);
@@ -457,4 +510,22 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       get().resetDocument();
     }
   },
+  cancelIndexing: async () => {
+    const doc = get().document;
+    clearActiveDocumentPoll();
+    abortActivePipeline(doc?.document_id);
+    set({
+      isUploading: false,
+      isBackgroundIndexing: false,
+      uploadStage: 'INDEXING STOPPED',
+    });
+    if (doc?.document_id) {
+      try {
+        await cancelDocument(doc.document_id);
+      } catch (err) {
+        console.warn('Failed to notify backend of indexing cancellation:', err);
+      }
+    }
+  },
+
 }));

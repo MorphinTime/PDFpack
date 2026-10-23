@@ -247,7 +247,26 @@ export interface UploadProgressDetails {
   isChunked?: boolean;
 }
 
+// Global registry to abort active SSE / polling pipelines instantly upon offload, delete, or cancel
+const activePipelineCleanups = new Map<string, () => void>();
+
+export function abortActivePipeline(docId?: string): void {
+  if (docId) {
+    const fn = activePipelineCleanups.get(docId);
+    if (fn) {
+      try { fn(); } catch (_) {}
+      activePipelineCleanups.delete(docId);
+    }
+  } else {
+    activePipelineCleanups.forEach((fn) => {
+      try { fn(); } catch (_) {}
+    });
+    activePipelineCleanups.clear();
+  }
+}
+
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks for high reliability and memory bound
+
 
 export async function uploadDocument(
   file: File,
@@ -440,7 +459,11 @@ export async function uploadDocument(
         eventSource.close();
         eventSource = null;
       }
+      activePipelineCleanups.delete(docId);
     };
+
+    activePipelineCleanups.set(docId, cleanup);
+
 
     const tryUnlockView = async (meta: DocumentMeta) => {
       if (unlocked || resolved) return;
@@ -602,5 +625,19 @@ export async function deleteDocument(docId: string): Promise<any> {
   }
   return await res.json();
 }
+
+export async function cancelDocument(docId: string): Promise<any> {
+  // Abort any client-side SSE/polling listeners immediately
+  abortActivePipeline(docId);
+  const res = await fetch(`${API_BASE}/documents/${docId}/cancel`, {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to cancel document indexing' }));
+    throw new Error(err.detail || 'Failed to cancel document indexing');
+  }
+  return await res.json();
+}
+
 
 

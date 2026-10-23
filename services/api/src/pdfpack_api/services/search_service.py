@@ -85,9 +85,11 @@ class SearchService:
             w_idx = getattr(repo, "doc_word_index", {}).get(document_id, {})
             if (MatchTier.OCR_CONFUSION in allowed_modes or request.include_fuzzy) and w_idx:
                 confusion_rx = TagNormalizer.build_confusion_boundary_regex(raw_query)
+                q_len = len(raw_query)
                 for w_token in w_idx.keys():
-                    if confusion_rx.search(w_token):
+                    if abs(len(w_token) - q_len) <= 2 and confusion_rx.search(w_token):
                         lookup_tokens.add(w_token)
+
 
             candidate_pages = repo.get_candidate_pages(document_id, lookup_tokens, match_any=True)
 

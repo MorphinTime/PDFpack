@@ -21,8 +21,12 @@ from pdfpack_common.models import (
 from pdfpack_worker.tasks.inventory import PageInventoryEngine
 from pdfpack_worker.tasks.native import NativeExtractionEngine
 from pdfpack_worker.tasks.ocr import TiledOCREngine
+from pdfpack_common.logger import get_logger
+from pdfpack_common.tasks import TaskQueue
 from pdfpack_api.events import event_bus
 from pdfpack_api.repository import repo
+
+logger = get_logger("pdfpack_api.document_service")
 
 
 class DocumentService:
@@ -30,6 +34,21 @@ class DocumentService:
     Orchestrates the ingestion, validation, inventory, and concurrent extraction
     pipeline with fail-closed semantics and live SSE event broadcasting.
     """
+
+    _running_tasks: Dict[UUID, asyncio.Task] = {}
+
+    @classmethod
+    def cancel_pipeline(cls, document_id: UUID) -> bool:
+        """Cancels active in-flight extraction pipeline for the given document."""
+        repo.cancel_document(document_id)
+        TaskQueue.cancel_document(document_id)
+        task = cls._running_tasks.get(document_id)
+        stopped = False
+        if task and not task.done():
+            task.cancel()
+            stopped = True
+            logger.info("document_pipeline_task_cancelled", document_id=str(document_id))
+        return stopped
 
     @classmethod
     async def process_document_pipeline(
@@ -45,7 +64,15 @@ class DocumentService:
         4. Fail-closed status evaluation
         5. Emit SSE events
         """
+        current_task = asyncio.current_task()
+        if current_task:
+            cls._running_tasks[document_id] = current_task
+
         try:
+            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                logger.info("pipeline_aborted_cancelled_at_start", document_id=str(document_id))
+                return
+
             repo.update_document_status(document_id, DocStatus.VALIDATING)
             await event_bus.publish(
                 str(document_id),
@@ -66,9 +93,17 @@ class DocumentService:
             doc_inspect.close()
 
             # Step 2: Page Inventory
+            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                logger.info("pipeline_aborted_cancelled_before_inventory", document_id=str(document_id))
+                return
+
             repo.update_document_status(document_id, DocStatus.INVENTORYING)
             inventory: List[PageInventoryRecord] = PageInventoryEngine.inventory_document(pdf_path)
             total_pages = len(inventory)
+
+            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                logger.info("pipeline_aborted_cancelled_after_inventory", document_id=str(document_id))
+                return
 
             doc_entry = repo.get_document(document_id)
             if doc_entry:
@@ -133,12 +168,20 @@ class DocumentService:
 
             async def _process_page_task(inv: PageInventoryRecord) -> None:
                 nonlocal completed_count
+                if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                    return
+
                 page_num = inv.page_number
                 page_id = page_id_map[page_num]
 
                 try:
                     async with sem:
+                        if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                            return
                         regions = await asyncio.to_thread(_extract_worker, page_num, inv, page_id)
+
+                    if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                        return
 
                     if regions:
                         repo.add_regions(document_id, regions)
@@ -147,6 +190,8 @@ class DocumentService:
                         repo.update_page_status(document_id, page_num, PageStatus.SKIPPED)
 
                 except Exception as ex:
+                    if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                        return
                     # Fail-closed semantics: record page failure, do not abort whole pipeline
                     repo.update_page_status(
                         document_id,
@@ -157,6 +202,9 @@ class DocumentService:
                     async with lock:
                         unindexed_pages.append(page_num)
                         warnings.append({"page": page_num, "code": "EXTRACTION_FAILED", "detail": str(ex)})
+
+                if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                    return
 
                 async with lock:
                     completed_count += 1
@@ -195,6 +243,10 @@ class DocumentService:
             )
             await asyncio.gather(*[_process_page_task(inv) for inv in sorted_inventory])
 
+            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                logger.info("pipeline_aborted_cancelled_before_finalize", document_id=str(document_id))
+                return
+
             # Step 4: Finalize Document State with Fail-Closed Semantics
             final_status = (
                 DocStatus.COMPLETED_WITH_WARNINGS if unindexed_pages else DocStatus.READY_FOR_SEARCH
@@ -217,7 +269,13 @@ class DocumentService:
                 },
             )
 
+        except asyncio.CancelledError:
+            logger.info("pipeline_asyncio_task_cancelled", document_id=str(document_id))
+            return
         except Exception as err:
+            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                logger.info("pipeline_suppressing_error_after_cancelled", document_id=str(document_id))
+                return
             repo.update_document_status(
                 document_id,
                 DocStatus.FAILED,
@@ -228,3 +286,6 @@ class DocumentService:
                 "error",
                 {"document_id": str(document_id), "error": str(err)},
             )
+        finally:
+            cls._running_tasks.pop(document_id, None)
+
