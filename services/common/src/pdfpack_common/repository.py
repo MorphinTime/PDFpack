@@ -10,9 +10,10 @@ from __future__ import annotations
 import gc
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Set
 from uuid import UUID, uuid4
 import structlog
 
@@ -43,6 +44,8 @@ class DurableRepository:
         self.documents: Dict[UUID, dict] = {}
         self.pages: Dict[UUID, List[dict]] = {}
         self.regions: Dict[UUID, List[PageTextRegion]] = {}
+        self.doc_word_index: Dict[UUID, Dict[str, Set[int]]] = {}
+        self.regions_by_page_cache: Dict[UUID, Dict[int, List[PageTextRegion]]] = {}
         self.exports: Dict[UUID, dict] = {}
         self.verifications: Dict[UUID, List[dict]] = {}
 
@@ -121,6 +124,9 @@ class DurableRepository:
                 );
                 """)
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc ON text_regions(document_id);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_norm ON text_regions(document_id, normalized_text);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_raw ON text_regions(document_id, raw_text);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_page ON text_regions(page_id);")
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS exports (
                     export_id TEXT PRIMARY KEY,
@@ -435,6 +441,23 @@ class DurableRepository:
             self.regions[doc_id] = []
         self.regions[doc_id].extend(new_regions)
 
+        # Update fast in-memory page and inverted word index caches
+        page_meta_map = {p["id"]: p.get("page_number", 1) for p in self.pages.get(doc_id, [])}
+        p_cache = self.regions_by_page_cache.setdefault(doc_id, {})
+        w_index = self.doc_word_index.setdefault(doc_id, {})
+
+        for r in new_regions:
+            p_num = page_meta_map.get(r.page_id, 1)
+            p_cache.setdefault(p_num, []).append(r)
+            if r.normalized_text:
+                w_index.setdefault(r.normalized_text, set()).add(p_num)
+                for sub in re.split(r"[\s\-_/.]+", r.normalized_text):
+                    if sub and len(sub) >= 2:
+                        w_index.setdefault(sub, set()).add(p_num)
+            if r.raw_text:
+                raw_u = r.raw_text.upper().strip()
+                w_index.setdefault(raw_u, set()).add(p_num)
+
         try:
             with self._get_connection() as conn:
                 data = [
@@ -497,10 +520,76 @@ class DurableRepository:
                         )
                     )
                 self.regions[doc_id] = regions
+
+                # Populate fast access caches
+                pages_meta = {p["id"]: p.get("page_number", 1) for p in self.pages.get(doc_id, [])}
+                p_cache: Dict[int, List[PageTextRegion]] = {}
+                w_index: Dict[str, Set[int]] = {}
+                for r in regions:
+                    p_num = pages_meta.get(r.page_id, 1)
+                    p_cache.setdefault(p_num, []).append(r)
+                    if r.normalized_text:
+                        w_index.setdefault(r.normalized_text, set()).add(p_num)
+                        for sub in re.split(r"[\s\-_/.]+", r.normalized_text):
+                            if sub and len(sub) >= 2:
+                                w_index.setdefault(sub, set()).add(p_num)
+                    if r.raw_text:
+                        raw_u = r.raw_text.upper().strip()
+                        w_index.setdefault(raw_u, set()).add(p_num)
+
+                self.regions_by_page_cache[doc_id] = p_cache
+                self.doc_word_index[doc_id] = w_index
+
                 return regions
         except Exception as e:
             logger.error("get_regions_failed", document_id=str(doc_id), error=str(e))
             return []
+
+    def get_regions_by_page(self, doc_id: UUID) -> Dict[int, List[PageTextRegion]]:
+        """
+        Returns regions grouped by page_number, utilizing in-memory cache when available.
+        Ensures O(1) page access for sub-second search dispatch across 1,000+ page documents.
+        """
+        cached = self.regions_by_page_cache.get(doc_id)
+        if cached is not None and len(cached) > 0:
+            return cached
+
+        # Warm cache by hydrating regions
+        self.get_regions(doc_id)
+        return self.regions_by_page_cache.get(doc_id, {})
+
+    def get_candidate_pages(
+        self,
+        doc_id: UUID,
+        candidate_tokens: Set[str],
+        match_any: bool = True,
+    ) -> Optional[Set[int]]:
+        """
+        Returns the subset of page numbers containing any (or all) of the candidate tokens.
+        If the index is not populated or tokens is empty, returns None to indicate full scan needed.
+        """
+        if doc_id not in self.doc_word_index:
+            self.get_regions_by_page(doc_id)
+
+        w_index = self.doc_word_index.get(doc_id)
+        if not w_index or not candidate_tokens:
+            return None
+
+        matched_pages: Optional[Set[int]] = set() if match_any else None
+
+        for tok in candidate_tokens:
+            tok_norm = tok.upper().strip()
+            pages_for_tok = w_index.get(tok_norm, set())
+            if match_any:
+                assert matched_pages is not None
+                matched_pages.update(pages_for_tok)
+            else:
+                if matched_pages is None:
+                    matched_pages = set(pages_for_tok)
+                else:
+                    matched_pages.intersection_update(pages_for_tok)
+
+        return matched_pages
 
     def save_export(self, export_data: dict) -> None:
         exp_id = export_data["export_id"]
@@ -583,6 +672,8 @@ class DurableRepository:
         # 1. Evict from in-memory lookup cache to immediately reclaim RAM
         evicted_pages = len(self.pages.pop(doc_id, []))
         evicted_regions = len(self.regions.pop(doc_id, []))
+        self.regions_by_page_cache.pop(doc_id, None)
+        self.doc_word_index.pop(doc_id, None)
         self.verifications.pop(doc_id, None)
 
         purged_file = False

@@ -11,6 +11,22 @@ import pymupdf
 from pdfpack_common.models import PageRoute, PageInventoryRecord
 
 
+def is_corrupted_font_text(text: str) -> bool:
+    """
+    Detects if native extracted text is corrupted by missing /ToUnicode CMap
+    or custom font encoding (e.g. high ratio of replacement chars,
+    private-use unicode glyphs, or unprintable binary control codes).
+    """
+    if not text or len(text.strip()) < 8:
+        return False
+    s = text.strip()
+    corrupt_count = sum(
+        1 for c in s
+        if c == '\ufffd' or ('\ue000' <= c <= '\uf8ff') or (ord(c) < 32 and c not in '\r\n\t')
+    )
+    return (corrupt_count / len(s)) > 0.20
+
+
 # Dimension threshold for large format engineering drawings: > 17" x 22" in 72 DPI points
 LARGE_FORMAT_WIDTH_THRESHOLD = 17.0 * 72.0   # 1224 points
 LARGE_FORMAT_HEIGHT_THRESHOLD = 22.0 * 72.0  # 1584 points
@@ -78,7 +94,8 @@ class PageInventoryEngine:
 
                 # Extract text statistics
                 text = page.get_text()
-                char_count = len(text.strip())
+                is_corrupted = is_corrupted_font_text(text)
+                char_count = 0 if is_corrupted else len(text.strip())
 
                 # Analyze image coverage
                 images = page.get_images()

@@ -60,25 +60,53 @@ class SearchService:
         else:
             detected_mode = request.search_type.value
 
-        # Retrieve indexed regions and page metadata
-        all_regions = repo.get_regions(document_id)
-        pages_meta = {p["id"]: p for p in repo.pages.get(document_id, [])}
-
-        # Group regions by page_number
-        regions_by_page: Dict[int, List[PageTextRegion]] = {}
-        for region in all_regions:
-            page_meta = pages_meta.get(region.page_id, {})
-            p_num = page_meta.get("page_number", 1)
-            regions_by_page.setdefault(p_num, []).append(region)
+        # Retrieve indexed regions and page metadata via O(1) page cache
+        regions_by_page = repo.get_regions_by_page(document_id)
 
         allowed_modes = set(request.modes)
         if request.include_fuzzy:
             allowed_modes.add(MatchTier.FUZZY_CANDIDATE)
 
+        # Dynamic Candidate Page Pruning: prune unneeded pages in O(1) for sub-second search on 1000+ sheets
+        candidate_pages = None
+        if detected_mode in ("WORD", "TAG", "SPEC / SYMBOL", "NUMBER"):
+            lookup_tokens = {raw_query, raw_query.upper()}
+            norm_q = TagNormalizer.normalize_text(raw_query)
+            if norm_q:
+                lookup_tokens.add(norm_q)
+                lookup_tokens.update(TagNormalizer.generate_tag_permutations(raw_query))
+                lookup_tokens.add(TagNormalizer.canonicalize_tag(raw_query))
+                lookup_tokens.add(TagNormalizer.disambiguate_isa_tag(raw_query))
+                for part in re.split(r"[\s\-_/.]+", norm_q):
+                    if len(part) >= 2:
+                        lookup_tokens.add(part)
+
+            # Check OCR lookalike permutations if confusion tier or fuzzy search is active
+            w_idx = getattr(repo, "doc_word_index", {}).get(document_id, {})
+            if (MatchTier.OCR_CONFUSION in allowed_modes or request.include_fuzzy) and w_idx:
+                confusion_rx = TagNormalizer.build_confusion_boundary_regex(raw_query)
+                for w_token in w_idx.keys():
+                    if confusion_rx.search(w_token):
+                        lookup_tokens.add(w_token)
+
+            candidate_pages = repo.get_candidate_pages(document_id, lookup_tokens, match_any=True)
+
+        elif detected_mode == "PHRASE":
+            clean_words = [w for w in re.split(r"\s+", raw_query.strip().strip('"')) if w]
+            if clean_words:
+                tokens = {w.upper() for w in clean_words}
+                candidate_pages = repo.get_candidate_pages(document_id, tokens, match_any=False)
+
+        # Active pages to evaluate: prune if candidates were identified
+        if candidate_pages is not None:
+            active_regions_by_page = {p: regions_by_page[p] for p in candidate_pages if p in regions_by_page}
+        else:
+            active_regions_by_page = regions_by_page
+
         # Dispatch based on detected mode
         if detected_mode == "BOOLEAN":
             hits = cls._execute_boolean_search(
-                regions_by_page=regions_by_page,
+                regions_by_page=active_regions_by_page,
                 query=raw_query,
                 allowed_modes=allowed_modes,
                 case_sensitive=request.case_sensitive,
@@ -86,7 +114,7 @@ class SearchService:
             canonical_query = raw_query
         elif detected_mode == "WILDCARD":
             hits = cls._execute_wildcard_search(
-                regions_by_page=regions_by_page,
+                regions_by_page=active_regions_by_page,
                 wildcard_query=raw_query,
                 allowed_modes=allowed_modes,
                 case_sensitive=request.case_sensitive,
@@ -94,7 +122,7 @@ class SearchService:
             canonical_query = raw_query
         elif detected_mode == "REGEX":
             hits = cls._execute_regex_search(
-                regions_by_page=regions_by_page,
+                regions_by_page=active_regions_by_page,
                 regex_query=raw_query,
                 allowed_modes=allowed_modes,
             )
@@ -102,7 +130,7 @@ class SearchService:
         else:
             # Universal Word, Phrase, Tag, Number & Symbol Search Pipeline
             hits = cls._execute_universal_search(
-                regions_by_page=regions_by_page,
+                regions_by_page=active_regions_by_page,
                 query=raw_query,
                 allowed_modes=allowed_modes,
                 include_fuzzy=request.include_fuzzy,

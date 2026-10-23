@@ -85,6 +85,16 @@ class NativeExtractionEngine:
             regions.extend(word_regions)
             next_order = len(regions)
 
+            # 1b. Synthesize CAD & Blueprint Fragmented Horizontal Glyphs / Tags
+            cad_regions = cls._stitch_horizontal_cad_glyphs(
+                word_regions=word_regions,
+                document_id=document_id,
+                page_id=page_id,
+                start_order=next_order,
+            )
+            regions.extend(cad_regions)
+            next_order += len(cad_regions)
+
             # 2. Extract Table Cells & Row Composites via PyMuPDF find_tables()
             try:
                 tables = page.find_tables()
@@ -410,3 +420,98 @@ class NativeExtractionEngine:
                     order += 1
 
         return bubble_regions
+
+    @classmethod
+    def _stitch_horizontal_cad_glyphs(
+        cls,
+        word_regions: List[PageTextRegion],
+        document_id: UUID,
+        page_id: UUID,
+        start_order: int,
+    ) -> List[PageTextRegion]:
+        """
+        Stitches horizontally adjacent, tightly-spaced glyph fragments or broken tag segments
+        commonly found in CAD/AutoCAD vector exports (e.g., ['10', '-', 'FV', '-', '102B'] or
+        ['P', '-', '101'] or ['PT', '001A']) into unified composite word regions.
+        """
+        if len(word_regions) < 2:
+            return []
+
+        stitched: List[PageTextRegion] = []
+        next_order = start_order
+        seen_texts: Set[str] = set()
+
+        # Sort words primarily by vertical baseline (y coordinate), then by horizontal x
+        sorted_words = sorted(word_regions, key=lambda r: (-r.bbox.y, r.bbox.x))
+
+        # Clustering words by vertical baseline
+        lines: List[List[PageTextRegion]] = []
+        current_line: List[PageTextRegion] = []
+        for r in sorted_words:
+            if not current_line:
+                current_line.append(r)
+                continue
+            last = current_line[-1]
+            max_h = max(r.bbox.height, last.bbox.height)
+            if abs(r.bbox.y - last.bbox.y) <= max_h * 0.4:
+                current_line.append(r)
+            else:
+                lines.append(current_line)
+                current_line = [r]
+        if current_line:
+            lines.append(current_line)
+
+        for line in lines:
+            line_by_x = sorted(line, key=lambda r: r.bbox.x)
+            n = len(line_by_x)
+            for i in range(n):
+                chain = [line_by_x[i]]
+                for j in range(i + 1, min(i + 7, n)):
+                    prev = chain[-1]
+                    curr = line_by_x[j]
+                    max_h = max(prev.bbox.height, curr.bbox.height)
+                    gap_x = curr.bbox.x - (prev.bbox.x + prev.bbox.width)
+
+                    # CAD spacing threshold: adjacent or slightly spaced (up to 1.5 * font height)
+                    if -2.0 <= gap_x <= max_h * 1.5:
+                        chain.append(curr)
+                        joined_raw = "".join(c.raw_text for c in chain)
+
+                        # Only synthesize if it contains tag-like patterns, delimiters, or alphanumeric sequences
+                        has_hyphen_or_delims = any(delim in joined_raw for delim in "-_/.#%")
+                        is_alnum_mix = any(c.isalpha() for c in joined_raw) and any(c.isdigit() for c in joined_raw)
+
+                        if has_hyphen_or_delims or is_alnum_mix or (len(chain) <= 3 and len(joined_raw) <= 18):
+                            if joined_raw not in seen_texts:
+                                seen_texts.add(joined_raw)
+                                min_x = min(c.bbox.x for c in chain)
+                                min_y = min(c.bbox.y for c in chain)
+                                max_x = max(c.bbox.x + c.bbox.width for c in chain)
+                                max_y = max(c.bbox.y + c.bbox.height for c in chain)
+
+                                c_bbox = BoundingBox(
+                                    x=round(min_x, 2),
+                                    y=round(min_y, 2),
+                                    width=round(max_x - min_x, 2),
+                                    height=round(max_y - min_y, 2),
+                                )
+
+                                stitched.append(
+                                    PageTextRegion(
+                                        id=uuid4(),
+                                        page_id=page_id,
+                                        document_id=document_id,
+                                        source_type="NATIVE",
+                                        raw_text=joined_raw,
+                                        normalized_text=TagNormalizer.normalize_text(joined_raw),
+                                        bbox=c_bbox,
+                                        confidence=1.00,
+                                        reading_order=next_order,
+                                    )
+                                )
+                                next_order += 1
+                    else:
+                        break
+
+        return stitched
+
