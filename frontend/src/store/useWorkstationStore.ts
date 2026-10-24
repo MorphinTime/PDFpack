@@ -66,6 +66,7 @@ interface WorkstationState {
   setZoom: (zoom: number | ((prev: number) => number)) => void;
   rotateClockwise: () => void;
   setSearchQuery: (query: string) => void;
+  clearSearch: () => void;
   toggleExactOnly: () => void;
   toggleHighlights: () => void;
   setShowHighlights: (show: boolean) => void;
@@ -200,6 +201,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     })),
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
+
+  clearSearch: () => {
+    set({
+      searchQuery: '',
+      searchResponse: EMPTY_SEARCH_RESPONSE,
+      activeHitIndex: -1,
+    });
+  },
 
   toggleExactOnly: () => {
     set((state) => ({ exactOnly: !state.exactOnly }));

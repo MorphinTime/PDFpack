@@ -630,6 +630,32 @@ body {
   box-shadow: 0 0 0 2px rgba(229, 50, 45, 0.12);
 }
 
+.header-search-clear-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-xs);
+  border: none;
+  background: transparent;
+  color: var(--faint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin-right: 4px;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.header-search-clear-btn:hover {
+  background-color: var(--bg-surface-hover);
+  color: var(--ink);
+}
+
+.header-search-clear-btn:active {
+  background-color: var(--bg-surface-active);
+  transform: scale(0.92);
+}
+
 .header-search-btn {
   height: 26px;
   padding: 0 10px;

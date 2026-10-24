@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Search,
+  X,
   ShieldAlert,
   CheckCircle2,
   SlidersHorizontal,
@@ -23,6 +24,7 @@ export const Header: React.FC = () => {
     document,
     searchQuery,
     setSearchQuery,
+    clearSearch,
     exactOnly,
     toggleExactOnly,
     runSearch,
@@ -38,11 +40,25 @@ export const Header: React.FC = () => {
   } = useWorkstationStore();
 
   const [inputVal, setInputVal] = useState(searchQuery);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // Sync input value when searchQuery changes externally
   useEffect(() => {
     setInputVal(searchQuery);
   }, [searchQuery]);
+
+  const handleClear = () => {
+    setInputVal('');
+    clearSearch();
+    inputRef.current?.focus();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      handleClear();
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,6 +66,8 @@ export const Header: React.FC = () => {
     if (inputVal.trim()) {
       setSearchQuery(inputVal.trim());
       runSearch();
+    } else {
+      handleClear();
     }
   };
 
@@ -271,10 +289,12 @@ export const Header: React.FC = () => {
         >
           <Search size={14} color="var(--muted)" style={{ marginRight: '8px', flexShrink: 0 }} />
           <input
+            ref={inputRef}
             type="text"
             value={inputVal}
             disabled={!document}
             onChange={(e) => setInputVal(e.target.value)}
+            onKeyDown={handleKeyDown}
             placeholder={
               document
                 ? 'Search words, tags, phrases...'
@@ -291,6 +311,21 @@ export const Header: React.FC = () => {
               fontFamily: 'var(--font-sans)',
             }}
           />
+
+          {/* Clear Search Action */}
+          {document && Boolean(inputVal || searchQuery) && (
+            <button
+              type="button"
+              onClick={handleClear}
+              onMouseDown={(e) => e.preventDefault()}
+              className="header-search-clear-btn"
+              title="Clear search query (Esc)"
+              aria-label="Clear search query"
+            >
+              <X size={13} strokeWidth={2.2} />
+            </button>
+          )}
+
           <button
             type="submit"
             disabled={!document || !inputVal.trim()}

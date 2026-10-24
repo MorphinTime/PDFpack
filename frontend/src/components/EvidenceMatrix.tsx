@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
-import { Target, Search, FileQuestion, ArrowRight, ChevronUp, ChevronDown } from 'lucide-react';
+import { Target, Search, FileQuestion, ArrowRight, ChevronUp, ChevronDown, X } from 'lucide-react';
 
 export const EvidenceMatrix: React.FC = () => {
   const {
@@ -14,6 +14,7 @@ export const EvidenceMatrix: React.FC = () => {
     setActiveHit,
     jumpToNextHit,
     jumpToPrevHit,
+    clearSearch,
   } = useWorkstationStore();
 
   const [activeTab, setActiveTab] = useState<'ALL' | 'EXACT' | 'LOOKALIKE'>('ALL');
@@ -122,94 +123,130 @@ export const EvidenceMatrix: React.FC = () => {
             Search Results
           </span>
 
-          {/* Unified Compact Stepper Pill */}
+          {/* Unified Compact Stepper Pill + Clear Action */}
           {searchResponse.hits.length > 0 && (
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                backgroundColor: 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                borderRadius: 'var(--radius-xs)',
-                height: '24px',
-                overflow: 'hidden',
-                boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-              }}
-            >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  backgroundColor: 'var(--canvas)',
+                  border: '1px solid var(--neutral-1)',
+                  borderRadius: 'var(--radius-xs)',
+                  height: '24px',
+                  overflow: 'hidden',
+                  boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={jumpToPrevHit}
+                  style={{
+                    width: '24px',
+                    height: '24px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'transparent',
+                    border: 'none',
+                    borderRight: '1px solid var(--neutral-1)',
+                    cursor: 'pointer',
+                    color: 'var(--muted)',
+                    padding: 0,
+                    transition: 'background-color 0.15s ease, color 0.15s ease',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+                    e.currentTarget.style.color = 'var(--ink)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = 'transparent';
+                    e.currentTarget.style.color = 'var(--muted)';
+                  }}
+                  title="Previous match (K)"
+                  aria-label="Previous match"
+                >
+                  <ChevronUp size={13} />
+                </button>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontFamily: 'var(--font-mono)',
+                    fontWeight: 600,
+                    color: 'var(--ink)',
+                    padding: '0 8px',
+                    whiteSpace: 'nowrap',
+                    lineHeight: '24px',
+                    userSelect: 'none',
+                  }}
+                  title={`Match ${activeHitIndex >= 0 ? activeHitIndex + 1 : 1} of ${searchResponse.hits.length}`}
+                >
+                  {activeHitIndex >= 0 ? activeHitIndex + 1 : 1} / {searchResponse.hits.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={jumpToNextHit}
+                  style={{
+                    width: '24px',
+                    height: '24px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    background: 'transparent',
+                    border: 'none',
+                    borderLeft: '1px solid var(--neutral-1)',
+                    cursor: 'pointer',
+                    color: 'var(--muted)',
+                    padding: 0,
+                    transition: 'background-color 0.15s ease, color 0.15s ease',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+                    e.currentTarget.style.color = 'var(--ink)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.backgroundColor = 'transparent';
+                    e.currentTarget.style.color = 'var(--muted)';
+                  }}
+                  title="Next match (J)"
+                  aria-label="Next match"
+                >
+                  <ChevronDown size={13} />
+                </button>
+              </div>
+
               <button
                 type="button"
-                onClick={jumpToPrevHit}
+                onClick={clearSearch}
                 style={{
-                  width: '24px',
                   height: '24px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'transparent',
-                  border: 'none',
-                  borderRight: '1px solid var(--neutral-1)',
-                  cursor: 'pointer',
-                  color: 'var(--muted)',
-                  padding: 0,
-                  transition: 'background-color 0.15s ease, color 0.15s ease',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-                  e.currentTarget.style.color = 'var(--ink)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = 'transparent';
-                  e.currentTarget.style.color = 'var(--muted)';
-                }}
-                title="Previous match (K)"
-                aria-label="Previous match"
-              >
-                <ChevronUp size={13} />
-              </button>
-              <span
-                style={{
+                  padding: '0 7px',
                   fontSize: '11px',
-                  fontFamily: 'var(--font-mono)',
-                  fontWeight: 600,
-                  color: 'var(--ink)',
-                  padding: '0 8px',
-                  whiteSpace: 'nowrap',
-                  lineHeight: '24px',
-                  userSelect: 'none',
-                }}
-                title={`Match ${activeHitIndex >= 0 ? activeHitIndex + 1 : 1} of ${searchResponse.hits.length}`}
-              >
-                {activeHitIndex >= 0 ? activeHitIndex + 1 : 1} / {searchResponse.hits.length}
-              </span>
-              <button
-                type="button"
-                onClick={jumpToNextHit}
-                style={{
-                  width: '24px',
-                  height: '24px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  background: 'transparent',
-                  border: 'none',
-                  borderLeft: '1px solid var(--neutral-1)',
-                  cursor: 'pointer',
+                  fontWeight: 500,
+                  borderRadius: 'var(--radius-xs)',
                   color: 'var(--muted)',
-                  padding: 0,
-                  transition: 'background-color 0.15s ease, color 0.15s ease',
+                  border: '1px solid var(--neutral-1)',
+                  background: 'var(--canvas)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  transition: 'all 0.15s ease',
+                  boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+                  e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
                   e.currentTarget.style.color = 'var(--ink)';
                 }}
                 onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = 'transparent';
+                  e.currentTarget.style.backgroundColor = 'var(--canvas)';
                   e.currentTarget.style.color = 'var(--muted)';
                 }}
-                title="Next match (J)"
-                aria-label="Next match"
+                title="Clear search results"
+                aria-label="Clear search results"
               >
-                <ChevronDown size={13} />
+                <X size={11} strokeWidth={2.2} />
+                <span>Clear</span>
               </button>
             </div>
           )}
