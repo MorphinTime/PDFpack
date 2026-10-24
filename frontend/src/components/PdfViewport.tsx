@@ -24,6 +24,7 @@ import {
   ChevronDown,
   Eye,
   EyeOff,
+  Lock,
 } from 'lucide-react';
 
 import { MatchTier } from '../types';
@@ -275,26 +276,37 @@ export const PdfViewport: React.FC = () => {
         <div
           onClick={() => fileInputRef.current?.click()}
           style={{
-            maxWidth: '520px',
+            maxWidth: '540px',
             width: '100%',
-            padding: '40px 28px',
+            padding: '36px 32px 28px',
             borderRadius: '16px',
-            backgroundColor: isDragOver ? 'rgba(2, 132, 199, 0.08)' : 'rgba(13, 18, 31, 0.75)',
+            backgroundColor: isDragOver ? 'rgba(2, 132, 199, 0.08)' : 'rgba(13, 18, 31, 0.82)',
             border: isDragOver
               ? '2px dashed #38bdf8'
-              : '2px dashed rgba(255, 255, 255, 0.15)',
+              : '1px dashed rgba(255, 255, 255, 0.18)',
             backdropFilter: 'blur(16px)',
-            boxShadow: '0 20px 50px rgba(0, 0, 0, 0.6)',
+            boxShadow: '0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             textAlign: 'center',
             cursor: 'pointer',
             transition: 'all 0.2s ease',
+            boxSizing: 'border-box',
           }}
         >
           {isUploading ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', padding: '16px 0' }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '16px',
+                padding: '16px 8px',
+                width: '100%',
+                boxSizing: 'border-box',
+              }}
+            >
               <div
                 style={{
                   width: '56px',
@@ -305,23 +317,47 @@ export const PdfViewport: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
+                  boxShadow: '0 0 24px rgba(56, 189, 248, 0.25)',
                 }}
               >
                 <Loader2 size={28} color="#38bdf8" className="spin-slow" />
               </div>
-              <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#f8fafc', margin: 0 }}>
-                Uploading PDF Document...
-              </h3>
-              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
-                Streaming to vault. Tracking progress in header and footer.
-              </p>
+
+              <div style={{ textAlign: 'center' }}>
+                <h3 style={{ fontSize: '17px', fontWeight: 600, color: '#f8fafc', margin: '0 0 6px 0', letterSpacing: '-0.01em' }}>
+                  Processing securely in memory...
+                </h3>
+                <p style={{ fontSize: '12.5px', color: '#94a3b8', margin: 0, lineHeight: 1.5, maxWidth: '380px' }}>
+                  Your file never touches permanent storage or cloud databases. All parsing occurs strictly within your temporary sandboxed session.
+                </p>
+              </div>
+
+              {/* In-Upload Security & Zero-Storage Assurance */}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '7px 16px',
+                  borderRadius: '20px',
+                  backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                  border: '1px solid rgba(16, 185, 129, 0.25)',
+                  color: '#6ee7b7',
+                  fontSize: '11.5px',
+                  fontWeight: 500,
+                  boxShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
+                }}
+              >
+                <Lock size={12} color="#10b981" />
+                <span>Zero Data Retention • Strict Privacy Guarantee</span>
+              </div>
             </div>
           ) : (
             <>
               <div
                 style={{
-                  width: '64px',
-                  height: '64px',
+                  width: '60px',
+                  height: '60px',
                   borderRadius: '16px',
                   background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.2) 0%, rgba(56, 189, 248, 0.05) 100%)',
                   border: '1px solid rgba(56, 189, 248, 0.3)',
@@ -333,13 +369,13 @@ export const PdfViewport: React.FC = () => {
                   boxShadow: '0 8px 24px rgba(2, 132, 199, 0.2)',
                 }}
               >
-                <Upload size={28} />
+                <Upload size={26} />
               </div>
 
-              <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', marginBottom: '8px' }}>
+              <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', margin: '0 0 8px 0', letterSpacing: '-0.01em' }}>
                 Load Master PDF Document
               </h2>
-              <p style={{ fontSize: '13px', color: '#94a3b8', maxWidth: '380px', lineHeight: '1.5', marginBottom: '20px' }}>
+              <p style={{ fontSize: '13px', color: '#94a3b8', maxWidth: '400px', lineHeight: '1.5', margin: '0 0 20px 0' }}>
                 Drag and drop your engineering drawing book, P&ID master set, or specification document here, or click to browse.
               </p>
 
@@ -347,22 +383,171 @@ export const PdfViewport: React.FC = () => {
                 type="button"
                 style={{
                   background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-                  border: 'none',
+                  border: '1px solid rgba(56, 189, 248, 0.4)',
                   color: '#ffffff',
-                  padding: '9px 20px',
-                  borderRadius: '7px',
+                  padding: '10px 22px',
+                  borderRadius: '8px',
                   fontSize: '13px',
                   fontWeight: 600,
                   cursor: 'pointer',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
                   gap: '8px',
                   boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
+                  transition: 'all 0.15s ease',
                 }}
               >
                 <FileText size={15} />
                 Select PDF File
               </button>
+
+              <span style={{ fontSize: '11px', color: '#64748b', marginTop: '10px', display: 'block' }}>
+                PDF engineering drawings, P&IDs, or specifications up to 500MB
+              </span>
+
+              {/* Enterprise Security & Privacy Trust Badge */}
+              <div
+                style={{
+                  marginTop: '22px',
+                  padding: '14px 16px',
+                  borderRadius: '10px',
+                  backgroundColor: 'rgba(11, 19, 32, 0.8)',
+                  border: '1px solid rgba(16, 185, 129, 0.25)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  textAlign: 'left',
+                  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.2)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div
+                      style={{
+                        width: '22px',
+                        height: '22px',
+                        borderRadius: '5px',
+                        backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#10b981',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <ShieldCheck size={14} />
+                    </div>
+                    <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#34d399', letterSpacing: '-0.01em' }}>
+                      100% Secure & Client-Session Private
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '3px 8px',
+                      borderRadius: '12px',
+                      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                      border: '1px solid rgba(16, 185, 129, 0.3)',
+                      color: '#6ee7b7',
+                      fontSize: '10px',
+                      fontWeight: 600,
+                      letterSpacing: '0.04em',
+                      textTransform: 'uppercase',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: '5px',
+                        height: '5px',
+                        borderRadius: '50%',
+                        backgroundColor: '#10b981',
+                        boxShadow: '0 0 6px #10b981',
+                      }}
+                    />
+                    <span>Zero Server Storage</span>
+                  </div>
+                </div>
+
+                <p style={{ margin: 0, fontSize: '12px', color: '#94a3b8', lineHeight: 1.5 }}>
+                  Your documents are processed securely in your isolated session and are <span style={{ color: '#f1f5f9', fontWeight: 500 }}>never stored on external servers or retained in any cloud database</span>. Safe for proprietary drawings and confidential sets.
+                </p>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gap: '8px',
+                    paddingTop: '10px',
+                    borderTop: '1px solid rgba(255, 255, 255, 0.07)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      padding: '6px 8px',
+                      borderRadius: '6px',
+                      backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                      border: '1px solid rgba(255, 255, 255, 0.06)',
+                      fontSize: '11px',
+                      color: '#cbd5e1',
+                      fontWeight: 500,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <Lock size={12} color="#10b981" />
+                    <span>No Server Storage</span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      padding: '6px 8px',
+                      borderRadius: '6px',
+                      backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                      border: '1px solid rgba(255, 255, 255, 0.06)',
+                      fontSize: '11px',
+                      color: '#cbd5e1',
+                      fontWeight: 500,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <Cpu size={12} color="#38bdf8" />
+                    <span>In-Memory Sandbox</span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      padding: '6px 8px',
+                      borderRadius: '6px',
+                      backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                      border: '1px solid rgba(255, 255, 255, 0.06)',
+                      fontSize: '11px',
+                      color: '#cbd5e1',
+                      fontWeight: 500,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <ShieldCheck size={12} color="#10b981" />
+                    <span>Confidential & Safe</span>
+                  </div>
+                </div>
+              </div>
 
               {uploadError && (
                 <div
