@@ -348,7 +348,7 @@ export const VaultManagerModal: React.FC = () => {
                 Vault Console
               </h2>
               <p style={{ fontSize: '12.5px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Deterministic master PDF storage, cryptographic SHA-256 validation, and vector indices.
+                100% private. Files stay on your machine — never uploaded to the cloud or external servers.
               </p>
             </div>
           </div>
