@@ -19,7 +19,6 @@ import {
   Cpu,
   Hand,
   MousePointer,
-  ChevronDown,
   Eye,
   EyeOff,
   Lock,
@@ -28,8 +27,6 @@ import {
 } from 'lucide-react';
 
 import { MatchTier } from '../types';
-
-const ZOOM_PRESETS = [25, 50, 75, 100, 125, 150, 200, 300, 400, 500];
 
 export const PdfViewport: React.FC = () => {
   const {
@@ -57,7 +54,6 @@ export const PdfViewport: React.FC = () => {
   const [imageError, setImageError] = useState(false);
   const [isPanMode, setIsPanMode] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [showZoomPresets, setShowZoomPresets] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
 
   // Active page metadata
@@ -179,15 +175,6 @@ export const PdfViewport: React.FC = () => {
     setIsDragging(false);
     dragStartRef.current = null;
   };
-
-  // Close zoom preset dropdown on window click
-  useEffect(() => {
-    const handleWindowClick = () => setShowZoomPresets(false);
-    if (showZoomPresets) {
-      window.addEventListener('click', handleWindowClick);
-      return () => window.removeEventListener('click', handleWindowClick);
-    }
-  }, [showZoomPresets]);
 
   // Drag-and-drop file upload handlers
   const handleDragOver = (e: React.DragEvent) => {
@@ -517,109 +504,53 @@ export const PdfViewport: React.FC = () => {
         fontFamily: 'var(--font-sans)',
       }}
     >
-      {/* Static Streamlined Viewport Controls Bar (No Horizontal Slider) */}
+      {/* Top Controls Toolbar: Viewport Tools (Left) & Search Highlights (Right) */}
       <div
         style={{
+          width: '100%',
           height: '42px',
           borderBottom: '1px solid var(--neutral-1)',
           backgroundColor: 'var(--surface-alt)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 14px',
+          padding: '0 16px',
+          boxSizing: 'border-box',
           zIndex: 15,
-          overflow: 'hidden',
           whiteSpace: 'nowrap',
-          gap: '8px',
           flexShrink: 0,
         }}
       >
-        {/* Left: Sheet Selection & Counter */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-          {/* Select Sheet Toggle Button */}
-          <button
-            type="button"
-            onClick={() => togglePageSelection(activePageNumber)}
-            title="Select Sheet for Work Pack [Space]"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              padding: '3px 8px',
-              borderRadius: 'var(--radius-sm)',
-              background: isSelected ? '#FDF2F2' : 'var(--canvas)',
-              border: isSelected
-                ? '1px solid rgba(229, 50, 45, 0.4)'
-                : '1px solid var(--neutral-1)',
-              color: isSelected ? 'var(--primary)' : 'var(--body)',
-              cursor: 'pointer',
-              fontSize: '12px',
-              fontWeight: 600,
-              transition: 'all 0.15s ease',
-            }}
-          >
-            {isSelected ? <CheckSquare size={13} color="var(--primary)" /> : <Square size={13} />}
-            <span>{isSelected ? 'Selected' : 'Select'}</span>
-          </button>
-
-          {/* Sheet Counter with Micro Stream Status Dot */}
-          <span
-            style={{
-              fontSize: '12px',
-              color: 'var(--muted)',
-              fontWeight: 500,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
-          >
-            <span>
-              Sheet <strong style={{ color: 'var(--ink)' }}>{activePageNumber}</strong>/{document.total_pages}
-            </span>
-            <span
-              title={
-                imageError
-                  ? 'Preview render stream error'
-                  : imageLoaded
-                  ? '150 DPI preview stream active'
-                  : 'Rendering 150 DPI stream...'
-              }
-              style={{
-                display: 'inline-block',
-                width: '6px',
-                height: '6px',
-                borderRadius: '50%',
-                backgroundColor: imageError ? '#DC2626' : imageLoaded ? '#059669' : '#D97706',
-              }}
-            />
-          </span>
-        </div>
-
-        {/* Center: Essential Practical Tools (Pointer/Hand, Zoom, Fit, Rotate) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+        {/* Left: Viewport & Navigation Tools */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           {/* Tool Modes: Pointer vs Hand */}
           <div
             style={{
+              height: '28px',
               display: 'inline-flex',
               alignItems: 'center',
               backgroundColor: 'var(--canvas)',
               borderRadius: 'var(--radius-sm)',
               border: '1px solid var(--neutral-1)',
-              padding: '1px',
+              padding: '2px',
+              gap: '2px',
+              boxSizing: 'border-box',
             }}
           >
             <button
               type="button"
               onClick={() => setIsPanMode(false)}
               style={{
+                height: '22px',
+                padding: '0 7px',
+                borderRadius: 'var(--radius-xs)',
                 background: !isPanMode ? 'var(--surface-alt)' : 'transparent',
                 border: !isPanMode ? '1px solid var(--neutral-1)' : 'none',
                 color: !isPanMode ? 'var(--primary)' : 'var(--muted)',
-                padding: '3px 6px',
-                borderRadius: 'var(--radius-xs)',
                 cursor: 'pointer',
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
+                justifyContent: 'center',
               }}
               title="Pointer Tool"
             >
@@ -629,14 +560,16 @@ export const PdfViewport: React.FC = () => {
               type="button"
               onClick={() => setIsPanMode(true)}
               style={{
+                height: '22px',
+                padding: '0 7px',
+                borderRadius: 'var(--radius-xs)',
                 background: isPanMode ? 'var(--surface-alt)' : 'transparent',
                 border: isPanMode ? '1px solid var(--neutral-1)' : 'none',
                 color: isPanMode ? 'var(--primary)' : 'var(--muted)',
-                padding: '3px 6px',
-                borderRadius: 'var(--radius-xs)',
                 cursor: 'pointer',
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
+                justifyContent: 'center',
               }}
               title="Pan Hand Tool"
             >
@@ -644,7 +577,7 @@ export const PdfViewport: React.FC = () => {
             </button>
           </div>
 
-          <div style={{ width: '1px', height: '14px', backgroundColor: 'var(--neutral-1)', margin: '0 1px' }} />
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', margin: '0 3px' }} />
 
           {/* Zoom Out Button */}
           <button
@@ -652,85 +585,34 @@ export const PdfViewport: React.FC = () => {
             onClick={() => setZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25))}
             className="btn-ghost"
             style={{
-              height: '26px',
-              padding: '0 6px',
-              borderRadius: 'var(--radius-xs)',
+              height: '28px',
+              width: '28px',
+              padding: 0,
+              borderRadius: 'var(--radius-sm)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
             title="Zoom Out (Ctrl + Scroll Down)"
           >
             <ZoomOut size={13} />
           </button>
 
-          {/* Zoom Preset Dropdown / Indicator */}
-          <div style={{ position: 'relative' }}>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowZoomPresets((p) => !p);
-              }}
-              className="btn-ghost"
-              style={{
-                height: '26px',
-                padding: '0 6px',
-                borderRadius: 'var(--radius-xs)',
-                fontSize: '11px',
-                fontWeight: 600,
-                minWidth: '50px',
-                justifyContent: 'space-between',
-                gap: '2px',
-              }}
-              title="Select Zoom Preset"
-            >
-              <span>{zoom}%</span>
-              <ChevronDown size={10} color="var(--muted)" />
-            </button>
-
-            {showZoomPresets && (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  marginTop: '4px',
-                  backgroundColor: 'var(--surface-alt)',
-                  border: '1px solid var(--neutral-1)',
-                  borderRadius: 'var(--radius-sm)',
-                  boxShadow: 'var(--shadow-md)',
-                  zIndex: 50,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  padding: '4px',
-                  minWidth: '90px',
-                }}
-              >
-                {ZOOM_PRESETS.map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => {
-                      setZoom(lvl);
-                      setShowZoomPresets(false);
-                    }}
-                    style={{
-                      background: zoom === lvl ? '#FDF2F2' : 'transparent',
-                      color: zoom === lvl ? 'var(--primary)' : 'var(--ink)',
-                      border: 'none',
-                      borderRadius: 'var(--radius-xs)',
-                      padding: '5px 8px',
-                      textAlign: 'left',
-                      fontSize: '11px',
-                      fontWeight: zoom === lvl ? 600 : 400,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {lvl}%
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Zoom Percentage Label */}
+          <span
+            style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--ink)',
+              minWidth: '46px',
+              textAlign: 'center',
+              userSelect: 'none',
+            }}
+            title="Current Zoom Level"
+          >
+            {zoom}%
+          </span>
 
           {/* Zoom In Button */}
           <button
@@ -738,53 +620,40 @@ export const PdfViewport: React.FC = () => {
             onClick={() => setZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25))}
             className="btn-ghost"
             style={{
-              height: '26px',
-              padding: '0 6px',
-              borderRadius: 'var(--radius-xs)',
+              height: '28px',
+              width: '28px',
+              padding: 0,
+              borderRadius: 'var(--radius-sm)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
             title="Zoom In (Ctrl + Scroll Up)"
           >
             <ZoomIn size={13} />
           </button>
 
-          <div style={{ width: '1px', height: '14px', backgroundColor: 'var(--neutral-1)', margin: '0 1px' }} />
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', margin: '0 3px' }} />
 
-          {/* Fit Width Button */}
-          <button
-            type="button"
-            onClick={handleFitWidth}
-            className="btn-ghost"
-            style={{
-              height: '26px',
-              padding: '0 6px',
-              borderRadius: 'var(--radius-xs)',
-              fontSize: '11px',
-              fontWeight: 500,
-              gap: '3px',
-            }}
-            title="Fit Width to Viewport"
-          >
-            <Maximize2 size={11} />
-            <span>Fit</span>
-          </button>
-
-          {/* Fit Sheet (Window) Button */}
+          {/* Fit Window Button */}
           <button
             type="button"
             onClick={handleFitPage}
             className="btn-ghost"
             style={{
-              height: '26px',
-              padding: '0 6px',
-              borderRadius: 'var(--radius-xs)',
-              fontSize: '11px',
+              height: '28px',
+              padding: '0 9px',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: '12px',
               fontWeight: 500,
-              gap: '3px',
+              gap: '4px',
+              display: 'inline-flex',
+              alignItems: 'center',
             }}
             title="Fit Entire Sheet to Window"
           >
-            <Minimize2 size={11} />
-            <span>Page</span>
+            <Maximize2 size={13} />
+            <span>Fit Window</span>
           </button>
 
           {/* 1:1 Reset Button */}
@@ -793,20 +662,21 @@ export const PdfViewport: React.FC = () => {
             onClick={() => setZoom(100)}
             className="btn-ghost"
             style={{
-              height: '26px',
-              padding: '0 6px',
-              borderRadius: 'var(--radius-xs)',
-              fontSize: '11px',
+              height: '28px',
+              padding: '0 9px',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: '12px',
               fontWeight: zoom === 100 ? 600 : 500,
               backgroundColor: zoom === 100 ? '#FDF2F2' : 'transparent',
               color: zoom === 100 ? 'var(--primary)' : 'var(--ink)',
+              border: zoom === 100 ? '1px solid rgba(229, 50, 45, 0.4)' : '1px solid var(--neutral-1)',
             }}
             title="Reset Zoom to 100% (1:1 Native Resolution)"
           >
             1:1
           </button>
 
-          <div style={{ width: '1px', height: '14px', backgroundColor: 'var(--neutral-1)', margin: '0 1px' }} />
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', margin: '0 3px' }} />
 
           {/* Rotation Control */}
           <button
@@ -814,33 +684,36 @@ export const PdfViewport: React.FC = () => {
             onClick={rotateClockwise}
             className="btn-ghost"
             style={{
-              height: '26px',
-              padding: '0 6px',
-              borderRadius: 'var(--radius-xs)',
-              fontSize: '11px',
+              height: '28px',
+              padding: '0 9px',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: '12px',
               fontWeight: 500,
-              gap: '3px',
+              gap: '4px',
+              display: 'inline-flex',
+              alignItems: 'center',
             }}
             title="Rotate Clockwise (90°)"
           >
-            <RotateCw size={11} />
+            <RotateCw size={13} />
             <span>{rotation}°</span>
           </button>
         </div>
 
-        {/* Right: Highlight Toggle & Page Hits */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+        {/* Right: Search Highlights & Hits */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           {/* Highlight Box Toggle Button */}
           <button
             type="button"
             onClick={toggleHighlights}
             style={{
+              height: '28px',
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '4px',
-              padding: '3px 8px',
-              borderRadius: 'var(--radius-full)',
-              fontSize: '11px',
+              gap: '5px',
+              padding: '0 10px',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: '12px',
               fontWeight: 600,
               cursor: 'pointer',
               transition: 'all 0.15s ease',
@@ -850,8 +723,8 @@ export const PdfViewport: React.FC = () => {
             }}
             title={showHighlights ? "Highlight Boxes Visible: Click to hide (Hotkey: H)" : "Highlight Boxes Hidden: Click to reveal (Hotkey: H)"}
           >
-            {showHighlights ? <Eye size={12} /> : <EyeOff size={12} />}
-            <span>{showHighlights ? 'Highlights' : 'Hidden'}</span>
+            {showHighlights ? <Eye size={13} /> : <EyeOff size={13} />}
+            <span>Highlights</span>
           </button>
 
           {/* Page Hits Telemetry Badge */}
@@ -859,26 +732,34 @@ export const PdfViewport: React.FC = () => {
             <span
               className="badge-primary"
               style={{
-                padding: '2px 8px',
-                fontSize: '11px',
+                height: '28px',
+                padding: '0 10px',
+                fontSize: '12px',
                 fontWeight: 600,
+                borderRadius: 'var(--radius-sm)',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '4px',
+                gap: '5px',
+                boxSizing: 'border-box',
               }}
             >
-              <Crosshair size={11} />
+              <Crosshair size={13} />
               <span>{pageHits.length} {pageHits.length === 1 ? 'hit' : 'hits'}</span>
             </span>
           ) : (
             <span
               style={{
-                fontSize: '11px',
+                height: '28px',
+                fontSize: '12px',
+                fontWeight: 500,
                 color: 'var(--muted)',
                 backgroundColor: 'var(--canvas)',
                 border: '1px solid var(--neutral-1)',
-                padding: '2px 6px',
-                borderRadius: 'var(--radius-full)',
+                padding: '0 8px',
+                borderRadius: 'var(--radius-sm)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                boxSizing: 'border-box',
               }}
             >
               0 hits
