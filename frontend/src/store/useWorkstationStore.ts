@@ -6,17 +6,20 @@ import {
   MatchTier,
   SearchHit,
   MarkupStyle,
+  WorkPackSheetItem,
 } from '../types';
 import {
   EMPTY_SEARCH_RESPONSE,
   searchDocument,
   exportWorkPack,
+  exportMultiDocumentWorkPack,
   uploadDocument,
   offloadDocument,
   deleteDocument,
   cancelDocument,
   abortActivePipeline,
   getDocument,
+  listVaultDocuments,
   UploadProgressDetails,
   UploadOptions,
 } from '../lib/api';
@@ -30,6 +33,26 @@ function clearActiveDocumentPoll() {
   }
 }
 
+function getInitialWorkpackSheets(): WorkPackSheetItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem('pdfpack_workpack_sheets');
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistWorkpackSheets(sheets: WorkPackSheetItem[]) {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem('pdfpack_workpack_sheets', JSON.stringify(sheets));
+    } catch (e) {
+      console.warn('Failed to persist workpack sheets:', e);
+    }
+  }
+}
+
 interface WorkstationState {
   document: DocumentMeta | null;
   activePageNumber: number;
@@ -40,6 +63,8 @@ interface WorkstationState {
   searchResponse: SearchResponse;
   activeHitIndex: number;
   selectedPages: number[];
+  workpackSheets: WorkPackSheetItem[];
+  vaultDocuments: DocumentMeta[];
   warningDrawerOpen: boolean;
   exportModalOpen: boolean;
   indexingModalOpen: boolean;
@@ -73,6 +98,7 @@ interface WorkstationState {
 
   // Actions
   loadDocumentById: (docId: string) => Promise<void>;
+  refreshVaultDocuments: () => Promise<void>;
   setActivePage: (page: number) => void;
   setZoom: (zoom: number | ((prev: number) => number)) => void;
   rotateClockwise: () => void;
@@ -88,12 +114,15 @@ interface WorkstationState {
   jumpToPrevHit: () => void;
   togglePageSelection: (page: number) => void;
   removeSelectedPage: (page: number) => void;
+  removeWorkpackSheet: (id: string) => void;
   clearSelection: () => void;
+  clearWorkpack: () => void;
   reorderSelectedPages: (startIndex: number, endIndex: number) => void;
   moveSelectedPage: (index: number, direction: 'up' | 'down') => void;
   sortSelectedPages: (direction?: 'asc' | 'desc') => void;
   reverseSelectedPages: () => void;
   setSelectedPages: (pages: number[]) => void;
+  switchDocumentAndPage: (documentId: string, pageNumber: number) => Promise<void>;
   triggerExport: (overrideOptions?: { reason?: string; authorizedBy?: string }) => Promise<void>;
   setWarningDrawer: (open: boolean) => void;
   setExportModal: (open: boolean) => void;
@@ -116,6 +145,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   searchResponse: EMPTY_SEARCH_RESPONSE,
   activeHitIndex: -1,
   selectedPages: [],
+  workpackSheets: getInitialWorkpackSheets(),
+  vaultDocuments: [],
   warningDrawerOpen: false,
   exportModalOpen: false,
   indexingModalOpen: false,
@@ -172,6 +203,15 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       };
     }),
 
+  refreshVaultDocuments: async () => {
+    try {
+      const docs = await listVaultDocuments();
+      set({ vaultDocuments: docs });
+    } catch {
+      // non-critical
+    }
+  },
+
   loadDocumentById: async (docId: string) => {
     clearActiveDocumentPoll();
     try {
@@ -180,15 +220,21 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const pagesIndexed = (doc.pages || []).filter((p: any) => p.status === 'INDEXED').length;
       const initialPct = doc.total_pages > 0 ? Math.min(99, Math.round((pagesIndexed / doc.total_pages) * 100)) : 50;
 
+      // Sync active selection for this specific document from workpackSheets
+      const matchingPages = get().workpackSheets
+        .filter((s) => s.documentId === docId)
+        .map((s) => s.pageNumber);
+
       set({
         document: doc,
         activePageNumber: 1,
-        selectedPages: [],
+        selectedPages: matchingPages,
         uploadProgress: isExtracting ? initialPct : 100,
         uploadStage: isExtracting ? `INDEXING PAGES (${pagesIndexed}/${doc.total_pages})` : 'INDEXED',
         isBackgroundIndexing: isExtracting,
         uploadError: null,
       });
+      get().refreshVaultDocuments();
 
       if (typeof window !== 'undefined') {
         localStorage.setItem('pdfpack_active_doc_id', docId);
@@ -409,7 +455,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       set({
         document: newDoc,
         activePageNumber: get().activePageNumber || 1,
-        selectedPages: get().selectedPages || [],
+        selectedPages: get().workpackSheets
+          .filter((s) => s.documentId === newDoc.document_id)
+          .map((s) => s.pageNumber),
         isUploading: false,
         isBackgroundIndexing: false,
         uploadProgress: 100,
@@ -417,6 +465,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         uploadDetails: null,
         uploadError: null,
       });
+
+      get().refreshVaultDocuments();
 
       if (typeof window !== 'undefined') {
         localStorage.setItem('pdfpack_active_doc_id', newDoc.document_id);
@@ -469,102 +519,214 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     get().setActiveHit(prevIdx);
   },
 
-  togglePageSelection: (page) =>
-    set((state) => {
-      const exists = state.selectedPages.includes(page);
-      return {
-        selectedPages: exists
-          ? state.selectedPages.filter((p) => p !== page)
-          : [...state.selectedPages, page],
+  togglePageSelection: (page) => {
+    const doc = get().document;
+    if (!doc) return;
+    const currentSheets = get().workpackSheets;
+    const itemId = `${doc.document_id}_p${page}`;
+    const exists = currentSheets.some((s) => s.id === itemId);
+
+    let nextSheets: WorkPackSheetItem[];
+    if (exists) {
+      nextSheets = currentSheets.filter((s) => s.id !== itemId);
+    } else {
+      // Capture hits on this page if search is active
+      const pageHits = (get().searchResponse?.hits || []).filter((h) => h.page_number === page);
+      const newItem: WorkPackSheetItem = {
+        id: itemId,
+        documentId: doc.document_id,
+        documentName: doc.filename,
+        pageNumber: page,
+        totalDocumentPages: doc.total_pages,
+        sha256: doc.sha256,
+        addedAt: Date.now(),
+        highlightHits: pageHits.length > 0 ? pageHits : undefined,
       };
-    }),
+      nextSheets = [...currentSheets, newItem];
+    }
 
-  removeSelectedPage: (page) =>
-    set((state) => ({
-      selectedPages: state.selectedPages.filter((p) => p !== page),
-    })),
+    persistWorkpackSheets(nextSheets);
+    set({
+      workpackSheets: nextSheets,
+      selectedPages: nextSheets
+        .filter((s) => s.documentId === doc.document_id)
+        .map((s) => s.pageNumber),
+    });
+  },
 
-  clearSelection: () => set({ selectedPages: [] }),
+  removeSelectedPage: (page) => {
+    const doc = get().document;
+    if (!doc) return;
+    const itemId = `${doc.document_id}_p${page}`;
+    const nextSheets = get().workpackSheets.filter((s) => s.id !== itemId);
+    persistWorkpackSheets(nextSheets);
+    set({
+      workpackSheets: nextSheets,
+      selectedPages: nextSheets
+        .filter((s) => s.documentId === doc.document_id)
+        .map((s) => s.pageNumber),
+    });
+  },
+
+  removeWorkpackSheet: (id: string) => {
+    const doc = get().document;
+    const nextSheets = get().workpackSheets.filter((s) => s.id !== id);
+    persistWorkpackSheets(nextSheets);
+    set({
+      workpackSheets: nextSheets,
+      selectedPages: doc
+        ? nextSheets.filter((s) => s.documentId === doc.document_id).map((s) => s.pageNumber)
+        : [],
+    });
+  },
+
+  clearWorkpack: () => {
+    persistWorkpackSheets([]);
+    set({
+      workpackSheets: [],
+      selectedPages: [],
+    });
+  },
+
+  clearSelection: () => {
+    get().clearWorkpack();
+  },
 
   reorderSelectedPages: (startIndex: number, endIndex: number) =>
     set((state) => {
       if (
         startIndex < 0 ||
-        startIndex >= state.selectedPages.length ||
+        startIndex >= state.workpackSheets.length ||
         endIndex < 0 ||
-        endIndex >= state.selectedPages.length ||
+        endIndex >= state.workpackSheets.length ||
         startIndex === endIndex
       ) {
         return state;
       }
-      const updated = [...state.selectedPages];
+      const updated = [...state.workpackSheets];
       const [movedItem] = updated.splice(startIndex, 1);
       updated.splice(endIndex, 0, movedItem);
-      return { selectedPages: updated };
+      persistWorkpackSheets(updated);
+      const currentDocId = state.document?.document_id;
+      return {
+        workpackSheets: updated,
+        selectedPages: currentDocId
+          ? updated.filter((s) => s.documentId === currentDocId).map((s) => s.pageNumber)
+          : [],
+      };
     }),
 
   moveSelectedPage: (index: number, direction: 'up' | 'down') =>
     set((state) => {
       const targetIndex = direction === 'up' ? index - 1 : index + 1;
-      if (targetIndex < 0 || targetIndex >= state.selectedPages.length) {
+      if (targetIndex < 0 || targetIndex >= state.workpackSheets.length) {
         return state;
       }
-      const updated = [...state.selectedPages];
+      const updated = [...state.workpackSheets];
       const temp = updated[index];
       updated[index] = updated[targetIndex];
       updated[targetIndex] = temp;
-      return { selectedPages: updated };
+      persistWorkpackSheets(updated);
+      const currentDocId = state.document?.document_id;
+      return {
+        workpackSheets: updated,
+        selectedPages: currentDocId
+          ? updated.filter((s) => s.documentId === currentDocId).map((s) => s.pageNumber)
+          : [],
+      };
     }),
 
   sortSelectedPages: (direction = 'asc') =>
     set((state) => {
-      const sorted = [...state.selectedPages].sort((a, b) =>
-        direction === 'asc' ? a - b : b - a
-      );
-      return { selectedPages: sorted };
+      const sorted = [...state.workpackSheets].sort((a, b) => {
+        if (a.documentName !== b.documentName) {
+          return direction === 'asc'
+            ? a.documentName.localeCompare(b.documentName)
+            : b.documentName.localeCompare(a.documentName);
+        }
+        return direction === 'asc' ? a.pageNumber - b.pageNumber : b.pageNumber - a.pageNumber;
+      });
+      persistWorkpackSheets(sorted);
+      const currentDocId = state.document?.document_id;
+      return {
+        workpackSheets: sorted,
+        selectedPages: currentDocId
+          ? sorted.filter((s) => s.documentId === currentDocId).map((s) => s.pageNumber)
+          : [],
+      };
     }),
 
   reverseSelectedPages: () =>
-    set((state) => ({
-      selectedPages: [...state.selectedPages].reverse(),
-    })),
+    set((state) => {
+      const reversed = [...state.workpackSheets].reverse();
+      persistWorkpackSheets(reversed);
+      const currentDocId = state.document?.document_id;
+      return {
+        workpackSheets: reversed,
+        selectedPages: currentDocId
+          ? reversed.filter((s) => s.documentId === currentDocId).map((s) => s.pageNumber)
+          : [],
+      };
+    }),
 
   setSelectedPages: (pages: number[]) => set({ selectedPages: pages }),
 
+  switchDocumentAndPage: async (documentId: string, pageNumber: number) => {
+    if (get().document?.document_id === documentId) {
+      set({ activePageNumber: pageNumber });
+      return;
+    }
+    await get().loadDocumentById(documentId);
+    set({ activePageNumber: pageNumber });
+  },
+
   triggerExport: async (overrideOptions?: { reason?: string; authorizedBy?: string }) => {
     const {
-      document,
-      selectedPages,
+      workpackSheets,
       exportMarkupStyle,
       exportMarkupScope,
       searchResponse,
       excludedHitIndicesForExport,
+      document,
     } = get();
-    if (!document || selectedPages.length === 0) return;
+    if (workpackSheets.length === 0) return;
 
     // Filter hits matching selected pages, scope and exclusions
-    let hitsToExport: SearchHit[] | undefined = undefined;
-    if (exportMarkupStyle !== 'NONE' && searchResponse?.hits?.length) {
-      hitsToExport = searchResponse.hits.filter((hit, index) => {
-        if (!selectedPages.includes(hit.page_number)) return false;
-        if (excludedHitIndicesForExport.includes(index)) return false;
-        if (exportMarkupScope === 'VERIFIED_ONLY') {
-          return hit.verification_status === 'ACCEPTED' || hit.requires_verification === false;
+    const exportItems = workpackSheets.map((sheet) => {
+      let hits = sheet.highlightHits;
+      // If this sheet belongs to active document and search is present, use active filtered hits
+      if (document && sheet.documentId === document.document_id && searchResponse?.hits?.length) {
+        if (exportMarkupStyle !== 'NONE') {
+          hits = searchResponse.hits.filter((hit, index) => {
+            if (hit.page_number !== sheet.pageNumber) return false;
+            if (excludedHitIndicesForExport.includes(index)) return false;
+            if (exportMarkupScope === 'VERIFIED_ONLY') {
+              return hit.verification_status === 'ACCEPTED' || hit.requires_verification === false;
+            }
+            return true;
+          });
+        } else {
+          hits = undefined;
         }
-        return true;
-      });
-    }
+      }
+      return {
+        document_id: sheet.documentId,
+        page_number: sheet.pageNumber,
+        highlight_hits: hits,
+      };
+    });
 
     set({ isExporting: true });
     try {
-      const res = await exportWorkPack(document.document_id, selectedPages, {
-        insertManifestCover: true,
-        allowDuplicates: false,
-        overrideUnindexedWarning: Boolean(overrideOptions?.reason),
-        overrideReason: overrideOptions?.reason,
-        authorizedBy: overrideOptions?.authorizedBy,
-        markupStyle: exportMarkupStyle,
-        highlightHits: hitsToExport,
+      const res = await exportMultiDocumentWorkPack({
+        title: workpackSheets.length === 1 ? `${workpackSheets[0].documentName} Pack` : 'Lossless Multi-Source Work Pack',
+        items: exportItems,
+        insert_manifest_cover: true,
+        allow_duplicates: false,
+        override_unindexed_warning: Boolean(overrideOptions?.reason),
+        override_reason: overrideOptions?.reason,
+        authorized_by: overrideOptions?.authorizedBy,
+        markup_style: exportMarkupStyle,
       });
       set({
         exportResult: res,
@@ -609,6 +771,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       uploadStage: '',
       uploadDetails: null,
       indexingModalOpen: false,
+      // NOTE: workpackSheets is PRESERVED! User workpack is never wiped on file close.
     });
   },
   offloadActiveDocument: async (purgeVault: boolean = false) => {
@@ -626,10 +789,17 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     if (!doc) return;
     try {
       await offloadDocument(doc.document_id, purgeVault);
+      if (purgeVault) {
+        // If purged from vault, purge its constituent sheets from workpackSheets
+        const remaining = get().workpackSheets.filter((s) => s.documentId !== doc.document_id);
+        persistWorkpackSheets(remaining);
+        set({ workpackSheets: remaining });
+      }
     } catch (err) {
       console.warn('Offload error:', err);
     } finally {
       get().resetDocument();
+      get().refreshVaultDocuments();
     }
   },
   cancelIndexing: async () => {

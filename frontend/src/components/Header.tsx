@@ -16,6 +16,9 @@ import {
   Trash2,
   Info,
   Lock,
+  ChevronDown,
+  Check,
+  FolderOpen,
 } from 'lucide-react';
 import { logoutWorkstation } from '../lib/api';
 
@@ -37,15 +40,37 @@ export const Header: React.FC = () => {
     isBackgroundIndexing,
     setIndexingModal,
     setAboutModal,
+    workpackSheets,
+    vaultDocuments,
+    loadDocumentById,
+    refreshVaultDocuments,
   } = useWorkstationStore();
 
   const [inputVal, setInputVal] = useState(searchQuery);
+  const [vaultDropdownOpen, setVaultDropdownOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Sync input value when searchQuery changes externally
   useEffect(() => {
     setInputVal(searchQuery);
   }, [searchQuery]);
+
+  // Refresh vault documents list on mount and when active document changes
+  useEffect(() => {
+    refreshVaultDocuments();
+  }, [document?.document_id, isUploading, refreshVaultDocuments]);
+
+  // Close vault selector dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setVaultDropdownOpen(false);
+      }
+    };
+    window.document.addEventListener('mousedown', handleClickOutside);
+    return () => window.document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const handleClear = () => {
     setInputVal('');
@@ -137,136 +162,342 @@ export const Header: React.FC = () => {
         {/* Vertical Divider */}
         <div style={{ height: '20px', width: '1px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
-        {/* Master Document Identity Capsule */}
-        {document ? (
-          <div className="header-doc-capsule">
-            <FileText size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
-            <span
+        {/* Master Document Identity Capsule & Vault Selector */}
+        <div style={{ position: 'relative' }} ref={dropdownRef}>
+          {document ? (
+            <div className="header-doc-capsule">
+              <FileText size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
+              <span
+                style={{
+                  fontSize: '13px',
+                  fontWeight: 500,
+                  color: 'var(--ink)',
+                  maxWidth: '200px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  lineHeight: 1,
+                }}
+                title={document.filename}
+              >
+                {document.filename}
+              </span>
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: 'var(--muted)',
+                  backgroundColor: 'var(--surface-alt)',
+                  padding: '2px 7px',
+                  borderRadius: '4px',
+                  border: '1px solid var(--neutral-1)',
+                  lineHeight: 1,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                {document.total_pages} pgs
+              </span>
+
+              {/* Vault Switcher Toggle (if multiple docs in vault) */}
+              {vaultDocuments.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setVaultDropdownOpen(!vaultDropdownOpen)}
+                  title={`Switch document (${vaultDocuments.length} files in Vault)`}
+                  style={{
+                    background: vaultDropdownOpen ? 'var(--neutral-1)' : 'transparent',
+                    border: 'none',
+                    borderRadius: 'var(--radius-xs)',
+                    color: 'var(--muted)',
+                    cursor: 'pointer',
+                    height: '24px',
+                    padding: '0 5px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    transition: 'all 0.15s ease',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.color = 'var(--ink)';
+                    e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.color = 'var(--muted)';
+                    e.currentTarget.style.backgroundColor = vaultDropdownOpen ? 'var(--neutral-1)' : 'transparent';
+                  }}
+                >
+                  <span>Vault</span>
+                  <ChevronDown
+                    size={11}
+                    style={{
+                      transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
+                      transition: 'transform 0.15s ease',
+                    }}
+                  />
+                </button>
+              )}
+
+              {/* Hairline Capsule Divider */}
+              <div style={{ height: '16px', width: '1px', backgroundColor: 'var(--neutral-1)', margin: '0 2px' }} />
+
+              {/* Action: Offload active memory */}
+              <button
+                type="button"
+                onClick={() => offloadActiveDocument(false)}
+                title="Offload Document: Instantly frees workstation RAM and backend memory while preserving vault cache"
+                style={{
+                  background: 'var(--surface-alt)',
+                  border: '1px solid var(--neutral-1)',
+                  color: 'var(--muted)',
+                  borderRadius: 'var(--radius-xs)',
+                  cursor: 'pointer',
+                  height: '24px',
+                  padding: '0 8px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  transition: 'all 0.15s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.color = 'var(--ink)';
+                  e.currentTarget.style.backgroundColor = 'var(--canvas)';
+                  e.currentTarget.style.borderColor = '#B8B8C6';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.color = 'var(--muted)';
+                  e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+                  e.currentTarget.style.borderColor = 'var(--neutral-1)';
+                }}
+              >
+                <LogOut size={11} />
+                <span>Offload</span>
+              </button>
+
+              {/* Action: Purge master from vault */}
+              <button
+                type="button"
+                onClick={() => {
+                  const sheetsInPack = workpackSheets.filter((s) => s.documentId === document.document_id).length;
+                  const confirmMsg =
+                    sheetsInPack > 0
+                      ? `WARNING: "${document.filename}" has ${sheetsInPack} sheet(s) compiled in your WorkPack!\n\nPurging it from the vault will permanently erase the master PDF and remove these sheets from your compiled WorkPack.\n\nDo you want to permanently purge this document?`
+                      : `Permanently delete "${document.filename}" from vault and disk storage?`;
+                  if (window.confirm(confirmMsg)) {
+                    offloadActiveDocument(true);
+                  }
+                }}
+                title="Purge from Vault: Permanently deletes master PDF and all records from disk"
+                style={{
+                  background: 'transparent',
+                  border: '1px solid transparent',
+                  borderRadius: 'var(--radius-xs)',
+                  color: 'var(--faint)',
+                  cursor: 'pointer',
+                  height: '24px',
+                  width: '24px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.15s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.color = 'var(--primary)';
+                  e.currentTarget.style.backgroundColor = 'rgba(229, 50, 45, 0.08)';
+                  e.currentTarget.style.borderColor = 'rgba(229, 50, 45, 0.2)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.color = 'var(--faint)';
+                  e.currentTarget.style.backgroundColor = 'transparent';
+                  e.currentTarget.style.borderColor = 'transparent';
+                }}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ) : vaultDocuments.length > 0 ? (
+            /* No active document loaded, but vault documents exist */
+            <div
+              className="header-doc-capsule"
+              onClick={() => setVaultDropdownOpen(!vaultDropdownOpen)}
               style={{
-                fontSize: '13px',
-                fontWeight: 500,
-                color: 'var(--ink)',
-                maxWidth: '220px',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                lineHeight: 1,
+                cursor: 'pointer',
+                backgroundColor: '#FAF9FB',
+                border: '1px solid var(--neutral-1)',
               }}
-              title={document.filename}
+              title="Click to select a document from the vault"
             >
-              {document.filename}
-            </span>
-            <span
+              <FolderOpen size={14} color="var(--primary)" />
+              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)', lineHeight: 1 }}>
+                Vault ({vaultDocuments.length} PDF{vaultDocuments.length > 1 ? 's' : ''})
+              </span>
+              {workpackSheets.length > 0 && (
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: '4px',
+                    backgroundColor: 'rgba(229, 50, 45, 0.1)',
+                    color: 'var(--primary)',
+                    border: '1px solid rgba(229, 50, 45, 0.25)',
+                    lineHeight: 1,
+                  }}
+                >
+                  {workpackSheets.length} sheet{workpackSheets.length > 1 ? 's' : ''} in Pack
+                </span>
+              )}
+              <ChevronDown
+                size={12}
+                color="var(--muted)"
+                style={{
+                  transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 0.15s ease',
+                }}
+              />
+            </div>
+          ) : (
+            <div
               style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                color: 'var(--muted)',
+                height: '34px',
+                padding: '0 12px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: '#FAF9FB',
+                border: '1px dashed var(--neutral-1)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <FileText size={14} color="var(--faint)" />
+              <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1 }}>
+                No Master PDF Loaded
+              </span>
+            </div>
+          )}
+
+          {/* Vault Dropdown Menu */}
+          {vaultDropdownOpen && vaultDocuments.length > 0 && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                left: 0,
+                width: '320px',
                 backgroundColor: 'var(--surface-alt)',
-                padding: '2px 7px',
-                borderRadius: '4px',
                 border: '1px solid var(--neutral-1)',
-                lineHeight: 1,
-                display: 'inline-flex',
-                alignItems: 'center',
-                flexShrink: 0,
+                borderRadius: 'var(--radius-sm)',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+                zIndex: 100,
+                overflow: 'hidden',
               }}
             >
-              {document.total_pages} pgs
-            </span>
+              <div
+                style={{
+                  padding: '8px 12px',
+                  backgroundColor: 'var(--canvas)',
+                  borderBottom: '1px solid var(--neutral-1)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Vault Documents ({vaultDocuments.length})
+                </span>
+                <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
+                  Click to inspect
+                </span>
+              </div>
 
-            {/* Hairline Capsule Divider */}
-            <div style={{ height: '16px', width: '1px', backgroundColor: 'var(--neutral-1)', margin: '0 2px' }} />
+              <div style={{ maxHeight: '240px', overflowY: 'auto' }}>
+                {vaultDocuments.map((doc) => {
+                  const isCurrent = document?.document_id === doc.document_id;
+                  const docSheetsCount = workpackSheets.filter((s) => s.documentId === doc.document_id).length;
 
-            {/* Action: Offload active memory */}
-            <button
-              type="button"
-              onClick={() => offloadActiveDocument(false)}
-              title="Offload Document: Instantly frees workstation RAM and backend memory while preserving vault cache"
-              style={{
-                background: 'var(--surface-alt)',
-                border: '1px solid var(--neutral-1)',
-                color: 'var(--muted)',
-                borderRadius: 'var(--radius-xs)',
-                cursor: 'pointer',
-                height: '24px',
-                padding: '0 8px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '11px',
-                fontWeight: 600,
-                transition: 'all 0.15s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.color = 'var(--ink)';
-                e.currentTarget.style.backgroundColor = 'var(--canvas)';
-                e.currentTarget.style.borderColor = '#B8B8C6';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.color = 'var(--muted)';
-                e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-                e.currentTarget.style.borderColor = 'var(--neutral-1)';
-              }}
-            >
-              <LogOut size={11} />
-              <span>Offload</span>
-            </button>
+                  return (
+                    <div
+                      key={doc.document_id}
+                      onClick={async () => {
+                        if (!isCurrent) {
+                          await loadDocumentById(doc.document_id);
+                        }
+                        setVaultDropdownOpen(false);
+                      }}
+                      style={{
+                        padding: '9px 12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        cursor: 'pointer',
+                        backgroundColor: isCurrent ? 'rgba(229, 50, 45, 0.04)' : 'transparent',
+                        borderLeft: isCurrent ? '3px solid var(--primary)' : '3px solid transparent',
+                        borderBottom: '1px solid #F0EFF4',
+                        transition: 'background-color 0.12s ease',
+                      }}
+                      onMouseEnter={(e) => {
+                        if (!isCurrent) e.currentTarget.style.backgroundColor = '#F5F4F8';
+                      }}
+                      onMouseLeave={(e) => {
+                        if (!isCurrent) e.currentTarget.style.backgroundColor = isCurrent ? 'rgba(229, 50, 45, 0.04)' : 'transparent';
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                        <FileText size={13} color={isCurrent ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: isCurrent ? 600 : 500,
+                              color: isCurrent ? 'var(--primary)' : 'var(--ink)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title={doc.filename}
+                          >
+                            {doc.filename}
+                          </div>
+                          <div style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span>{doc.total_pages} pages</span>
+                            <span>•</span>
+                            <span style={{ textTransform: 'lowercase' }}>{doc.status}</span>
+                          </div>
+                        </div>
+                      </div>
 
-            {/* Action: Purge master from vault */}
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm(`Permanently delete "${document.filename}" from vault and disk storage?`)) {
-                  offloadActiveDocument(true);
-                }
-              }}
-              title="Purge from Vault: Permanently deletes master PDF and all records from disk"
-              style={{
-                background: 'transparent',
-                border: '1px solid transparent',
-                borderRadius: 'var(--radius-xs)',
-                color: 'var(--faint)',
-                cursor: 'pointer',
-                height: '24px',
-                width: '24px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.15s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.color = 'var(--primary)';
-                e.currentTarget.style.backgroundColor = 'rgba(229, 50, 45, 0.08)';
-                e.currentTarget.style.borderColor = 'rgba(229, 50, 45, 0.2)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.color = 'var(--faint)';
-                e.currentTarget.style.backgroundColor = 'transparent';
-                e.currentTarget.style.borderColor = 'transparent';
-              }}
-            >
-              <Trash2 size={13} />
-            </button>
-          </div>
-        ) : (
-          <div
-            style={{
-              height: '34px',
-              padding: '0 12px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: '#FAF9FB',
-              border: '1px dashed var(--neutral-1)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <FileText size={14} color="var(--faint)" />
-            <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1 }}>
-              No Master PDF Loaded
-            </span>
-          </div>
-        )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                        {docSheetsCount > 0 && (
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              padding: '1px 5px',
+                              borderRadius: '3px',
+                              backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                              color: 'var(--primary)',
+                              border: '1px solid rgba(229, 50, 45, 0.2)',
+                            }}
+                            title={`${docSheetsCount} sheet(s) in active WorkPack`}
+                          >
+                            {docSheetsCount} in pack
+                          </span>
+                        )}
+                        {isCurrent && <Check size={14} color="var(--primary)" />}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Center Search Console & Tier Filter */}

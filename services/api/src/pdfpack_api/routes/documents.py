@@ -343,6 +343,31 @@ async def stream_document_events(
     )
 
 
+@router.get("", status_code=status.HTTP_200_OK)
+@router.get("/", status_code=status.HTTP_200_OK)
+async def list_vault_documents(
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Lists all accessible documents currently registered in the storage vault."""
+    org_id = None if identity.role == "admin" else identity.organization_id
+    raw_docs = repo.list_documents(org_id=org_id)
+    result = []
+    for d in raw_docs:
+        s_val = d.get("status")
+        if hasattr(s_val, "value"):
+            s_val = s_val.value
+        result.append({
+            "document_id": str(d["id"]),
+            "filename": d["original_filename"],
+            "status": s_val,
+            "sha256": d["sha256_hash"],
+            "total_pages": d["total_pages"],
+            "file_size_bytes": d["file_size_bytes"],
+            "unindexed_pages": d.get("unindexed_pages", []),
+        })
+    return result
+
+
 @router.get("/{document_id}")
 async def get_document_status(
     document_id: UUID,

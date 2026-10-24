@@ -77,6 +77,32 @@ export interface ExportRequestPayload {
   highlight_hits?: SearchHit[];
 }
 
+export interface WorkPackSheetItem {
+  id: string;
+  documentId: string;
+  documentName: string;
+  pageNumber: number;
+  totalDocumentPages: number;
+  sha256?: string;
+  addedAt: number;
+  highlightHits?: SearchHit[];
+}
+
+export interface MultiDocumentExportPayload {
+  items: {
+    document_id: string;
+    page_number: number;
+    highlight_hits?: SearchHit[];
+  }[];
+  title?: string;
+  insert_manifest_cover?: boolean;
+  allow_duplicates?: boolean;
+  override_unindexed_warning?: boolean;
+  override_reason?: string;
+  authorized_by?: string;
+  markup_style?: MarkupStyle;
+}
+
 export interface ExportResponse {
   export_id: string;
   status: string;
@@ -90,6 +116,13 @@ export interface ExportResponse {
   warning_watermark_applied?: boolean;
   markup_style_applied?: MarkupStyle;
   annotations_count?: number;
+  source_documents_count?: number;
+  source_manifest_details?: {
+    document_id: string;
+    filename: string;
+    sha256: string;
+    pages: number[];
+  }[];
 }
 
 

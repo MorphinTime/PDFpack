@@ -209,6 +209,26 @@ class ExportResponse(BaseModel):
     warning_watermark_applied: bool = False
     markup_style_applied: Optional[MarkupStyle] = None
     annotations_count: int = 0
+    source_documents_count: int = 1
+    source_manifest_details: Optional[List[Dict[str, Any]]] = None
+
+
+class WorkPackSheetExportItem(BaseModel):
+    document_id: UUID
+    page_number: int  # 1-indexed
+    highlight_hits: Optional[List[SearchHit]] = None
+
+
+class MultiDocumentExportRequest(BaseModel):
+    items: List[WorkPackSheetExportItem] = Field(..., min_length=1, max_length=500)
+    title: Optional[str] = "PDFpack Industrial Work Pack"
+    preserve_order: bool = True
+    insert_manifest_cover: bool = True
+    allow_duplicates: bool = False
+    override_unindexed_warning: bool = False
+    override_reason: Optional[str] = None
+    authorized_by: Optional[str] = None
+    markup_style: MarkupStyle = MarkupStyle.NONE
 
 
 class HitVerificationRequest(BaseModel):

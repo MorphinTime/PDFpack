@@ -20,7 +20,7 @@ import {
 import { getExportDownloadUrl, downloadWorkPackBlob } from '../lib/api';
 
 export const ExportResultModal: React.FC = () => {
-  const { exportModalOpen, setExportModal, exportResult, document, selectedPages } = useWorkstationStore();
+  const { exportModalOpen, setExportModal, exportResult, document, selectedPages, workpackSheets } = useWorkstationStore();
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -31,8 +31,10 @@ export const ExportResultModal: React.FC = () => {
   // Determine production-safe clean filename
   const docStem = document?.filename
     ? document.filename.replace(/\.[^/.]+$/, '').replace(/[^\w\-.]/g, '_')
+    : workpackSheets.length > 0
+    ? 'MultiSource_WorkPack'
     : 'WorkPack';
-  const cleanFilename = exportResult.filename || `${docStem}_WorkPack_${exportResult.output_pages}p.pdf`;
+  const cleanFilename = exportResult.filename || `${docStem}_${exportResult.output_pages}p.pdf`;
   const finalFilename = cleanFilename.toLowerCase().endsWith('.pdf') ? cleanFilename : `${cleanFilename}.pdf`;
   const finalDownloadUrl = getExportDownloadUrl(exportResult.download_url);
 
@@ -348,10 +350,10 @@ export const ExportResultModal: React.FC = () => {
               </div>
               <div>
                 <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                  Selected Sheets
+                  Compiled Sheets
                 </span>
                 <p style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: '2px 0 0 0' }}>
-                  {selectedPages.length} Pages Included
+                  {workpackSheets.length > 0 ? workpackSheets.length : selectedPages.length} Sheets Included
                 </p>
               </div>
             </div>
@@ -430,7 +432,7 @@ export const ExportResultModal: React.FC = () => {
           </div>
 
           {/* Included Sheets Sequence */}
-          {selectedPages.length > 0 && (
+          {(workpackSheets.length > 0 || selectedPages.length > 0) && (
             <div
               style={{
                 padding: '14px 18px',
@@ -457,31 +459,54 @@ export const ExportResultModal: React.FC = () => {
                   flexWrap: 'wrap',
                   gap: '8px',
                   alignItems: 'center',
-                  maxHeight: '100px',
+                  maxHeight: '120px',
                   overflowY: 'auto',
                 }}
               >
-
-                {selectedPages.map((pageNumber, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      padding: '4px 10px',
-                      borderRadius: 'var(--radius-full)',
-                      backgroundColor: 'var(--canvas)',
-                      border: '1px solid var(--neutral-1)',
-                      fontSize: '12px',
-                    }}
-                  >
-                    <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
-                      #{i + 1}
-                    </span>
-                    <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {pageNumber}</span>
-                  </div>
-                ))}
+                {workpackSheets.length > 0
+                  ? workpackSheets.map((sheet, i) => (
+                      <div
+                        key={sheet.id || i}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '4px 10px',
+                          borderRadius: 'var(--radius-full)',
+                          backgroundColor: 'var(--canvas)',
+                          border: '1px solid var(--neutral-1)',
+                          fontSize: '11.5px',
+                        }}
+                      >
+                        <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
+                          #{i + 1}
+                        </span>
+                        <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 600 }}>
+                          [{sheet.documentName.length > 14 ? sheet.documentName.slice(0, 12) + '...' : sheet.documentName}]
+                        </span>
+                        <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {sheet.pageNumber}</span>
+                      </div>
+                    ))
+                  : selectedPages.map((pageNumber, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '4px 10px',
+                          borderRadius: 'var(--radius-full)',
+                          backgroundColor: 'var(--canvas)',
+                          border: '1px solid var(--neutral-1)',
+                          fontSize: '12px',
+                        }}
+                      >
+                        <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
+                          #{i + 1}
+                        </span>
+                        <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {pageNumber}</span>
+                      </div>
+                    ))}
               </div>
             </div>
           )}

@@ -173,7 +173,54 @@ export async function getDocument(docId: string): Promise<DocumentMeta> {
 }
 
 
-import { MarkupStyle, SearchHit } from '../types';
+import { MarkupStyle, SearchHit, MultiDocumentExportPayload } from '../types';
+
+export async function listVaultDocuments(): Promise<DocumentMeta[]> {
+  try {
+    const res = await apiFetch(`${API_BASE}/documents`);
+    if (!res.ok) return [];
+    return await res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function exportMultiDocumentWorkPack(
+  payload: MultiDocumentExportPayload
+): Promise<ExportResponse> {
+  if (!payload.items || payload.items.length === 0) {
+    throw new Error('Please select at least one sheet to export a work pack.');
+  }
+
+  const res = await apiFetch(`${API_BASE}/workpack/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    let errDetail = 'Work pack export failed';
+    let errJson: any = null;
+    try {
+      errJson = await res.json();
+      if (errJson.detail) {
+        if (typeof errJson.detail === 'object') {
+          errDetail = errJson.detail.message || JSON.stringify(errJson.detail);
+        } else {
+          errDetail = errJson.detail;
+        }
+      }
+    } catch {
+      // Non-JSON response
+    }
+    const err = new Error(errDetail);
+    (err as any).status = res.status;
+    (err as any).details = errJson?.detail;
+    throw err;
+  }
+
+  return await res.json();
+}
 
 export interface ExportWorkPackOptions {
   insertManifestCover?: boolean;

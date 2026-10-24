@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { getPageThumbnailUrl } from '../lib/api';
 import {
   Download,
   ShieldCheck,
@@ -14,21 +15,24 @@ import {
   ListOrdered,
   Square,
   Highlighter,
+  FileText,
+  Layers,
+  FolderOpen,
 } from 'lucide-react';
 
 export const WorkPackManifest: React.FC = () => {
   const {
     document,
-    selectedPages,
-    removeSelectedPage,
-    clearSelection,
+    workpackSheets,
+    removeWorkpackSheet,
+    clearWorkpack,
     reorderSelectedPages,
     moveSelectedPage,
     sortSelectedPages,
     reverseSelectedPages,
+    switchDocumentAndPage,
     triggerExport,
     isExporting,
-    setActivePage,
     activePageNumber,
     exportMarkupStyle,
     setExportMarkupStyle,
@@ -102,10 +106,20 @@ export const WorkPackManifest: React.FC = () => {
     setDropPosition(null);
   };
 
-  const hitsOnSelectedSheets = (searchResponse?.hits || []).filter(
-    (h, idx) => selectedPages.includes(h.page_number) && !excludedHitIndicesForExport.includes(idx)
-  );
-  const verifiedHitsOnSelected = hitsOnSelectedSheets.filter(
+  // Distinct documents represented in workpack
+  const uniqueDocIds = Array.from(new Set(workpackSheets.map((s) => s.documentId)));
+  const uniqueDocNames = Array.from(new Set(workpackSheets.map((s) => s.documentName)));
+
+  // Calculate active markups across sheets
+  const hitsOnActiveDocSheets = (searchResponse?.hits || []).filter((h, idx) => {
+    if (!document) return false;
+    const isSelected = workpackSheets.some(
+      (s) => s.documentId === document.document_id && s.pageNumber === h.page_number
+    );
+    return isSelected && !excludedHitIndicesForExport.includes(idx);
+  });
+
+  const verifiedHitsOnSelected = hitsOnActiveDocSheets.filter(
     (h) => h.verification_status === 'ACCEPTED' || h.requires_verification === false
   );
   const activeMarkupCount =
@@ -113,12 +127,12 @@ export const WorkPackManifest: React.FC = () => {
       ? 0
       : exportMarkupScope === 'VERIFIED_ONLY'
       ? verifiedHitsOnSelected.length
-      : hitsOnSelectedSheets.length;
+      : hitsOnActiveDocSheets.length;
 
   return (
     <aside
       style={{
-        width: '330px',
+        width: '340px',
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
@@ -142,35 +156,61 @@ export const WorkPackManifest: React.FC = () => {
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 700,
-                textTransform: 'uppercase',
-                letterSpacing: '0.04em',
-                color: 'var(--muted)',
-              }}
-            >
-              WorkPack Compiler
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Layers size={13} color="var(--primary)" />
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  color: 'var(--muted)',
+                }}
+              >
+                WorkPack Compiler
+              </span>
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
               <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>
-                {selectedPages.length} {selectedPages.length === 1 ? 'Sheet' : 'Sheets'} Selected
+                {workpackSheets.length} {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
               </span>
+              {uniqueDocIds.length > 0 && (
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    color: 'var(--muted)',
+                    backgroundColor: 'var(--canvas)',
+                    border: '1px solid var(--neutral-1)',
+                    padding: '1px 6px',
+                    borderRadius: '4px',
+                  }}
+                  title={`Assembled from: ${uniqueDocNames.join(', ')}`}
+                >
+                  {uniqueDocIds.length} {uniqueDocIds.length === 1 ? 'File' : 'Files'}
+                </span>
+              )}
             </div>
           </div>
 
-          {selectedPages.length > 0 && (
+          {workpackSheets.length > 0 && (
             <button
               type="button"
-              onClick={clearSelection}
+              onClick={() => {
+                if (window.confirm('Clear all sheets from your compiled WorkPack?')) {
+                  clearWorkpack();
+                }
+              }}
               className="btn-muted"
               style={{
                 height: '28px',
                 padding: '0 8px',
                 fontSize: '11px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
               }}
-              title="Clear all selected sheets"
+              title="Clear all compiled sheets across all documents"
             >
               <Trash2 size={12} />
               <span>Clear</span>
@@ -179,7 +219,7 @@ export const WorkPackManifest: React.FC = () => {
         </div>
 
         {/* Quick Ordering Toolbar */}
-        {selectedPages.length > 1 && (
+        {workpackSheets.length > 1 && (
           <div
             style={{
               display: 'flex',
@@ -207,7 +247,7 @@ export const WorkPackManifest: React.FC = () => {
                   borderRadius: 'var(--radius-xs)',
                   backgroundColor: 'var(--surface-alt)',
                 }}
-                title="Sort sheets numerically in ascending order (1 → N)"
+                title="Sort sheets by document name and page number"
               >
                 <ArrowDownAZ size={11} />
                 <span>1 → N</span>
@@ -236,10 +276,10 @@ export const WorkPackManifest: React.FC = () => {
       </div>
 
       {/* Reorder instruction tip when sheets are selected */}
-      {selectedPages.length > 1 && (
+      {workpackSheets.length > 1 && (
         <div
           style={{
-            padding: '6px 16px',
+            padding: '6px 14px',
             backgroundColor: '#FEF9E7',
             borderBottom: '1px solid rgba(217, 119, 6, 0.2)',
             display: 'flex',
@@ -248,8 +288,8 @@ export const WorkPackManifest: React.FC = () => {
           }}
         >
           <ListOrdered size={12} color="#D97706" />
-          <span style={{ fontSize: '11px', color: '#92400E', fontWeight: 500 }}>
-            Drag handles or use ▲/▼ to arrange sheet export order.
+          <span style={{ fontSize: '10.5px', color: '#92400E', fontWeight: 500 }}>
+            Drag handles to order sheets. Click any sheet to view in viewport.
           </span>
         </div>
       )}
@@ -259,17 +299,17 @@ export const WorkPackManifest: React.FC = () => {
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '12px 10px',
+          padding: '10px 8px',
           display: 'flex',
           flexDirection: 'column',
           gap: '8px',
           backgroundColor: 'var(--canvas)',
         }}
       >
-        {selectedPages.length === 0 ? (
+        {workpackSheets.length === 0 ? (
           <div
             style={{
-              padding: '36px 16px',
+              padding: '40px 16px',
               textAlign: 'center',
               color: 'var(--muted)',
               display: 'flex',
@@ -280,39 +320,49 @@ export const WorkPackManifest: React.FC = () => {
           >
             <Download size={28} color="var(--faint)" />
             <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-              No Sheets Selected
+              WorkPack Binder Empty
             </span>
             <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
-              Check boxes on page thumbnails or hit [Space] in the viewport to assemble your work pack.
+              Check boxes on page thumbnails or press [Space] to assemble sheets across multiple documents into your work pack.
             </span>
           </div>
         ) : (
-          selectedPages.map((pageNum, idx) => {
+          workpackSheets.map((sheet, idx) => {
             const isDraggingThis = draggedIndex === idx;
             const isDropTarget = dropTargetIndex === idx;
             const isFirst = idx === 0;
-            const isLast = idx === selectedPages.length - 1;
-            const isCurrentPage = activePageNumber === pageNum;
+            const isLast = idx === workpackSheets.length - 1;
+            const isCurrentActiveDoc = document?.document_id === sheet.documentId;
+            const isCurrentActivePage = isCurrentActiveDoc && activePageNumber === sheet.pageNumber;
+
+            const thumbUrl = getPageThumbnailUrl(sheet.documentId, sheet.pageNumber);
 
             return (
               <div
-                key={pageNum}
+                key={sheet.id}
                 draggable
                 onDragStart={(e) => handleDragStart(e, idx)}
                 onDragOver={(e) => handleDragOver(e, idx)}
                 onDragLeave={handleDragLeave}
                 onDrop={(e) => handleDrop(e, idx)}
                 onDragEnd={handleDragEnd}
-                onClick={() => setActivePage(pageNum)}
+                onClick={() => switchDocumentAndPage(sheet.documentId, sheet.pageNumber)}
+                title={
+                  isCurrentActiveDoc
+                    ? `Jump to Sheet ${sheet.pageNumber} in viewport`
+                    : `Switch viewport to "${sheet.documentName}" Sheet ${sheet.pageNumber}`
+                }
                 style={{
                   borderRadius: 'var(--radius-none)',
-                  padding: '10px 12px',
+                  padding: '8px 10px',
                   backgroundColor: 'var(--surface-alt)',
-                  border: isCurrentPage
+                  border: isCurrentActivePage
                     ? '2px solid var(--primary)'
+                    : isCurrentActiveDoc
+                    ? '1px solid rgba(229, 50, 45, 0.4)'
                     : '1px solid var(--neutral-1)',
-                  boxShadow: isCurrentPage ? 'var(--shadow-card)' : 'none',
-                  opacity: isDraggingThis ? 0.4 : 1,
+                  boxShadow: isCurrentActivePage ? 'var(--shadow-card)' : 'none',
+                  opacity: isDraggingThis ? 0.35 : 1,
                   borderTop:
                     isDropTarget && dropPosition === 'before'
                       ? '2px solid var(--primary)'
@@ -326,10 +376,10 @@ export const WorkPackManifest: React.FC = () => {
                   justifyContent: 'space-between',
                   gap: '8px',
                   cursor: 'pointer',
-                  transition: 'background-color 0.15s ease',
+                  transition: 'background-color 0.15s ease, border-color 0.15s ease',
                 }}
               >
-                {/* Left: Drag Handle, Sequence Number, and Sheet Title */}
+                {/* Left: Drag Handle, Sequence Number, Thumbnail, and Sheet Info */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
                   <div
                     style={{
@@ -337,47 +387,120 @@ export const WorkPackManifest: React.FC = () => {
                       color: 'var(--faint)',
                       display: 'flex',
                       alignItems: 'center',
+                      flexShrink: 0,
                     }}
-                    title="Drag to reorder sheet"
+                    title="Drag to reorder sheet in dossier"
                   >
                     <GripVertical size={14} />
                   </div>
 
                   <span
                     style={{
-                      fontSize: '11px',
+                      fontSize: '10.5px',
                       fontWeight: 700,
                       color: 'var(--muted)',
                       backgroundColor: 'var(--canvas)',
                       border: '1px solid var(--neutral-1)',
                       borderRadius: 'var(--radius-full)',
-                      padding: '2px 7px',
+                      padding: '2px 6px',
+                      flexShrink: 0,
                     }}
                   >
                     #{idx + 1}
                   </span>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                  {/* Visual Mini-Thumbnail */}
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '38px',
+                      borderRadius: '2px',
+                      border: '1px solid var(--neutral-1)',
+                      backgroundColor: 'var(--canvas)',
+                      overflow: 'hidden',
+                      flexShrink: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <img
+                      src={thumbUrl}
+                      alt={`P${sheet.pageNumber}`}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                      }}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLElement).style.display = 'none';
+                      }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
+                    {/* Source File Name Pill */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          color: isCurrentActiveDoc ? 'var(--primary)' : 'var(--muted)',
+                          backgroundColor: isCurrentActiveDoc ? '#FEF2F2' : 'var(--canvas)',
+                          border: `1px solid ${isCurrentActiveDoc ? '#FCA5A5' : 'var(--neutral-1)'}`,
+                          padding: '1px 5px',
+                          borderRadius: '3px',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          maxWidth: '120px',
+                          lineHeight: 1.2,
+                        }}
+                        title={sheet.documentName}
+                      >
+                        {sheet.documentName}
+                      </span>
+                      {isCurrentActiveDoc && (
+                        <span
+                          style={{
+                            fontSize: '9px',
+                            fontWeight: 700,
+                            color: '#059669',
+                            flexShrink: 0,
+                          }}
+                          title="Currently open in viewer"
+                        >
+                          ● View
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Sheet Number */}
                     <span
                       style={{
-                        fontSize: '13px',
+                        fontSize: '12px',
                         fontWeight: 600,
-                        color: isCurrentPage ? 'var(--primary)' : 'var(--ink)',
+                        color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
+                        marginTop: '2px',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      Sheet {pageNum}
+                      Sheet {sheet.pageNumber}
+                      {sheet.totalDocumentPages ? ` of ${sheet.totalDocumentPages}` : ''}
                     </span>
                   </div>
                 </div>
 
                 {/* Reorder and Delete Controls */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
                   <button
                     type="button"
-                    onClick={() => moveSelectedPage(idx, 'up')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      moveSelectedPage(idx, 'up');
+                    }}
                     disabled={isFirst}
                     style={{
                       background: 'transparent',
@@ -398,7 +521,10 @@ export const WorkPackManifest: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => moveSelectedPage(idx, 'down')}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      moveSelectedPage(idx, 'down');
+                    }}
                     disabled={isLast}
                     style={{
                       background: 'transparent',
@@ -419,7 +545,10 @@ export const WorkPackManifest: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => removeSelectedPage(pageNum)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeWorkpackSheet(sheet.id);
+                    }}
                     style={{
                       background: 'transparent',
                       border: 'none',
@@ -554,7 +683,7 @@ export const WorkPackManifest: React.FC = () => {
             <button
               type="button"
               onClick={() => setExportMarkupStyle('HIGHLIGHT')}
-              title="Apply translucent gold/yellow highlighter across matched text (Recommended for spec sheets & procedures)"
+              title="Draw soft amber text highlight bands over matched characters"
               style={{
                 fontSize: '11px',
                 fontWeight: exportMarkupStyle === 'HIGHLIGHT' ? 700 : 500,
@@ -630,19 +759,19 @@ export const WorkPackManifest: React.FC = () => {
           title="Direct stream extraction without rasterization. Verified against immutable source SHA-256 hash."
         >
           <ShieldCheck size={14} color="#059669" />
-          <span>100% Lossless Vector · SHA-256 Verified</span>
+          <span>100% Lossless Vector · Multi-Source Verified</span>
         </div>
 
         {/* Primary Export CTA Button: Red per DESIGN.md */}
         <button
           type="button"
           onClick={() => triggerExport()}
-          disabled={!document || selectedPages.length === 0 || isExporting}
+          disabled={workpackSheets.length === 0 || isExporting}
           className="btn-primary"
           style={{
             width: '100%',
             height: '44px',
-            fontSize: '14px',
+            fontSize: '13.5px',
             fontWeight: 600,
           }}
         >
@@ -651,7 +780,10 @@ export const WorkPackManifest: React.FC = () => {
           ) : (
             <>
               <Download size={16} />
-              <span>Export Work Pack ({selectedPages.length} {selectedPages.length === 1 ? 'Sheet' : 'Sheets'})</span>
+              <span>
+                Export Work Pack ({workpackSheets.length} {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
+                {uniqueDocIds.length > 1 ? ` · ${uniqueDocIds.length} Files` : ''})
+              </span>
             </>
           )}
         </button>

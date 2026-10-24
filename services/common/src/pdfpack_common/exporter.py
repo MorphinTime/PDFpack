@@ -151,6 +151,177 @@ class LosslessExportEngine:
         return doc
 
     @classmethod
+    def create_multi_document_provenance_manifest_page(
+        cls,
+        width: float,
+        height: float,
+        source_documents: List[Dict[str, Any]],
+        total_sheets: int,
+        metadata: Optional[Dict[str, Any]] = None,
+        has_warning: bool = False,
+    ) -> pymupdf.Document:
+        """Generates a standalone vector PDF document containing a Multi-Document Industrial Provenance Cover Sheet."""
+        meta = metadata or {}
+        doc = pymupdf.open()
+        page = doc.new_page(width=width, height=height)
+
+        # Background framing
+        rect = page.rect
+        margin = 36.0
+        frame = pymupdf.Rect(margin, margin, rect.width - margin, rect.height - margin)
+        page.draw_rect(frame, color=(0.15, 0.23, 0.36), width=1.5)
+
+        # Inner header block
+        header_rect = pymupdf.Rect(margin, margin, rect.width - margin, margin + 70.0)
+        page.draw_rect(header_rect, color=(0.15, 0.23, 0.36), fill=(0.06, 0.09, 0.16))
+
+        # Title
+        page.insert_text(
+            pymupdf.Point(margin + 16, margin + 30),
+            "PDFPACK INDUSTRIAL MULTI-SOURCE PROVENANCE & AUDIT MANIFEST",
+            fontsize=12,
+            color=(0.95, 0.96, 0.98),
+            fontname="helv",
+        )
+        pack_title = meta.get("workpack_title") or "Industrial Multi-Document Dossier"
+        page.insert_text(
+            pymupdf.Point(margin + 16, margin + 48),
+            f"Work Pack: {pack_title} — Deterministic Air-Gapped Export Certificate",
+            fontsize=9,
+            color=(0.58, 0.64, 0.72),
+            fontname="helv",
+        )
+
+        # Warning Status Banner if applicable
+        y = margin + 85
+        if has_warning:
+            warn_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 36)
+            page.draw_rect(warn_rect, color=(0.96, 0.62, 0.04), fill=(0.96, 0.62, 0.04), width=1.0)
+            page.insert_text(
+                pymupdf.Point(margin + 20, y + 16),
+                "CAUTION: SAFETY OVERRIDE APPLIED — CONTAINS UNINDEXED OR PARTIAL COVERAGE PAGES",
+                fontsize=9,
+                color=(0.05, 0.05, 0.05),
+                fontname="helv",
+            )
+            reason = meta.get("override_reason", "Safety Officer Authorized Exemption")
+            page.insert_text(
+                pymupdf.Point(margin + 20, y + 28),
+                f"Override Justification: {reason}",
+                fontsize=8,
+                color=(0.1, 0.1, 0.1),
+                fontname="helv",
+            )
+            y += 48
+        else:
+            status_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 26)
+            page.draw_rect(status_rect, color=(0.13, 0.77, 0.37), fill=(0.94, 0.99, 0.95), width=1.0)
+            page.insert_text(
+                pymupdf.Point(margin + 20, y + 17),
+                f"VERIFIED: 100% Deterministic Extraction Across {len(source_documents)} Master Documents ({total_sheets} Sheets)",
+                fontsize=9,
+                color=(0.08, 0.45, 0.22),
+                fontname="helv",
+            )
+            y += 38
+
+        # Metadata Header Information
+        import datetime
+        timestamp_str = meta.get("timestamp") or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        export_id_str = str(meta.get("export_id") or "UNSPECIFIED")
+        authorized_by_str = str(meta.get("authorized_by") or "Lead Project Engineer")
+
+        meta_fields = [
+            ("Work-Pack Identifier:", export_id_str),
+            ("Generation Timestamp:", timestamp_str),
+            ("Authorized Reviewer:", authorized_by_str),
+            ("Master Source Files:", f"{len(source_documents)} documents"),
+            ("Total Constituent Sheets:", f"{total_sheets} pages compiled losslessly"),
+        ]
+
+        if meta.get("markup_style") and meta.get("markup_style") != "NONE":
+            annot_cnt = meta.get("annotations_count", 0)
+            meta_fields.append(("Visual Search Markups:", f"{meta['markup_style']} ({annot_cnt} applied)"))
+
+        for label, val in meta_fields:
+            page.insert_text(pymupdf.Point(margin + 16, y + 12), label, fontsize=8.5, color=(0.4, 0.45, 0.53), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 180, y + 12), val, fontsize=8.5, color=(0.1, 0.12, 0.18), fontname="helv")
+            y += 18
+
+        y += 8
+        # Master Source Documents Audit Table
+        page.insert_text(
+            pymupdf.Point(margin + 16, y + 10),
+            "CONSTITUENT MASTER SOURCES & EXTRACTED PAGE AUDIT TRAIL:",
+            fontsize=8.5,
+            color=(0.2, 0.25, 0.35),
+            fontname="helv",
+        )
+        y += 16
+
+        table_header_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 18)
+        page.draw_rect(table_header_rect, color=(0.85, 0.88, 0.92), fill=(0.92, 0.94, 0.97))
+        page.insert_text(pymupdf.Point(margin + 16, y + 12), "Idx", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+        page.insert_text(pymupdf.Point(margin + 42, y + 12), "Source Master Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+        page.insert_text(pymupdf.Point(margin + 260, y + 12), "Source SHA-256 Digest", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+        page.insert_text(pymupdf.Point(margin + 450, y + 12), "Slices (Pages)", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+        y += 20
+
+        max_rows = min(len(source_documents), 14)
+        for i in range(max_rows):
+            src = source_documents[i]
+            fname = str(src.get("filename", "Unknown"))
+            if len(fname) > 36:
+                fname = fname[:33] + "..."
+            sha_short = str(src.get("sha256", ""))
+            if len(sha_short) > 28:
+                sha_short = f"{sha_short[:14]}...{sha_short[-10:]}"
+            pages_str = str(src.get("pages", []))
+            if len(pages_str) > 22:
+                pages_str = pages_str[:20] + "..."
+
+            bg_color = (0.98, 0.98, 0.99) if i % 2 == 0 else (1.0, 1.0, 1.0)
+            row_rect = pymupdf.Rect(margin + 10, y - 2, rect.width - margin - 10, y + 14)
+            page.draw_rect(row_rect, color=(0.9, 0.92, 0.95), fill=bg_color, width=0.5)
+
+            page.insert_text(pymupdf.Point(margin + 16, y + 10), f"#{i + 1}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 42, y + 10), fname, fontsize=7.5, color=(0.1, 0.12, 0.18), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 260, y + 10), sha_short, fontsize=7, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 450, y + 10), pages_str, fontsize=7.5, color=(0.15, 0.23, 0.36), fontname="helv")
+            y += 16
+
+        if len(source_documents) > max_rows:
+            page.insert_text(
+                pymupdf.Point(margin + 42, y + 10),
+                f"... and {len(source_documents) - max_rows} additional source documents in vault.",
+                fontsize=7.5,
+                color=(0.5, 0.55, 0.6),
+                fontname="helv",
+            )
+            y += 16
+
+        # Sign-off Approval Grid
+        y = max(y + 24, rect.height - margin - 130)
+        grid_w = (rect.width - 2 * margin - 30) / 3
+
+        sign_roles = [
+            ("Prepared By", authorized_by_str),
+            ("Technical Reviewer (PE)", "Pending Field Verification"),
+            ("Safety / LOTO Officer", "Approved for Execution" if not has_warning else "Quarantine Release"),
+        ]
+
+        for i, (role, default_name) in enumerate(sign_roles):
+            box_x = margin + 10 + i * (grid_w + 5)
+            box_rect = pymupdf.Rect(box_x, y, box_x + grid_w, y + 100)
+            page.draw_rect(box_rect, color=(0.8, 0.85, 0.9), width=1.0)
+            page.insert_text(pymupdf.Point(box_x + 8, y + 16), role, fontsize=8, color=(0.2, 0.25, 0.35), fontname="helv")
+            page.insert_text(pymupdf.Point(box_x + 8, y + 36), f"Name: {default_name}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+            page.insert_text(pymupdf.Point(box_x + 8, y + 62), "Signature: __________________", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+            page.insert_text(pymupdf.Point(box_x + 8, y + 84), f"Date: {timestamp_str[:10]}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+
+        return doc
+
+    @classmethod
     def slice_and_validate(
         cls,
         source_pdf_path: Path,
@@ -403,4 +574,251 @@ class LosslessExportEngine:
             "manifest_cover_included": has_manifest_cover,
             "xref_intact": True,
         }
+
+    @classmethod
+    def slice_and_validate_multi_document(
+        cls,
+        items: List[Dict[str, Any]],
+        output_pdf_path: Path,
+        workpack_title: str = "PDFpack Industrial Work Pack",
+        insert_manifest_cover: bool = True,
+        manifest_metadata: Optional[Dict[str, Any]] = None,
+        warning_watermark: Optional[str] = None,
+        allow_duplicates: bool = False,
+        markup_style: str = "NONE",
+    ) -> Dict[str, Any]:
+        """
+        Losslessly slices requested pages from multiple distinct master PDFs,
+        preserves exact byte-level vector streams, appends an industrial multi-source
+        provenance cover certificate, executes two-phase verification across all constituent
+        slices, and generates a tamper-proof compiled work-pack.
+        """
+        if not items:
+            raise ValueError("items cannot be empty.")
+
+        # Guard against uncontrolled duplicates & limits
+        if not allow_duplicates:
+            seen = set()
+            deduped = []
+            for item in items:
+                key = (str(item["document_id"]), int(item["page_number"]))
+                if key not in seen:
+                    seen.add(key)
+                    deduped.append(item)
+            items = deduped
+
+        if len(items) > 500:
+            raise ValueError(f"Exceeded maximum export limit of 500 pages (requested: {len(items)}).")
+
+        # Step 1: Verify all constituent source PDF integrity & open documents
+        unique_sources: Dict[Any, Dict[str, Any]] = {}
+        for item in items:
+            doc_id = item["document_id"]
+            if doc_id not in unique_sources:
+                unique_sources[doc_id] = {
+                    "path": Path(item["source_pdf_path"]),
+                    "expected_sha256": str(item["expected_source_sha256"]),
+                    "filename": str(item.get("filename") or "source.pdf"),
+                    "pages": [],
+                }
+            unique_sources[doc_id]["pages"].append(int(item["page_number"]))
+
+        src_docs: Dict[Any, pymupdf.Document] = {}
+        try:
+            for doc_id, src_info in unique_sources.items():
+                p = src_info["path"]
+                if not p.exists():
+                    raise FileNotFoundError(f"Source PDF for '{src_info['filename']}' not found at {p}")
+
+                actual_sha256 = cls.calculate_sha256(p)
+                if actual_sha256.lower() != src_info["expected_sha256"].lower():
+                    raise ValueError(
+                        f"Source hash mismatch for '{src_info['filename']}': "
+                        f"expected {src_info['expected_sha256']}, got {actual_sha256}"
+                    )
+                src_info["actual_sha256"] = actual_sha256
+                src_docs[doc_id] = pymupdf.open(str(p))
+
+            # Step 2: Validate page indices & cache source manifests for verification
+            source_manifests: List[Dict[str, Any]] = []
+            for idx, item in enumerate(items):
+                doc_id = item["document_id"]
+                p = int(item["page_number"])
+                src_doc = src_docs[doc_id]
+                total_p = len(src_doc)
+                if p < 1 or p > total_p:
+                    raise IndexError(
+                        f"Page {p} out of bounds for source '{item.get('filename')}' ({total_p} pages)."
+                    )
+                page = src_doc[p - 1]
+                source_manifests.append({
+                    "page_number": p,
+                    "width": round(page.rect.width, 2),
+                    "height": round(page.rect.height, 2),
+                    "rotation": page.rotation,
+                    "image_count": len(page.get_images()),
+                    "font_count": len(page.get_fonts()),
+                })
+
+            # Count planned annotations
+            planned_annots = 0
+            if markup_style != "NONE":
+                for item in items:
+                    planned_annots += len(item.get("highlight_hits") or [])
+
+            meta = dict(manifest_metadata or {})
+            meta["markup_style"] = markup_style
+            meta["annotations_count"] = planned_annots
+            meta["workpack_title"] = workpack_title
+
+            # Step 3: Byte-level lossless multi-document page slicing
+            temp_dir = Path(tempfile.mkdtemp(prefix="pdfpack_multi_export_"))
+            temp_out = temp_dir / "temp_multi_sliced.pdf"
+
+            try:
+                out_doc = pymupdf.open()
+
+                # Multi-Document Provenance Manifest Cover Page
+                if insert_manifest_cover:
+                    first_item = items[0]
+                    first_src = src_docs[first_item["document_id"]]
+                    first_page = first_src[first_item["page_number"] - 1]
+                    cover_doc = cls.create_multi_document_provenance_manifest_page(
+                        width=first_page.rect.width,
+                        height=first_page.rect.height,
+                        source_documents=[
+                            {
+                                "filename": sinfo["filename"],
+                                "sha256": sinfo["actual_sha256"],
+                                "pages": list(dict.fromkeys(sinfo["pages"])),
+                                "document_id": str(did),
+                            }
+                            for did, sinfo in unique_sources.items()
+                        ],
+                        total_sheets=len(items),
+                        metadata=meta,
+                        has_warning=bool(warning_watermark),
+                    )
+                    out_doc.insert_pdf(cover_doc)
+                    cover_doc.close()
+
+                # Slicing constituent pages in manifest order
+                content_start_idx = 1 if insert_manifest_cover else 0
+                annotations_count = 0
+
+                for out_offset, item in enumerate(items):
+                    doc_id = item["document_id"]
+                    p = int(item["page_number"])
+                    src_doc = src_docs[doc_id]
+                    out_doc.insert_pdf(src_doc, from_page=p - 1, to_page=p - 1)
+                    curr_page = out_doc[content_start_idx + out_offset]
+
+                    # Apply annotations if any
+                    hits = item.get("highlight_hits") or []
+                    if markup_style != "NONE" and hits:
+                        for h in hits:
+                            bbox_data = h.get("bbox") if isinstance(h, dict) else getattr(h, "bbox", None)
+                            if not bbox_data:
+                                continue
+                            bx = float(bbox_data["x"] if isinstance(bbox_data, dict) else getattr(bbox_data, "x", 0.0))
+                            by = float(bbox_data["y"] if isinstance(bbox_data, dict) else getattr(bbox_data, "y", 0.0))
+                            bw = float(bbox_data["width"] if isinstance(bbox_data, dict) else getattr(bbox_data, "width", 0.0))
+                            bh = float(bbox_data["height"] if isinstance(bbox_data, dict) else getattr(bbox_data, "height", 0.0))
+                            matched_text = str(h.get("matched_text") if isinstance(h, dict) else getattr(h, "matched_text", ""))
+                            tier = str(h.get("match_tier") if isinstance(h, dict) else getattr(h, "match_tier", ""))
+
+                            page_h = curr_page.rect.height
+                            y0 = page_h - by - bh
+                            y1 = page_h - by
+                            x0 = bx
+                            x1 = bx + bw
+
+                            if markup_style == "HIGHLIGHT":
+                                rect = pymupdf.Rect(x0, y0, x1, y1)
+                                annot = curr_page.add_highlight_annot(rect)
+                                annot.set_colors(stroke=(1.0, 0.88, 0.2))
+                                annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
+                                annot.update()
+                                annotations_count += 1
+                            elif markup_style == "CALLOUT_BOX":
+                                rect = pymupdf.Rect(x0 - 2, y0 - 2, x1 + 2, y1 + 2)
+                                annot = curr_page.add_rect_annot(rect)
+                                annot.set_colors(stroke=(0.88, 0.2, 0.2))
+                                annot.set_border(width=1.5)
+                                annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
+                                annot.update()
+                                annotations_count += 1
+
+                # Optional Safety Warning Watermark
+                if warning_watermark:
+                    start_idx = 1 if insert_manifest_cover else 0
+                    for idx in range(start_idx, len(out_doc)):
+                        pg = out_doc[idx]
+                        w_rect = pymupdf.Rect(18, 12, pg.rect.width - 18, 28)
+                        pg.draw_rect(w_rect, color=(0.9, 0.2, 0.2), fill=(1.0, 0.92, 0.92), width=0.8)
+                        pg.insert_text(
+                            pymupdf.Point(24, 23),
+                            warning_watermark,
+                            fontsize=7.5,
+                            color=(0.8, 0.05, 0.05),
+                            fontname="helv",
+                        )
+
+                # Save compiled lossless document
+                out_doc.save(str(temp_out), garbage=3, deflate=True)
+                out_doc.close()
+
+                # Step 4: Two-Phase Verification Gate
+                validation_report = cls._verify_output_pdf(
+                    temp_out,
+                    source_manifests,
+                    has_manifest_cover=insert_manifest_cover,
+                )
+
+                # Step 5: Atomic Promotion
+                output_pdf_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(temp_out), str(output_pdf_path))
+
+                output_sha256 = cls.calculate_sha256(output_pdf_path)
+
+                # Deterministic composite source SHA-256
+                composite_hasher = hashlib.sha256()
+                for doc_id in sorted(unique_sources.keys(), key=lambda d: str(d)):
+                    composite_hasher.update(unique_sources[doc_id]["actual_sha256"].encode("utf-8"))
+                composite_source_sha256 = composite_hasher.hexdigest()
+
+                source_details = [
+                    {
+                        "document_id": str(did),
+                        "filename": sinfo["filename"],
+                        "sha256": sinfo["actual_sha256"],
+                        "pages": list(dict.fromkeys(sinfo["pages"])),
+                    }
+                    for did, sinfo in unique_sources.items()
+                ]
+
+                return {
+                    "status": "VALIDATED_AND_READY",
+                    "output_pages": len(items) + (1 if insert_manifest_cover else 0),
+                    "source_sha256": composite_source_sha256,
+                    "output_sha256": output_sha256,
+                    "integrity_verified": True,
+                    "validation_report": validation_report,
+                    "warning_watermark_applied": bool(warning_watermark),
+                    "markup_style_applied": markup_style,
+                    "annotations_count": annotations_count,
+                    "source_documents_count": len(unique_sources),
+                    "source_manifest_details": source_details,
+                }
+
+            finally:
+                if temp_dir.exists():
+                    shutil.rmtree(temp_dir, ignore_errors=True)
+
+        finally:
+            for s_doc in src_docs.values():
+                try:
+                    s_doc.close()
+                except Exception:
+                    pass
 

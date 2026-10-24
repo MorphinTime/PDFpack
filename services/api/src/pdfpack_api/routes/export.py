@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
 
-from pdfpack_common.models import ExportRequest, ExportResponse
+from pdfpack_common.models import ExportRequest, ExportResponse, MultiDocumentExportRequest
 from pdfpack_common.exporter import LosslessExportEngine
 from pdfpack_api.repository import repo
 from pdfpack_api.config import settings
@@ -28,6 +28,206 @@ from fastapi import Depends
 logger = structlog.get_logger("pdfpack_api.export")
 
 router = APIRouter(tags=["Exports"])
+
+
+@router.post(
+    "/workpack/export",
+    response_model=ExportResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def export_multi_document_work_pack(
+    request: MultiDocumentExportRequest,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Slices requested pages directly from multiple source master PDFs in vault storage,
+    preserves exact byte-level vector streams, enforces strict Fail-Closed Coverage Gates,
+    Safety Override Authorization, and Output Integrity Verification.
+    """
+    if not request.items:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="At least one sheet item must be provided for export.",
+        )
+
+    # 1. Fetch and authenticate all constituent documents
+    unique_doc_ids = list(dict.fromkeys(item.document_id for item in request.items))
+    docs_by_id = {}
+    for doc_id in unique_doc_ids:
+        doc = repo.get_document(doc_id)
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Source document '{doc_id}' not found in vault storage.",
+            )
+
+        # Enforce Tenant Isolation (SEC-04)
+        doc_org = doc.get("organization_id", "org_default")
+        if identity.role != "admin" and doc_org != identity.organization_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Document not found.",
+            )
+
+        src_pdf_path = Path(doc["storage_path"])
+        if not src_pdf_path.exists():
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Source PDF for '{doc.get('original_filename')}' missing from vault storage.",
+            )
+        docs_by_id[doc_id] = doc
+
+    # 2. Enforce Fail-Closed Coverage Audit Gate (Finding F-01 & SEC-01)
+    unindexed_hazards = []
+    for item in request.items:
+        d = docs_by_id[item.document_id]
+        doc_status = d.get("status")
+        if hasattr(doc_status, "value"):
+            doc_status = doc_status.value
+
+        unindexed_list = d.get("unindexed_pages", []) or []
+        has_doc_warning = doc_status == "COMPLETED_WITH_WARNINGS"
+        is_page_unindexed = item.page_number in unindexed_list
+
+        if has_doc_warning or is_page_unindexed:
+            unindexed_hazards.append({
+                "document_id": str(item.document_id),
+                "filename": d.get("original_filename", "Unknown"),
+                "page_number": item.page_number,
+                "reason": "Unindexed vector/OCR region" if is_page_unindexed else "Partial coverage status",
+            })
+
+    has_coverage_warning = bool(unindexed_hazards)
+    if has_coverage_warning and not request.override_unindexed_warning:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error_code": "UNINDEXED_COVERAGE_HAZARD",
+                "message": f"Export blocked: {len(unindexed_hazards)} requested pages contain unindexed regions.",
+                "unindexed_hazards": unindexed_hazards,
+                "resolution": "Explicit safety officer override required (set override_unindexed_warning=True with authorized_by and override_reason).",
+            },
+        )
+
+    if has_coverage_warning and request.override_unindexed_warning:
+        # Enforce strict RBAC: only safety_officer or admin can authorize an unindexed export (SEC-01)
+        if identity.role not in ("safety_officer", "admin"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "error_code": "SAFETY_OVERRIDE_UNAUTHORIZED",
+                    "message": (
+                        f"Access Denied: Role '{identity.role}' is not authorized to bypass safety coverage gates. "
+                        "An authenticated 'safety_officer' or 'admin' signature is legally required."
+                    ),
+                },
+            )
+        if not request.authorized_by or not request.authorized_by.strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Safety override requires 'authorized_by' signature identifier.",
+            )
+        if not request.override_reason or len(request.override_reason.strip()) < 10:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Safety override requires a substantive 'override_reason' (minimum 10 characters).",
+            )
+
+    # 3. Prepare Engine Items
+    engine_items = []
+    for item in request.items:
+        d = docs_by_id[item.document_id]
+        engine_items.append({
+            "document_id": item.document_id,
+            "page_number": item.page_number,
+            "source_pdf_path": Path(d["storage_path"]),
+            "expected_source_sha256": d["sha256_hash"],
+            "filename": d["original_filename"],
+            "highlight_hits": item.highlight_hits,
+        })
+
+    # 4. Generate Export ID & File Path
+    export_id = uuid4()
+    export_dir = settings.VAULT_DIR / "exports"
+    export_dir.mkdir(parents=True, exist_ok=True)
+    out_pdf_path = export_dir / f"{export_id}.pdf"
+
+    warning_watermark = None
+    if has_coverage_warning and request.override_unindexed_warning:
+        warning_watermark = (
+            f"SAFETY EXEMPTION OVERRIDE: AUTHORIZED BY {request.authorized_by.upper()} "
+            f"— {request.override_reason}"
+        )
+
+    markup_style_str = request.markup_style.value if hasattr(request.markup_style, "value") else str(request.markup_style)
+
+    manifest_metadata = {
+        "export_id": str(export_id),
+        "authorized_by": request.authorized_by or identity.user_id,
+        "override_reason": request.override_reason,
+        "role": identity.role,
+        "org_id": identity.organization_id,
+        "workpack_title": request.title or "PDFpack Industrial Work Pack",
+    }
+
+    try:
+        result = LosslessExportEngine.slice_and_validate_multi_document(
+            items=engine_items,
+            output_pdf_path=out_pdf_path,
+            workpack_title=request.title or "PDFpack Industrial Work Pack",
+            insert_manifest_cover=request.insert_manifest_cover,
+            manifest_metadata=manifest_metadata,
+            warning_watermark=warning_watermark,
+            allow_duplicates=request.allow_duplicates,
+            markup_style=markup_style_str,
+        )
+
+        expires_at = (
+            datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)
+        ).isoformat()
+
+        clean_title = re.sub(r"[^\w\-_.]", "_", request.title or "WorkPack")
+        export_filename = f"{clean_title}_{export_id.hex[:8]}.pdf"
+        download_url = f"/api/v1/exports/{export_id}/download/{quote(export_filename)}"
+
+        export_record = {
+            "export_id": export_id,
+            "document_id": unique_doc_ids[0],
+            "file_path": str(out_pdf_path),
+            "status": "VALIDATED_AND_READY",
+            "output_pages": result["output_pages"],
+            "source_sha256": result["source_sha256"],
+            "output_sha256": result["output_sha256"],
+            "integrity_verified": True,
+            "download_url": download_url,
+            "filename": export_filename,
+            "expires_at": expires_at,
+            "warning_watermark_applied": bool(warning_watermark),
+            "markup_style_applied": result.get("markup_style_applied"),
+            "annotations_count": result.get("annotations_count", 0),
+        }
+        repo.save_export(export_record)
+
+        return ExportResponse(
+            export_id=export_id,
+            status="VALIDATED_AND_READY",
+            output_pages=result["output_pages"],
+            source_sha256=result["source_sha256"],
+            output_sha256=result["output_sha256"],
+            integrity_verified=True,
+            download_url=download_url,
+            filename=export_filename,
+            expires_at=expires_at,
+            warning_watermark_applied=bool(warning_watermark),
+            markup_style_applied=result.get("markup_style_applied"),
+            annotations_count=result.get("annotations_count", 0),
+            source_documents_count=result.get("source_documents_count", len(unique_doc_ids)),
+            source_manifest_details=result.get("source_manifest_details"),
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
 @router.post(

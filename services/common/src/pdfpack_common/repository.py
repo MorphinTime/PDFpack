@@ -384,6 +384,14 @@ class DurableRepository:
                 return refreshed
         return doc
 
+    def list_documents(self, org_id: Optional[str] = None) -> List[dict]:
+        """Returns all documents, optionally filtered by organization, newest first."""
+        docs = []
+        for doc in self.documents.values():
+            if org_id is None or doc.get("organization_id") == org_id:
+                docs.append(doc)
+        return sorted(docs, key=lambda d: str(d.get("created_at") or d.get("id")), reverse=True)
+
     def update_document_status(
         self,
         doc_id: UUID,
