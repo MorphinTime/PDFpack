@@ -173,7 +173,7 @@ export async function getDocument(docId: string): Promise<DocumentMeta> {
 }
 
 
-import { MarkupStyle, SearchHit, MultiDocumentExportPayload } from '../types';
+import { MarkupStyle, SearchHit, MultiDocumentExportPayload, VaultStats } from '../types';
 
 export async function listVaultDocuments(): Promise<DocumentMeta[]> {
   try {
@@ -183,6 +183,76 @@ export async function listVaultDocuments(): Promise<DocumentMeta[]> {
   } catch {
     return [];
   }
+}
+
+export function getMasterPdfDownloadUrl(docId: string): string {
+  return `${API_BASE}/documents/${docId}/download`;
+}
+
+export async function downloadMasterPdfBlob(
+  docId: string,
+  filename: string
+): Promise<void> {
+  const url = getMasterPdfDownloadUrl(docId);
+  const targetFilename = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+
+  const res = await apiFetch(url, {
+    method: 'GET',
+    headers: { Accept: 'application/pdf' },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: `Download failed with HTTP ${res.status}` }));
+    throw new Error(err.detail || 'Failed to download master PDF');
+  }
+
+  const blob = await res.blob();
+  const blobUrl = window.URL.createObjectURL(blob);
+  const anchor = window.document.createElement('a');
+  anchor.href = blobUrl;
+  anchor.download = targetFilename;
+  window.document.body.appendChild(anchor);
+  anchor.click();
+  setTimeout(() => {
+    window.URL.revokeObjectURL(blobUrl);
+    window.document.body.removeChild(anchor);
+  }, 200);
+}
+
+export async function getVaultStats(): Promise<VaultStats> {
+  const res = await apiFetch(`${API_BASE}/vault/stats`);
+  if (!res.ok) {
+    throw new Error('Failed to fetch vault statistics');
+  }
+  return await res.json();
+}
+
+export async function bulkDeleteVaultDocuments(
+  documentIds: string[]
+): Promise<{ status: string; deleted_count: number; deleted_ids: string[] }> {
+  const res = await apiFetch(`${API_BASE}/vault/bulk-delete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ document_ids: documentIds }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to bulk delete documents' }));
+    throw new Error(err.detail || 'Bulk deletion failed');
+  }
+  return await res.json();
+}
+
+export async function emptyVault(): Promise<{ status: string; purged_count: number }> {
+  const res = await apiFetch(`${API_BASE}/vault/empty`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to empty vault' }));
+    throw new Error(err.detail || 'Failed to empty vault');
+  }
+  return await res.json();
 }
 
 export async function exportMultiDocumentWorkPack(

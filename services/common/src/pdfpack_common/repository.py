@@ -836,7 +836,8 @@ class DurableRepository:
 
                 if storage_path:
                     p = Path(storage_path)
-                    if p.exists() and p.is_file():
+                    # Safety guard: never unlink permanent test corpus fixtures
+                    if p.exists() and p.is_file() and "tests/corpus" not in str(p):
                         p.unlink()
                         purged_file = True
             except Exception as e:

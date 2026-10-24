@@ -125,4 +125,15 @@ export interface ExportResponse {
   }[];
 }
 
+export interface VaultStats {
+  total_documents: number;
+  total_pages: number;
+  total_bytes: number;
+  audited_documents: number;
+  warning_documents: number;
+  coverage_percent: number;
+  airgap_mode: boolean;
+  organization_id: string;
+}
+
 

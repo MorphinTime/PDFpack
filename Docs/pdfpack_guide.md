@@ -1,17 +1,18 @@
 # PDFpack — Architecture, Algorithms & Codebase Logic
 
-> **AI Context**: Compact, dense specification for AI agents. Documents the operational logics, algorithms, coordinate mathematics, matching rules, and error handling patterns of PDFpack.
+> **AI Context**: Compact, dense specification for AI agents. Documents the operational logics, algorithms, coordinate mathematics, matching rules, multi-document compilation, vault lifecycle, and error handling patterns of PDFpack.
 
 ---
 
-## 1. System Overview & Ingestion Working Pattern
+## 1. System Overview, Ingestion & Vault Lifecycle
 
 PDFpack is an air-gapped, deterministic PDF search and work-pack export system for engineering drawings (P&IDs, schematics, spec sheets). No external LLMs, cloud OCR, or third-party SaaS are permitted in the data plane.
 
 ### Content-Addressable Storage (CAS)
 * Source PDFs and exported work packs are identified and stored strictly by their **SHA-256 digest**:
-  `vault/{sha256[0:2]}/{sha256}.pdf`
-* Files are immutable once committed. Duplicates resolve to the existing hash.
+  `vault/{sha256[0:2]}/{sha256[2:4]}/{sha256}.pdf`
+* Files are immutable once committed. Duplicates resolve to the existing hash with $O(1)$ deduplication.
+* Read-only permissions (`0400`) are applied upon storage to guarantee audit immutability.
 
 ### Dual-Ingestion Intake Protocol
 1. **Visual Orientation Confirmation & Quick Preview**:
@@ -27,13 +28,23 @@ PDFpack is an air-gapped, deterministic PDF search and work-pack export system f
    - `VALIDATING` → `INVENTORYING` → `EXTRACTING` → `READY_FOR_SEARCH`.
    - **Progressive Unlock**: Emits `ready_for_view` via SSE immediately after page inventory (< 1.0s) with known `total_pages`, unlocking immediate workstation navigation while concurrent worker extraction completes in the background.
 
-### Document Offload & Vault Purge Protocol
+### Comprehensive Vault Management Protocol
+* **Vault Telemetry (`GET /api/v1/vault/stats`)**:
+  - Aggregates tenant storage metrics: total master PDFs, total audited sheets, total physical bytes on disk, and OSHA 1910 audit compliance ratio.
+* **Pristine Master PDF Download (`GET /api/v1/documents/{id}/download`)**:
+  - Streams unaltered master PDFs directly from CAS vault storage to the client machine with RFC 5987 / 6266 attachment headers (`Content-Disposition: attachment; filename="..."; filename*=UTF-8''...`).
+* **Multi-File Batch Ingestion**:
+  - Interactive batch ingestion (`+ Batch Upload PDFs`) supporting simultaneous selection or drag-and-drop of multiple drawing books with real-time sequence telemetry.
 * **In-Memory Cache Eviction (`POST /documents/{id}/offload?purge_vault=false`)**:
   - Evicts parsed text regions, page metadata, and raster caches from active RAM.
-  - Cleans up ephemeral upload chunks and preview caches to prevent workstation memory leaks while keeping the master PDF intact in the CAS vault for future sessions.
-* **Vault Purge (`DELETE /documents/{id}` or `purge_vault=true`)**:
-  - Permanently unlinks the master PDF from the content-addressable storage path (`vault/{sha256[0:2]}/{sha256[2:4]}/{sha256}.pdf`).
-  - Purges all records from `documents`, `pages`, `text_regions`, and `hit_verifications` tables.
+  - Cleans up ephemeral upload chunks and preview caches to prevent workstation memory leaks while keeping the master PDF intact in the CAS vault for future sessions and cross-document WorkPack compilation.
+* **Atomic Single Purge (`DELETE /documents/{id}` or `POST /documents/{id}/offload?purge_vault=true`)**:
+  - Halts active worker extraction pipelines (`cancel_pipeline`), unlinks the master PDF from disk, and purges database records from `documents`, `pages`, `text_regions`, `text_regions_fts`, and `hit_verifications`.
+  - Enforces safety guards preventing accidental unlinking of permanent test fixtures (`tests/corpus`).
+* **Bulk Document Purge (`POST /api/v1/vault/bulk-delete`)**:
+  - Atomically evicts multiple selected document IDs in a single transaction with strict tenant boundary verification.
+* **Emergency Vault Reset (`POST /api/v1/vault/empty`)**:
+  - Wipes all documents belonging to the authenticated tenant after mandatory verification (`confirm: true`), automatically clearing active WorkPack sheets.
 
 ---
 
@@ -184,27 +195,6 @@ Every search hit is classified deterministically without probabilistic score dri
 | **Tier 4** | `OCR_CONFUSION` | **0.75** | Match via visual lookalike substitutions (`0`↔`O`/`D`/`Q`, `1`↔`I`/`L`/`T`/`\|`, `8`↔`B`, `5`↔`S`, `2`↔`Z`, `6`↔`G`, `V`↔`U`, `3`↔`E`). |
 | **Tier 5** | `FUZZY_CANDIDATE` | **0.50** | Levenshtein edit distance $\le 1$ on damaged drawing scans or prefix stems. |
 
-### Multi-Method Consensus & Spatial Non-Maximum Suppression (NMS)
-
-When a document contains multi-level text structures (individual words, multi-line paragraphs, table cells, row composites, and OCR lookalikes), a single query token (e.g., `"Name"`) matches across multiple extraction layers simultaneously. 
-
-To eliminate bounding box dogpiling and prevent opaque overlay clutter:
-1. **Multi-Source Collision Criteria**:
-   Two hits $A$ and $B$ on the same sheet are classified as the same visual occurrence if:
-   - $\text{IoU}(A, B) \ge 0.40$ (direct coordinate collision), or
-   - $\text{IoMin}(A, B) \ge 0.65$ (one bounding box is $\ge 65\%$ contained inside the other), or
-   - Near-identical text with $\text{IoMin} \ge 0.35$, or
-   - Query substring containment in both candidates with $\text{IoMin} \ge 0.50$.
-2. **Precision Granularity Selection (Tight Bbox Superiority)**:
-   - For single-word and short-tag searches, the algorithm prioritizes the candidate whose bounding box tightly hugs the target token ($A_{\text{bbox}} \ll A_{\text{container}}$).
-   - Broad paragraph blocks and table rows containing the keyword are suppressed from rendering on the canvas.
-3. **Consensus Confidence Boosting**:
-   - If multiple independent extraction methods (e.g. Native digital vector + Tesseract OCR) agree on the same spatial coordinates, confidence is boosted ($+0.05$, capped at $1.00$).
-   - If a candidate was flagged as `OCR_CONFUSION` requiring manual human audit, but Native vector ground truth also confirms the location, the hit is upgraded to `EXACT_NATIVE` ($1.00$) and `requires_verification` is cleared (`False`).
-4. **Context Snippet Enrichment**:
-   - While the canvas receives the precise, tight bounding box, the hit inherits the richer surrounding sentence or table field from the parent container for display in the Evidence Matrix sidebar.
-
-
 ---
 
 ## 6. Boolean & Spatial Proximity Evaluation (`boolean_eval.py`)
@@ -215,18 +205,104 @@ To eliminate bounding box dogpiling and prevent opaque overlay clutter:
 
 ---
 
-## 7. Lossless Work-Pack Slicing Pattern (`exporter.py`)
+## 7. Multi-Document WorkPack Slicing & Provenance Architecture (`exporter.py` & `export.py`)
 
-* **Byte-Level Stream Preservation**: Uses PyMuPDF / QPDF page extraction. Content streams, vector drawing commands, and font tables are preserved without re-rasterization or lossy re-compression.
-* **Audit Manifest**: Exports include an append-only cryptographic manifest linking source document SHA-256, selected page indices, output SHA-256, generation timestamps, and requesting server identity.
-* **Unindexed Export Safety Gate & RBAC Enforcement**:
-  - Exporting packages containing unindexed drawings (`status != READY_FOR_SEARCH`) is blocked by default to prevent hazardous field usage of unverified blueprints.
-  - **RBAC Role Restriction**: Overriding unindexed exports is strictly limited to users with the `safety_officer` or `admin` role. Standard engineers attempting an override are rejected with HTTP 403 Forbidden.
-  - **Audit Reason & Manifest Binding**: Overrides mandate a minimum 8-character justification string. The manifest immutably embeds `safety_override: true`, the justification reason, and the authenticated user identity (`user_id (role)`).
+PDFpack completely decouples the **Workstation Viewer** (ephemeral CAD inspection session) from the **WorkPack Compiler Binder** (persistent cross-document assembly state).
+
+### Decoupled WorkPack Binder Architecture
+* **State Persistence**: Compiled sheets are stored in client `localStorage` (`'pdfpack_workpack_sheets'`) as `WorkPackSheetItem[]`.
+* **Cross-File Assembly**: An engineer can open Document A, search and add sheets 2 & 5, offload Document A or switch to Document B, and add sheets 1 & 4 without losing previous selections.
+* **Rich Sheet Item Metadata**:
+  ```typescript
+  export interface WorkPackSheetItem {
+    id: string;                  // Composite ID: `${docId}_pg${pageNumber}`
+    documentId: string;          // Origin vault document UUID
+    documentName: string;        // Origin filename for audit and UI badges
+    pageNumber: number;          // Sheet number in source document
+    totalDocumentPages: number;  // Source document page count
+    sha256?: string;             // Vault SHA-256 fingerprint
+    addedAt: number;             // Timestamp of compilation
+    highlightHits?: SearchHit[]; // Targeted bounding boxes for visual callout stamping
+  }
+  ```
+
+### Lossless Multi-Document Slicing Engine (`slice_and_validate_multi_document`)
+1. **Direct Vault Slicing**:
+   - Opens each distinct master PDF directly from vault storage paths (`/data/vault/...`).
+   - Copies requested sheet objects into a composite PyMuPDF document using byte-level stream preservation.
+   - Vector commands, line weights, embedded fonts, layers, and coordinate scales are strictly preserved without re-compression or DPI downsampling.
+2. **Visual Markup Stamping**:
+   - Applies red CAD callout boxes (`#DC2626`) or amber marker highlights (`#F59E0B`) to target coordinates if configured.
+3. **Multi-Source Industrial Provenance Certificate (`create_multi_document_provenance_manifest_page`)**:
+   - Pre-pends **Cover Sheet 1** certifying the complete chain of custody.
+   - **Origin Audit Table**: Lists every referenced master PDF, original filename, cryptographic SHA-256 vault fingerprint, total page count, and exact sheet range extracted.
+   - **Chronological Sheet Routing Matrix**: Documents the final assembled sequence (e.g. `Sheet 1: Cover`, `Sheet 2: DocA P.2`, `Sheet 3: DocB P.1`).
+   - **OSHA 1910 PSM Field Sign-Off Grid**: Operator name, process safety verification status, sign-off blocks for Lead Electrical, Mechanical, and Safety Officers.
+
+### Multi-Document Export API (`POST /api/v1/workpack/export`)
+* **Payload Structure (`MultiDocumentExportPayload`)**:
+  ```json
+  {
+    "items": [
+      { "document_id": "...", "page_number": 2, "highlight_hits": [] },
+      { "document_id": "...", "page_number": 1, "highlight_hits": [] }
+    ],
+    "title": "Unit 4 Boiler Isolation WorkPack",
+    "insert_manifest_cover": true,
+    "markup_style": "CALLOUT_BOX",
+    "override_unindexed_warning": false
+  }
+  ```
+* **Tenant Isolation Verification (SEC-04)**:
+  - Iterates over all referenced `document_id` values.
+  - Rejects the request with HTTP 404/403 if any referenced document belongs to a different organization, preventing cross-tenant document hijacking.
+* **Fail-Closed Coverage Gate (OSHA 1910)**:
+  - Validates that every referenced source document is fully indexed. If any source file has unindexed sheets (`unindexed_pages.length > 0`), export is blocked by default.
+  - **Safety Officer Override**: Requires `safety_officer` or `admin` role and an 8+ character justification string, permanently embedding a quarantine warning header on all exported sheets.
 
 ---
 
-## 8. Observability & Error Handling Patterns
+## 8. Vault Management Console & Interactive Workstation UX
+
+### Industrial Vault Management Console (`VaultManagerModal.tsx`)
+* **Access Modes**:
+  - Top Header **Vault Console** action button.
+  - Dropdown selector link (`Open Full Vault Console`).
+  - Global keyboard hotkey: `V` (toggles modal open/closed).
+* **Storage Telemetry Cards**:
+  1. **Master Documents**: Live count of all stored drawing sets.
+  2. **Audited Sheets**: Total pages indexed with coordinate bounding boxes.
+  3. **Vault Disk Storage**: Formatted physical byte footprint (KB / MB / GB).
+  4. **OSHA 1910 Audit Score**: Real-time deterministic coverage ratio.
+* **Granular Document Roster**:
+  - Visual mini-thumbnails rendered on the fly via `getPageThumbnailUrl(docId, 1)`.
+  - Document filename, UUID, sheet count, and audit health badges (`100% Audited` vs `⚠️ X Warn`).
+  - Active WorkPack indicator: Shows how many sheets from this file are currently compiled in the binder (`X in Pack`).
+  - Actions:
+    - **Inspect**: 1-click load into CAD viewport.
+    - **Download**: Instant download of the pristine master PDF.
+    - **+ Pack**: 1-click batch inclusion of all document pages into the WorkPack.
+    - **Purge**: Permanent deletion with WorkPack dependency warnings.
+* **Multi-File Batch Operations**:
+  - `+ Batch Upload PDFs`: Simultaneous multipart intake of multiple files with progress sequence telemetry.
+  - Filter Tabs: `All`, `Audited Only`, `Warnings Only`, `In WorkPack`.
+  - Real-time search filter input (by filename or UUID).
+  - Bulk Delete Selected: Multi-select checkboxes for batch purging.
+  - Hazard-Gated "Empty Vault": Enforces typing `"PURGE ALL"` to prevent catastrophic accidental data loss.
+
+### Header Document Capsule & Switcher (`Header.tsx`)
+* Displays active master PDF identity, sheet count, and instant switcher dropdown when multiple vault files exist.
+* "Offload" button frees RAM while preserving vault cache.
+* "Purge" button warns operators if active sheets are in the compiled WorkPack before deleting.
+
+### WorkPack Compiler Manifest Pane (`WorkPackManifest.tsx`)
+* Renders compiled sheets with source document badge pills, mini-thumbnails, and title-block tags.
+* 1-Click Document Jumping: Clicking any sheet's source badge switches the active viewer to that document and navigates to that page.
+* Full drag-and-drop / button reordering, ascending/descending sheet sorting, and export configuration.
+
+---
+
+## 9. Observability & Error Handling Patterns
 
 * **Structured JSON Logging**: Backend uses `pdfpack_common.logger` (via `structlog`). Replaces ad-hoc text prints with structured JSON (`timestamp`, `level`, `logger`, `event`, `duration_ms`, `request_id`, `client_ip`).
 * **Request Tracing**: `structured_logging_middleware` assigns an `X-Request-ID` UUID to every HTTP transaction and binds it to contextvars.
@@ -235,7 +311,7 @@ To eliminate bounding box dogpiling and prevent opaque overlay clutter:
 
 ---
 
-## 9. Multi-Process Storage & Distributed Sync (`repository.py` & `main.py`)
+## 10. Multi-Process Storage & Distributed Sync (`repository.py` & `main.py`)
 
 * **Shared Durable Repository (`pdfpack_common.repository`)**:
   - Unifies relational persistence across the API Gateway and the worker fleet without cross-service locking conflicts.
@@ -251,10 +327,12 @@ To eliminate bounding box dogpiling and prevent opaque overlay clutter:
 * **Multi-Tenant Schema Isolation & IDOR Protection**:
   - The SQLite storage repository embeds `organization_id` and `uploaded_by` across `documents`, `pages`, `text_regions`, and `hit_verifications` tables with automatic schema migrations.
   - Document retrieval, spatial text searches, work-pack slicing, and chunked upload pipelines strictly enforce organizational boundaries (`WHERE id = ? AND organization_id = ?`), preventing horizontal privilege escalation or cross-tenant IDOR access.
+* **Corpus Protection Guard**:
+  - `repo.offload_document` explicitly checks `if "tests/corpus" not in str(p):` before unlinking files, preventing automated test runs or vault emptying from ever deleting repository test fixtures.
 
 ---
 
-## 10. Perimeter Security, Authentication & Session Gatekeeper (`auth.py` & `middleware.ts`)
+## 11. Perimeter Security, Authentication & Session Gatekeeper (`auth.py` & `middleware.ts`)
 
 * **Single-Passcode Access Model**:
   - Secured via `APP_ACCESS_PASSWORD` defined in `.env` (passed into frontend and API containers).
@@ -268,7 +346,7 @@ To eliminate bounding box dogpiling and prevent opaque overlay clutter:
   - Internal container healthchecks are strictly path-whitelisted (`/api/health` and `/healthz`); User-Agent sniffing and bypasses have been completely eradicated.
 * **FastAPI Backend Authentication & Route Protection**:
   - Public unauthenticated endpoints: `/api/v1/health`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/status`.
-  - Protected endpoints: `/api/v1/documents/*`, `/api/v1/search/*`, `/api/v1/exports/*` declare `dependencies=[Depends(get_current_identity)]`.
+  - Protected endpoints: `/api/v1/documents/*`, `/api/v1/vault/*`, `/api/v1/search/*`, `/api/v1/workpack/*`, `/api/v1/exports/*` declare `dependencies=[Depends(get_current_identity)]`.
   - Extracts and verifies session credentials from either:
     1. HTTP Cookie `pdfpack_session`
     2. Header `Authorization: Bearer <token>`
@@ -278,7 +356,7 @@ To eliminate bounding box dogpiling and prevent opaque overlay clutter:
   - `SERVICE_API_KEY` must be explicitly configured and at least 32 characters in length.
   - All fallback backdoor keys (`dev-service-key-change-in-production`) have been removed from the codebase; if unconfigured, API-key authentication is completely disabled.
 * **Ingress Confinement & Restrictive CORS (`docker-compose.yml` & `main.py`)**:
-  - Direct host port mapping for the API container (`8000:8000`) is eliminated (`expose: - "8000"`). All public traffic must enter through the Caddy reverse proxy on standard HTTPS/HTTP endpoints.
+  - Direct host port mapping for the API container (`8000:8000`) is eliminated (`expose: - "8000"`). All public traffic must enter through the Caddy / Nginx reverse proxy on standard HTTPS/HTTP endpoints.
   - CORS origins are restricted to configured values (`ALLOWED_CORS_ORIGINS`), explicitly disallowing open wildcard origins in production environments, with restricted HTTP method allowances (`GET, POST, PUT, DELETE, OPTIONS, HEAD`).
 * **Production Startup Cryptographic Verification & Secure Cookies (`main.py` & `routes/auth.py`)**:
   - During lifespan startup in production (`ENVIRONMENT=production`), the application halts immediately with a fatal configuration error if `JWT_SECRET` is unset, default, or weak (< 32 chars), or if `APP_ACCESS_PASSWORD` uses trivial development passkeys.
@@ -295,7 +373,7 @@ To eliminate bounding box dogpiling and prevent opaque overlay clutter:
 
 ---
 
-## 11. Clutter-Free Interactive Viewport & Two-Pass Rendering (`PdfViewport.tsx`)
+## 12. Clutter-Free Interactive Viewport & Two-Pass Rendering (`PdfViewport.tsx`)
 
 To guarantee that complex engineering drawings and fine schematics remain 100% legible even when dozens of search hits are present:
 * **Two-Pass SVG Separation**:
@@ -310,5 +388,3 @@ To guarantee that complex engineering drawings and fine schematics remain 100% l
     - `CAD Box`: Heavy red callout border (`#DC2626`) for field contractor inspection.
     - `Highlight`: Semi-transparent amber marker (`#F59E0B`).
     - `Clean`: Zero markup, exporting raw original sheets with audit trail manifest.
-
-

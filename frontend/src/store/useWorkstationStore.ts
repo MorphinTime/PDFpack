@@ -7,6 +7,7 @@ import {
   SearchHit,
   MarkupStyle,
   WorkPackSheetItem,
+  VaultStats,
 } from '../types';
 import {
   EMPTY_SEARCH_RESPONSE,
@@ -20,6 +21,9 @@ import {
   abortActivePipeline,
   getDocument,
   listVaultDocuments,
+  getVaultStats,
+  bulkDeleteVaultDocuments,
+  emptyVault,
   UploadProgressDetails,
   UploadOptions,
 } from '../lib/api';
@@ -65,6 +69,9 @@ interface WorkstationState {
   selectedPages: number[];
   workpackSheets: WorkPackSheetItem[];
   vaultDocuments: DocumentMeta[];
+  vaultModalOpen: boolean;
+  vaultStats: VaultStats | null;
+  batchUploadState: { total: number; current: number; currentFilename: string } | null;
   warningDrawerOpen: boolean;
   exportModalOpen: boolean;
   indexingModalOpen: boolean;
@@ -128,6 +135,13 @@ interface WorkstationState {
   setExportModal: (open: boolean) => void;
   setIndexingModal: (open: boolean) => void;
   setAboutModal: (open: boolean) => void;
+  setVaultModal: (open: boolean) => void;
+  refreshVaultStats: () => Promise<void>;
+  deleteVaultDocument: (docId: string) => Promise<void>;
+  bulkDeleteVaultDocuments: (docIds: string[]) => Promise<void>;
+  emptyEntireVault: () => Promise<void>;
+  batchUploadFiles: (files: File[]) => Promise<void>;
+  addAllSheetsToWorkPack: (docId: string) => Promise<void>;
   resetDocument: () => void;
   offloadActiveDocument: (purgeVault?: boolean) => Promise<void>;
   cancelIndexing: () => Promise<void>;
@@ -147,6 +161,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   selectedPages: [],
   workpackSheets: getInitialWorkpackSheets(),
   vaultDocuments: [],
+  vaultModalOpen: false,
+  vaultStats: null,
+  batchUploadState: null,
   warningDrawerOpen: false,
   exportModalOpen: false,
   indexingModalOpen: false,
@@ -817,6 +834,131 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       } catch (err) {
         console.warn('Failed to notify backend of indexing cancellation:', err);
       }
+    }
+  },
+
+  setVaultModal: (open: boolean) => {
+    set({ vaultModalOpen: open });
+    if (open) {
+      get().refreshVaultDocuments();
+      get().refreshVaultStats();
+    }
+  },
+
+  refreshVaultStats: async () => {
+    try {
+      const stats = await getVaultStats();
+      set({ vaultStats: stats });
+    } catch (err) {
+      console.warn('Failed to fetch vault stats:', err);
+    }
+  },
+
+  deleteVaultDocument: async (docId: string) => {
+    try {
+      await deleteDocument(docId);
+      if (get().document?.document_id === docId) {
+        get().resetDocument();
+      }
+      const remaining = get().workpackSheets.filter((s) => s.documentId !== docId);
+      persistWorkpackSheets(remaining);
+      set({ workpackSheets: remaining });
+      await get().refreshVaultDocuments();
+      await get().refreshVaultStats();
+    } catch (err) {
+      console.error('Failed to delete document:', err);
+      throw err;
+    }
+  },
+
+  bulkDeleteVaultDocuments: async (docIds: string[]) => {
+    try {
+      await bulkDeleteVaultDocuments(docIds);
+      if (get().document && docIds.includes(get().document!.document_id)) {
+        get().resetDocument();
+      }
+      const remaining = get().workpackSheets.filter((s) => !docIds.includes(s.documentId));
+      persistWorkpackSheets(remaining);
+      set({ workpackSheets: remaining });
+      await get().refreshVaultDocuments();
+      await get().refreshVaultStats();
+    } catch (err) {
+      console.error('Failed to bulk delete documents:', err);
+      throw err;
+    }
+  },
+
+  emptyEntireVault: async () => {
+    try {
+      await emptyVault();
+      get().resetDocument();
+      persistWorkpackSheets([]);
+      set({
+        workpackSheets: [],
+        selectedPages: [],
+        vaultDocuments: [],
+      });
+      await get().refreshVaultStats();
+    } catch (err) {
+      console.error('Failed to empty vault:', err);
+      throw err;
+    }
+  },
+
+  batchUploadFiles: async (files: File[]) => {
+    if (!files || files.length === 0) return;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      set({
+        batchUploadState: {
+          total: files.length,
+          current: i + 1,
+          currentFilename: f.name,
+        },
+      });
+      try {
+        await uploadDocument(f);
+      } catch (err) {
+        console.error(`Batch upload failed for ${f.name}:`, err);
+      }
+    }
+    set({ batchUploadState: null });
+    await get().refreshVaultDocuments();
+    await get().refreshVaultStats();
+  },
+
+  addAllSheetsToWorkPack: async (docId: string) => {
+    try {
+      let doc = get().vaultDocuments.find((d) => d.document_id === docId);
+      if (!doc || !doc.total_pages) {
+        doc = await getDocument(docId);
+      }
+      if (!doc || !doc.total_pages) return;
+
+      const currentSheets = [...get().workpackSheets];
+      for (let p = 1; p <= doc.total_pages; p++) {
+        const alreadyIn = currentSheets.some((s) => s.documentId === docId && s.pageNumber === p);
+        if (!alreadyIn) {
+          currentSheets.push({
+            id: `${docId}_pg${p}`,
+            documentId: docId,
+            documentName: doc.filename,
+            pageNumber: p,
+            totalDocumentPages: doc.total_pages,
+            sha256: doc.sha256,
+            addedAt: Date.now(),
+          });
+        }
+      }
+      persistWorkpackSheets(currentSheets);
+      const activeDocId = get().document?.document_id;
+      const matching = currentSheets.filter((s) => s.documentId === activeDocId).map((s) => s.pageNumber);
+      set({
+        workpackSheets: currentSheets,
+        selectedPages: matching,
+      });
+    } catch (err) {
+      console.error('Failed to add all sheets to pack:', err);
     }
   },
 

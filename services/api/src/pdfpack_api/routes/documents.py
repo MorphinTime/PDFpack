@@ -580,4 +580,57 @@ async def cancel_document_indexing(
     }
 
 
+@router.get("/{document_id}/download")
+async def download_master_pdf(
+    document_id: UUID,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Downloads original master PDF from vault storage with streaming and RFC 5987 / 6266 headers.
+    """
+    doc = repo.get_document(document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    check_document_access(doc, identity)
+
+    pdf_path = Path(doc.get("storage_path", ""))
+    if not pdf_path.exists():
+        sha = doc.get("sha256_hash")
+        if sha:
+            fallback = storage_vault.get_storage_path(sha)
+            if fallback.exists():
+                pdf_path = fallback
+
+    if not pdf_path.exists() or not pdf_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Source PDF file not found in vault storage.",
+        )
+
+    filename = doc.get("original_filename") or f"Document_{document_id}.pdf"
+    if not filename.lower().endswith(".pdf"):
+        filename = f"{filename}.pdf"
+
+    from urllib.parse import quote
+    quoted_filename = quote(filename)
+    file_size = pdf_path.stat().st_size
+
+    def iterfile():
+        with open(pdf_path, mode="rb") as file_like:
+            yield from file_like
+
+    return StreamingResponse(
+        iterfile(),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{quoted_filename}',
+            "Content-Length": str(file_size),
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "X-Document-ID": str(document_id),
+            "X-SHA256": doc.get("sha256_hash", ""),
+        },
+    )
+
+
+
 

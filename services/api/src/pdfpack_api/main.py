@@ -17,7 +17,7 @@ import structlog
 from pdfpack_common.logger import configure_logging, get_logger
 from pdfpack_api.config import settings
 from pdfpack_api.auth import get_current_identity
-from pdfpack_api.routes import health, documents, search, export, auth
+from pdfpack_api.routes import health, documents, search, export, auth, vault
 
 # Initialize structured JSON logging (equivalent to Pino in Node.js)
 configure_logging(service_name="pdfpack-api")
@@ -168,6 +168,7 @@ api_v1.include_router(auth.router)
 
 # Secure protected endpoints (require active session or valid Bearer token)
 api_v1.include_router(documents.router, dependencies=[Depends(get_current_identity)])
+api_v1.include_router(vault.router, dependencies=[Depends(get_current_identity)])
 api_v1.include_router(search.router, dependencies=[Depends(get_current_identity)])
 api_v1.include_router(export.router, dependencies=[Depends(get_current_identity)])
 

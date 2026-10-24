@@ -19,6 +19,7 @@ import {
   ChevronDown,
   Check,
   FolderOpen,
+  Database,
 } from 'lucide-react';
 import { logoutWorkstation } from '../lib/api';
 
@@ -40,6 +41,7 @@ export const Header: React.FC = () => {
     isBackgroundIndexing,
     setIndexingModal,
     setAboutModal,
+    setVaultModal,
     workpackSheets,
     vaultDocuments,
     loadDocumentById,
@@ -495,6 +497,37 @@ export const Header: React.FC = () => {
                   );
                 })}
               </div>
+
+              {/* Dropdown Footer: Open Full Vault Console */}
+              <div
+                onClick={() => {
+                  setVaultDropdownOpen(false);
+                  setVaultModal(true);
+                }}
+                style={{
+                  padding: '9px 12px',
+                  backgroundColor: 'var(--canvas)',
+                  borderTop: '1px solid var(--neutral-1)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: 'var(--primary)',
+                  cursor: 'pointer',
+                  transition: 'background-color 0.12s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = 'rgba(229, 50, 45, 0.04)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = 'var(--canvas)';
+                }}
+              >
+                <Database size={12} />
+                <span>Open Full Vault Console (V)</span>
+              </div>
             </div>
           )}
         </div>
@@ -710,6 +743,39 @@ export const Header: React.FC = () => {
             />
           </label>
         )}
+
+        {/* Vault Console Trigger Button */}
+        <button
+          type="button"
+          onClick={() => setVaultModal(true)}
+          className="header-btn"
+          title="Vault Console: Manage master PDFs, batch upload, master download & bulk lifecycle (Hotkey: V)"
+          style={{
+            backgroundColor: 'var(--canvas)',
+            border: '1px solid var(--neutral-1)',
+            color: 'var(--ink)',
+            gap: '6px',
+          }}
+        >
+          <Database size={13} color="var(--primary)" />
+          <span>Vault Console</span>
+          {vaultDocuments.length > 0 && (
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 700,
+                padding: '1px 5px',
+                borderRadius: '3px',
+                backgroundColor: 'var(--surface-alt)',
+                color: 'var(--muted)',
+                border: '1px solid var(--neutral-1)',
+                lineHeight: 1,
+              }}
+            >
+              {vaultDocuments.length}
+            </span>
+          )}
+        </button>
 
         {/* About PDFpack Trigger Button */}
         <button

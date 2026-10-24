@@ -12,6 +12,7 @@ import { ExportResultModal } from '../components/ExportResultModal';
 import { IndexingStatusModal } from '../components/IndexingStatusModal';
 import { OrientationConfirmationModal } from '../components/OrientationConfirmationModal';
 import { AboutModal } from '../components/AboutModal';
+import { VaultManagerModal } from '../components/VaultManagerModal';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 export default function WorkstationPage() {
@@ -26,6 +27,8 @@ export default function WorkstationPage() {
     setWarningDrawer,
     setExportModal,
     setIndexingModal,
+    vaultModalOpen,
+    setVaultModal,
     cancelPendingUpload,
     toggleHighlights,
   } = useWorkstationStore();
@@ -56,7 +59,14 @@ export default function WorkstationPage() {
         setWarningDrawer(false);
         setExportModal(false);
         setIndexingModal(false);
+        setVaultModal(false);
         cancelPendingUpload();
+        return;
+      }
+
+      if (e.key === 'v' || e.key === 'V') {
+        e.preventDefault();
+        setVaultModal(!vaultModalOpen);
         return;
       }
 
@@ -93,6 +103,8 @@ export default function WorkstationPage() {
     setExportModal,
     setIndexingModal,
     toggleHighlights,
+    vaultModalOpen,
+    setVaultModal,
   ]);
 
 
@@ -142,6 +154,7 @@ export default function WorkstationPage() {
       <IndexingStatusModal />
       <OrientationConfirmationModal />
       <AboutModal />
+      <VaultManagerModal />
     </div>
   );
 }
