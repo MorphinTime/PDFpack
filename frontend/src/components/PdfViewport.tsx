@@ -24,6 +24,7 @@ import {
   Lock,
   CheckCircle2,
   Minimize2,
+  Highlighter,
 } from 'lucide-react';
 
 import { MatchTier } from '../types';
@@ -38,6 +39,7 @@ export const PdfViewport: React.FC = () => {
     rotateClockwise,
     searchResponse,
     activeHitIndex,
+    setActiveHit,
     selectedPages,
     togglePageSelection,
     uploadFile,
@@ -45,6 +47,10 @@ export const PdfViewport: React.FC = () => {
     uploadError,
     showHighlights,
     toggleHighlights,
+    exportMarkupStyle,
+    setExportMarkupStyle,
+    excludedHitIndicesForExport,
+    toggleHitExclusionForExport,
   } = useWorkstationStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -727,6 +733,63 @@ export const PdfViewport: React.FC = () => {
             <span>Highlights</span>
           </button>
 
+          {/* Export Markup Quick Cycle Tool */}
+          <button
+            type="button"
+            onClick={() => {
+              if (exportMarkupStyle === 'CALLOUT_BOX') setExportMarkupStyle('HIGHLIGHT');
+              else if (exportMarkupStyle === 'HIGHLIGHT') setExportMarkupStyle('NONE');
+              else setExportMarkupStyle('CALLOUT_BOX');
+            }}
+            style={{
+              height: '28px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '0 9px',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: '11px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              backgroundColor:
+                exportMarkupStyle === 'CALLOUT_BOX'
+                  ? '#FEF2F2'
+                  : exportMarkupStyle === 'HIGHLIGHT'
+                  ? '#FFFBEB'
+                  : 'var(--canvas)',
+              border:
+                exportMarkupStyle === 'CALLOUT_BOX'
+                  ? '1px solid #F87171'
+                  : exportMarkupStyle === 'HIGHLIGHT'
+                  ? '1px solid #FBBF24'
+                  : '1px solid var(--neutral-1)',
+              color:
+                exportMarkupStyle === 'CALLOUT_BOX'
+                  ? '#DC2626'
+                  : exportMarkupStyle === 'HIGHLIGHT'
+                  ? '#D97706'
+                  : 'var(--muted)',
+            }}
+            title="Click to cycle export markup format: CAD Box → Highlight → Clean (None)"
+          >
+            {exportMarkupStyle === 'CALLOUT_BOX' ? (
+              <Square size={12} strokeWidth={2.5} />
+            ) : exportMarkupStyle === 'HIGHLIGHT' ? (
+              <Highlighter size={12} strokeWidth={2.5} />
+            ) : (
+              <Square size={12} strokeWidth={1.5} color="var(--muted)" />
+            )}
+            <span>
+              Export:{' '}
+              {exportMarkupStyle === 'CALLOUT_BOX'
+                ? 'CAD Box'
+                : exportMarkupStyle === 'HIGHLIGHT'
+                ? 'Highlight'
+                : 'Clean'}
+            </span>
+          </button>
+
           {/* Page Hits Telemetry Badge */}
           {pageHits.length > 0 ? (
             <span
@@ -879,25 +942,57 @@ export const PdfViewport: React.FC = () => {
                   const svgY = currentPage.height_points - (hit.bbox.y + hit.bbox.height);
                   const color = getTierColor(hit.match_tier);
                   const isTargetHit = activeHit && activeHit.matched_text === hit.matched_text;
+                  const globalIdx = searchResponse.hits.indexOf(hit);
+                  const isExcluded = globalIdx >= 0 && excludedHitIndicesForExport.includes(globalIdx);
+                  const isMarkupActive = exportMarkupStyle !== 'NONE' && !isExcluded;
 
                   return (
-                    <g key={idx} transform={`translate(${svgX}, ${svgY})`}>
-                      {/* Outer Highlight Rectangle */}
-                      <rect
-                        x="-3"
-                        y="-3"
-                        width={hit.bbox.width + 6}
-                        height={hit.bbox.height + 6}
-                        rx="2"
-                        fill="none"
-                        stroke={color}
-                        strokeWidth={isTargetHit ? '3' : '2'}
-                        strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
-                        className="pulsing-box"
-                        style={{
-                          ['--pulse-color' as any]: color,
-                        }}
-                      />
+                    <g
+                      key={idx}
+                      transform={`translate(${svgX}, ${svgY})`}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => {
+                        if (globalIdx >= 0) setActiveHit(globalIdx);
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        if (globalIdx >= 0) toggleHitExclusionForExport(globalIdx);
+                      }}
+                    >
+                      {/* Outer Highlight / Callout Rectangle */}
+                      {exportMarkupStyle === 'CALLOUT_BOX' ? (
+                        <rect
+                          x="-3"
+                          y="-3"
+                          width={hit.bbox.width + 6}
+                          height={hit.bbox.height + 6}
+                          rx="2"
+                          fill="none"
+                          stroke={isMarkupActive ? '#DC2626' : 'var(--muted)'}
+                          strokeWidth={isTargetHit ? '3.5' : isMarkupActive ? '2.5' : '1.5'}
+                          strokeDasharray={isExcluded ? '3,3' : 'none'}
+                          className={isTargetHit ? 'pulsing-box' : undefined}
+                          style={{
+                            ['--pulse-color' as any]: '#DC2626',
+                          }}
+                        />
+                      ) : (
+                        <rect
+                          x="-3"
+                          y="-3"
+                          width={hit.bbox.width + 6}
+                          height={hit.bbox.height + 6}
+                          rx="2"
+                          fill="none"
+                          stroke={color}
+                          strokeWidth={isTargetHit ? '3' : '2'}
+                          strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
+                          className="pulsing-box"
+                          style={{
+                            ['--pulse-color' as any]: color,
+                          }}
+                        />
+                      )}
 
                       {/* Inner Shaded Highlight */}
                       <rect
@@ -905,8 +1000,14 @@ export const PdfViewport: React.FC = () => {
                         y="0"
                         width={hit.bbox.width}
                         height={hit.bbox.height}
-                        fill={color}
-                        fillOpacity={isTargetHit ? '0.35' : '0.22'}
+                        fill={exportMarkupStyle === 'HIGHLIGHT' && isMarkupActive ? '#F59E0B' : color}
+                        fillOpacity={
+                          isExcluded
+                            ? '0.08'
+                            : exportMarkupStyle === 'HIGHLIGHT'
+                            ? (isTargetHit ? '0.45' : '0.32')
+                            : (isTargetHit ? '0.35' : '0.22')
+                        }
                         rx="1"
                       />
 
@@ -915,11 +1016,11 @@ export const PdfViewport: React.FC = () => {
                         <rect
                           x="0"
                           y="-14"
-                          width={Math.max(120, hit.matched_text.length * 8 + 40)}
+                          width={Math.max(120, hit.matched_text.length * 8 + (isMarkupActive ? 68 : 40))}
                           height="18"
                           rx="3"
                           fill="var(--ink)"
-                          stroke={color}
+                          stroke={isMarkupActive && exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : color}
                           strokeWidth="1"
                         />
                         <text
@@ -931,6 +1032,7 @@ export const PdfViewport: React.FC = () => {
                           fontFamily="var(--font-mono)"
                         >
                           {hit.matched_text} ({Math.round(hit.confidence * 100)}%)
+                          {isMarkupActive && ` · [${exportMarkupStyle === 'CALLOUT_BOX' ? 'BOX' : 'HL'}]`}
                         </text>
                       </g>
                     </g>

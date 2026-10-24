@@ -250,6 +250,23 @@ export const ExportResultModal: React.FC = () => {
                     Source: {document.filename}
                   </p>
                 )}
+                {exportResult.markup_style_applied && exportResult.markup_style_applied !== 'NONE' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px' }}>
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        padding: '2px 8px',
+                        borderRadius: '10px',
+                        backgroundColor: exportResult.markup_style_applied === 'CALLOUT_BOX' ? '#FEF2F2' : '#FFFBEB',
+                        color: exportResult.markup_style_applied === 'CALLOUT_BOX' ? '#DC2626' : '#D97706',
+                        border: `1px solid ${exportResult.markup_style_applied === 'CALLOUT_BOX' ? '#FCA5A5' : '#FDE68A'}`,
+                      }}
+                    >
+                      ✓ {exportResult.annotations_count || 0} {exportResult.markup_style_applied === 'CALLOUT_BOX' ? 'CAD Callout Boxes' : 'Highlights'} Embedded
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 

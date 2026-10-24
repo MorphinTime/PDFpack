@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
-import { Target, Search, FileQuestion, ArrowRight, ChevronUp, ChevronDown, X } from 'lucide-react';
+import { Target, Search, FileQuestion, ArrowRight, ChevronUp, ChevronDown, X, Square, CheckSquare } from 'lucide-react';
 
 export const EvidenceMatrix: React.FC = () => {
   const {
@@ -15,6 +15,9 @@ export const EvidenceMatrix: React.FC = () => {
     jumpToNextHit,
     jumpToPrevHit,
     clearSearch,
+    exportMarkupStyle,
+    excludedHitIndicesForExport,
+    toggleHitExclusionForExport,
   } = useWorkstationStore();
 
   const [activeTab, setActiveTab] = useState<'ALL' | 'EXACT' | 'LOOKALIKE'>('ALL');
@@ -543,6 +546,65 @@ export const EvidenceMatrix: React.FC = () => {
                       }}
                     >
                       {hit.verification_status === 'ACCEPTED' ? '✓ Verified' : 'Verify'}
+                    </button>
+                  </div>
+                )}
+
+                {/* Export Markup Inclusion Toggle */}
+                {exportMarkupStyle !== 'NONE' && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '4px 8px',
+                      backgroundColor: 'var(--surface)',
+                      borderRadius: '3px',
+                      border: '1px solid var(--neutral-1)',
+                    }}
+                  >
+                    <span style={{ fontSize: '10.5px', color: 'var(--muted)', fontWeight: 500 }}>
+                      Export {exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleHitExclusionForExport(idx);
+                      }}
+                      title={
+                        excludedHitIndicesForExport.includes(idx)
+                          ? 'Click to include this tag in exported PDF markups'
+                          : 'Click to exclude this tag from exported PDF markups'
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '2px 6px',
+                        borderRadius: '3px',
+                        fontSize: '10px',
+                        fontWeight: 600,
+                        border: !excludedHitIndicesForExport.includes(idx)
+                          ? '1px solid #FCA5A5'
+                          : '1px solid var(--neutral-1)',
+                        backgroundColor: !excludedHitIndicesForExport.includes(idx)
+                          ? '#FEF2F2'
+                          : 'transparent',
+                        color: !excludedHitIndicesForExport.includes(idx)
+                          ? '#DC2626'
+                          : 'var(--muted)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {!excludedHitIndicesForExport.includes(idx) ? (
+                        <CheckSquare size={11} strokeWidth={2.5} />
+                      ) : (
+                        <Square size={11} strokeWidth={2} />
+                      )}
+                      <span>
+                        {!excludedHitIndicesForExport.includes(idx) ? 'Included' : 'Excluded'}
+                      </span>
                     </button>
                   </div>
                 )}

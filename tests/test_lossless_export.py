@@ -104,3 +104,73 @@ def test_custom_page_sequence_reordering(tmp_path):
 
     doc.close()
 
+
+def test_visual_markups_callout_box_and_highlight(tmp_path):
+    """
+    Verifies that search hit bounding boxes are cleanly converted to native PDF annotations
+    (CALLOUT_BOX and HIGHLIGHT) during lossless export without altering page geometry or integrity.
+    """
+    source_sha256 = LosslessExportEngine.calculate_sha256(DIGITAL_SAMPLE)
+    out_box_pdf = tmp_path / "work_pack_callout_box.pdf"
+
+    mock_hits = [
+        {
+            "page_number": 1,
+            "matched_text": "PT-101A",
+            "match_tier": "EXACT_NATIVE",
+            "bbox": {"x": 100.0, "y": 200.0, "width": 80.0, "height": 18.0},
+        },
+        {
+            "page_number": 1,
+            "matched_text": "SUCTION LINE",
+            "match_tier": "EXACT_NATIVE",
+            "bbox": {"x": 150.0, "y": 300.0, "width": 120.0, "height": 20.0},
+        },
+    ]
+
+    # Test Callout Box
+    res_box = LosslessExportEngine.slice_and_validate(
+        source_pdf_path=DIGITAL_SAMPLE,
+        expected_source_sha256=source_sha256,
+        selected_pages=[1],
+        output_pdf_path=out_box_pdf,
+        markup_style="CALLOUT_BOX",
+        highlight_hits=mock_hits,
+        insert_manifest_cover=True,
+    )
+
+    assert res_box["status"] == "VALIDATED_AND_READY"
+    assert res_box["markup_style_applied"] == "CALLOUT_BOX"
+    assert res_box["annotations_count"] == 2
+
+    # Verify physical annotations in PDF
+    doc_box = pymupdf.open(str(out_box_pdf))
+    # Page 0 is manifest cover, Page 1 is content page
+    content_page = doc_box[1]
+    annots = list(content_page.annots())
+    assert len(annots) == 2, f"Expected 2 callout box annotations, found {len(annots)}"
+    assert annots[0].type[1] == "Square" or annots[0].type[0] == 4  # Square/Rect annot
+    doc_box.close()
+
+    # Test Highlight Annotation
+    out_hl_pdf = tmp_path / "work_pack_highlight.pdf"
+    res_hl = LosslessExportEngine.slice_and_validate(
+        source_pdf_path=DIGITAL_SAMPLE,
+        expected_source_sha256=source_sha256,
+        selected_pages=[1],
+        output_pdf_path=out_hl_pdf,
+        markup_style="HIGHLIGHT",
+        highlight_hits=mock_hits,
+    )
+
+    assert res_hl["status"] == "VALIDATED_AND_READY"
+    assert res_hl["markup_style_applied"] == "HIGHLIGHT"
+    assert res_hl["annotations_count"] == 2
+
+    doc_hl = pymupdf.open(str(out_hl_pdf))
+    page_hl = doc_hl[0]
+    annots_hl = list(page_hl.annots())
+    assert len(annots_hl) == 2, f"Expected 2 highlight annotations, found {len(annots_hl)}"
+    assert annots_hl[0].type[1] == "Highlight" or annots_hl[0].type[0] == 8
+    doc_hl.close()
+

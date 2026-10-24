@@ -5,6 +5,7 @@ import {
   ExportResponse,
   MatchTier,
   SearchHit,
+  MarkupStyle,
 } from '../types';
 import {
   EMPTY_SEARCH_RESPONSE,
@@ -52,6 +53,14 @@ interface WorkstationState {
   uploadDetails: UploadProgressDetails | null;
   isBackgroundIndexing: boolean;
   showHighlights: boolean;
+
+  // Visual Export Markup State & Controls
+  exportMarkupStyle: MarkupStyle;
+  exportMarkupScope: 'ALL_HITS' | 'VERIFIED_ONLY';
+  excludedHitIndicesForExport: number[];
+  setExportMarkupStyle: (style: MarkupStyle) => void;
+  setExportMarkupScope: (scope: 'ALL_HITS' | 'VERIFIED_ONLY') => void;
+  toggleHitExclusionForExport: (hitIndex: number) => void;
 
   // Visual Orientation Confirmation
   pendingUploadFile: File | null;
@@ -120,6 +129,22 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   uploadError: null,
   uploadDetails: null,
   isBackgroundIndexing: false,
+
+  // Export Visual Markup State
+  exportMarkupStyle: 'CALLOUT_BOX',
+  exportMarkupScope: 'ALL_HITS',
+  excludedHitIndicesForExport: [],
+  setExportMarkupStyle: (style) => set({ exportMarkupStyle: style }),
+  setExportMarkupScope: (scope) => set({ exportMarkupScope: scope }),
+  toggleHitExclusionForExport: (hitIndex) =>
+    set((state) => {
+      const exists = state.excludedHitIndicesForExport.includes(hitIndex);
+      return {
+        excludedHitIndicesForExport: exists
+          ? state.excludedHitIndicesForExport.filter((idx) => idx !== hitIndex)
+          : [...state.excludedHitIndicesForExport, hitIndex],
+      };
+    }),
 
   loadDocumentById: async (docId: string) => {
     clearActiveDocumentPoll();
@@ -481,8 +506,28 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   setSelectedPages: (pages: number[]) => set({ selectedPages: pages }),
 
   triggerExport: async (overrideOptions?: { reason?: string; authorizedBy?: string }) => {
-    const { document, selectedPages } = get();
+    const {
+      document,
+      selectedPages,
+      exportMarkupStyle,
+      exportMarkupScope,
+      searchResponse,
+      excludedHitIndicesForExport,
+    } = get();
     if (!document || selectedPages.length === 0) return;
+
+    // Filter hits matching selected pages, scope and exclusions
+    let hitsToExport: SearchHit[] | undefined = undefined;
+    if (exportMarkupStyle !== 'NONE' && searchResponse?.hits?.length) {
+      hitsToExport = searchResponse.hits.filter((hit, index) => {
+        if (!selectedPages.includes(hit.page_number)) return false;
+        if (excludedHitIndicesForExport.includes(index)) return false;
+        if (exportMarkupScope === 'VERIFIED_ONLY') {
+          return hit.verification_status === 'ACCEPTED' || hit.requires_verification === false;
+        }
+        return true;
+      });
+    }
 
     set({ isExporting: true });
     try {
@@ -492,6 +537,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         overrideUnindexedWarning: Boolean(overrideOptions?.reason),
         overrideReason: overrideOptions?.reason,
         authorizedBy: overrideOptions?.authorizedBy,
+        markupStyle: exportMarkupStyle,
+        highlightHits: hitsToExport,
       });
       set({
         exportResult: res,

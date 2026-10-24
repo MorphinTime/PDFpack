@@ -120,6 +120,10 @@ class LosslessExportEngine:
             ("Authorized Reviewer:", authorized_by_str),
         ]
 
+        if meta.get("markup_style") and meta.get("markup_style") != "NONE":
+            annot_cnt = meta.get("annotations_count", 0)
+            fields.append(("Visual Search Markups:", f"{meta['markup_style']} ({annot_cnt} applied)"))
+
         for label, val in fields:
             page.insert_text(pymupdf.Point(margin + 16, y + 12), label, fontsize=8.5, color=(0.4, 0.45, 0.53), fontname="helv")
             page.insert_text(pymupdf.Point(margin + 180, y + 12), val, fontsize=8.5, color=(0.1, 0.12, 0.18), fontname="helv")
@@ -157,15 +161,18 @@ class LosslessExportEngine:
         manifest_metadata: Optional[Dict[str, Any]] = None,
         warning_watermark: Optional[str] = None,
         allow_duplicates: bool = False,
+        markup_style: str = "NONE",
+        highlight_hits: Optional[List[Any]] = None,
     ) -> Dict[str, Any]:
         """
         Executes complete lossless export workflow:
         1. Immutable source hash verification
         2. Stream-level page slicing in strict manifest sequence
         3. Optional Provenance Manifest Cover generation
-        4. Optional Safety Warning Watermark application
-        5. Two-phase verification gate (page count, dimensions, rotation, xref integrity)
-        6. Output SHA-256 generation
+        4. Optional Visual Evidence Markups (Highlights / Callout Boxes)
+        5. Optional Safety Warning Watermark application
+        6. Two-phase verification gate (page count, dimensions, rotation, xref integrity)
+        7. Output SHA-256 generation
         """
         if not selected_pages:
             raise ValueError("selected_pages cannot be empty.")
@@ -206,6 +213,19 @@ class LosslessExportEngine:
                 "font_count": len(page.get_fonts()),
             })
 
+        # Group highlight hits by page_number if provided
+        hits_by_page: Dict[int, List[Any]] = {}
+        if markup_style and markup_style != "NONE" and highlight_hits:
+            for hit in highlight_hits:
+                p_num = hit.get("page_number") if isinstance(hit, dict) else getattr(hit, "page_number", None)
+                if p_num is not None:
+                    hits_by_page.setdefault(int(p_num), []).append(hit)
+
+        planned_annots = sum(len(hits_by_page.get(p, [])) for p in selected_pages)
+        if manifest_metadata is not None:
+            manifest_metadata["markup_style"] = markup_style
+            manifest_metadata["annotations_count"] = planned_annots
+
         # Step 2: Byte-level lossless page copy into temporary destination
         temp_dir = Path(tempfile.mkdtemp(prefix="pdfpack_export_"))
         temp_out = temp_dir / "temp_sliced.pdf"
@@ -229,8 +249,50 @@ class LosslessExportEngine:
                 cover_doc.close()
 
             # Slicing constituent pages
-            for p in selected_pages:
+            content_start_idx = 1 if insert_manifest_cover else 0
+            annotations_count = 0
+
+            for out_offset, p in enumerate(selected_pages):
                 out_doc.insert_pdf(src_doc, from_page=p - 1, to_page=p - 1)
+                curr_page = out_doc[content_start_idx + out_offset]
+
+                # Apply visual annotations for hits on this page
+                if markup_style != "NONE" and p in hits_by_page:
+                    for h in hits_by_page[p]:
+                        bbox_data = h.get("bbox") if isinstance(h, dict) else getattr(h, "bbox", None)
+                        if not bbox_data:
+                            continue
+
+                        bx = float(bbox_data["x"] if isinstance(bbox_data, dict) else getattr(bbox_data, "x", 0.0))
+                        by = float(bbox_data["y"] if isinstance(bbox_data, dict) else getattr(bbox_data, "y", 0.0))
+                        bw = float(bbox_data["width"] if isinstance(bbox_data, dict) else getattr(bbox_data, "width", 0.0))
+                        bh = float(bbox_data["height"] if isinstance(bbox_data, dict) else getattr(bbox_data, "height", 0.0))
+                        matched_text = str(h.get("matched_text") if isinstance(h, dict) else getattr(h, "matched_text", ""))
+                        tier = str(h.get("match_tier") if isinstance(h, dict) else getattr(h, "match_tier", ""))
+
+                        # Convert canonical bottom-left PDF coordinates to PyMuPDF top-left coordinates
+                        page_h = curr_page.rect.height
+                        y0 = page_h - by - bh
+                        y1 = page_h - by
+                        x0 = bx
+                        x1 = bx + bw
+
+                        if markup_style == "HIGHLIGHT":
+                            rect = pymupdf.Rect(x0, y0, x1, y1)
+                            annot = curr_page.add_highlight_annot(rect)
+                            annot.set_colors(stroke=(1.0, 0.88, 0.2))  # Translucent Gold/Yellow
+                            annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
+                            annot.update()
+                            annotations_count += 1
+                        elif markup_style == "CALLOUT_BOX":
+                            # 2pt outer margin for clear P&ID/CAD boundary framing
+                            rect = pymupdf.Rect(x0 - 2, y0 - 2, x1 + 2, y1 + 2)
+                            annot = curr_page.add_rect_annot(rect)
+                            annot.set_colors(stroke=(0.88, 0.2, 0.2))  # Industrial High-Contrast Safety Red
+                            annot.set_border(width=1.5)
+                            annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
+                            annot.update()
+                            annotations_count += 1
 
             # Optional Warning Watermark Banner on content pages
             if warning_watermark:
@@ -273,6 +335,8 @@ class LosslessExportEngine:
                 "integrity_verified": True,
                 "validation_report": validation_report,
                 "warning_watermark_applied": bool(warning_watermark),
+                "markup_style_applied": markup_style,
+                "annotations_count": annotations_count,
             }
 
         finally:

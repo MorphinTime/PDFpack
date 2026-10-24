@@ -139,6 +139,9 @@ async def export_work_pack(
         "override_reason": request.override_reason,
     }
 
+    markup_str = request.markup_style.value if hasattr(request.markup_style, "value") else str(request.markup_style)
+    hits_raw = [h.model_dump() for h in request.highlight_hits] if request.highlight_hits else None
+
     try:
         result = LosslessExportEngine.slice_and_validate(
             source_pdf_path=src_pdf_path,
@@ -149,6 +152,8 @@ async def export_work_pack(
             manifest_metadata=manifest_meta,
             warning_watermark=warning_watermark,
             allow_duplicates=request.allow_duplicates,
+            markup_style=markup_str,
+            highlight_hits=hits_raw,
         )
 
         # Derive clean, human-readable production filename
@@ -157,7 +162,8 @@ async def export_work_pack(
         clean_stem = re.sub(r"[^\w\-.]", "_", orig_stem).strip("_") or "WorkPack"
         pages_count = len(pages)
         pages_tag = f"{pages_count}p" if pages_count > 1 else "1p"
-        export_filename = f"{clean_stem}_WorkPack_{pages_tag}.pdf"
+        markup_tag = f"_{markup_str.lower()}" if markup_str != "NONE" else ""
+        export_filename = f"{clean_stem}_WorkPack_{pages_tag}{markup_tag}.pdf"
 
         download_url = f"/api/v1/exports/{export_id}/download/{export_filename}"
 
@@ -174,6 +180,8 @@ async def export_work_pack(
             "filename": export_filename,
             "expires_at": expires_at,
             "warning_watermark_applied": bool(warning_watermark),
+            "markup_style_applied": result.get("markup_style_applied"),
+            "annotations_count": result.get("annotations_count", 0),
         }
         repo.save_export(export_record)
 
@@ -188,6 +196,8 @@ async def export_work_pack(
             filename=export_filename,
             expires_at=expires_at,
             warning_watermark_applied=bool(warning_watermark),
+            markup_style_applied=result.get("markup_style_applied"),
+            annotations_count=result.get("annotations_count", 0),
         )
 
     except HTTPException:

@@ -63,6 +63,20 @@ export interface DocumentMeta {
 }
 
 
+export type MarkupStyle = 'NONE' | 'CALLOUT_BOX' | 'HIGHLIGHT';
+
+export interface ExportRequestPayload {
+  selected_pages: number[];
+  preserve_order?: boolean;
+  insert_manifest_cover?: boolean;
+  allow_duplicates?: boolean;
+  override_unindexed_warning?: boolean;
+  override_reason?: string;
+  authorized_by?: string;
+  markup_style?: MarkupStyle;
+  highlight_hits?: SearchHit[];
+}
+
 export interface ExportResponse {
   export_id: string;
   status: string;
@@ -74,6 +88,8 @@ export interface ExportResponse {
   filename?: string;
   expires_at?: string;
   warning_watermark_applied?: boolean;
+  markup_style_applied?: MarkupStyle;
+  annotations_count?: number;
 }
 
 

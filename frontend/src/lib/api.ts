@@ -173,12 +173,16 @@ export async function getDocument(docId: string): Promise<DocumentMeta> {
 }
 
 
+import { MarkupStyle, SearchHit } from '../types';
+
 export interface ExportWorkPackOptions {
   insertManifestCover?: boolean;
   overrideUnindexedWarning?: boolean;
   overrideReason?: string;
   authorizedBy?: string;
   allowDuplicates?: boolean;
+  markupStyle?: MarkupStyle;
+  highlightHits?: SearchHit[];
 }
 
 export async function exportWorkPack(
@@ -198,6 +202,8 @@ export async function exportWorkPack(
     override_unindexed_warning: options.overrideUnindexedWarning ?? false,
     override_reason: options.overrideReason || null,
     authorized_by: options.authorizedBy || null,
+    markup_style: options.markupStyle || 'NONE',
+    highlight_hits: options.highlightHits || null,
   };
 
   const res = await apiFetch(`${API_BASE}/documents/${docId}/export`, {

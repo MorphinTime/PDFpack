@@ -12,6 +12,8 @@ import {
   ArrowUpDown,
   ArrowDownAZ,
   ListOrdered,
+  Square,
+  Highlighter,
 } from 'lucide-react';
 
 export const WorkPackManifest: React.FC = () => {
@@ -28,6 +30,12 @@ export const WorkPackManifest: React.FC = () => {
     isExporting,
     setActivePage,
     activePageNumber,
+    exportMarkupStyle,
+    setExportMarkupStyle,
+    exportMarkupScope,
+    setExportMarkupScope,
+    searchResponse,
+    excludedHitIndicesForExport,
   } = useWorkstationStore();
 
   // Drag and drop state
@@ -93,6 +101,19 @@ export const WorkPackManifest: React.FC = () => {
     setDropTargetIndex(null);
     setDropPosition(null);
   };
+
+  const hitsOnSelectedSheets = (searchResponse?.hits || []).filter(
+    (h, idx) => selectedPages.includes(h.page_number) && !excludedHitIndicesForExport.includes(idx)
+  );
+  const verifiedHitsOnSelected = hitsOnSelectedSheets.filter(
+    (h) => h.verification_status === 'ACCEPTED' || h.requires_verification === false
+  );
+  const activeMarkupCount =
+    exportMarkupStyle === 'NONE'
+      ? 0
+      : exportMarkupScope === 'VERIFIED_ONLY'
+      ? verifiedHitsOnSelected.length
+      : hitsOnSelectedSheets.length;
 
   return (
     <aside
@@ -427,7 +448,7 @@ export const WorkPackManifest: React.FC = () => {
       {/* Export Action & Integrity Footer */}
       <div
         style={{
-          padding: '16px',
+          padding: '14px 16px',
           borderTop: '1px solid var(--neutral-1)',
           backgroundColor: 'var(--surface-alt)',
           display: 'flex',
@@ -435,6 +456,166 @@ export const WorkPackManifest: React.FC = () => {
           gap: '10px',
         }}
       >
+        {/* Visual Export Markup Control Card */}
+        <div
+          style={{
+            backgroundColor: 'var(--surface)',
+            border: '1px solid var(--neutral-1)',
+            borderRadius: 'var(--radius-none)',
+            padding: '10px 12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+                textTransform: 'uppercase',
+                color: 'var(--ink)',
+              }}
+            >
+              Export Markup
+            </span>
+            {searchResponse?.hits?.length > 0 && exportMarkupStyle !== 'NONE' && (
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  padding: '2px 7px',
+                  borderRadius: '10px',
+                  backgroundColor: exportMarkupStyle === 'CALLOUT_BOX' ? '#FEF2F2' : '#FFFBEB',
+                  color: exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : '#D97706',
+                  border: `1px solid ${exportMarkupStyle === 'CALLOUT_BOX' ? '#FCA5A5' : '#FDE68A'}`,
+                }}
+              >
+                {activeMarkupCount} {activeMarkupCount === 1 ? 'Tag Boxed' : 'Tags Boxed'}
+              </span>
+            )}
+          </div>
+
+          {/* Segmented Style Buttons */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr 1fr',
+              gap: '4px',
+              backgroundColor: 'var(--surface-alt)',
+              padding: '3px',
+              borderRadius: 'var(--radius-none)',
+              border: '1px solid var(--neutral-1)',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setExportMarkupStyle('NONE')}
+              style={{
+                fontSize: '11px',
+                fontWeight: exportMarkupStyle === 'NONE' ? 700 : 500,
+                padding: '5px 4px',
+                borderRadius: '2px',
+                border: exportMarkupStyle === 'NONE' ? '1px solid var(--neutral-2)' : 'none',
+                backgroundColor: exportMarkupStyle === 'NONE' ? 'var(--surface)' : 'transparent',
+                color: exportMarkupStyle === 'NONE' ? 'var(--ink)' : 'var(--muted)',
+                boxShadow: exportMarkupStyle === 'NONE' ? 'var(--shadow-sm)' : 'none',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              Clean (None)
+            </button>
+            <button
+              type="button"
+              onClick={() => setExportMarkupStyle('CALLOUT_BOX')}
+              title="Draw engineering red rectangular callout boxes framing search tags (Recommended for CAD / P&IDs)"
+              style={{
+                fontSize: '11px',
+                fontWeight: exportMarkupStyle === 'CALLOUT_BOX' ? 700 : 500,
+                padding: '5px 4px',
+                borderRadius: '2px',
+                border: exportMarkupStyle === 'CALLOUT_BOX' ? '1px solid #F87171' : 'none',
+                backgroundColor: exportMarkupStyle === 'CALLOUT_BOX' ? '#FEF2F2' : 'transparent',
+                color: exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : 'var(--muted)',
+                boxShadow: exportMarkupStyle === 'CALLOUT_BOX' ? 'var(--shadow-sm)' : 'none',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '4px',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <Square size={11} strokeWidth={2.5} />
+              <span>CAD Box</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setExportMarkupStyle('HIGHLIGHT')}
+              title="Apply translucent gold/yellow highlighter across matched text (Recommended for spec sheets & procedures)"
+              style={{
+                fontSize: '11px',
+                fontWeight: exportMarkupStyle === 'HIGHLIGHT' ? 700 : 500,
+                padding: '5px 4px',
+                borderRadius: '2px',
+                border: exportMarkupStyle === 'HIGHLIGHT' ? '1px solid #FBBF24' : 'none',
+                backgroundColor: exportMarkupStyle === 'HIGHLIGHT' ? '#FFFBEB' : 'transparent',
+                color: exportMarkupStyle === 'HIGHLIGHT' ? '#D97706' : 'var(--muted)',
+                boxShadow: exportMarkupStyle === 'HIGHLIGHT' ? 'var(--shadow-sm)' : 'none',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '4px',
+                transition: 'all 0.15s ease',
+              }}
+            >
+              <Highlighter size={11} strokeWidth={2.5} />
+              <span>Highlight</span>
+            </button>
+          </div>
+
+          {/* Scope Selector if markups are enabled */}
+          {exportMarkupStyle !== 'NONE' && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingTop: '2px',
+                fontSize: '10.5px',
+                color: 'var(--muted)',
+              }}
+            >
+              <span>Scope:</span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+                  <input
+                    type="radio"
+                    name="markupScope"
+                    checked={exportMarkupScope === 'ALL_HITS'}
+                    onChange={() => setExportMarkupScope('ALL_HITS')}
+                    style={{ accentColor: 'var(--primary)', margin: 0 }}
+                  />
+                  <span>All Hits</span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}>
+                  <input
+                    type="radio"
+                    name="markupScope"
+                    checked={exportMarkupScope === 'VERIFIED_ONLY'}
+                    onChange={() => setExportMarkupScope('VERIFIED_ONLY')}
+                    style={{ accentColor: 'var(--primary)', margin: 0 }}
+                  />
+                  <span>Verified Only</span>
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Integrity Trust Badge */}
         <div
           style={{

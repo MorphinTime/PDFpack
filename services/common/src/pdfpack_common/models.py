@@ -178,6 +178,12 @@ class SearchResponse(BaseModel):
 # Export & Verification Contracts
 # ------------------------------------------------------------------------------
 
+class MarkupStyle(str, enum.Enum):
+    NONE = "NONE"
+    CALLOUT_BOX = "CALLOUT_BOX"
+    HIGHLIGHT = "HIGHLIGHT"
+
+
 class ExportRequest(BaseModel):
     selected_pages: List[int] = Field(..., min_length=1, max_length=500)
     preserve_order: bool = True
@@ -186,6 +192,8 @@ class ExportRequest(BaseModel):
     override_unindexed_warning: bool = False
     override_reason: Optional[str] = None
     authorized_by: Optional[str] = None
+    markup_style: MarkupStyle = MarkupStyle.NONE
+    highlight_hits: Optional[List[SearchHit]] = None
 
 
 class ExportResponse(BaseModel):
@@ -199,6 +207,8 @@ class ExportResponse(BaseModel):
     filename: Optional[str] = None
     expires_at: Optional[str] = None
     warning_watermark_applied: bool = False
+    markup_style_applied: Optional[MarkupStyle] = None
+    annotations_count: int = 0
 
 
 class HitVerificationRequest(BaseModel):
