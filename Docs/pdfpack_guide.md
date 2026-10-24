@@ -54,10 +54,15 @@ $$\begin{bmatrix} X_{\text{pdf}} \\ Y_{\text{pdf}} \end{bmatrix} = R(\theta) \be
 * $\theta = 180^\circ$: $X = -s \cdot x_p + W + c_x$, $Y = s \cdot y_p + c_y$
 * $\theta = 270^\circ$: $X = -s \cdot y_p + W + c_x$, $Y = -s \cdot x_p + H + c_y$
 
-### Spatial IoU Region Deduplication
-Overlapping OCR/Native bounding boxes are merged using Intersection-over-Union:
-$$\text{IoU}(A, B) = \frac{\text{Area}(A \cap B)}{\text{Area}(A \cup B)}$$
-If $\text{IoU} > 0.40$, regions are coalesced, preserving the higher-confidence candidate.
+### Spatial IoU & Containment (IoMin) Deduplication
+Bounding boxes are evaluated across both standard Intersection-over-Union (IoU) and Intersection-over-Minimum (IoMin) to eliminate spatial duplication across extraction granularities:
+* **Standard IoU**:
+  $$\text{IoU}(A, B) = \frac{\text{Area}(A \cap B)}{\text{Area}(A \cup B)}$$
+* **Intersection over Minimum (IoMin) / Containment Ratio**:
+  $$\text{IoMin}(A, B) = \frac{\text{Area}(A \cap B)}{\min(\text{Area}(A), \text{Area}(B))}$$
+  $$\text{Containment}(A_{\text{inner}}, B_{\text{outer}}) = \frac{\text{Area}(A_{\text{inner}} \cap B_{\text{outer}})}{\text{Area}(A_{\text{inner}})}$$
+* **Containment Problem & Resolution**:
+  Standard IoU fails when a tight word box ($35 \times 12\text{ pt}$) is nested within a large multi-line block ($300 \times 18\text{ pt}$) or full table row, producing $\text{IoU} \le 0.12$. By evaluating $\text{IoMin} \ge 0.65$, containment is detected deterministically, allowing the system to coalesce the regions and prioritize the tight word bounding box.
 
 ### Rotation-Aware Coordinate Normalization & Vector Stream Projection
 * **Page Rotation Matrix Alignment**: Word, table cell, and block bounding boxes in `native.py` are mapped through `page.rotation_matrix` so that all vector text anchors accurately match the visual orientation rendered by `get_pixmap()` and the browser SVG overlay across $\theta \in \{0^\circ, 90^\circ, 180^\circ, 270^\circ\}$.
@@ -154,8 +159,8 @@ When a user enters any query (word, tag, phrase, symbol, or alphanumeric string)
    Synthesizes delimiter permutations (`PT-001A`, `PT 001A`, `PT_001A`, `PT001A`) and matches stacked/rotated bubble tags across all 4 cardinal angles ($0^\circ, 90^\circ, 180^\circ, 270^\circ$).
 3. **Symbol & Sign Preserving Word Engine**:
    Preserves punctuation and engineering symbols (`P&ID`, `3/4"`, `DN-50`, `#101`, `100%`, `+24V`, `A/B`, `(TYP.)`, `REV. 0`), matching exact terms and word-boundary substrings.
-4. **Spatial Deduplication (`calculate_iou`)**:
-   Deduplicates overlapping bounding boxes across strategies on each sheet (IoU $\ge 0.40$), prioritizing tight word bounding boxes over multi-line text blocks with optimal confidence scoring.
+4. **Multi-Method Consensus & Spatial NMS (`_fuse_and_deduplicate_hits`)**:
+   Fuses multi-technique hits (Native word, containing block, table row, CAD stitch, and OCR pass) into single, coordinate-faithful target hits, boosting confidence and selecting the tightest bounding box.
 5. **Table Row Composite & Annotation Stream Indexing**:
    Indexes full row composite spans from table extractions (`page.find_tables()`), dual-pass embedded photo OCR regions, and native PDF vector annotations (`PDF_ANNOT_INK`, `FreeText`), enabling cross-column schedule searches and field redline lookups with full spatial highlighting.
 6. **CAD Horizontal Fragmented Glyph Stitcher (`_stitch_horizontal_cad_glyphs`)**:
@@ -178,6 +183,26 @@ Every search hit is classified deterministically without probabilistic score dri
 | **Tier 3** | `NORMALIZED_VARIANT` | **0.90** | Match achieved via delimiter/spacing permutation (e.g. `PT-001` vs `PT 001`). |
 | **Tier 4** | `OCR_CONFUSION` | **0.75** | Match via visual lookalike substitutions (`0`↔`O`/`D`/`Q`, `1`↔`I`/`L`/`T`/`\|`, `8`↔`B`, `5`↔`S`, `2`↔`Z`, `6`↔`G`, `V`↔`U`, `3`↔`E`). |
 | **Tier 5** | `FUZZY_CANDIDATE` | **0.50** | Levenshtein edit distance $\le 1$ on damaged drawing scans or prefix stems. |
+
+### Multi-Method Consensus & Spatial Non-Maximum Suppression (NMS)
+
+When a document contains multi-level text structures (individual words, multi-line paragraphs, table cells, row composites, and OCR lookalikes), a single query token (e.g., `"Name"`) matches across multiple extraction layers simultaneously. 
+
+To eliminate bounding box dogpiling and prevent opaque overlay clutter:
+1. **Multi-Source Collision Criteria**:
+   Two hits $A$ and $B$ on the same sheet are classified as the same visual occurrence if:
+   - $\text{IoU}(A, B) \ge 0.40$ (direct coordinate collision), or
+   - $\text{IoMin}(A, B) \ge 0.65$ (one bounding box is $\ge 65\%$ contained inside the other), or
+   - Near-identical text with $\text{IoMin} \ge 0.35$, or
+   - Query substring containment in both candidates with $\text{IoMin} \ge 0.50$.
+2. **Precision Granularity Selection (Tight Bbox Superiority)**:
+   - For single-word and short-tag searches, the algorithm prioritizes the candidate whose bounding box tightly hugs the target token ($A_{\text{bbox}} \ll A_{\text{container}}$).
+   - Broad paragraph blocks and table rows containing the keyword are suppressed from rendering on the canvas.
+3. **Consensus Confidence Boosting**:
+   - If multiple independent extraction methods (e.g. Native digital vector + Tesseract OCR) agree on the same spatial coordinates, confidence is boosted ($+0.05$, capped at $1.00$).
+   - If a candidate was flagged as `OCR_CONFUSION` requiring manual human audit, but Native vector ground truth also confirms the location, the hit is upgraded to `EXACT_NATIVE` ($1.00$) and `requires_verification` is cleared (`False`).
+4. **Context Snippet Enrichment**:
+   - While the canvas receives the precise, tight bounding box, the hit inherits the richer surrounding sentence or table field from the parent container for display in the Evidence Matrix sidebar.
 
 
 ---
@@ -267,4 +292,23 @@ Every search hit is classified deterministically without probabilistic score dri
 * **Workstation Terminal Lockdown**:
   - `POST /api/v1/auth/logout` clears the session cookie (`Max-Age=0`).
   - Top header includes an explicit **Lock** button enabling engineers to lock the workstation terminal instantly when stepping away.
+
+---
+
+## 11. Clutter-Free Interactive Viewport & Two-Pass Rendering (`PdfViewport.tsx`)
+
+To guarantee that complex engineering drawings and fine schematics remain 100% legible even when dozens of search hits are present:
+* **Two-Pass SVG Separation**:
+  - **Pass 1 (Bounding Boxes & Shaded Fills)**: Renders all match boundaries using clean, thin outlines (`strokeWidth: 1.5 - 2px`) and subtle background highlights (`fillOpacity: 0.15 - 0.32`). Employs CSS `mix-blend-mode: multiply` so that underlying black vector lines and scanned text are never obscured or washed out.
+  - **Pass 2 (Floating Metadata Badges)**: Renders opaque coordinate marker badges (`hit (100%) · [BOX]`) strictly for the **active hit** (`activeHitIndex === globalIdx`) or on **hover** (`hoveredGlobalHitIdx === globalIdx`). Prevents dozens of black badges from stacking and obscuring preceding text lines.
+* **Strict Single-Target Active State**:
+  - Highlights use direct global index matching (`activeHitIndex === globalIdx`) instead of string comparison, preventing every hit with the same text name from simultaneously pulsing or showing thick focus borders.
+* **Double-Click Export Exclusion**:
+  - Double-clicking any highlight on the canvas or clicking the exclusion toggle in the Evidence Matrix cycles inclusion status (`INCLUDED` vs `EXCLUDED`). Excluded hits render with subtle dashed borders (`strokeDasharray="3,3"`), reduced opacity, and are excluded from work-pack export callout stamping.
+* **Tri-State Export Markup Tool**:
+  - Control bar allows cycling export markup modes on the fly:
+    - `CAD Box`: Heavy red callout border (`#DC2626`) for field contractor inspection.
+    - `Highlight`: Semi-transparent amber marker (`#F59E0B`).
+    - `Clean`: Zero markup, exporting raw original sheets with audit trail manifest.
+
 

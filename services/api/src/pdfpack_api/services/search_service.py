@@ -24,15 +24,20 @@ from pdfpack_common.models import (
     SearchResponse,
     SearchHit,
     MatchTier,
+    MatchTierConfidence,
     PageStatus,
     SearchType,
     PageTextRegion,
 )
 from pdfpack_common.normalizer import TagNormalizer
-from pdfpack_common.matching import MatchClassifier
+from pdfpack_common.matching import MatchClassifier, levenshtein_distance
 from pdfpack_common.phrase_matcher import PhraseMatcher
 from pdfpack_common.boolean_eval import BooleanQueryEvaluator
-from pdfpack_common.coordinates import calculate_iou
+from pdfpack_common.coordinates import (
+    calculate_iou,
+    calculate_intersection_over_min,
+    calculate_containment_ratio,
+)
 from pdfpack_api.repository import repo
 
 
@@ -157,6 +162,10 @@ class SearchService:
             coverage_status = "TIMEOUT_WARNING"
         else:
             coverage_status = "PARTIAL_WARNING" if unindexed else "FULL_COVERAGE"
+
+        # Multi-Method Consensus & Spatial Non-Maximum Suppression (NMS) Engine
+        # Eliminates overlapping/contained boxes across words, blocks, OCR, and table rows
+        hits = cls._fuse_and_deduplicate_hits(hits, query=raw_query)
 
         # Sort hits stably: by page_number ascending, then confidence descending
         hits.sort(key=lambda h: (h.page_number, -h.confidence))
@@ -311,24 +320,129 @@ class SearchService:
                                 )
                             )
 
-            # Deduplicate overlapping page hits: prefer higher confidence, then tighter bbox
-            page_hits.sort(key=lambda h: (-h.confidence, (h.bbox.width * h.bbox.height)))
-            deduped_page_hits: List[SearchHit] = []
-            for h in page_hits:
-                is_duplicate = False
-                for existing in deduped_page_hits:
-                    if calculate_iou(existing.bbox, h.bbox) > 0.40 or (
-                        existing.matched_text == h.matched_text
-                        and calculate_iou(existing.bbox, h.bbox) > 0.05
-                    ):
-                        is_duplicate = True
-                        break
-                if not is_duplicate:
-                    deduped_page_hits.append(h)
-
+            # Multi-Method Consensus & Spatial Non-Maximum Suppression (NMS) for page hits
+            deduped_page_hits = cls._fuse_and_deduplicate_hits(page_hits, query=clean_q)
             hits.extend(deduped_page_hits)
 
         return hits
+
+    @classmethod
+    def _fuse_and_deduplicate_hits(
+        cls,
+        hits: List[SearchHit],
+        query: str = "",
+    ) -> List[SearchHit]:
+        """
+        Multi-Method Consensus & Spatial Non-Maximum Suppression (NMS) Engine.
+        Fuses overlapping hits across Native Words, Multi-line Blocks, CAD Glyphs, Table Rows,
+        and OCR lookalikes into unified, highly accurate single hits with tight bounding boxes.
+        """
+        if not hits:
+            return []
+
+        # Group hits by page_number
+        by_page: Dict[int, List[SearchHit]] = {}
+        for h in hits:
+            by_page.setdefault(h.page_number, []).append(h)
+
+        clean_query = query.strip().upper()
+        is_multi_word = len(clean_query.split()) > 1
+
+        tier_weights = {
+            MatchTier.EXACT_NATIVE: 50,
+            MatchTier.EXACT_OCR: 40,
+            MatchTier.NORMALIZED_VARIANT: 30,
+            MatchTier.OCR_CONFUSION: 20,
+            MatchTier.FUZZY_CANDIDATE: 10,
+        }
+
+        fused_all: List[SearchHit] = []
+
+        for p_num, p_hits in by_page.items():
+            if len(p_hits) <= 1:
+                fused_all.extend(p_hits)
+                continue
+
+            def hit_sort_key(h: SearchHit) -> Tuple[int, int, float, float]:
+                h_text = h.matched_text.strip().upper()
+                # 1. Exact match with query text gets highest rank
+                exact_score = 100 if (clean_query and h_text == clean_query) else 0
+                # 2. Tier quality
+                t_score = tier_weights.get(h.match_tier, 0)
+                # 3. Confidence
+                c_score = round(h.confidence, 2)
+                # 4. Box compactness: for single word queries, prefer smaller area (tighter box)
+                area = h.bbox.width * h.bbox.height
+                compactness = -area if not is_multi_word else area
+                return (exact_score, t_score, c_score, compactness)
+
+            # Sort best-ranked hits first
+            sorted_candidates = sorted(p_hits, key=hit_sort_key, reverse=True)
+            accepted: List[SearchHit] = []
+
+            for cand in sorted_candidates:
+                cand_area = cand.bbox.width * cand.bbox.height
+                cand_text = cand.matched_text.strip().upper()
+                matched_survivor_idx = -1
+
+                for i, survivor in enumerate(accepted):
+                    survivor_area = survivor.bbox.width * survivor.bbox.height
+                    iou = calculate_iou(cand.bbox, survivor.bbox)
+                    iomin = calculate_intersection_over_min(cand.bbox, survivor.bbox)
+                    same_text = (cand_text == survivor.matched_text.strip().upper())
+
+                    # Collision / Multi-method overlap condition:
+                    # - IoU >= 0.40 (direct box collision)
+                    # - IoMin >= 0.65 (one box is >=65% contained inside the other)
+                    # - IoMin >= 0.35 when matched text is identical or substring
+                    is_collision = (
+                        iou >= 0.40
+                        or iomin >= 0.65
+                        or (same_text and iomin >= 0.35)
+                        or (
+                            clean_query
+                            and clean_query in cand_text
+                            and clean_query in survivor.matched_text.upper()
+                            and iomin >= 0.50
+                        )
+                    )
+
+                    if is_collision:
+                        matched_survivor_idx = i
+                        break
+
+                if matched_survivor_idx >= 0:
+                    survivor = accepted[matched_survivor_idx]
+                    survivor_area = survivor.bbox.width * survivor.bbox.height
+
+                    # Multi-method consensus boost & reconciliation:
+                    # 1. If candidate is EXACT_NATIVE, ensure survivor inherits EXACT_NATIVE and 1.0 confidence
+                    if cand.match_tier == MatchTier.EXACT_NATIVE and survivor.match_tier != MatchTier.EXACT_NATIVE:
+                        survivor.match_tier = MatchTier.EXACT_NATIVE
+                        survivor.confidence = 1.00
+                        survivor.requires_verification = False
+
+                    # 2. If single-word query and candidate has an exact tight bounding box
+                    # (smaller area than survivor which might be a line/block/table row), adopt tight bbox!
+                    if not is_multi_word and cand_text == clean_query:
+                        if cand_area < survivor_area * 0.90:
+                            survivor.bbox = cand.bbox
+                            survivor.matched_text = cand.matched_text
+
+                    # 3. Consensus confidence boost: agreement between multiple techniques reinforces result
+                    survivor.confidence = min(1.00, round(max(survivor.confidence, cand.confidence) + 0.05, 2))
+                    if survivor.confidence >= 0.95 and survivor.match_tier == MatchTier.OCR_CONFUSION:
+                        survivor.requires_verification = False
+
+                    # 4. Context snippet enrichment (keep richer snippet if available)
+                    if len(cand.context_snippet) > len(survivor.context_snippet):
+                        survivor.context_snippet = cand.context_snippet
+                else:
+                    accepted.append(cand)
+
+            fused_all.extend(accepted)
+
+        return fused_all
 
     # Backwards-compatibility alias
     _execute_tag_search = _execute_universal_search

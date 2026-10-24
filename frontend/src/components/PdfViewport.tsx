@@ -60,6 +60,7 @@ export const PdfViewport: React.FC = () => {
   const [imageError, setImageError] = useState(false);
   const [isPanMode, setIsPanMode] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [hoveredGlobalHitIdx, setHoveredGlobalHitIdx] = useState<number | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
 
   // Active page metadata
@@ -956,18 +957,20 @@ export const PdfViewport: React.FC = () => {
                   onLoad={() => setImageLoaded(true)}
                 />
 
+                {/* Pass 1: Render crisp, high-readability highlight & CAD bounding boxes */}
                 {showHighlights && pageHits.map((hit, idx) => {
                   const svgX = hit.bbox.x;
                   const svgY = currentPage.height_points - (hit.bbox.y + hit.bbox.height);
                   const color = getTierColor(hit.match_tier);
-                  const isTargetHit = activeHit && activeHit.matched_text === hit.matched_text;
                   const globalIdx = searchResponse.hits.indexOf(hit);
+                  const isTargetHit = globalIdx >= 0 && activeHitIndex === globalIdx;
+                  const isHovered = globalIdx >= 0 && hoveredGlobalHitIdx === globalIdx;
                   const isExcluded = globalIdx >= 0 && excludedHitIndicesForExport.includes(globalIdx);
                   const isMarkupActive = exportMarkupStyle !== 'NONE' && !isExcluded;
 
                   return (
                     <g
-                      key={idx}
+                      key={`box-${idx}`}
                       transform={`translate(${svgX}, ${svgY})`}
                       style={{ cursor: 'pointer' }}
                       onClick={() => {
@@ -976,6 +979,12 @@ export const PdfViewport: React.FC = () => {
                       onDoubleClick={(e) => {
                         e.stopPropagation();
                         if (globalIdx >= 0) toggleHitExclusionForExport(globalIdx);
+                      }}
+                      onMouseEnter={() => {
+                        if (globalIdx >= 0) setHoveredGlobalHitIdx(globalIdx);
+                      }}
+                      onMouseLeave={() => {
+                        setHoveredGlobalHitIdx(null);
                       }}
                     >
                       {/* Outer Highlight / Callout Rectangle */}
@@ -988,7 +997,7 @@ export const PdfViewport: React.FC = () => {
                           rx="2"
                           fill="none"
                           stroke={isMarkupActive ? '#DC2626' : 'var(--muted)'}
-                          strokeWidth={isTargetHit ? '3.5' : isMarkupActive ? '2.5' : '1.5'}
+                          strokeWidth={isTargetHit ? '3' : isHovered ? '2.5' : isMarkupActive ? '2' : '1.5'}
                           strokeDasharray={isExcluded ? '3,3' : 'none'}
                           className={isTargetHit ? 'pulsing-box' : undefined}
                           style={{
@@ -1004,16 +1013,16 @@ export const PdfViewport: React.FC = () => {
                           rx="2"
                           fill="none"
                           stroke={color}
-                          strokeWidth={isTargetHit ? '3' : '2'}
+                          strokeWidth={isTargetHit ? '3' : isHovered ? '2.5' : '1.75'}
                           strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
-                          className="pulsing-box"
+                          className={isTargetHit ? 'pulsing-box' : undefined}
                           style={{
                             ['--pulse-color' as any]: color,
                           }}
                         />
                       )}
 
-                      {/* Inner Shaded Highlight */}
+                      {/* Inner Shaded Highlight with multiply blend mode so underlying text stays completely crisp */}
                       <rect
                         x="0"
                         y="0"
@@ -1022,16 +1031,41 @@ export const PdfViewport: React.FC = () => {
                         fill={exportMarkupStyle === 'HIGHLIGHT' && isMarkupActive ? '#F59E0B' : color}
                         fillOpacity={
                           isExcluded
-                            ? '0.08'
+                            ? '0.06'
                             : exportMarkupStyle === 'HIGHLIGHT'
-                            ? (isTargetHit ? '0.45' : '0.32')
-                            : (isTargetHit ? '0.35' : '0.22')
+                            ? (isTargetHit ? '0.38' : isHovered ? '0.30' : '0.22')
+                            : (isTargetHit ? '0.32' : isHovered ? '0.24' : '0.15')
                         }
                         rx="1"
+                        style={{ mixBlendMode: 'multiply' }}
                       />
+                    </g>
+                  );
+                })}
 
-                      {/* Coordinate Marker Badge */}
-                      <g transform={`translate(0, -10)`}>
+                {/* Pass 2: Floating Metadata Badge (Rendered ONLY for active hit or hovered hit to prevent clutter) */}
+                {showHighlights && pageHits.map((hit, idx) => {
+                  const svgX = hit.bbox.x;
+                  const svgY = currentPage.height_points - (hit.bbox.y + hit.bbox.height);
+                  const color = getTierColor(hit.match_tier);
+                  const globalIdx = searchResponse.hits.indexOf(hit);
+                  const isTargetHit = globalIdx >= 0 && activeHitIndex === globalIdx;
+                  const isHovered = globalIdx >= 0 && hoveredGlobalHitIdx === globalIdx;
+
+                  if (!isTargetHit && !isHovered) {
+                    return null;
+                  }
+
+                  const isExcluded = globalIdx >= 0 && excludedHitIndicesForExport.includes(globalIdx);
+                  const isMarkupActive = exportMarkupStyle !== 'NONE' && !isExcluded;
+
+                  return (
+                    <g
+                      key={`badge-${idx}`}
+                      transform={`translate(${svgX}, ${svgY})`}
+                      style={{ pointerEvents: 'none' }}
+                    >
+                      <g transform="translate(0, -10)">
                         <rect
                           x="0"
                           y="-14"
@@ -1040,7 +1074,8 @@ export const PdfViewport: React.FC = () => {
                           rx="3"
                           fill="var(--ink)"
                           stroke={isMarkupActive && exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : color}
-                          strokeWidth="1"
+                          strokeWidth="1.5"
+                          filter="drop-shadow(0 2px 4px rgba(0,0,0,0.25))"
                         />
                         <text
                           x="6"

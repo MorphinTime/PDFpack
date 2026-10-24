@@ -207,6 +207,47 @@ def calculate_iou(box1: BoundingBox, box2: BoundingBox) -> float:
     return inter_area / union_area
 
 
+def calculate_intersection_area(box1: BoundingBox, box2: BoundingBox) -> float:
+    """Computes absolute intersection area in pt^2 between two bounding boxes."""
+    x1_min, y1_min, x1_max, y1_max = box1.to_rect()
+    x2_min, y2_min, x2_max, y2_max = box2.to_rect()
+
+    inter_x_min = max(x1_min, x2_min)
+    inter_y_min = max(y1_min, y2_min)
+    inter_x_max = min(x1_max, x2_max)
+    inter_y_max = min(y1_max, y2_max)
+
+    inter_width = max(0.0, inter_x_max - inter_x_min)
+    inter_height = max(0.0, inter_y_max - inter_y_min)
+    return inter_width * inter_height
+
+
+def calculate_intersection_over_min(box1: BoundingBox, box2: BoundingBox) -> float:
+    """
+    Computes Intersection over Min Area (IoMin):
+        inter_area / min(area1, area2)
+    Detects spatial containment where a tight word box lies within a multi-line block or table row.
+    """
+    inter_area = calculate_intersection_area(box1, box2)
+    if inter_area <= 0.0:
+        return 0.0
+    area1 = max(1e-6, box1.width * box1.height)
+    area2 = max(1e-6, box2.width * box2.height)
+    return inter_area / min(area1, area2)
+
+
+def calculate_containment_ratio(inner: BoundingBox, outer: BoundingBox) -> float:
+    """
+    Computes fraction of the inner bounding box contained within the outer box:
+        inter_area / area(inner)
+    """
+    inter_area = calculate_intersection_area(inner, outer)
+    if inter_area <= 0.0:
+        return 0.0
+    inner_area = max(1e-6, inner.width * inner.height)
+    return inter_area / inner_area
+
+
 def deduplicate_spatial_regions(
     regions: List[Dict[str, Any]],
     iou_threshold: float = 0.70,

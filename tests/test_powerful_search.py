@@ -285,3 +285,86 @@ async def test_powerful_search_e2e_api():
         d_near = res_near.json()
         assert d_near["total_hits"] >= 1
         assert "PROXIMITY" in d_near["hits"][0]["context_snippet"]
+
+
+def test_spatial_containment_and_consensus_deduplication():
+    """
+    Verify that multi-method hits (word, containing block, table row, and OCR)
+    at the same physical coordinate are fused into a single hit with tight bounding box.
+    """
+    doc_id = uuid4()
+    page_id = uuid4()
+
+    # 1. Precise native word region
+    word_region = PageTextRegion(
+        id=uuid4(),
+        page_id=page_id,
+        document_id=doc_id,
+        source_type="NATIVE",
+        raw_text="Name",
+        normalized_text="Name",
+        bbox=BoundingBox(x=100.0, y=200.0, width=40.0, height=12.0),
+        confidence=1.00,
+        reading_order=1,
+    )
+
+    # 2. Large containing block region
+    block_region = PageTextRegion(
+        id=uuid4(),
+        page_id=page_id,
+        document_id=doc_id,
+        source_type="NATIVE",
+        raw_text="Father's / Husband's Name :",
+        normalized_text="Father's / Husband's Name :",
+        bbox=BoundingBox(x=95.0, y=196.0, width=280.0, height=18.0),
+        confidence=1.00,
+        reading_order=2,
+    )
+
+    # 3. Giant table row region
+    row_region = PageTextRegion(
+        id=uuid4(),
+        page_id=page_id,
+        document_id=doc_id,
+        source_type="NATIVE",
+        raw_text="2. Father's / Husband's Name : ________________",
+        normalized_text="2. Father's / Husband's Name : ________________",
+        bbox=BoundingBox(x=90.0, y=190.0, width=400.0, height=25.0),
+        confidence=1.00,
+        reading_order=3,
+    )
+
+    # 4. OCR duplicate with slight shift
+    ocr_region = PageTextRegion(
+        id=uuid4(),
+        page_id=page_id,
+        document_id=doc_id,
+        source_type="OCR",
+        raw_text="Name",
+        normalized_text="Name",
+        bbox=BoundingBox(x=100.5, y=200.2, width=39.5, height=11.8),
+        confidence=0.88,
+        reading_order=4,
+    )
+
+    # Execute universal search across all regions
+    regions_by_page = {1: [word_region, block_region, row_region, ocr_region]}
+    allowed_modes = {MatchTier.EXACT_NATIVE, MatchTier.EXACT_OCR, MatchTier.NORMALIZED_VARIANT, MatchTier.OCR_CONFUSION}
+
+    hits = SearchService._execute_universal_search(
+        regions_by_page=regions_by_page,
+        query="Name",
+        allowed_modes=allowed_modes,
+        include_fuzzy=False,
+    )
+
+    # Exactly 1 hit must survive for this location
+    assert len(hits) == 1
+    survivor = hits[0]
+    # Tight bounding box preserved
+    assert survivor.bbox.width <= 45.0
+    assert survivor.bbox.height <= 15.0
+    # Highest quality tier and confidence preserved
+    assert survivor.match_tier == MatchTier.EXACT_NATIVE
+    assert survivor.confidence == 1.00
+
