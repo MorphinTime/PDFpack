@@ -65,9 +65,9 @@ async def get_vault_statistics(
         doc_status = doc.get("status")
         status_val = doc_status.value if hasattr(doc_status, "value") else str(doc_status)
 
-        if len(unindexed) == 0 and status_val in ("COMPLETED", "INDEXED"):
+        if len(unindexed) == 0 and status_val in ("COMPLETED", "INDEXED", "READY_FOR_SEARCH"):
             audited_docs += 1
-        elif len(unindexed) > 0:
+        elif len(unindexed) > 0 or status_val == "COMPLETED_WITH_WARNINGS":
             warning_docs += 1
 
     coverage_percent = round((audited_docs / total_docs * 100), 1) if total_docs > 0 else 100.0
