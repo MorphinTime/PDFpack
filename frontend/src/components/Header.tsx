@@ -363,20 +363,29 @@ export const Header: React.FC = () => {
             </div>
           ) : (
             <div
-              style={{
-                height: '34px',
-                padding: '0 12px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: '#FAF9FB',
-                border: '1px dashed var(--neutral-1)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-              }}
+              className="header-doc-placeholder"
+              onClick={() => setVaultModal(true)}
+              title="No master PDF loaded. Click to open Vault Console to select or upload a document."
             >
-              <FileText size={14} color="var(--faint)" />
-              <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1 }}>
+              <FileText size={14} color="var(--primary)" />
+              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', lineHeight: 1 }}>
                 No Master PDF Loaded
+              </span>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  padding: '2px 6px',
+                  borderRadius: '4px',
+                  backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                  color: 'var(--primary)',
+                  border: '1px solid rgba(229, 50, 45, 0.2)',
+                  lineHeight: 1,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                }}
+              >
+                Open Vault
               </span>
             </div>
           )}
@@ -543,13 +552,8 @@ export const Header: React.FC = () => {
           margin: '0 12px',
         }}
       >
-        <div
-          className="header-search-box"
-          style={{
-            opacity: document ? 1 : 0.65,
-          }}
-        >
-          <Search size={14} color="var(--muted)" style={{ marginRight: '8px', flexShrink: 0 }} />
+        <div className={`header-search-box ${!document ? 'header-search-box-disabled' : ''}`}>
+          <Search size={14} color={document ? 'var(--muted)' : 'var(--faint)'} style={{ marginRight: '8px', flexShrink: 0 }} />
           <input
             ref={inputRef}
             type="text"
@@ -592,22 +596,7 @@ export const Header: React.FC = () => {
             type="submit"
             disabled={!document || !inputVal.trim()}
             className="header-search-btn"
-            style={{
-              backgroundColor: !document || !inputVal.trim() ? '#EAEAF0' : 'var(--primary)',
-              color: !document || !inputVal.trim() ? '#8E8E98' : '#FFFFFF',
-              cursor: !document || !inputVal.trim() ? 'not-allowed' : 'pointer',
-              boxShadow: !document || !inputVal.trim() ? 'none' : '0 1px 4px rgba(229, 50, 45, 0.25)',
-            }}
-            onMouseEnter={(e) => {
-              if (document && inputVal.trim()) {
-                e.currentTarget.style.backgroundColor = 'var(--primary-hover)';
-              }
-            }}
-            onMouseLeave={(e) => {
-              if (document && inputVal.trim()) {
-                e.currentTarget.style.backgroundColor = 'var(--primary)';
-              }
-            }}
+            title={!document ? 'Load a master PDF to enable search' : !inputVal.trim() ? 'Enter a search term' : 'Search (Enter)'}
           >
             <span>Search</span>
             <ArrowRight size={12} />
@@ -701,18 +690,15 @@ export const Header: React.FC = () => {
             </button>
           )
         ) : (
-          <div
-            className="header-status-pill"
-            style={{
-              backgroundColor: 'var(--canvas)',
-              border: '1px solid var(--neutral-1)',
-              color: 'var(--faint)',
-              cursor: 'default',
-            }}
+          <button
+            type="button"
+            onClick={() => setVaultModal(true)}
+            className="header-status-pill header-status-pill-awaiting"
+            title="Workstation standby: Click to open Vault Console to select or upload a master PDF"
           >
-            <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--faint)' }} />
+            <span className="header-status-dot" />
             <span>Awaiting PDF</span>
-          </div>
+          </button>
         )}
 
         {/* Hairline Divider before primary actions */}
