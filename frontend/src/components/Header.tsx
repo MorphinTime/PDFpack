@@ -10,7 +10,6 @@ import {
   SlidersHorizontal,
   FileText,
   ArrowRight,
-  Upload,
   Loader2,
   LogOut,
   Trash2,
@@ -36,7 +35,6 @@ export const Header: React.FC = () => {
     isUploading,
     uploadProgress,
     uploadStage,
-    uploadFile,
     offloadActiveDocument,
     isBackgroundIndexing,
     setIndexingModal,
@@ -174,7 +172,7 @@ export const Header: React.FC = () => {
                   fontSize: '13px',
                   fontWeight: 500,
                   color: 'var(--ink)',
-                  maxWidth: '200px',
+                  maxWidth: '240px',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
@@ -562,7 +560,7 @@ export const Header: React.FC = () => {
             placeholder={
               document
                 ? 'Search words, tags, phrases...'
-                : 'Upload a master PDF to enable search...'
+                : 'Select or open a master PDF to search...'
             }
             style={{
               background: 'transparent',
@@ -621,7 +619,7 @@ export const Header: React.FC = () => {
           type="button"
           disabled={!document}
           onClick={toggleExactOnly}
-          className={`header-btn ${exactOnly ? 'header-btn-toggle-active' : ''}`}
+          className={`header-btn header-btn-toggle ${exactOnly ? 'header-btn-toggle-active' : ''}`}
           title="Toggle search precision: Exact OCR / Native vs 5-tier normalized & fuzzy matching"
         >
           <SlidersHorizontal size={13} />
@@ -629,10 +627,23 @@ export const Header: React.FC = () => {
         </button>
       </form>
 
-      {/* Right Telemetry: Unified Health Badge & Actions */}
+      {/* Right Telemetry: Unified Health Badge & Workstation Actions */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        {/* Unified Pipeline & Audit Health Indicator */}
-        {(isBackgroundIndexing || (document && (document.status === 'EXTRACTING' || document.status === 'INVENTORYING' || document.status === 'VALIDATING'))) ? (
+        {/* Unified Pipeline, Upload & Audit Health Telemetry */}
+        {isUploading ? (
+          <div
+            className="header-status-pill"
+            style={{
+              backgroundColor: '#FEF9E7',
+              border: '1px solid #FCD34D',
+              color: '#B45309',
+            }}
+            title="Upload and server processing in progress"
+          >
+            <Loader2 size={13} className="spin-slow" color="#D97706" />
+            <span>{uploadStage || 'Uploading'}: {uploadProgress}%</span>
+          </div>
+        ) : (isBackgroundIndexing || (document && (document.status === 'EXTRACTING' || document.status === 'INVENTORYING' || document.status === 'VALIDATING'))) ? (
           <button
             type="button"
             onClick={() => setIndexingModal(true)}
@@ -647,7 +658,7 @@ export const Header: React.FC = () => {
             <Loader2 size={13} className="spin-slow" color="#D97706" />
             <span>Indexing: {uploadProgress}%</span>
           </button>
-        ) : document && !isUploading ? (
+        ) : document ? (
           hasWarnings ? (
             <button
               type="button"
@@ -689,7 +700,7 @@ export const Header: React.FC = () => {
               <span>Indexed (100% Audited)</span>
             </button>
           )
-        ) : !document && !isUploading ? (
+        ) : (
           <div
             className="header-status-pill"
             style={{
@@ -702,60 +713,17 @@ export const Header: React.FC = () => {
             <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--faint)' }} />
             <span>Awaiting PDF</span>
           </div>
-        ) : null}
+        )}
 
         {/* Hairline Divider before primary actions */}
         <div style={{ height: '20px', width: '1px', backgroundColor: 'var(--neutral-1)', margin: '0 2px' }} />
-
-        {/* Upload Master PDF Button */}
-        {isUploading ? (
-          <div
-            className="header-status-pill"
-            style={{
-              backgroundColor: '#FEF9E7',
-              border: '1px solid #FCD34D',
-              color: '#B45309',
-              cursor: 'default',
-            }}
-          >
-            <Loader2 size={13} className="spin-slow" color="#D97706" />
-            <span>{uploadStage || 'Uploading'}: {uploadProgress}%</span>
-          </div>
-        ) : (
-          <label
-            className="header-btn header-btn-upload"
-            title={document ? 'Upload a new PDF to replace active document' : 'Upload an engineering drawing book or master PDF'}
-          >
-            <Upload size={13} color="var(--primary)" />
-            <span>{document ? 'Upload New' : 'Upload PDF'}</span>
-            <input
-              type="file"
-              accept=".pdf"
-              disabled={isUploading}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  uploadFile(file);
-                  e.target.value = '';
-                }
-              }}
-              style={{ display: 'none' }}
-            />
-          </label>
-        )}
 
         {/* Vault Console Trigger Button */}
         <button
           type="button"
           onClick={() => setVaultModal(true)}
-          className="header-btn"
+          className="header-btn header-btn-vault"
           title="Vault Console: Manage master PDFs, batch upload, master download & bulk lifecycle (Hotkey: V)"
-          style={{
-            backgroundColor: 'var(--canvas)',
-            border: '1px solid var(--neutral-1)',
-            color: 'var(--ink)',
-            gap: '6px',
-          }}
         >
           <Database size={13} color="var(--primary)" />
           <span>Vault Console</span>
@@ -764,8 +732,8 @@ export const Header: React.FC = () => {
               style={{
                 fontSize: '10px',
                 fontWeight: 700,
-                padding: '1px 5px',
-                borderRadius: '3px',
+                padding: '2px 6px',
+                borderRadius: '4px',
                 backgroundColor: 'var(--surface-alt)',
                 color: 'var(--muted)',
                 border: '1px solid var(--neutral-1)',
@@ -781,10 +749,10 @@ export const Header: React.FC = () => {
         <button
           type="button"
           onClick={() => setAboutModal(true)}
-          className="header-btn"
+          className="header-btn header-btn-about"
           title="About PDFpack Workstation, Architecture & Creator"
         >
-          <Info size={14} />
+          <Info size={13} />
           <span>About</span>
         </button>
 

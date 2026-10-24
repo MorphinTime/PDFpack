@@ -585,15 +585,31 @@ body {
   cursor: not-allowed;
 }
 
-.header-btn-upload {
-  font-weight: 600;
+.header-btn-vault {
+  background-color: var(--canvas);
   color: var(--ink);
+  font-weight: 500;
+  padding: 0 11px;
 }
 
-.header-btn-upload:hover:not(:disabled) {
-  background-color: #FFF8F8;
-  border-color: rgba(229, 50, 45, 0.4);
-  color: var(--primary);
+.header-btn-vault:hover:not(:disabled) {
+  background-color: var(--surface-alt);
+  border-color: #B8B8C6;
+}
+
+.header-btn-toggle {
+  padding: 0 11px;
+  gap: 6px;
+}
+
+.header-btn-about {
+  padding: 0 10px;
+  gap: 5px;
+}
+
+.header-btn-lock {
+  padding: 0 10px;
+  gap: 5px;
 }
 
 .header-btn-lock:hover:not(:disabled) {
