@@ -4,16 +4,13 @@ import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Download,
-  Lock,
   ShieldCheck,
   Trash2,
-  FileCheck,
   GripVertical,
   ChevronUp,
   ChevronDown,
   ArrowUpDown,
   ArrowDownAZ,
-  RotateCcw,
   ListOrdered,
 } from 'lucide-react';
 
@@ -477,7 +474,7 @@ export const WorkPackManifest: React.FC = () => {
         )}
       </div>
 
-      {/* Integrity Guarantees Drawer */}
+      {/* Export Action & Integrity Footer */}
       <div
         style={{
           padding: '12px 14px',
@@ -488,25 +485,22 @@ export const WorkPackManifest: React.FC = () => {
           gap: '8px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-tertiary)' }}>
-            Integrity & Security Gate
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--tier-1-native)' }}>
-            <Lock size={12} />
-            <span>Source SHA-256 Locked (0400 Read-Only)</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--tier-1-native)' }}>
-            <ShieldCheck size={12} />
-            <span>Lossless Stream Preservation in Sequence</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--tier-1-native)' }}>
-            <FileCheck size={12} />
-            <span>Two-Phase XREF Table Verification</span>
-          </div>
+        {/* Subtle Integrity Trust Badge */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '6px',
+            fontSize: '11px',
+            fontWeight: 500,
+            color: 'var(--text-muted)',
+            letterSpacing: '0.01em',
+          }}
+          title="Direct stream extraction without rasterization. Verified against immutable source SHA-256 hash."
+        >
+          <ShieldCheck size={13} style={{ color: 'var(--tier-1-native)', flexShrink: 0 }} />
+          <span>100% Lossless Vector · SHA-256 Verified</span>
         </div>
 
         {/* Primary Action Button */}
