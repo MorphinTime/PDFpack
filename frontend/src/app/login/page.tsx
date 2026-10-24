@@ -138,7 +138,7 @@ export default function LoginPage() {
             textAlign: 'center',
           }}
         >
-          Engineering PDF Search &amp; Build Work Packs
+          Engineering PDF Search &amp; WorkPack Compiler
         </h1>
 
         {/* Error Alert Banner */}
