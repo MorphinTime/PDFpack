@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
-import { Target, Search, FileQuestion, ArrowRight } from 'lucide-react';
+import { Target, Search, FileQuestion, ArrowRight, ChevronUp, ChevronDown } from 'lucide-react';
 
 export const EvidenceMatrix: React.FC = () => {
   const {
@@ -96,12 +96,20 @@ export const EvidenceMatrix: React.FC = () => {
           padding: '12px 16px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+          flexDirection: 'column',
+          gap: '8px',
           backgroundColor: 'var(--surface-alt)',
         }}
       >
-        <div>
+        {/* Top Row: Section Title + Unified Stepper Pill */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
           <span
             style={{
               fontSize: '11px',
@@ -111,10 +119,120 @@ export const EvidenceMatrix: React.FC = () => {
               color: 'var(--muted)',
             }}
           >
-            Evidence & Match Matrix
+            Search Results
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '3px' }}>
-            <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>
+
+          {/* Unified Compact Stepper Pill */}
+          {searchResponse.hits.length > 0 && (
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                backgroundColor: 'var(--canvas)',
+                border: '1px solid var(--neutral-1)',
+                borderRadius: 'var(--radius-xs)',
+                height: '24px',
+                overflow: 'hidden',
+                boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={jumpToPrevHit}
+                style={{
+                  width: '24px',
+                  height: '24px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'transparent',
+                  border: 'none',
+                  borderRight: '1px solid var(--neutral-1)',
+                  cursor: 'pointer',
+                  color: 'var(--muted)',
+                  padding: 0,
+                  transition: 'background-color 0.15s ease, color 0.15s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+                  e.currentTarget.style.color = 'var(--ink)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = 'transparent';
+                  e.currentTarget.style.color = 'var(--muted)';
+                }}
+                title="Previous match (K)"
+                aria-label="Previous match"
+              >
+                <ChevronUp size={13} />
+              </button>
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontFamily: 'var(--font-mono)',
+                  fontWeight: 600,
+                  color: 'var(--ink)',
+                  padding: '0 8px',
+                  whiteSpace: 'nowrap',
+                  lineHeight: '24px',
+                  userSelect: 'none',
+                }}
+                title={`Match ${activeHitIndex >= 0 ? activeHitIndex + 1 : 1} of ${searchResponse.hits.length}`}
+              >
+                {activeHitIndex >= 0 ? activeHitIndex + 1 : 1} / {searchResponse.hits.length}
+              </span>
+              <button
+                type="button"
+                onClick={jumpToNextHit}
+                style={{
+                  width: '24px',
+                  height: '24px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'transparent',
+                  border: 'none',
+                  borderLeft: '1px solid var(--neutral-1)',
+                  cursor: 'pointer',
+                  color: 'var(--muted)',
+                  padding: 0,
+                  transition: 'background-color 0.15s ease, color 0.15s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+                  e.currentTarget.style.color = 'var(--ink)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = 'transparent';
+                  e.currentTarget.style.color = 'var(--muted)';
+                }}
+                title="Next match (J)"
+                aria-label="Next match"
+              >
+                <ChevronDown size={13} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Row: Match Count + Badges & Latency */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span
+              style={{
+                fontSize: '14px',
+                fontWeight: 600,
+                color: 'var(--ink)',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {searchResponse.total_hits} {searchResponse.total_hits === 1 ? 'Match' : 'Matches'}
             </span>
             {searchResponse.search_type_applied && (
@@ -124,52 +242,29 @@ export const EvidenceMatrix: React.FC = () => {
                   fontSize: '10px',
                   fontWeight: 600,
                   padding: '1px 6px',
+                  textTransform: 'uppercase',
                 }}
               >
                 {searchResponse.search_type_applied}
               </span>
             )}
-            {searchResponse.execution_time_ms !== undefined && (
-              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                {searchResponse.execution_time_ms}ms
-              </span>
-            )}
           </div>
-        </div>
 
-        {/* Next / Previous Hit Jump Buttons */}
-        {searchResponse.hits.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <button
-              type="button"
-              onClick={jumpToPrevHit}
-              className="btn-ghost"
+          {searchResponse.execution_time_ms !== undefined && (
+            <span
               style={{
-                height: '26px',
-                padding: '0 8px',
                 fontSize: '11px',
-                borderRadius: 'var(--radius-xs)',
+                color: 'var(--faint)',
+                fontFamily: 'var(--font-mono)',
+                whiteSpace: 'nowrap',
               }}
-              title="Hotkey: K"
             >
-              Prev [K]
-            </button>
-            <button
-              type="button"
-              onClick={jumpToNextHit}
-              className="btn-ghost"
-              style={{
-                height: '26px',
-                padding: '0 8px',
-                fontSize: '11px',
-                borderRadius: 'var(--radius-xs)',
-              }}
-              title="Hotkey: J"
-            >
-              Next [J]
-            </button>
-          </div>
-        )}
+              {typeof searchResponse.execution_time_ms === 'number'
+                ? `${Math.round(searchResponse.execution_time_ms)}ms`
+                : `${searchResponse.execution_time_ms}ms`}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Filter Tabs */}
