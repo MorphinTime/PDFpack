@@ -8,6 +8,8 @@ import {
   MarkupStyle,
   WorkPackSheetItem,
   VaultStats,
+  CoverPageConfig,
+  DEFAULT_COVER_PAGE_CONFIG,
 } from '../types';
 import {
   EMPTY_SEARCH_RESPONSE,
@@ -132,6 +134,11 @@ interface WorkstationState {
   includeAllHitsForExport: (targetIndices?: number[]) => void;
   excludeAllHitsForExport: (targetIndices?: number[]) => void;
 
+  // Cover Page Customization
+  coverPageConfig: CoverPageConfig;
+  setCoverPageConfig: (config: CoverPageConfig) => void;
+  resetCoverPageConfig: () => void;
+
   // Visual Orientation Confirmation
   pendingUploadFile: File | null;
   isOrientationModalOpen: boolean;
@@ -224,6 +231,11 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   excludedHitIndicesForExport: [],
   setExportMarkupStyle: (style) => set({ exportMarkupStyle: style }),
   setExportMarkupScope: (scope) => set({ exportMarkupScope: scope }),
+
+  // Cover Page Customization State
+  coverPageConfig: DEFAULT_COVER_PAGE_CONFIG,
+  setCoverPageConfig: (config) => set({ coverPageConfig: config }),
+  resetCoverPageConfig: () => set({ coverPageConfig: DEFAULT_COVER_PAGE_CONFIG }),
   toggleHitExclusionForExport: (hitIndex) =>
     set((state) => {
       const exists = state.excludedHitIndicesForExport.includes(hitIndex);
@@ -743,6 +755,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       searchResponse,
       excludedHitIndicesForExport,
       document,
+      coverPageConfig,
     } = get();
     if (workpackSheets.length === 0) return;
 
@@ -776,12 +789,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const res = await exportMultiDocumentWorkPack({
         title: workpackSheets.length === 1 ? `${workpackSheets[0].documentName} Pack` : 'Lossless Multi-Source Work Pack',
         items: exportItems,
-        insert_manifest_cover: true,
+        insert_manifest_cover: coverPageConfig.enabled,
         allow_duplicates: false,
         override_unindexed_warning: Boolean(overrideOptions?.reason),
         override_reason: overrideOptions?.reason,
         authorized_by: overrideOptions?.authorizedBy,
         markup_style: exportMarkupStyle,
+        cover_page_config: coverPageConfig.enabled ? coverPageConfig : null,
       });
       set({
         exportResult: res,

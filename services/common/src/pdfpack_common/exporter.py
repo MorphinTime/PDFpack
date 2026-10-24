@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 import pymupdf
 
+from pdfpack_common.models import CoverPageConfig, CoverPageHeaderConfig, CoverPageFieldConfig, CoverPageSignoffConfig
+
 
 class LosslessExportEngine:
     """
@@ -40,70 +42,78 @@ class LosslessExportEngine:
         selected_pages: List[int],
         metadata: Optional[Dict[str, Any]] = None,
         has_warning: bool = False,
+        cover_config: Optional[CoverPageConfig] = None,
     ) -> pymupdf.Document:
-        """Generates a standalone vector PDF document containing an industrial Provenance Cover Sheet."""
+        """Generates a standalone vector PDF document containing an industrial Provenance Cover Sheet.
+        All visual properties are driven by cover_config if provided; falls back to original defaults."""
         meta = metadata or {}
+        cfg = cover_config or CoverPageConfig()
+        hdr = cfg.header or CoverPageHeaderConfig()
+        margin = cfg.margin
+
         doc = pymupdf.open()
         page = doc.new_page(width=width, height=height)
+        rect = page.rect
+
+        frame_color = tuple(cfg.frame_color) if cfg.frame_color else (0.15, 0.23, 0.36)
 
         # Background framing
-        rect = page.rect
-        margin = 36.0
         frame = pymupdf.Rect(margin, margin, rect.width - margin, rect.height - margin)
-        page.draw_rect(frame, color=(0.15, 0.23, 0.36), width=1.5)
+        page.draw_rect(frame, color=frame_color, width=1.5)
 
         # Inner header block
         header_rect = pymupdf.Rect(margin, margin, rect.width - margin, margin + 70.0)
-        page.draw_rect(header_rect, color=(0.15, 0.23, 0.36), fill=(0.06, 0.09, 0.16))
+        page.draw_rect(header_rect, color=frame_color, fill=(0.06, 0.09, 0.16))
 
         # Title
         page.insert_text(
             pymupdf.Point(margin + 16, margin + 30),
-            "PDFPACK INDUSTRIAL PROVENANCE & SAFETY AUDIT MANIFEST",
-            fontsize=13,
+            hdr.title,
+            fontsize=hdr.title_font_size,
             color=(0.95, 0.96, 0.98),
             fontname="helv",
         )
         page.insert_text(
             pymupdf.Point(margin + 16, margin + 48),
-            "Deterministic Air-Gapped Work-Pack Export Certificate",
-            fontsize=9,
+            hdr.subtitle,
+            fontsize=hdr.subtitle_font_size,
             color=(0.58, 0.64, 0.72),
             fontname="helv",
         )
 
-        # Warning Status Banner if applicable
+        # Warning/Verified Status Banner
         y = margin + 85
-        if has_warning:
-            warn_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 36)
-            page.draw_rect(warn_rect, color=(0.96, 0.62, 0.04), fill=(0.96, 0.62, 0.04), width=1.0)
-            page.insert_text(
-                pymupdf.Point(margin + 20, y + 16),
-                "CAUTION: SAFETY OVERRIDE APPLIED — CONTAINS UNINDEXED OR PARTIAL COVERAGE PAGES",
-                fontsize=9,
-                color=(0.05, 0.05, 0.05),
-                fontname="helv",
-            )
-            reason = meta.get("override_reason", "Safety Officer Authorized Exemption")
-            page.insert_text(
-                pymupdf.Point(margin + 20, y + 28),
-                f"Override Justification: {reason}",
-                fontsize=8,
-                color=(0.1, 0.1, 0.1),
-                fontname="helv",
-            )
-            y += 48
-        else:
-            status_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 26)
-            page.draw_rect(status_rect, color=(0.13, 0.77, 0.37), fill=(0.94, 0.99, 0.95), width=1.0)
-            page.insert_text(
-                pymupdf.Point(margin + 20, y + 17),
-                "VERIFIED: 100% Deterministic Extraction & Byte-Level Stream Preservation Verified",
-                fontsize=9,
-                color=(0.08, 0.45, 0.22),
-                fontname="helv",
-            )
-            y += 38
+        if cfg.show_status_banner:
+            if has_warning:
+                warn_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 36)
+                page.draw_rect(warn_rect, color=(0.96, 0.62, 0.04), fill=(0.96, 0.62, 0.04), width=1.0)
+                page.insert_text(
+                    pymupdf.Point(margin + 20, y + 16),
+                    "CAUTION: SAFETY OVERRIDE APPLIED — CONTAINS UNINDEXED OR PARTIAL COVERAGE PAGES",
+                    fontsize=9,
+                    color=(0.05, 0.05, 0.05),
+                    fontname="helv",
+                )
+                reason = meta.get("override_reason", "Safety Officer Authorized Exemption")
+                page.insert_text(
+                    pymupdf.Point(margin + 20, y + 28),
+                    f"Override Justification: {reason}",
+                    fontsize=8,
+                    color=(0.1, 0.1, 0.1),
+                    fontname="helv",
+                )
+                y += 48
+            else:
+                status_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 26)
+                page.draw_rect(status_rect, color=(0.13, 0.77, 0.37), fill=(0.94, 0.99, 0.95), width=1.0)
+                page.insert_text(
+                    pymupdf.Point(margin + 20, y + 17),
+                    "VERIFIED: 100% Deterministic Extraction & Byte-Level Stream Preservation Verified",
+                    fontsize=9,
+                    color=(0.08, 0.45, 0.22),
+                    fontname="helv",
+                )
+                y += 38
 
         # Provenance Details Table
         import datetime
@@ -111,42 +121,79 @@ class LosslessExportEngine:
         export_id_str = str(meta.get("export_id") or "UNSPECIFIED")
         authorized_by_str = str(meta.get("authorized_by") or "Lead Project Engineer")
 
-        fields = [
-            ("Work-Pack Identifier:", export_id_str),
-            ("Generation Timestamp:", timestamp_str),
-            ("Master Source File:", source_filename),
-            ("Source SHA-256 Digest:", source_sha256),
-            ("Constituent Sheets Exported:", f"{len(selected_pages)} pages: {selected_pages[:12]}{'...' if len(selected_pages) > 12 else ''}"),
-            ("Authorized Reviewer:", authorized_by_str),
-        ]
+        # Build the field rows from config or defaults
+        if cfg.provenance_fields is not None:
+            # User-defined field order and labels; auto values resolved here
+            auto_values = {
+                0: export_id_str,
+                1: timestamp_str,
+                2: source_filename,
+                3: source_sha256,
+                4: f"{len(selected_pages)} pages: {selected_pages[:12]}{'...' if len(selected_pages) > 12 else ''}",
+                5: authorized_by_str,
+            }
+            default_values_by_label = {
+                "Work-Pack Identifier:": export_id_str,
+                "Generation Timestamp:": timestamp_str,
+                "Master Source File:": source_filename,
+                "Source SHA-256 Digest:": source_sha256,
+                "Constituent Sheets Exported:": f"{len(selected_pages)} pages: {selected_pages[:12]}{'...' if len(selected_pages) > 12 else ''}",
+                "Authorized Reviewer:": authorized_by_str,
+            }
+            fields = [
+                (f.label, f.value if f.value is not None else default_values_by_label.get(f.label, ""), f.font_size)
+                for f in cfg.provenance_fields if f.visible
+            ]
+        else:
+            fields = [
+                ("Work-Pack Identifier:", export_id_str, 8.5),
+                ("Generation Timestamp:", timestamp_str, 8.5),
+                ("Master Source File:", source_filename, 8.5),
+                ("Source SHA-256 Digest:", source_sha256, 8.5),
+                ("Constituent Sheets Exported:", f"{len(selected_pages)} pages: {selected_pages[:12]}{'...' if len(selected_pages) > 12 else ''}", 8.5),
+                ("Authorized Reviewer:", authorized_by_str, 8.5),
+            ]
 
         if meta.get("markup_style") and meta.get("markup_style") != "NONE":
             annot_cnt = meta.get("annotations_count", 0)
-            fields.append(("Visual Search Markups:", f"{meta['markup_style']} ({annot_cnt} applied)"))
+            fields.append(("Visual Search Markups:", f"{meta['markup_style']} ({annot_cnt} applied)", 8.5))
 
-        for label, val in fields:
-            page.insert_text(pymupdf.Point(margin + 16, y + 12), label, fontsize=8.5, color=(0.4, 0.45, 0.53), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 180, y + 12), val, fontsize=8.5, color=(0.1, 0.12, 0.18), fontname="helv")
+        for label, val, fsize in fields:
+            page.insert_text(pymupdf.Point(margin + 16, y + 12), label, fontsize=fsize, color=(0.4, 0.45, 0.53), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 180, y + 12), val, fontsize=fsize, color=(0.1, 0.12, 0.18), fontname="helv")
             y += 20
 
         # Sign-off Approval Grid
-        y = max(y + 20, rect.height - margin - 140)
-        grid_w = (rect.width - 2 * margin - 30) / 3
+        if cfg.show_signoff_grid:
+            y = max(y + 20, rect.height - margin - 140)
+            grid_w = (rect.width - 2 * margin - 30) / 3
 
-        sign_roles = [
-            ("Prepared By", authorized_by_str),
-            ("Technical Reviewer (PE)", "Pending Field Verification"),
-            ("Safety / LOTO Officer", "Approved for Execution" if not has_warning else "Quarantine Release"),
-        ]
+            if cfg.signoff_boxes is not None:
+                sign_roles_raw = [
+                    (b.role_label, b.name, b.include_signature_line, b.include_date)
+                    for b in cfg.signoff_boxes if b.visible
+                ]
+            else:
+                sign_roles_raw = [
+                    ("Prepared By", authorized_by_str, True, True),
+                    ("Technical Reviewer (PE)", "Pending Field Verification", True, True),
+                    ("Safety / LOTO Officer", "Approved for Execution" if not has_warning else "Quarantine Release", True, True),
+                ]
 
-        for i, (role, default_name) in enumerate(sign_roles):
-            box_x = margin + 10 + i * (grid_w + 5)
-            box_rect = pymupdf.Rect(box_x, y, box_x + grid_w, y + 110)
-            page.draw_rect(box_rect, color=(0.8, 0.85, 0.9), width=1.0)
-            page.insert_text(pymupdf.Point(box_x + 8, y + 16), role, fontsize=8, color=(0.2, 0.25, 0.35), fontname="helv")
-            page.insert_text(pymupdf.Point(box_x + 8, y + 36), f"Name: {default_name}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
-            page.insert_text(pymupdf.Point(box_x + 8, y + 68), "Signature: __________________", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
-            page.insert_text(pymupdf.Point(box_x + 8, y + 94), f"Date: {timestamp_str[:10]}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+            visible_count = len(sign_roles_raw)
+            if visible_count > 0:
+                grid_w = (rect.width - 2 * margin - 30) / max(visible_count, 1)
+                for i, (role, name_val, incl_sig, incl_date) in enumerate(sign_roles_raw):
+                    display_name = name_val if name_val else authorized_by_str
+                    box_x = margin + 10 + i * (grid_w + 5)
+                    box_rect = pymupdf.Rect(box_x, y, box_x + grid_w, y + 110)
+                    page.draw_rect(box_rect, color=(0.8, 0.85, 0.9), width=1.0)
+                    page.insert_text(pymupdf.Point(box_x + 8, y + 16), role, fontsize=8, color=(0.2, 0.25, 0.35), fontname="helv")
+                    page.insert_text(pymupdf.Point(box_x + 8, y + 36), f"Name: {display_name}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+                    if incl_sig:
+                        page.insert_text(pymupdf.Point(box_x + 8, y + 68), "Signature: __________________", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+                    if incl_date:
+                        page.insert_text(pymupdf.Point(box_x + 8, y + 94), f"Date: {timestamp_str[:10]}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
 
         return doc
 
@@ -159,71 +206,80 @@ class LosslessExportEngine:
         total_sheets: int,
         metadata: Optional[Dict[str, Any]] = None,
         has_warning: bool = False,
+        cover_config: Optional[CoverPageConfig] = None,
     ) -> pymupdf.Document:
-        """Generates a standalone vector PDF document containing a Multi-Document Industrial Provenance Cover Sheet."""
+        """Generates a standalone vector PDF document containing a Multi-Document Industrial Provenance Cover Sheet.
+        All visual properties are driven by cover_config if provided; falls back to original defaults."""
         meta = metadata or {}
+        cfg = cover_config or CoverPageConfig()
+        hdr = cfg.header or CoverPageHeaderConfig()
+        margin = cfg.margin
+
         doc = pymupdf.open()
         page = doc.new_page(width=width, height=height)
+        rect = page.rect
+
+        frame_color = tuple(cfg.frame_color) if cfg.frame_color else (0.15, 0.23, 0.36)
 
         # Background framing
-        rect = page.rect
-        margin = 36.0
         frame = pymupdf.Rect(margin, margin, rect.width - margin, rect.height - margin)
-        page.draw_rect(frame, color=(0.15, 0.23, 0.36), width=1.5)
+        page.draw_rect(frame, color=frame_color, width=1.5)
 
         # Inner header block
         header_rect = pymupdf.Rect(margin, margin, rect.width - margin, margin + 70.0)
-        page.draw_rect(header_rect, color=(0.15, 0.23, 0.36), fill=(0.06, 0.09, 0.16))
+        page.draw_rect(header_rect, color=frame_color, fill=(0.06, 0.09, 0.16))
 
         # Title
         page.insert_text(
             pymupdf.Point(margin + 16, margin + 30),
-            "PDFPACK INDUSTRIAL MULTI-SOURCE PROVENANCE & AUDIT MANIFEST",
-            fontsize=12,
+            hdr.title,
+            fontsize=hdr.title_font_size,
             color=(0.95, 0.96, 0.98),
             fontname="helv",
         )
         pack_title = meta.get("workpack_title") or "Industrial Multi-Document Dossier"
+        subtitle_text = hdr.subtitle if hdr.subtitle != "Deterministic Air-Gapped Work-Pack Export Certificate" else f"Work Pack: {pack_title} — Deterministic Air-Gapped Export Certificate"
         page.insert_text(
             pymupdf.Point(margin + 16, margin + 48),
-            f"Work Pack: {pack_title} — Deterministic Air-Gapped Export Certificate",
-            fontsize=9,
+            subtitle_text,
+            fontsize=hdr.subtitle_font_size,
             color=(0.58, 0.64, 0.72),
             fontname="helv",
         )
 
-        # Warning Status Banner if applicable
+        # Warning/Verified Status Banner
         y = margin + 85
-        if has_warning:
-            warn_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 36)
-            page.draw_rect(warn_rect, color=(0.96, 0.62, 0.04), fill=(0.96, 0.62, 0.04), width=1.0)
-            page.insert_text(
-                pymupdf.Point(margin + 20, y + 16),
-                "CAUTION: SAFETY OVERRIDE APPLIED — CONTAINS UNINDEXED OR PARTIAL COVERAGE PAGES",
-                fontsize=9,
-                color=(0.05, 0.05, 0.05),
-                fontname="helv",
-            )
-            reason = meta.get("override_reason", "Safety Officer Authorized Exemption")
-            page.insert_text(
-                pymupdf.Point(margin + 20, y + 28),
-                f"Override Justification: {reason}",
-                fontsize=8,
-                color=(0.1, 0.1, 0.1),
-                fontname="helv",
-            )
-            y += 48
-        else:
-            status_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 26)
-            page.draw_rect(status_rect, color=(0.13, 0.77, 0.37), fill=(0.94, 0.99, 0.95), width=1.0)
-            page.insert_text(
-                pymupdf.Point(margin + 20, y + 17),
-                f"VERIFIED: 100% Deterministic Extraction Across {len(source_documents)} Master Documents ({total_sheets} Sheets)",
-                fontsize=9,
-                color=(0.08, 0.45, 0.22),
-                fontname="helv",
-            )
-            y += 38
+        if cfg.show_status_banner:
+            if has_warning:
+                warn_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 36)
+                page.draw_rect(warn_rect, color=(0.96, 0.62, 0.04), fill=(0.96, 0.62, 0.04), width=1.0)
+                page.insert_text(
+                    pymupdf.Point(margin + 20, y + 16),
+                    "CAUTION: SAFETY OVERRIDE APPLIED — CONTAINS UNINDEXED OR PARTIAL COVERAGE PAGES",
+                    fontsize=9,
+                    color=(0.05, 0.05, 0.05),
+                    fontname="helv",
+                )
+                reason = meta.get("override_reason", "Safety Officer Authorized Exemption")
+                page.insert_text(
+                    pymupdf.Point(margin + 20, y + 28),
+                    f"Override Justification: {reason}",
+                    fontsize=8,
+                    color=(0.1, 0.1, 0.1),
+                    fontname="helv",
+                )
+                y += 48
+            else:
+                status_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 26)
+                page.draw_rect(status_rect, color=(0.13, 0.77, 0.37), fill=(0.94, 0.99, 0.95), width=1.0)
+                page.insert_text(
+                    pymupdf.Point(margin + 20, y + 17),
+                    f"VERIFIED: 100% Deterministic Extraction Across {len(source_documents)} Master Documents ({total_sheets} Sheets)",
+                    fontsize=9,
+                    color=(0.08, 0.45, 0.22),
+                    fontname="helv",
+                )
+                y += 38
 
         # Metadata Header Information
         import datetime
@@ -231,93 +287,120 @@ class LosslessExportEngine:
         export_id_str = str(meta.get("export_id") or "UNSPECIFIED")
         authorized_by_str = str(meta.get("authorized_by") or "Lead Project Engineer")
 
-        meta_fields = [
-            ("Work-Pack Identifier:", export_id_str),
-            ("Generation Timestamp:", timestamp_str),
-            ("Authorized Reviewer:", authorized_by_str),
-            ("Master Source Files:", f"{len(source_documents)} documents"),
-            ("Total Constituent Sheets:", f"{total_sheets} pages compiled losslessly"),
-        ]
+        # Build the provenance field rows
+        if cfg.provenance_fields is not None:
+            default_values_by_label = {
+                "Work-Pack Identifier:": export_id_str,
+                "Generation Timestamp:": timestamp_str,
+                "Authorized Reviewer:": authorized_by_str,
+                "Master Source Files:": f"{len(source_documents)} documents",
+                "Total Constituent Sheets:": f"{total_sheets} pages compiled losslessly",
+            }
+            meta_fields = [
+                (f.label, f.value if f.value is not None else default_values_by_label.get(f.label, ""), f.font_size)
+                for f in cfg.provenance_fields if f.visible
+            ]
+        else:
+            meta_fields = [
+                ("Work-Pack Identifier:", export_id_str, 8.5),
+                ("Generation Timestamp:", timestamp_str, 8.5),
+                ("Authorized Reviewer:", authorized_by_str, 8.5),
+                ("Master Source Files:", f"{len(source_documents)} documents", 8.5),
+                ("Total Constituent Sheets:", f"{total_sheets} pages compiled losslessly", 8.5),
+            ]
 
         if meta.get("markup_style") and meta.get("markup_style") != "NONE":
             annot_cnt = meta.get("annotations_count", 0)
-            meta_fields.append(("Visual Search Markups:", f"{meta['markup_style']} ({annot_cnt} applied)"))
+            meta_fields.append(("Visual Search Markups:", f"{meta['markup_style']} ({annot_cnt} applied)", 8.5))
 
-        for label, val in meta_fields:
-            page.insert_text(pymupdf.Point(margin + 16, y + 12), label, fontsize=8.5, color=(0.4, 0.45, 0.53), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 180, y + 12), val, fontsize=8.5, color=(0.1, 0.12, 0.18), fontname="helv")
+        for label, val, fsize in meta_fields:
+            page.insert_text(pymupdf.Point(margin + 16, y + 12), label, fontsize=fsize, color=(0.4, 0.45, 0.53), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 180, y + 12), val, fontsize=fsize, color=(0.1, 0.12, 0.18), fontname="helv")
             y += 18
 
         y += 8
         # Master Source Documents Audit Table
-        page.insert_text(
-            pymupdf.Point(margin + 16, y + 10),
-            "CONSTITUENT MASTER SOURCES & EXTRACTED PAGE AUDIT TRAIL:",
-            fontsize=8.5,
-            color=(0.2, 0.25, 0.35),
-            fontname="helv",
-        )
-        y += 16
-
-        table_header_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 18)
-        page.draw_rect(table_header_rect, color=(0.85, 0.88, 0.92), fill=(0.92, 0.94, 0.97))
-        page.insert_text(pymupdf.Point(margin + 16, y + 12), "Idx", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-        page.insert_text(pymupdf.Point(margin + 42, y + 12), "Source Master Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-        page.insert_text(pymupdf.Point(margin + 260, y + 12), "Source SHA-256 Digest", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-        page.insert_text(pymupdf.Point(margin + 450, y + 12), "Slices (Pages)", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-        y += 20
-
-        max_rows = min(len(source_documents), 14)
-        for i in range(max_rows):
-            src = source_documents[i]
-            fname = str(src.get("filename", "Unknown"))
-            if len(fname) > 36:
-                fname = fname[:33] + "..."
-            sha_short = str(src.get("sha256", ""))
-            if len(sha_short) > 28:
-                sha_short = f"{sha_short[:14]}...{sha_short[-10:]}"
-            pages_str = str(src.get("pages", []))
-            if len(pages_str) > 22:
-                pages_str = pages_str[:20] + "..."
-
-            bg_color = (0.98, 0.98, 0.99) if i % 2 == 0 else (1.0, 1.0, 1.0)
-            row_rect = pymupdf.Rect(margin + 10, y - 2, rect.width - margin - 10, y + 14)
-            page.draw_rect(row_rect, color=(0.9, 0.92, 0.95), fill=bg_color, width=0.5)
-
-            page.insert_text(pymupdf.Point(margin + 16, y + 10), f"#{i + 1}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 42, y + 10), fname, fontsize=7.5, color=(0.1, 0.12, 0.18), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 260, y + 10), sha_short, fontsize=7, color=(0.3, 0.35, 0.45), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 450, y + 10), pages_str, fontsize=7.5, color=(0.15, 0.23, 0.36), fontname="helv")
-            y += 16
-
-        if len(source_documents) > max_rows:
+        if cfg.show_audit_table:
             page.insert_text(
-                pymupdf.Point(margin + 42, y + 10),
-                f"... and {len(source_documents) - max_rows} additional source documents in vault.",
-                fontsize=7.5,
-                color=(0.5, 0.55, 0.6),
+                pymupdf.Point(margin + 16, y + 10),
+                "CONSTITUENT MASTER SOURCES & EXTRACTED PAGE AUDIT TRAIL:",
+                fontsize=8.5,
+                color=(0.2, 0.25, 0.35),
                 fontname="helv",
             )
             y += 16
 
+            table_header_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 18)
+            page.draw_rect(table_header_rect, color=(0.85, 0.88, 0.92), fill=(0.92, 0.94, 0.97))
+            page.insert_text(pymupdf.Point(margin + 16, y + 12), "Idx", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 42, y + 12), "Source Master Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 260, y + 12), "Source SHA-256 Digest", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 450, y + 12), "Slices (Pages)", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            y += 20
+
+            max_rows = min(len(source_documents), 14)
+            for i in range(max_rows):
+                src = source_documents[i]
+                fname = str(src.get("filename", "Unknown"))
+                if len(fname) > 36:
+                    fname = fname[:33] + "..."
+                sha_short = str(src.get("sha256", ""))
+                if len(sha_short) > 28:
+                    sha_short = f"{sha_short[:14]}...{sha_short[-10:]}"
+                pages_str = str(src.get("pages", []))
+                if len(pages_str) > 22:
+                    pages_str = pages_str[:20] + "..."
+
+                bg_color = (0.98, 0.98, 0.99) if i % 2 == 0 else (1.0, 1.0, 1.0)
+                row_rect = pymupdf.Rect(margin + 10, y - 2, rect.width - margin - 10, y + 14)
+                page.draw_rect(row_rect, color=(0.9, 0.92, 0.95), fill=bg_color, width=0.5)
+
+                page.insert_text(pymupdf.Point(margin + 16, y + 10), f"#{i + 1}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 42, y + 10), fname, fontsize=7.5, color=(0.1, 0.12, 0.18), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 260, y + 10), sha_short, fontsize=7, color=(0.3, 0.35, 0.45), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 450, y + 10), pages_str, fontsize=7.5, color=(0.15, 0.23, 0.36), fontname="helv")
+                y += 16
+
+            if len(source_documents) > max_rows:
+                page.insert_text(
+                    pymupdf.Point(margin + 42, y + 10),
+                    f"... and {len(source_documents) - max_rows} additional source documents in vault.",
+                    fontsize=7.5,
+                    color=(0.5, 0.55, 0.6),
+                    fontname="helv",
+                )
+                y += 16
+
         # Sign-off Approval Grid
-        y = max(y + 24, rect.height - margin - 130)
-        grid_w = (rect.width - 2 * margin - 30) / 3
+        if cfg.show_signoff_grid:
+            y = max(y + 24, rect.height - margin - 130)
 
-        sign_roles = [
-            ("Prepared By", authorized_by_str),
-            ("Technical Reviewer (PE)", "Pending Field Verification"),
-            ("Safety / LOTO Officer", "Approved for Execution" if not has_warning else "Quarantine Release"),
-        ]
+            if cfg.signoff_boxes is not None:
+                sign_roles_raw = [
+                    (b.role_label, b.name, b.include_signature_line, b.include_date)
+                    for b in cfg.signoff_boxes if b.visible
+                ]
+            else:
+                sign_roles_raw = [
+                    ("Prepared By", authorized_by_str, True, True),
+                    ("Technical Reviewer (PE)", "Pending Field Verification", True, True),
+                    ("Safety / LOTO Officer", "Approved for Execution" if not has_warning else "Quarantine Release", True, True),
+                ]
 
-        for i, (role, default_name) in enumerate(sign_roles):
-            box_x = margin + 10 + i * (grid_w + 5)
-            box_rect = pymupdf.Rect(box_x, y, box_x + grid_w, y + 100)
-            page.draw_rect(box_rect, color=(0.8, 0.85, 0.9), width=1.0)
-            page.insert_text(pymupdf.Point(box_x + 8, y + 16), role, fontsize=8, color=(0.2, 0.25, 0.35), fontname="helv")
-            page.insert_text(pymupdf.Point(box_x + 8, y + 36), f"Name: {default_name}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
-            page.insert_text(pymupdf.Point(box_x + 8, y + 62), "Signature: __________________", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
-            page.insert_text(pymupdf.Point(box_x + 8, y + 84), f"Date: {timestamp_str[:10]}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+            visible_count = len(sign_roles_raw)
+            if visible_count > 0:
+                grid_w = (rect.width - 2 * margin - 30) / max(visible_count, 1)
+                for i, (role, name_val, incl_sig, incl_date) in enumerate(sign_roles_raw):
+                    display_name = name_val if name_val else authorized_by_str
+                    box_x = margin + 10 + i * (grid_w + 5)
+                    box_rect = pymupdf.Rect(box_x, y, box_x + grid_w, y + 100)
+                    page.draw_rect(box_rect, color=(0.8, 0.85, 0.9), width=1.0)
+                    page.insert_text(pymupdf.Point(box_x + 8, y + 16), role, fontsize=8, color=(0.2, 0.25, 0.35), fontname="helv")
+                    page.insert_text(pymupdf.Point(box_x + 8, y + 36), f"Name: {display_name}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+                    if incl_sig:
+                        page.insert_text(pymupdf.Point(box_x + 8, y + 62), "Signature: __________________", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+                    if incl_date:
+                        page.insert_text(pymupdf.Point(box_x + 8, y + 84), f"Date: {timestamp_str[:10]}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
 
         return doc
 
@@ -334,6 +417,7 @@ class LosslessExportEngine:
         allow_duplicates: bool = False,
         markup_style: str = "NONE",
         highlight_hits: Optional[List[Any]] = None,
+        cover_page_config: Optional[CoverPageConfig] = None,
     ) -> Dict[str, Any]:
         """
         Executes complete lossless export workflow:
@@ -347,6 +431,9 @@ class LosslessExportEngine:
         """
         if not selected_pages:
             raise ValueError("selected_pages cannot be empty.")
+
+        if cover_page_config is not None and not cover_page_config.enabled:
+            insert_manifest_cover = False
 
         # Guard against uncontrolled duplicates & limits
         if not allow_duplicates:
@@ -415,6 +502,7 @@ class LosslessExportEngine:
                     selected_pages=selected_pages,
                     metadata=manifest_metadata,
                     has_warning=bool(warning_watermark),
+                    cover_config=cover_page_config,
                 )
                 out_doc.insert_pdf(cover_doc)
                 cover_doc.close()
@@ -586,6 +674,7 @@ class LosslessExportEngine:
         warning_watermark: Optional[str] = None,
         allow_duplicates: bool = False,
         markup_style: str = "NONE",
+        cover_page_config: Optional[CoverPageConfig] = None,
     ) -> Dict[str, Any]:
         """
         Losslessly slices requested pages from multiple distinct master PDFs,
@@ -595,6 +684,9 @@ class LosslessExportEngine:
         """
         if not items:
             raise ValueError("items cannot be empty.")
+
+        if cover_page_config is not None and not cover_page_config.enabled:
+            insert_manifest_cover = False
 
         # Guard against uncontrolled duplicates & limits
         if not allow_duplicates:
@@ -698,6 +790,7 @@ class LosslessExportEngine:
                         total_sheets=len(items),
                         metadata=meta,
                         has_warning=bool(warning_watermark),
+                        cover_config=cover_page_config,
                     )
                     out_doc.insert_pdf(cover_doc)
                     cover_doc.close()

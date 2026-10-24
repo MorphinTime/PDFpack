@@ -5,6 +5,9 @@ export type MatchTier =
   | 'OCR_CONFUSION'
   | 'FUZZY_CANDIDATE';
 
+export type { CoverPageConfig, CoverPageFieldConfig, CoverPageSignoffConfig, CoverPageHeaderConfig } from './coverPage';
+export { DEFAULT_COVER_PAGE_CONFIG } from './coverPage';
+
 export interface BoundingBox {
   x: number;
   y: number;
@@ -101,6 +104,7 @@ export interface MultiDocumentExportPayload {
   override_reason?: string;
   authorized_by?: string;
   markup_style?: MarkupStyle;
+  cover_page_config?: import('./coverPage').CoverPageConfig | null;
 }
 
 export interface ExportResponse {
@@ -136,4 +140,4 @@ export interface VaultStats {
   organization_id: string;
 }
 
-
+export * from './coverPage';

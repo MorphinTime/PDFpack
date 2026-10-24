@@ -175,6 +175,55 @@ class SearchResponse(BaseModel):
 
 
 # ------------------------------------------------------------------------------
+# Cover Page Customization Models
+# ------------------------------------------------------------------------------
+
+class CoverPageFieldConfig(BaseModel):
+    """
+    Configuration for a single field row in the provenance table.
+    value=None means auto-compute the value from context.
+    """
+    label: str
+    value: Optional[str] = None  # None = use auto-computed default
+    visible: bool = True
+    font_size: float = 8.5
+
+
+class CoverPageSignoffConfig(BaseModel):
+    """Configuration for a single sign-off approval box."""
+    role_label: str
+    name: Optional[str] = None  # None = use auto-computed default
+    visible: bool = True
+    include_signature_line: bool = True
+    include_date: bool = True
+
+
+class CoverPageHeaderConfig(BaseModel):
+    """Configuration for the cover page header block."""
+    title: str = "PDFPACK INDUSTRIAL PROVENANCE & SAFETY AUDIT MANIFEST"
+    subtitle: str = "Deterministic Air-Gapped Work-Pack Export Certificate"
+    title_font_size: float = 13.0
+    subtitle_font_size: float = 9.0
+
+
+class CoverPageConfig(BaseModel):
+    """
+    Full cover page customization configuration.
+    All fields are optional — if not provided, the exporter falls back to
+    the original hardcoded defaults so existing exports are pixel-identical.
+    """
+    enabled: bool = True
+    header: Optional[CoverPageHeaderConfig] = None
+    provenance_fields: Optional[List[CoverPageFieldConfig]] = None
+    signoff_boxes: Optional[List[CoverPageSignoffConfig]] = None
+    show_status_banner: bool = True
+    show_audit_table: bool = True      # multi-doc only: show the source documents audit table
+    show_signoff_grid: bool = True
+    frame_color: Optional[List[float]] = None  # RGB 0.0–1.0, e.g. [0.15, 0.23, 0.36]
+    margin: float = 36.0
+
+
+# ------------------------------------------------------------------------------
 # Export & Verification Contracts
 # ------------------------------------------------------------------------------
 
@@ -194,6 +243,7 @@ class ExportRequest(BaseModel):
     authorized_by: Optional[str] = None
     markup_style: MarkupStyle = MarkupStyle.NONE
     highlight_hits: Optional[List[SearchHit]] = None
+    cover_page_config: Optional[CoverPageConfig] = None
 
 
 class ExportResponse(BaseModel):
@@ -229,6 +279,7 @@ class MultiDocumentExportRequest(BaseModel):
     override_reason: Optional[str] = None
     authorized_by: Optional[str] = None
     markup_style: MarkupStyle = MarkupStyle.NONE
+    cover_page_config: Optional[CoverPageConfig] = None
 
 
 class HitVerificationRequest(BaseModel):

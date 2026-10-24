@@ -16,7 +16,9 @@ import {
   FileText,
   Layers,
   FolderOpen,
+  Settings2,
 } from 'lucide-react';
+import { CoverPageEditor } from './CoverPageEditor';
 
 export const WorkPackManifest: React.FC = () => {
   const {
@@ -34,7 +36,13 @@ export const WorkPackManifest: React.FC = () => {
     activePageNumber,
     searchResponse,
     excludedHitIndicesForExport,
+    coverPageConfig,
+    setCoverPageConfig,
+    resetCoverPageConfig,
   } = useWorkstationStore();
+
+  // Cover page editor accordion state
+  const [coverEditorOpen, setCoverEditorOpen] = useState(false);
 
   // Drag and drop state
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -551,6 +559,71 @@ export const WorkPackManifest: React.FC = () => {
         )}
       </div>
 
+      {/* ── Cover Page Editor Accordion ───────────────────────────────────── */}
+      <div
+        style={{
+          borderTop: '1px solid var(--neutral-1)',
+          backgroundColor: 'var(--surface-alt)',
+          flexShrink: 0,
+        }}
+      >
+        {/* Accordion Toggle Header */}
+        <button
+          type="button"
+          id="cover-page-editor-toggle"
+          onClick={() => setCoverEditorOpen((o) => !o)}
+          style={{
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '7px',
+            padding: '9px 14px',
+            background: coverEditorOpen ? 'var(--canvas)' : 'transparent',
+            border: 'none',
+            cursor: 'pointer',
+            transition: 'background 0.15s',
+            borderBottom: coverEditorOpen ? '1px solid var(--neutral-1)' : 'none',
+          }}
+          onMouseEnter={(e) => { if (!coverEditorOpen) e.currentTarget.style.background = 'var(--canvas)'; }}
+          onMouseLeave={(e) => { if (!coverEditorOpen) e.currentTarget.style.background = 'transparent'; }}
+          title="Customize cover page layout, fields, labels and sign-off grid"
+        >
+          <Settings2 size={13} color={coverEditorOpen ? 'var(--primary)' : 'var(--muted)'} />
+          <span style={{
+            flex: 1,
+            textAlign: 'left',
+            fontSize: '10.5px',
+            fontWeight: 700,
+            textTransform: 'uppercase',
+            letterSpacing: '0.05em',
+            color: coverEditorOpen ? 'var(--ink)' : 'var(--muted)',
+          }}>
+            Cover Page
+          </span>
+          {!coverPageConfig.enabled && (
+            <span style={{ fontSize: '9px', fontWeight: 700, color: 'var(--faint)', background: 'var(--canvas)', border: '1px solid var(--neutral-1)', padding: '1px 5px', borderRadius: '8px' }}>
+              OFF
+            </span>
+          )}
+          {coverEditorOpen ? (
+            <ChevronDown size={13} color="var(--muted)" />
+          ) : (
+            <ChevronUp size={13} color="var(--faint)" />
+          )}
+        </button>
+
+        {/* Editor Panel */}
+        {coverEditorOpen && (
+          <div style={{ padding: '4px 6px 8px', maxHeight: '380px', overflowY: 'auto' }}>
+            <CoverPageEditor
+              config={coverPageConfig}
+              onChange={setCoverPageConfig}
+              onReset={resetCoverPageConfig}
+            />
+          </div>
+        )}
+      </div>
+
       {/* Export Action & Integrity Footer */}
       <div
         style={{
@@ -562,6 +635,7 @@ export const WorkPackManifest: React.FC = () => {
           gap: '10px',
         }}
       >
+
         {/* Integrity Trust Badge */}
         <div
           style={{

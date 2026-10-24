@@ -180,6 +180,7 @@ async def export_multi_document_work_pack(
             warning_watermark=warning_watermark,
             allow_duplicates=request.allow_duplicates,
             markup_style=markup_style_str,
+            cover_page_config=request.cover_page_config,
         )
 
         expires_at = (
@@ -354,6 +355,7 @@ async def export_work_pack(
             allow_duplicates=request.allow_duplicates,
             markup_style=markup_str,
             highlight_hits=hits_raw,
+            cover_page_config=request.cover_page_config,
         )
 
         # Derive clean, human-readable production filename
