@@ -42,6 +42,7 @@ interface WorkstationState {
   warningDrawerOpen: boolean;
   exportModalOpen: boolean;
   indexingModalOpen: boolean;
+  aboutModalOpen: boolean;
   exportResult: ExportResponse | null;
   isExporting: boolean;
   isUploading: boolean;
@@ -85,6 +86,7 @@ interface WorkstationState {
   setWarningDrawer: (open: boolean) => void;
   setExportModal: (open: boolean) => void;
   setIndexingModal: (open: boolean) => void;
+  setAboutModal: (open: boolean) => void;
   resetDocument: () => void;
   offloadActiveDocument: (purgeVault?: boolean) => Promise<void>;
   cancelIndexing: () => Promise<void>;
@@ -105,6 +107,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   warningDrawerOpen: false,
   exportModalOpen: false,
   indexingModalOpen: false,
+  aboutModalOpen: false,
   pendingUploadFile: null,
   isOrientationModalOpen: false,
 
@@ -499,6 +502,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   setWarningDrawer: (open) => set({ warningDrawerOpen: open }),
   setExportModal: (open) => set({ exportModalOpen: open }),
   setIndexingModal: (open) => set({ indexingModalOpen: open }),
+  setAboutModal: (open) => set({ aboutModalOpen: open }),
   resetDocument: () => {
     clearActiveDocumentPoll();
     abortActivePipeline();

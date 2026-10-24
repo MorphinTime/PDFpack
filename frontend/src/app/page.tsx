@@ -11,6 +11,7 @@ import { FailClosedAlertModal } from '../components/FailClosedAlertModal';
 import { ExportResultModal } from '../components/ExportResultModal';
 import { IndexingStatusModal } from '../components/IndexingStatusModal';
 import { OrientationConfirmationModal } from '../components/OrientationConfirmationModal';
+import { AboutModal } from '../components/AboutModal';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 export default function WorkstationPage() {
@@ -138,6 +139,7 @@ export default function WorkstationPage() {
       <ExportResultModal />
       <IndexingStatusModal />
       <OrientationConfirmationModal />
+      <AboutModal />
     </div>
   );
 }

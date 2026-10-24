@@ -35,6 +35,7 @@ export const Header: React.FC = () => {
     offloadActiveDocument,
     isBackgroundIndexing,
     setIndexingModal,
+    setAboutModal,
   } = useWorkstationStore();
 
 
@@ -476,6 +477,38 @@ export const Header: React.FC = () => {
             />
           </label>
         )}
+
+        {/* About PDFpack Trigger Button */}
+        <button
+          type="button"
+          onClick={() => setAboutModal(true)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '5px 12px',
+            borderRadius: '6px',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-hairline)',
+            color: 'var(--text-secondary)',
+            fontSize: '12px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            transition: 'all 0.15s ease',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.borderColor = 'rgba(56, 189, 248, 0.4)';
+            e.currentTarget.style.color = '#38bdf8';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.borderColor = 'var(--border-hairline)';
+            e.currentTarget.style.color = 'var(--text-secondary)';
+          }}
+          title="About PDFpack Workstation, Architecture & Creator"
+        >
+          <Info size={13} />
+          <span>About</span>
+        </button>
       </div>
     </header>
   );

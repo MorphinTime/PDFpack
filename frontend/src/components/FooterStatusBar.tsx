@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
-import { Radio, Shield, CheckCircle2, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 
 const kbdStyle: React.CSSProperties = {
   display: 'inline-flex',
@@ -88,11 +88,6 @@ export const FooterStatusBar: React.FC = () => {
             </span>
           </div>
         )}
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Shield size={13} color="#10b981" />
-          <span>This app created by Janak Rathod</span>
-        </div>
       </div>
 
       {/* Right: Keyboard Shortcuts Guide */}
