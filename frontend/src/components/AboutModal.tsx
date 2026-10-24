@@ -1,22 +1,21 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   X,
   ShieldCheck,
-  Cpu,
-  Layers,
-  FileText,
-  Lock,
-  ExternalLink,
-  Code2,
   CheckCircle2,
-  Sparkles,
+  ExternalLink,
+  Copy,
+  Check,
+  Award,
+  FileCheck2,
 } from 'lucide-react';
 
 export const AboutModal: React.FC = () => {
   const { aboutModalOpen, setAboutModal } = useWorkstationStore();
+  const [copied, setCopied] = useState(false);
 
   // Close on Escape key
   useEffect(() => {
@@ -29,6 +28,22 @@ export const AboutModal: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [aboutModalOpen, setAboutModal]);
 
+  const handleCopyDiagnostics = () => {
+    const diagnosticInfo = [
+      'PDFpack Workstation',
+      'Version: 1.0.0 (Production Release)',
+      'Build: 2026.10-PROD',
+      'Architect: Janak Rathod',
+      'Data Governance: 100% Local Air-Gapped (Zero Cloud Ingestion)',
+      'Standards: OSHA 1910.119 PSM | ISA-5.1 | ISO 19005-1 | FIPS 180-4',
+      'Security: Cryptographic SHA-256 Tamper-Evident Seal',
+    ].join('\n');
+
+    navigator.clipboard.writeText(diagnosticInfo);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   if (!aboutModalOpen) return null;
 
   return (
@@ -36,7 +51,7 @@ export const AboutModal: React.FC = () => {
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(3, 7, 18, 0.85)',
+        backgroundColor: 'rgba(3, 7, 18, 0.82)',
         backdropFilter: 'blur(10px)',
         zIndex: 100,
         display: 'flex',
@@ -54,7 +69,7 @@ export const AboutModal: React.FC = () => {
       <div
         className="glass-panel"
         style={{
-          width: '560px',
+          width: '540px',
           maxWidth: '96vw',
           maxHeight: '92vh',
           backgroundColor: '#0c1322',
@@ -80,15 +95,15 @@ export const AboutModal: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div
               style={{
-                width: '34px',
-                height: '34px',
+                width: '36px',
+                height: '36px',
                 borderRadius: '8px',
                 background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 fontWeight: 700,
-                fontSize: '15px',
+                fontSize: '16px',
                 color: '#ffffff',
                 boxShadow: '0 2px 10px rgba(2, 132, 199, 0.45)',
               }}
@@ -104,7 +119,7 @@ export const AboutModal: React.FC = () => {
                   style={{
                     fontSize: '10px',
                     fontWeight: 700,
-                    padding: '1px 6px',
+                    padding: '2px 6px',
                     borderRadius: '4px',
                     backgroundColor: 'rgba(56, 189, 248, 0.15)',
                     color: '#38bdf8',
@@ -116,7 +131,7 @@ export const AboutModal: React.FC = () => {
                 </span>
               </div>
               <p style={{ fontSize: '11.5px', color: 'var(--text-tertiary)', marginTop: '2px', margin: 0 }}>
-                High-Performance Technical Drawing WorkPack Compiler
+                Enterprise Technical Drawing & WorkPack Compiler
               </p>
             </div>
           </div>
@@ -152,7 +167,7 @@ export const AboutModal: React.FC = () => {
 
         {/* Modal Body */}
         <div style={{ padding: '20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Creator & Architect Spotlight Card */}
+          {/* Engineering Authority Card */}
           <div
             style={{
               padding: '14px 16px',
@@ -165,11 +180,11 @@ export const AboutModal: React.FC = () => {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <div
                   style={{
-                    width: '28px',
-                    height: '28px',
+                    width: '32px',
+                    height: '32px',
                     borderRadius: '50%',
                     backgroundColor: 'rgba(16, 185, 129, 0.15)',
                     border: '1px solid rgba(16, 185, 129, 0.35)',
@@ -177,18 +192,18 @@ export const AboutModal: React.FC = () => {
                     alignItems: 'center',
                     justifyContent: 'center',
                     color: '#10b981',
-                    fontSize: '11px',
+                    fontSize: '12px',
                     fontWeight: 700,
                   }}
                 >
                   JR
                 </div>
                 <div>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
+                  <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#f8fafc' }}>
                     Janak Rathod
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                    Lead Systems Architect & Full-Stack Developer
+                    Systems Architect & Full-Stack Developer
                   </div>
                 </div>
               </div>
@@ -207,18 +222,17 @@ export const AboutModal: React.FC = () => {
                   gap: '4px',
                 }}
               >
-                <CheckCircle2 size={11} /> Creator
+                <CheckCircle2 size={11} /> Verified Architect
               </span>
             </div>
 
             <p style={{ fontSize: '11.5px', color: 'var(--text-tertiary)', lineHeight: '1.5', margin: 0 }}>
-              Engineered with deterministic multi-modal extraction, sub-millimeter affine coordinate geometry, and fail-closed process safety gates for hazardous engineering technical documentation.
+              Engineered for high-reliability technical drawing verification, automated P&ID instrumentation loop extraction, and process safety compliance across complex industrial work-packs.
             </p>
 
-            {/* Profile Action Links */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '2px' }}>
               <a
-                href="https://github.com/janakrathod"
+                href="https://github.com/Rjanak89585"
                 target="_blank"
                 rel="noreferrer"
                 style={{
@@ -246,154 +260,235 @@ export const AboutModal: React.FC = () => {
                 <span>GitHub Profile</span>
                 <ExternalLink size={10} style={{ opacity: 0.7 }} />
               </a>
-
-              <a
-                href="https://linkedin.com/in/janakrathod"
-                target="_blank"
-                rel="noreferrer"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  padding: '4px 10px',
-                  borderRadius: '5px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.05)',
-                  border: '1px solid var(--border-hairline)',
-                  color: 'var(--text-secondary)',
-                  fontSize: '11px',
-                  textDecoration: 'none',
-                  transition: 'all 0.15s ease',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.1)';
-                  e.currentTarget.style.color = '#f8fafc';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.05)';
-                  e.currentTarget.style.color = 'var(--text-secondary)';
-                }}
-              >
-                <span>LinkedIn</span>
-                <ExternalLink size={10} style={{ opacity: 0.7 }} />
-              </a>
             </div>
           </div>
 
-          {/* System & Architecture Grid */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-tertiary)' }}>
-              Core System Architecture
-            </span>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-hairline)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#38bdf8', fontSize: '11px', fontWeight: 600 }}>
-                  <Code2 size={13} />
-                  <span>Workstation Frontend</span>
-                </div>
-                <div style={{ fontSize: '12px', color: '#f1f5f9', fontWeight: 500, marginTop: '4px' }}>
-                  Next.js 14 • React 19 • Turbopack
-                </div>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Sub-millimeter canvas viewport & matrix
-                </div>
-              </div>
-
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-hairline)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#10b981', fontSize: '11px', fontWeight: 600 }}>
-                  <Cpu size={13} />
-                  <span>Pipeline & Ingestion</span>
-                </div>
-                <div style={{ fontSize: '12px', color: '#f1f5f9', fontWeight: 500, marginTop: '4px' }}>
-                  Python 3.11 • Fast API • MuPDF
-                </div>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Multi-modal OCR & vector routing
-                </div>
-              </div>
-
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-hairline)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#a855f7', fontSize: '11px', fontWeight: 600 }}>
-                  <Lock size={13} />
-                  <span>Security & Sandboxing</span>
-                </div>
-                <div style={{ fontSize: '12px', color: '#f1f5f9', fontWeight: 500, marginTop: '4px' }}>
-                  0400 Read-Only Container Vault
-                </div>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Immutable cryptographic chain of custody
-                </div>
-              </div>
-
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'var(--bg-surface)',
-                  border: '1px solid var(--border-hairline)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f59e0b', fontSize: '11px', fontWeight: 600 }}>
-                  <Layers size={13} />
-                  <span>Search Precision</span>
-                </div>
-                <div style={{ fontSize: '12px', color: '#f1f5f9', fontWeight: 500, marginTop: '4px' }}>
-                  5-Tier Confidence Taxonomy
-                </div>
-                <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  Zero false-positive promotion guarantee
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Compliance Badges Strip */}
+          {/* Product & Licensing Metadata Grid */}
           <div
             style={{
-              padding: '10px 12px',
-              borderRadius: '6px',
-              backgroundColor: 'rgba(255, 255, 255, 0.02)',
-              border: '1px solid var(--border-hairline)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, 1fr)',
+              gap: '8px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ShieldCheck size={14} color="#10b981" />
-              <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600 }}>
-                Audited Compliance Standards:
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '6px',
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-hairline)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+              }}
+            >
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                Data Governance
+              </span>
+              <span style={{ fontSize: '12px', color: '#f1f5f9', fontWeight: 500 }}>
+                100% Local Air-Gapped
+              </span>
+              <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                Zero Cloud Upload • Zero Telemetry Bleed
               </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--text-tertiary)' }}>
-              <span>OSHA 1910 PSM</span>
-              <span>•</span>
-              <span>ISA-5.1</span>
-              <span>•</span>
-              <span>FIPS 180-4</span>
-              <span>•</span>
-              <span>ISO 19005-1</span>
+
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '6px',
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-hairline)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+              }}
+            >
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                Security Architecture
+              </span>
+              <span style={{ fontSize: '12px', color: '#10b981', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <ShieldCheck size={13} />
+                Cryptographic Audit Vault
+              </span>
+              <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                Immutable FIPS 180-4 Fingerprint
+              </span>
+            </div>
+
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '6px',
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-hairline)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+              }}
+            >
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                Coordinate Precision
+              </span>
+              <span style={{ fontSize: '12px', color: '#38bdf8', fontWeight: 500 }}>
+                Sub-Millimeter Affine Matrix
+              </span>
+              <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                Multi-angle 72 DPI spatial transform
+              </span>
+            </div>
+
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '6px',
+                backgroundColor: 'var(--bg-surface)',
+                border: '1px solid var(--border-hairline)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+              }}
+            >
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-tertiary)', fontWeight: 600 }}>
+                Search Taxonomy
+              </span>
+              <span style={{ fontSize: '12px', color: '#f1f5f9', fontWeight: 500 }}>
+                5-Tier Match Hierarchy
+              </span>
+              <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                Zero false-positive promotion guarantee
+              </span>
+            </div>
+          </div>
+
+          {/* Compliance Assurance Banner */}
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: '8px',
+              backgroundColor: 'rgba(15, 23, 42, 0.6)',
+              border: '1px solid var(--border-hairline)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Award size={14} color="#38bdf8" />
+                <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                  Enforced Industry Standards
+                </span>
+              </div>
+              <span
+                style={{
+                  fontSize: '10px',
+                  color: '#10b981',
+                  fontFamily: 'var(--font-mono)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: '#10b981' }} />
+                Active Verification
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, 1fr)',
+                gap: '6px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '7px 4px',
+                  borderRadius: '5px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                  border: '1px solid rgba(255, 255, 255, 0.07)',
+                  textAlign: 'center',
+                }}
+                title="OSHA 1910.119 Process Safety Management"
+              >
+                <span style={{ fontSize: '11px', fontWeight: 600, color: '#f1f5f9', fontFamily: 'var(--font-mono)' }}>
+                  OSHA 1910
+                </span>
+                <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  PSM Gate
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '7px 4px',
+                  borderRadius: '5px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                  border: '1px solid rgba(255, 255, 255, 0.07)',
+                  textAlign: 'center',
+                }}
+                title="ISA-5.1 Instrumentation Symbols & Identification"
+              >
+                <span style={{ fontSize: '11px', fontWeight: 600, color: '#f1f5f9', fontFamily: 'var(--font-mono)' }}>
+                  ISA-5.1
+                </span>
+                <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  P&ID Tagging
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '7px 4px',
+                  borderRadius: '5px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                  border: '1px solid rgba(255, 255, 255, 0.07)',
+                  textAlign: 'center',
+                }}
+                title="ISO 19005-1 Archival PDF/A Standard"
+              >
+                <span style={{ fontSize: '11px', fontWeight: 600, color: '#f1f5f9', fontFamily: 'var(--font-mono)' }}>
+                  ISO 19005-1
+                </span>
+                <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  PDF/A Stream
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '7px 4px',
+                  borderRadius: '5px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.03)',
+                  border: '1px solid rgba(255, 255, 255, 0.07)',
+                  textAlign: 'center',
+                }}
+                title="FIPS 180-4 Cryptographic Hash Standard"
+              >
+                <span style={{ fontSize: '11px', fontWeight: 600, color: '#f1f5f9', fontFamily: 'var(--font-mono)' }}>
+                  FIPS 180-4
+                </span>
+                <span style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  SHA-256 Vault
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -409,33 +504,58 @@ export const AboutModal: React.FC = () => {
             justifyContent: 'space-between',
           }}
         >
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-            © 2026 PDFpack • Engineered by Janak Rathod
-          </span>
-
+          {/* Action: Copy Diagnostic Info */}
           <button
             type="button"
-            onClick={() => setAboutModal(false)}
+            onClick={handleCopyDiagnostics}
             style={{
-              padding: '6px 16px',
-              borderRadius: '6px',
-              backgroundColor: 'rgba(255, 255, 255, 0.08)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '5px 10px',
+              borderRadius: '5px',
+              background: 'transparent',
               border: '1px solid var(--border-subtle)',
-              color: '#f8fafc',
-              fontSize: '12px',
-              fontWeight: 500,
+              color: copied ? '#10b981' : 'var(--text-tertiary)',
+              fontSize: '11px',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
             }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.15)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)';
-            }}
+            title="Copy system and build diagnostics to clipboard"
           >
-            Close
+            {copied ? <Check size={12} color="#10b981" /> : <Copy size={12} />}
+            <span>{copied ? 'Copied Diagnostics' : 'Copy System Info'}</span>
           </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+              © 2026 Janak Rathod. All rights reserved.
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setAboutModal(false)}
+              style={{
+                padding: '6px 16px',
+                borderRadius: '6px',
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                border: '1px solid var(--border-subtle)',
+                color: '#f8fafc',
+                fontSize: '12px',
+                fontWeight: 500,
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.15)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)';
+              }}
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
     </div>
