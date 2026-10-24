@@ -61,6 +61,8 @@ interface WorkstationState {
   setExportMarkupStyle: (style: MarkupStyle) => void;
   setExportMarkupScope: (scope: 'ALL_HITS' | 'VERIFIED_ONLY') => void;
   toggleHitExclusionForExport: (hitIndex: number) => void;
+  includeAllHitsForExport: (targetIndices?: number[]) => void;
+  excludeAllHitsForExport: (targetIndices?: number[]) => void;
 
   // Visual Orientation Confirmation
   pendingUploadFile: File | null;
@@ -143,6 +145,30 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         excludedHitIndicesForExport: exists
           ? state.excludedHitIndicesForExport.filter((idx) => idx !== hitIndex)
           : [...state.excludedHitIndicesForExport, hitIndex],
+      };
+    }),
+  includeAllHitsForExport: (targetIndices?: number[]) =>
+    set((state) => {
+      if (!targetIndices) {
+        return { excludedHitIndicesForExport: [] };
+      }
+      return {
+        excludedHitIndicesForExport: state.excludedHitIndicesForExport.filter(
+          (idx) => !targetIndices.includes(idx)
+        ),
+      };
+    }),
+  excludeAllHitsForExport: (targetIndices?: number[]) =>
+    set((state) => {
+      if (!targetIndices) {
+        return {
+          excludedHitIndicesForExport: state.searchResponse.hits.map((_, i) => i),
+        };
+      }
+      return {
+        excludedHitIndicesForExport: Array.from(
+          new Set([...state.excludedHitIndicesForExport, ...targetIndices])
+        ),
       };
     }),
 

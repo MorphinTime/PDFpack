@@ -18,6 +18,8 @@ export const EvidenceMatrix: React.FC = () => {
     exportMarkupStyle,
     excludedHitIndicesForExport,
     toggleHitExclusionForExport,
+    includeAllHitsForExport,
+    excludeAllHitsForExport,
   } = useWorkstationStore();
 
   const [activeTab, setActiveTab] = useState<'ALL' | 'EXACT' | 'LOOKALIKE'>('ALL');
@@ -79,6 +81,13 @@ export const EvidenceMatrix: React.FC = () => {
     (h) => h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE'
   ).length;
 
+  const filteredIndices = filteredHits
+    .map((h) => searchResponse.hits.indexOf(h))
+    .filter((i) => i >= 0);
+  const includedInFilteredCount = filteredIndices.filter(
+    (idx) => !excludedHitIndicesForExport.includes(idx)
+  ).length;
+
   return (
     <section
       style={{
@@ -97,21 +106,22 @@ export const EvidenceMatrix: React.FC = () => {
       {/* Pane Header */}
       <div
         style={{
-          padding: '12px 16px',
+          padding: '12px 14px 10px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '8px',
+          gap: '10px',
           backgroundColor: 'var(--surface-alt)',
         }}
       >
-        {/* Top Row: Section Title + Unified Stepper Pill */}
+        {/* Top Row: Section Title + Unified Stepper Pill + Clear Button */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '8px',
+            minHeight: '24px',
           }}
         >
           <span
@@ -119,8 +129,9 @@ export const EvidenceMatrix: React.FC = () => {
               fontSize: '11px',
               fontWeight: 700,
               textTransform: 'uppercase',
-              letterSpacing: '0.04em',
+              letterSpacing: '0.05em',
               color: 'var(--muted)',
+              whiteSpace: 'nowrap',
             }}
           >
             Search Results
@@ -128,7 +139,7 @@ export const EvidenceMatrix: React.FC = () => {
 
           {/* Unified Compact Stepper Pill + Clear Action */}
           {searchResponse.hits.length > 0 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
               <div
                 style={{
                   display: 'inline-flex',
@@ -136,7 +147,7 @@ export const EvidenceMatrix: React.FC = () => {
                   backgroundColor: 'var(--canvas)',
                   border: '1px solid var(--neutral-1)',
                   borderRadius: 'var(--radius-xs)',
-                  height: '24px',
+                  height: '22px',
                   overflow: 'hidden',
                   boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
                 }}
@@ -145,8 +156,8 @@ export const EvidenceMatrix: React.FC = () => {
                   type="button"
                   onClick={jumpToPrevHit}
                   style={{
-                    width: '24px',
-                    height: '24px',
+                    width: '22px',
+                    height: '22px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -169,7 +180,7 @@ export const EvidenceMatrix: React.FC = () => {
                   title="Previous match (K)"
                   aria-label="Previous match"
                 >
-                  <ChevronUp size={13} />
+                  <ChevronUp size={12} />
                 </button>
                 <span
                   style={{
@@ -177,9 +188,9 @@ export const EvidenceMatrix: React.FC = () => {
                     fontFamily: 'var(--font-mono)',
                     fontWeight: 600,
                     color: 'var(--ink)',
-                    padding: '0 8px',
+                    padding: '0 6px',
                     whiteSpace: 'nowrap',
-                    lineHeight: '24px',
+                    lineHeight: '22px',
                     userSelect: 'none',
                   }}
                   title={`Match ${activeHitIndex >= 0 ? activeHitIndex + 1 : 1} of ${searchResponse.hits.length}`}
@@ -190,8 +201,8 @@ export const EvidenceMatrix: React.FC = () => {
                   type="button"
                   onClick={jumpToNextHit}
                   style={{
-                    width: '24px',
-                    height: '24px',
+                    width: '22px',
+                    height: '22px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -214,7 +225,7 @@ export const EvidenceMatrix: React.FC = () => {
                   title="Next match (J)"
                   aria-label="Next match"
                 >
-                  <ChevronDown size={13} />
+                  <ChevronDown size={12} />
                 </button>
               </div>
 
@@ -222,8 +233,8 @@ export const EvidenceMatrix: React.FC = () => {
                 type="button"
                 onClick={clearSearch}
                 style={{
-                  height: '24px',
-                  padding: '0 7px',
+                  height: '22px',
+                  padding: '0 6px',
                   fontSize: '11px',
                   fontWeight: 500,
                   borderRadius: 'var(--radius-xs)',
@@ -264,11 +275,11 @@ export const EvidenceMatrix: React.FC = () => {
             gap: '8px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <span
               style={{
-                fontSize: '14px',
-                fontWeight: 600,
+                fontSize: '13px',
+                fontWeight: 700,
                 color: 'var(--ink)',
                 whiteSpace: 'nowrap',
               }}
@@ -277,12 +288,16 @@ export const EvidenceMatrix: React.FC = () => {
             </span>
             {searchResponse.search_type_applied && (
               <span
-                className="badge-secondary"
                 style={{
                   fontSize: '10px',
                   fontWeight: 600,
-                  padding: '1px 6px',
+                  padding: '1.5px 6px',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: 'var(--surface)',
+                  border: '1px solid var(--neutral-1)',
+                  color: 'var(--muted)',
                   textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
                 }}
               >
                 {searchResponse.search_type_applied}
@@ -312,7 +327,7 @@ export const EvidenceMatrix: React.FC = () => {
         <div
           style={{
             display: 'flex',
-            padding: '6px 12px',
+            padding: '6px 14px',
             gap: '6px',
             borderBottom: '1px solid var(--neutral-1)',
             backgroundColor: 'var(--canvas)',
@@ -325,16 +340,19 @@ export const EvidenceMatrix: React.FC = () => {
               onClick={() => setActiveTab(tab)}
               style={{
                 flex: 1,
-                padding: '5px 8px',
-                borderRadius: 'var(--radius-sm)',
+                padding: '4px 6px',
+                borderRadius: 'var(--radius-xs)',
                 fontSize: '11px',
                 fontWeight: 600,
                 cursor: 'pointer',
                 border: activeTab === tab ? '1px solid var(--neutral-1)' : '1px solid transparent',
                 backgroundColor: activeTab === tab ? 'var(--surface-alt)' : 'transparent',
                 color: activeTab === tab ? 'var(--ink)' : 'var(--muted)',
-                boxShadow: activeTab === tab ? '0 1px 3px rgba(0,0,0,0.06)' : 'none',
+                boxShadow: activeTab === tab ? '0 1px 2px rgba(0,0,0,0.04)' : 'none',
                 transition: 'all 0.15s ease',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
               {tab === 'ALL'
@@ -344,6 +362,141 @@ export const EvidenceMatrix: React.FC = () => {
                 : `Lookalike (${lookalikeCount})`}
             </button>
           ))}
+        </div>
+      )}
+
+      {/* Export Markup Batch Actions Bar */}
+      {searchResponse.hits.length > 0 && exportMarkupStyle !== 'NONE' && (
+        <div
+          style={{
+            padding: '8px 14px',
+            backgroundColor: 'var(--surface-alt)',
+            borderBottom: '1px solid var(--neutral-1)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '6px',
+            boxSizing: 'border-box',
+          }}
+        >
+          {/* Top Line: Mode Badge + Active Count */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '6px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  letterSpacing: '0.05em',
+                  textTransform: 'uppercase',
+                  color: 'var(--muted)',
+                }}
+              >
+                Export Markup
+              </span>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  padding: '1px 5px',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: exportMarkupStyle === 'CALLOUT_BOX' ? '#FEF2F2' : '#FFFBEB',
+                  color: exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : '#D97706',
+                  border: `1px solid ${exportMarkupStyle === 'CALLOUT_BOX' ? '#FCA5A5' : '#FDE68A'}`,
+                }}
+              >
+                {exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}
+              </span>
+            </div>
+
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 600,
+                fontFamily: 'var(--font-mono)',
+                padding: '1px 6px',
+                borderRadius: '10px',
+                backgroundColor: includedInFilteredCount > 0 ? '#FEF2F2' : 'var(--canvas)',
+                color: includedInFilteredCount > 0 ? '#DC2626' : 'var(--muted)',
+                border: `1px solid ${includedInFilteredCount > 0 ? '#FCA5A5' : 'var(--neutral-1)'}`,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {includedInFilteredCount}/{filteredHits.length} included
+            </span>
+          </div>
+
+          {/* Action Buttons: 2-Column Balanced Grid */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '6px',
+              marginTop: '2px',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => includeAllHitsForExport(filteredIndices)}
+              disabled={includedInFilteredCount === filteredHits.length}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                height: '24px',
+                padding: '0 6px',
+                borderRadius: 'var(--radius-xs)',
+                fontSize: '11px',
+                fontWeight: 600,
+                backgroundColor:
+                  includedInFilteredCount === filteredHits.length ? 'var(--canvas)' : 'var(--surface)',
+                border: '1px solid var(--neutral-1)',
+                color:
+                  includedInFilteredCount === filteredHits.length ? 'var(--faint)' : 'var(--primary)',
+                cursor: includedInFilteredCount === filteredHits.length ? 'default' : 'pointer',
+                transition: 'all 0.15s ease',
+                boxShadow: includedInFilteredCount === filteredHits.length ? 'none' : '0 1px 2px rgba(0,0,0,0.03)',
+              }}
+              title="Include all visible matches in PDF export markup"
+            >
+              <CheckSquare size={12} strokeWidth={2.2} />
+              <span>Include All</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => excludeAllHitsForExport(filteredIndices)}
+              disabled={includedInFilteredCount === 0}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '5px',
+                height: '24px',
+                padding: '0 6px',
+                borderRadius: 'var(--radius-xs)',
+                fontSize: '11px',
+                fontWeight: 600,
+                backgroundColor:
+                  includedInFilteredCount === 0 ? 'var(--canvas)' : 'var(--surface)',
+                border: '1px solid var(--neutral-1)',
+                color: includedInFilteredCount === 0 ? 'var(--faint)' : 'var(--muted)',
+                cursor: includedInFilteredCount === 0 ? 'default' : 'pointer',
+                transition: 'all 0.15s ease',
+                boxShadow: includedInFilteredCount === 0 ? 'none' : '0 1px 2px rgba(0,0,0,0.03)',
+              }}
+              title="Exclude all visible matches from PDF export markup"
+            >
+              <Square size={12} strokeWidth={2} />
+              <span>Exclude All</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -407,13 +560,15 @@ export const EvidenceMatrix: React.FC = () => {
           </div>
         ) : (
           filteredHits.map((hit, idx) => {
-            const isTarget = activeHitIndex === idx;
+            const globalIndex = searchResponse.hits.indexOf(hit);
+            const isTarget = activeHitIndex === (globalIndex >= 0 ? globalIndex : idx);
             const badge = getTierBadge(hit.match_tier);
+            const isExcluded = globalIndex >= 0 && excludedHitIndicesForExport.includes(globalIndex);
 
             return (
               <div
                 key={idx}
-                onClick={() => setActiveHit(idx)}
+                onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
                 style={{
                   borderRadius: 'var(--radius-none)',
                   padding: '12px 14px',
@@ -570,10 +725,14 @@ export const EvidenceMatrix: React.FC = () => {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        toggleHitExclusionForExport(idx);
+                        if (globalIndex >= 0) {
+                          toggleHitExclusionForExport(globalIndex);
+                        } else {
+                          toggleHitExclusionForExport(idx);
+                        }
                       }}
                       title={
-                        excludedHitIndicesForExport.includes(idx)
+                        isExcluded
                           ? 'Click to include this tag in exported PDF markups'
                           : 'Click to exclude this tag from exported PDF markups'
                       }
@@ -585,25 +744,25 @@ export const EvidenceMatrix: React.FC = () => {
                         borderRadius: '3px',
                         fontSize: '10px',
                         fontWeight: 600,
-                        border: !excludedHitIndicesForExport.includes(idx)
+                        border: !isExcluded
                           ? '1px solid #FCA5A5'
                           : '1px solid var(--neutral-1)',
-                        backgroundColor: !excludedHitIndicesForExport.includes(idx)
+                        backgroundColor: !isExcluded
                           ? '#FEF2F2'
                           : 'transparent',
-                        color: !excludedHitIndicesForExport.includes(idx)
+                        color: !isExcluded
                           ? '#DC2626'
                           : 'var(--muted)',
                         cursor: 'pointer',
                       }}
                     >
-                      {!excludedHitIndicesForExport.includes(idx) ? (
+                      {!isExcluded ? (
                         <CheckSquare size={11} strokeWidth={2.5} />
                       ) : (
                         <Square size={11} strokeWidth={2} />
                       )}
                       <span>
-                        {!excludedHitIndicesForExport.includes(idx) ? 'Included' : 'Excluded'}
+                        {!isExcluded ? 'Included' : 'Excluded'}
                       </span>
                     </button>
                   </div>
