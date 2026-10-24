@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 import uuid
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -16,7 +16,8 @@ import structlog
 
 from pdfpack_common.logger import configure_logging, get_logger
 from pdfpack_api.config import settings
-from pdfpack_api.routes import health, documents, search, export
+from pdfpack_api.auth import get_current_identity
+from pdfpack_api.routes import health, documents, search, export, auth
 
 # Initialize structured JSON logging (equivalent to Pino in Node.js)
 configure_logging(service_name="pdfpack-api")
@@ -146,10 +147,15 @@ app.add_middleware(
 
 # Register API v1 Routers
 api_v1 = FastAPI()
+
+# Public unauthenticated endpoints
 api_v1.include_router(health.router)
-api_v1.include_router(documents.router)
-api_v1.include_router(search.router)
-api_v1.include_router(export.router)
+api_v1.include_router(auth.router)
+
+# Secure protected endpoints (require active session or valid Bearer token)
+api_v1.include_router(documents.router, dependencies=[Depends(get_current_identity)])
+api_v1.include_router(search.router, dependencies=[Depends(get_current_identity)])
+api_v1.include_router(export.router, dependencies=[Depends(get_current_identity)])
 
 app.mount("/api/v1", api_v1)
 

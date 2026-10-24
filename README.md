@@ -495,12 +495,53 @@ The frontend will run on [http://localhost:3000](http://localhost:3000).
 | `WORKER_NATIVE_CONCURRENCY`| `4` | Concurrency limit for native extraction tasks |
 | `WORKER_OCR_CONCURRENCY` | `2` | Concurrency limit for OCR tasks |
 | `WORKER_EXPORT_CONCURRENCY`| `2` | Concurrency limit for export slice tasks |
+| `REQUIRE_AUTH` | `true` | Enforces passkey authentication gatekeeper across UI and API |
+| `APP_ACCESS_PASSWORD` | `pdfpack2026` | System security passkey for workstation access |
+| `JWT_SECRET` | `CHANGE_ME_...` | Cryptographic secret for signing session tokens (HS256) |
 
 ---
 
 ## API Reference
 
 All endpoints are versioned under `/api/v1`.
+
+### Authentication & Workstation Access
+
+#### Unlock Workstation (Login)
+```http
+POST /api/v1/auth/login
+Content-Type: application/json
+```
+**Request Body:**
+```json
+{
+  "password": "pdfpack2026",
+  "remember_me": true
+}
+```
+**Response Body (HTTP 200 OK + `Set-Cookie: pdfpack_session=...`):**
+```json
+{
+  "success": true,
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "role": "engineer",
+  "message": "Workstation unlocked successfully."
+}
+```
+
+#### Lock Workstation (Logout)
+```http
+POST /api/v1/auth/logout
+```
+Clears the `pdfpack_session` cookie (`Max-Age=0`) and terminates active session access.
+
+#### Check Session Status
+```http
+GET /api/v1/auth/status
+```
+Returns `{ "authenticated": true, "role": "engineer", "user_id": "pdfpack_engineer" }`.
+
+---
 
 ### Document Ingestion & Telemetry
 
@@ -712,6 +753,12 @@ PDFpack is designed from the ground up for strict air-gap compliance:
 3. **Read-Only Filesystem & Memory Scratch**: Production containers execute with read-only root filesystems and volatile, memory-backed `tmpfs` mounts (`/tmp:rw,noexec,nosuid`) to prevent unauthorized file execution.
 4. **Self-Contained Frontend Assets**: All CSS tokens, fonts, and icons are bundled locally in the Next.js build. Zero web requests are made to Google Fonts, FontAwesome, or public CDNs.
 5. **Audit Logging**: All searches, page views, and export generations are recorded with append-only timestamps, user IDs, and cryptographic hashes in PostgreSQL.
+6. **Passkey Perimeter Gatekeeper & Role-Based Access Control**:
+   - The web workstation is protected by a single-passcode login gatekeeper (`APP_ACCESS_PASSWORD`), verified in constant time (`hmac.compare_digest`) to prevent timing side-channel attacks.
+   - Next.js Edge Middleware intercepts unauthenticated routes and redirects to `/login`.
+   - FastAPI enforces authentication on all `/api/v1/documents/*`, `/api/v1/search/*`, and `/api/v1/exports/*` endpoints via HMAC-SHA256 session cookies (`pdfpack_session`) or Bearer tokens.
+   - Redis-backed rate limiting automatically locks out any client IP for 5 minutes after 5 consecutive failed attempts.
+   - The UI header includes an on-demand **Lock** button to instantly lock the terminal when stepping away.
 
 ---
 

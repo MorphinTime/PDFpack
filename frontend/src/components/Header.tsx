@@ -16,7 +16,9 @@ import {
   Trash2,
   Info,
   Cpu,
+  Lock,
 } from 'lucide-react';
+import { logoutWorkstation } from '../lib/api';
 
 export const Header: React.FC = () => {
   const {
@@ -508,6 +510,42 @@ export const Header: React.FC = () => {
         >
           <Info size={13} />
           <span>About</span>
+        </button>
+
+        {/* Lock Workstation / Sign Out Button */}
+        <button
+          type="button"
+          onClick={() => {
+            if (window.confirm('Lock workstation session and return to passkey prompt?')) {
+              logoutWorkstation();
+            }
+          }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '5px 12px',
+            borderRadius: '6px',
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-hairline)',
+            color: 'var(--text-secondary)',
+            fontSize: '12px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            transition: 'all 0.15s ease',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+            e.currentTarget.style.color = '#ef4444';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.borderColor = 'var(--border-hairline)';
+            e.currentTarget.style.color = 'var(--text-secondary)';
+          }}
+          title="Lock Workstation: Clears active session and requires security passkey"
+        >
+          <Lock size={13} />
+          <span>Lock</span>
         </button>
       </div>
     </header>

@@ -214,3 +214,32 @@ Every search hit is classified deterministically without probabilistic score dri
   - Worker publishes milestone and page progress events to channel `pdfpack:events:{document_id}`.
   - API Gateway maintains a long-lived async listener (`_redis_event_relay`) inside its lifespan context, bridging Redis messages directly into the browser SSE event stream (`event_bus.publish`) with sub-millisecond latency.
 
+---
+
+## 10. Perimeter Security, Authentication & Session Gatekeeper (`auth.py` & `middleware.ts`)
+
+* **Single-Passcode Access Model**:
+  - Secured via `APP_ACCESS_PASSWORD` defined in `.env` (passed into frontend and API containers).
+  - Can be toggled with `REQUIRE_AUTH=true|false`.
+* **Next.js Edge Middleware Perimeter Gate (`middleware.ts`)**:
+  - Intercepts all client page navigations and API routes before rendering.
+  - Validates cryptographic `pdfpack_session` cookie using standard Web Crypto (`crypto.subtle`) HMAC-SHA256 signature and `exp` verification.
+  - Unauthenticated page requests are redirected to `/login?from={encodeURIComponent(destination)}`.
+  - Unauthenticated API calls under Next.js return `401 Unauthorized`.
+  - Internal container healthchecks (`/api/health`, `/healthz`, and requests with `User-Agent: Wget*`) are permitted without credentials.
+* **FastAPI Backend Authentication & Route Protection**:
+  - Public unauthenticated endpoints: `/api/v1/health`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/status`.
+  - Protected endpoints: `/api/v1/documents/*`, `/api/v1/search/*`, `/api/v1/exports/*` declare `dependencies=[Depends(get_current_identity)]`.
+  - Extracts and verifies session credentials from either:
+    1. HTTP Cookie `pdfpack_session`
+    2. Header `Authorization: Bearer <token>`
+    3. Header `X-API-Key`
+  - Rejects unauthenticated requests with `HTTP 401 Unauthorized: {"detail": "Authentication required. Please unlock the workstation."}`.
+* **Brute-Force Rate Limiting & Timing Attack Protection (`routes/auth.py`)**:
+  - Password comparison uses `hmac.compare_digest` for constant-time evaluation, preventing side-channel timing attacks.
+  - Redis key `pdfpack:ratelimit:login:{client_ip}` tracks consecutive failed attempts.
+  - Locks out the client IP for 5 minutes (HTTP 429 Too Many Requests) after 5 consecutive failed attempts.
+* **Workstation Terminal Lockdown**:
+  - `POST /api/v1/auth/logout` clears the session cookie (`Max-Age=0`).
+  - Top header includes an explicit **Lock** button enabling engineers to lock the workstation terminal instantly when stepping away.
+

@@ -2,6 +2,19 @@ import { DocumentMeta, SearchResponse, ExportResponse, MatchTier } from '../type
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
+export async function apiFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const options: RequestInit = {
+    ...init,
+    credentials: 'include',
+  };
+  const res = await fetch(input, options);
+  if (res.status === 401 && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+    const from = window.location.pathname + window.location.search;
+    window.location.href = `/login?from=${encodeURIComponent(from)}`;
+  }
+  return res;
+}
+
 export const EMPTY_SEARCH_RESPONSE: SearchResponse = {
   search_run_id: '',
   query_normalized: '',
@@ -43,7 +56,7 @@ export async function searchDocument(
     };
   }
 
-  const res = await fetch(`${API_BASE}/documents/${docId}/search`, {
+  const res = await apiFetch(`${API_BASE}/documents/${docId}/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -109,7 +122,7 @@ export async function downloadWorkPackBlob(
   const targetFilename = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
 
   try {
-    const res = await fetch(fullUrl, {
+    const res = await apiFetch(fullUrl, {
       method: 'GET',
       headers: {
         Accept: 'application/pdf',
@@ -151,7 +164,7 @@ export async function downloadWorkPackBlob(
 }
 
 export async function getDocument(docId: string): Promise<DocumentMeta> {
-  const res = await fetch(`${API_BASE}/documents/${docId}`);
+  const res = await apiFetch(`${API_BASE}/documents/${docId}`);
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: 'Document not found' }));
     throw new Error(err.detail || 'Document not found');
@@ -187,7 +200,7 @@ export async function exportWorkPack(
     authorized_by: options.authorizedBy || null,
   };
 
-  const res = await fetch(`${API_BASE}/documents/${docId}/export`, {
+  const res = await apiFetch(`${API_BASE}/documents/${docId}/export`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -223,7 +236,7 @@ export async function verifySearchHit(
   reviewer: string = 'Lead Engineer',
   notes?: string
 ): Promise<any> {
-  const res = await fetch(`${API_BASE}/documents/${docId}/verify-hit`, {
+  const res = await apiFetch(`${API_BASE}/documents/${docId}/verify-hit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -273,7 +286,7 @@ export interface UploadOptions {
 export async function generateQuickPreview(file: File): Promise<string> {
   const formData = new FormData();
   formData.append('file', file);
-  const res = await fetch(`${API_BASE}/documents/quick-preview`, {
+  const res = await apiFetch(`${API_BASE}/documents/quick-preview`, {
     method: 'POST',
     body: formData,
   });
@@ -304,7 +317,7 @@ export async function uploadDocument(
     const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
     // 1. Initialize upload session
-    const initRes = await fetch(`${API_BASE}/documents/upload/init`, {
+    const initRes = await apiFetch(`${API_BASE}/documents/upload/init`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -336,7 +349,7 @@ export async function uploadDocument(
       chunkForm.append('chunk_file', chunkBlob, `part_${chunkIndex}.part`);
 
       try {
-        const chunkRes = await fetch(`${API_BASE}/documents/upload/chunk`, {
+        const chunkRes = await apiFetch(`${API_BASE}/documents/upload/chunk`, {
           method: 'POST',
           body: chunkForm,
         });
@@ -395,7 +408,7 @@ export async function uploadDocument(
       });
     }
 
-    const completeRes = await fetch(`${API_BASE}/documents/upload/complete`, {
+    const completeRes = await apiFetch(`${API_BASE}/documents/upload/complete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -422,6 +435,7 @@ export async function uploadDocument(
     docId = await new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `${API_BASE}/documents/upload`);
+      xhr.withCredentials = true;
 
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && onProgress) {
@@ -502,7 +516,7 @@ export async function uploadDocument(
       if (resolved) return;
       cleanup();
       try {
-        const metaRes = await fetch(`${API_BASE}/documents/${docId}`);
+        const metaRes = await apiFetch(`${API_BASE}/documents/${docId}`);
         if (metaRes.ok) {
           const meta = await metaRes.json();
           resolve(meta);
@@ -517,7 +531,7 @@ export async function uploadDocument(
     const checkStatus = async () => {
       if (resolved) return;
       try {
-        const checkRes = await fetch(`${API_BASE}/documents/${docId}`);
+        const checkRes = await apiFetch(`${API_BASE}/documents/${docId}`);
         if (checkRes.ok) {
           const meta = await checkRes.json();
 
@@ -566,7 +580,7 @@ export async function uploadDocument(
         if (resolved) return;
         try {
           const data = JSON.parse(e.data);
-          const metaRes = await fetch(`${API_BASE}/documents/${docId}`);
+          const metaRes = await apiFetch(`${API_BASE}/documents/${docId}`);
           if (metaRes.ok) {
             const meta = await metaRes.json();
             await tryUnlockView(meta);
@@ -630,7 +644,7 @@ export async function offloadDocument(
   docId: string,
   purgeVault: boolean = false
 ): Promise<{ document_id: string; status: string; evicted_pages: number; evicted_regions: number; purged_file: boolean; purge_vault: boolean }> {
-  const res = await fetch(`${API_BASE}/documents/${docId}/offload?purge_vault=${purgeVault}`, {
+  const res = await apiFetch(`${API_BASE}/documents/${docId}/offload?purge_vault=${purgeVault}`, {
     method: 'POST',
   });
   if (!res.ok) {
@@ -641,7 +655,7 @@ export async function offloadDocument(
 }
 
 export async function deleteDocument(docId: string): Promise<any> {
-  const res = await fetch(`${API_BASE}/documents/${docId}`, {
+  const res = await apiFetch(`${API_BASE}/documents/${docId}`, {
     method: 'DELETE',
   });
   if (!res.ok) {
@@ -654,7 +668,7 @@ export async function deleteDocument(docId: string): Promise<any> {
 export async function cancelDocument(docId: string): Promise<any> {
   // Abort any client-side SSE/polling listeners immediately
   abortActivePipeline(docId);
-  const res = await fetch(`${API_BASE}/documents/${docId}/cancel`, {
+  const res = await apiFetch(`${API_BASE}/documents/${docId}/cancel`, {
     method: 'POST',
   });
   if (!res.ok) {
@@ -662,6 +676,55 @@ export async function cancelDocument(docId: string): Promise<any> {
     throw new Error(err.detail || 'Failed to cancel document indexing');
   }
   return await res.json();
+}
+
+export async function loginWithPassword(
+  password: string,
+  rememberMe: boolean = true
+): Promise<{ success: boolean; token: string; role: string; message: string }> {
+  const res = await fetch(`${API_BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ password, remember_me: rememberMe }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Authentication failed' }));
+    throw new Error(err.detail || 'Authentication failed');
+  }
+
+  return res.json();
+}
+
+export async function logoutWorkstation(): Promise<void> {
+  try {
+    await fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch (e) {
+    console.error('Logout error', e);
+  } finally {
+    if (typeof window !== 'undefined') {
+      window.location.href = '/login';
+    }
+  }
+}
+
+export async function checkAuthStatus(): Promise<{ authenticated: boolean; role?: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/auth/status`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      return res.json();
+    }
+  } catch {
+    // ignore
+  }
+  return { authenticated: false };
 }
 
 

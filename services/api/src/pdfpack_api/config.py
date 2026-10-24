@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     JWT_SECRET: str = "default_secret_key_change_me_in_production_1234567890"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
+    REQUIRE_AUTH: bool = True
+    APP_ACCESS_PASSWORD: str = "pdfpack2026"
+    SERVICE_API_KEY: str = "pdfpack_internal_service_key"
 
     # PostgreSQL
     DATABASE_URL: str = "postgresql+asyncpg://pdfpack_admin:CHANGE_ME_SECURE_POSTGRES_PASSWORD_998877@localhost:5432/pdfpack_db"
