@@ -130,7 +130,7 @@ export const WorkPackManifest: React.FC = () => {
                 color: 'var(--muted)',
               }}
             >
-              Work Pack Manifest
+              WorkPack Compiler
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
               <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>
