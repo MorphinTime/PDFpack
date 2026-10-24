@@ -6,25 +6,21 @@ import {
   CheckCircle2,
   Download,
   X,
-  ShieldCheck,
   FileText,
   Loader2,
   AlertCircle,
   Copy,
   Check,
   ExternalLink,
-  Lock,
   Layers,
-  FileCheck,
+  Sparkles,
   Clock,
   ShieldAlert,
-  CheckCheck,
 } from 'lucide-react';
 import { getExportDownloadUrl, downloadWorkPackBlob } from '../lib/api';
 
 export const ExportResultModal: React.FC = () => {
   const { exportModalOpen, setExportModal, exportResult, document, selectedPages } = useWorkstationStore();
-  const [activeTab, setActiveTab] = useState<'manifest' | 'audit'>('manifest');
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -40,24 +36,7 @@ export const ExportResultModal: React.FC = () => {
   const finalFilename = cleanFilename.toLowerCase().endsWith('.pdf') ? cleanFilename : `${cleanFilename}.pdf`;
   const finalDownloadUrl = getExportDownloadUrl(exportResult.download_url);
 
-  // Format expiration timestamp
-  const expiryFormatted = exportResult.expires_at
-    ? (() => {
-        try {
-          const d = new Date(exportResult.expires_at);
-          return d.toLocaleDateString(undefined, {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          });
-        } catch {
-          return '7-Day Retention Window';
-        }
-      })()
-    : '7-Day Retention Window';
-
+  // Copy helper with brief visual confirmation
   const copyToClipboard = async (text: string, fieldName: string) => {
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -65,7 +44,7 @@ export const ExportResultModal: React.FC = () => {
         setCopiedField(fieldName);
         setTimeout(() => {
           setCopiedField((cur) => (cur === fieldName ? null : cur));
-        }, 2200);
+        }, 2000);
       }
     } catch (err) {
       console.warn('Clipboard copy failed:', err);
@@ -81,13 +60,12 @@ export const ExportResultModal: React.FC = () => {
       setTimeout(() => setDownloadSuccess(false), 4000);
     } catch (err: any) {
       console.error('Work pack download failed:', err);
-      setDownloadError(err.message || 'Download streaming failed. Use direct link below.');
+      setDownloadError(err.message || 'Download streaming failed. You can use the direct link below.');
     } finally {
       setIsDownloading(false);
     }
   };
 
-  const hasManifestCover = exportResult.output_pages > selectedPages.length;
 
   return (
     <div
@@ -100,9 +78,9 @@ export const ExportResultModal: React.FC = () => {
       <div
         className="modal-surface"
         style={{
-          width: '700px',
-          maxWidth: '96vw',
-          maxHeight: '92vh',
+          width: '740px',
+          maxWidth: '94vw',
+          maxHeight: '90vh',
           fontFamily: 'var(--font-sans)',
           display: 'flex',
           flexDirection: 'column',
@@ -115,7 +93,7 @@ export const ExportResultModal: React.FC = () => {
         {/* Modal Header */}
         <div
           style={{
-            padding: '16px 24px',
+            padding: '20px 28px',
             borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
@@ -126,11 +104,11 @@ export const ExportResultModal: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div
               style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: 'var(--radius-sm)',
+                width: '42px',
+                height: '42px',
+                borderRadius: 'var(--radius-full)',
                 backgroundColor: '#F0FDF4',
-                border: '1px solid rgba(5, 150, 105, 0.3)',
+                border: '1px solid rgba(5, 150, 105, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -138,77 +116,24 @@ export const ExportResultModal: React.FC = () => {
                 flexShrink: 0,
               }}
             >
-              <ShieldCheck size={22} />
+              <CheckCircle2 size={24} />
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3
-                  id="export-modal-title"
-                  style={{
-                    fontSize: '16px',
-                    fontWeight: 600,
-                    color: 'var(--ink)',
-                    letterSpacing: '-0.01em',
-                    margin: 0,
-                  }}
-                >
-                  Deterministic Work Pack Generated
-                </h3>
-                <span
-                  style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                    padding: '2px 8px',
-                    borderRadius: 'var(--radius-full)',
-                    backgroundColor: '#F0FDF4',
-                    color: '#059669',
-                    border: '1px solid rgba(5, 150, 105, 0.3)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                >
-                  <CheckCheck size={12} />
-                  Validated &amp; Sealed
-                </span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '3px' }}>
-                <p style={{ fontSize: '12px', color: 'var(--muted)', margin: 0 }}>
-                  Two-Phase Lossless Gate Passed
-                </p>
-                <span style={{ color: 'var(--neutral-1)' }}>•</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--muted)' }}>Job Ref:</span>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(exportResult.export_id, 'job_id')}
-                    title="Click to copy full Export ID"
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      padding: '1px 5px',
-                      borderRadius: 'var(--radius-xs)',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      backgroundColor: 'var(--canvas)',
-                      color: 'var(--body)',
-                      fontSize: '11px',
-                    }}
-                    className="font-mono"
-                  >
-                    <span>{exportResult.export_id.slice(0, 8)}...</span>
-                    {copiedField === 'job_id' ? (
-                      <Check size={11} style={{ color: '#059669' }} />
-                    ) : (
-                      <Copy size={11} style={{ color: 'var(--faint)' }} />
-                    )}
-                  </button>
-                </div>
-              </div>
+              <h3
+                id="export-modal-title"
+                style={{
+                  fontSize: '17px',
+                  fontWeight: 600,
+                  color: 'var(--ink)',
+                  margin: 0,
+                  letterSpacing: '-0.01em',
+                }}
+              >
+                Work Pack Ready for Download
+              </h3>
+              <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '3px', margin: 0 }}>
+                Your selected pages have been sliced and verified with zero quality loss.
+              </p>
             </div>
           </div>
 
@@ -217,8 +142,8 @@ export const ExportResultModal: React.FC = () => {
             onClick={() => setExportModal(false)}
             className="btn-ghost"
             style={{
-              height: '32px',
-              width: '32px',
+              height: '34px',
+              width: '34px',
               padding: 0,
               borderRadius: 'var(--radius-sm)',
               border: 'none',
@@ -230,754 +155,381 @@ export const ExportResultModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Tab Navigation Bar */}
+        {/* Modal Content */}
         <div
           style={{
-            padding: '0 24px',
-            borderBottom: '1px solid var(--neutral-1)',
-            backgroundColor: 'var(--surface-alt)',
-            display: 'flex',
-            gap: '20px',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setActiveTab('manifest')}
-            style={{
-              padding: '10px 4px',
-              background: 'none',
-              border: 'none',
-              borderBottom: activeTab === 'manifest' ? '2px solid var(--primary)' : '2px solid transparent',
-              color: activeTab === 'manifest' ? 'var(--ink)' : 'var(--muted)',
-              fontWeight: activeTab === 'manifest' ? 600 : 500,
-              fontSize: '13px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <Layers size={14} style={{ color: activeTab === 'manifest' ? 'var(--primary)' : 'var(--muted)' }} />
-            <span>Package Assembly &amp; Specs</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('audit')}
-            style={{
-              padding: '10px 4px',
-              background: 'none',
-              border: 'none',
-              borderBottom: activeTab === 'audit' ? '2px solid var(--primary)' : '2px solid transparent',
-              color: activeTab === 'audit' ? 'var(--ink)' : 'var(--muted)',
-              fontWeight: activeTab === 'audit' ? 600 : 500,
-              fontSize: '13px',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            <Lock size={14} style={{ color: activeTab === 'audit' ? 'var(--primary)' : 'var(--muted)' }} />
-            <span>Cryptographic Audit &amp; Lineage</span>
-          </button>
-        </div>
-
-        {/* Modal Scrollable Body */}
-        <div
-          style={{
-            padding: '20px 24px',
+            padding: '24px 28px',
             display: 'flex',
             flexDirection: 'column',
-            gap: '14px',
+            gap: '18px',
             backgroundColor: 'var(--canvas)',
             overflowY: 'auto',
           }}
         >
-          {activeTab === 'manifest' ? (
-            <>
-              {/* Target Output File Card */}
+          {/* Target File Card */}
+          <div
+            style={{
+              padding: '18px 20px',
+              backgroundColor: 'var(--surface-alt)',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--neutral-1)',
+              boxShadow: 'var(--shadow-sm)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '16px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0, flex: 1 }}>
               <div
                 style={{
-                  padding: '16px',
-                  backgroundColor: 'var(--surface-alt)',
+                  width: '44px',
+                  height: '44px',
                   borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--neutral-1)',
-                  boxShadow: 'var(--shadow-sm)',
+                  backgroundColor: '#FDF2F2',
+                  border: '1px solid rgba(229, 50, 45, 0.25)',
                   display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                  color: 'var(--primary)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', overflow: 'hidden' }}>
-                    <div
-                      style={{
-                        width: '42px',
-                        height: '42px',
-                        borderRadius: 'var(--radius-sm)',
-                        backgroundColor: '#FDF2F2',
-                        border: '1px solid rgba(229, 50, 45, 0.25)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                        color: 'var(--primary)',
-                      }}
-                    >
-                      <FileText size={22} />
-                    </div>
-                    <div style={{ overflow: 'hidden' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700, letterSpacing: '0.03em' }}>
-                          Target Artifact
-                        </span>
-                        <span style={{ color: 'var(--neutral-1)' }}>•</span>
-                        <span style={{ fontSize: '10px', color: '#059669', fontWeight: 600 }}>
-                          Lossless PDF Stream
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-                        <p
-                          className="font-mono"
-                          style={{
-                            fontSize: '13px',
-                            fontWeight: 600,
-                            color: 'var(--ink)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            margin: 0,
-                          }}
-                          title={finalFilename}
-                        >
-                          {finalFilename}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => copyToClipboard(finalFilename, 'filename')}
-                          title="Copy filename"
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            cursor: 'pointer',
-                            color: copiedField === 'filename' ? '#059669' : 'var(--faint)',
-                            padding: '2px',
-                            display: 'flex',
-                            alignItems: 'center',
-                          }}
-                        >
-                          {copiedField === 'filename' ? <Check size={13} /> : <Copy size={13} />}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px', flexShrink: 0 }}>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        padding: '3px 10px',
-                        borderRadius: 'var(--radius-full)',
-                        backgroundColor: 'var(--canvas)',
-                        color: 'var(--body)',
-                        border: '1px solid var(--neutral-1)',
-                      }}
-                    >
-                      {exportResult.output_pages} Total Sheets
-                    </span>
-                    <span style={{ fontSize: '10px', color: 'var(--muted)' }}>
-                      {hasManifestCover ? `${selectedPages.length} Slices + 1 Cover` : `${selectedPages.length} Slices`}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Quick Output Hash Bar */}
-                <div
+                <FileText size={22} />
+              </div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <span
                   style={{
-                    padding: '8px 12px',
-                    backgroundColor: 'var(--canvas)',
-                    borderRadius: 'var(--radius-xs)',
-                    border: '1px solid var(--neutral-1)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
+                    fontSize: '11px',
+                    textTransform: 'uppercase',
+                    color: 'var(--muted)',
+                    fontWeight: 700,
+                    letterSpacing: '0.04em',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-                    <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700, flexShrink: 0 }}>
-                      Output SHA-256:
-                    </span>
-                    <span
-                      className="font-mono"
-                      style={{
-                        fontSize: '11px',
-                        color: 'var(--ink)',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                      title={exportResult.output_sha256}
-                    >
-                      {exportResult.output_sha256}
-                    </span>
-                  </div>
+                  Exported PDF Document
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '3px' }}>
+                  <p
+                    className="font-mono"
+                    style={{
+                      fontSize: '14px',
+                      fontWeight: 600,
+                      color: 'var(--ink)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      margin: 0,
+                    }}
+                    title={finalFilename}
+                  >
+                    {finalFilename}
+                  </p>
                   <button
                     type="button"
-                    onClick={() => copyToClipboard(exportResult.output_sha256, 'output_hash_hero')}
+                    onClick={() => copyToClipboard(finalFilename, 'filename')}
+                    title="Copy filename"
                     style={{
                       background: 'none',
                       border: 'none',
-                      color: copiedField === 'output_hash_hero' ? '#059669' : 'var(--primary)',
-                      fontSize: '11px',
-                      fontWeight: 600,
                       cursor: 'pointer',
-                      display: 'flex',
+                      color: copiedField === 'filename' ? '#059669' : 'var(--faint)',
+                      padding: '2px 4px',
+                      borderRadius: 'var(--radius-xs)',
+                      display: 'inline-flex',
                       alignItems: 'center',
                       gap: '4px',
-                      flexShrink: 0,
+                      fontSize: '11px',
                     }}
                   >
-                    {copiedField === 'output_hash_hero' ? (
-                      <>
-                        <Check size={12} />
-                        <span>Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={12} />
-                        <span>Copy Checksum</span>
-                      </>
-                    )}
+                    {copiedField === 'filename' ? <Check size={13} /> : <Copy size={13} />}
                   </button>
                 </div>
+                {document?.filename && (
+                  <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
+                    Source: {document.filename}
+                  </p>
+                )}
               </div>
+            </div>
 
-              {/* Safety Watermark Warning Notice (if applicable) */}
-              {exportResult.warning_watermark_applied && (
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    backgroundColor: '#FEF9E7',
-                    border: '1px solid rgba(217, 119, 6, 0.35)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: '#B45309',
-                    fontSize: '12px',
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    gap: '10px',
-                  }}
-                >
-                  <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: '2px', color: '#D97706' }} />
-                  <div>
-                    <span style={{ fontWeight: 700, display: 'block', marginBottom: '2px' }}>
-                      Safety Override Active: Unindexed Sheets Incorporated
-                    </span>
-                    <span>
-                      This work pack contains unindexed sheets or was approved under explicit safety officer exemption.
-                      An indelible safety warning banner and provenance audit trail have been sealed across every constituent sheet.
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* 4-Metric Industrial Specifications Deck */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px' }}>
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    backgroundColor: 'var(--surface-alt)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--neutral-1)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                      Constituent
-                    </span>
-                    <Layers size={14} style={{ color: '#0284C7' }} />
-                  </div>
-                  <div style={{ marginTop: '6px' }}>
-                    <p style={{ fontSize: '18px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
-                      {selectedPages.length} Sheets
-                    </p>
-                    <span style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px', display: 'block' }}>
-                      {hasManifestCover ? '+ 1 Audit Cover' : 'Direct Pack'}
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    backgroundColor: 'var(--surface-alt)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--neutral-1)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                      Stream Quality
-                    </span>
-                    <ShieldCheck size={14} style={{ color: '#059669' }} />
-                  </div>
-                  <div style={{ marginTop: '6px' }}>
-                    <p style={{ fontSize: '18px', fontWeight: 600, color: '#059669', margin: 0 }}>
-                      100% Lossless
-                    </p>
-                    <span style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px', display: 'block' }}>
-                      Zero raster loss
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    backgroundColor: 'var(--surface-alt)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--neutral-1)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                      Geometry
-                    </span>
-                    <FileCheck size={14} style={{ color: '#7C3AED' }} />
-                  </div>
-                  <div style={{ marginTop: '6px' }}>
-                    <p style={{ fontSize: '18px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
-                      1:1 Scale
-                    </p>
-                    <span style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px', display: 'block' }}>
-                      0.00 pt deviation
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    padding: '12px 14px',
-                    backgroundColor: 'var(--surface-alt)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--neutral-1)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-                      Vault Cache
-                    </span>
-                    <Clock size={14} style={{ color: '#D97706' }} />
-                  </div>
-                  <div style={{ marginTop: '6px' }}>
-                    <p style={{ fontSize: '18px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
-                      7-Day TTL
-                    </p>
-                    <span style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px', display: 'block' }}>
-                      Air-gapped retention
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Sliced Sheet Sequence Shelf */}
-              <div
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'flex-end',
+                justifyContent: 'center',
+                flexShrink: 0,
+                borderLeft: '1px solid var(--neutral-1)',
+                paddingLeft: '16px',
+              }}
+            >
+              <span
                 style={{
-                  padding: '14px 16px',
-                  backgroundColor: 'var(--surface-alt)',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--neutral-1)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
+                  fontSize: '18px',
+                  fontWeight: 600,
+                  color: 'var(--ink)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700, letterSpacing: '0.03em' }}>
-                      Validated Assembly Sequence
-                    </span>
-                    <span style={{ fontSize: '11px', color: 'var(--body)', fontWeight: 600 }}>
-                      ({exportResult.output_pages} Total Pages)
-                    </span>
-                  </div>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      color: '#059669',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                    }}
-                  >
-                    <CheckCircle2 size={13} />
-                    Order Preserved
-                  </span>
-                </div>
+                {exportResult.output_pages} Pages
+              </span>
+              <span style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
+                {exportResult.output_pages === 1 ? '1 sheet selected' : `${exportResult.output_pages} sheets selected`}
+              </span>
+            </div>
+          </div>
 
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '6px',
-                    alignItems: 'center',
-                    maxHeight: '110px',
-                    overflowY: 'auto',
-                    paddingRight: '4px',
-                  }}
-                >
-                  {/* Prepended Manifest Cover */}
-                  {hasManifestCover && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '4px 10px',
-                        borderRadius: 'var(--radius-full)',
-                        backgroundColor: 'var(--accent-1)',
-                        color: '#FFFFFF',
-                        border: '1px solid var(--accent-1)',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                      }}
-                    >
-                      <FileText size={12} />
-                      <span>#0 Cover: Provenance &amp; Sign-off Manifest</span>
-                    </div>
-                  )}
+          {/* Safety Notice (Only shown if unindexed pages or override applied) */}
+          {exportResult.warning_watermark_applied && (
+            <div
+              style={{
+                padding: '12px 16px',
+                backgroundColor: '#FEF9E7',
+                border: '1px solid rgba(217, 119, 6, 0.35)',
+                borderRadius: 'var(--radius-sm)',
+                color: '#92400E',
+                fontSize: '13px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+              }}
+            >
+              <ShieldAlert size={18} style={{ flexShrink: 0, color: '#D97706' }} />
+              <span>
+                <strong>Safety Notice:</strong> Some sheets have partial coverage or were exported with an override. An indelible warning banner is stamped on those sheets.
+              </span>
+            </div>
+          )}
 
-                  {/* Constituent Sliced Pages */}
-                  {selectedPages.map((pageNum, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        padding: '3px 10px',
-                        borderRadius: 'var(--radius-full)',
-                        backgroundColor: 'var(--canvas)',
-                        border: '1px solid var(--neutral-1)',
-                        fontSize: '12px',
-                      }}
-                    >
-                      <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
-                        #{hasManifestCover ? idx + 1 : idx + 1}
-                      </span>
-                      <span style={{ fontWeight: 600, color: 'var(--ink)' }}>
-                        Sheet {pageNum}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Compliance & Operational Certification Note */}
+          {/* Key Facts (Clean 3-Column Deck) */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+            <div
+              style={{
+                padding: '14px 16px',
+                backgroundColor: 'var(--surface-alt)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--neutral-1)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+              }}
+            >
               <div
                 style={{
-                  padding: '10px 14px',
-                  backgroundColor: exportResult.warning_watermark_applied ? '#FFFDF5' : '#F0FDF4',
-                  border: exportResult.warning_watermark_applied
-                    ? '1px solid rgba(217, 119, 6, 0.25)'
-                    : '1px solid rgba(5, 150, 105, 0.25)',
-                  borderRadius: 'var(--radius-sm)',
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: '#F0F9FF',
                   display: 'flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#0284C7',
+                  flexShrink: 0,
+                }}
+              >
+                <Layers size={18} />
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                  Selected Sheets
+                </span>
+                <p style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: '2px 0 0 0' }}>
+                  {selectedPages.length} Pages Included
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: '14px 16px',
+                backgroundColor: 'var(--surface-alt)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--neutral-1)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+              }}
+            >
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: '#F0FDF4',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#059669',
+                  flexShrink: 0,
+                }}
+              >
+                <Sparkles size={18} />
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                  Vector Quality
+                </span>
+                <p style={{ fontSize: '15px', fontWeight: 600, color: '#059669', margin: '2px 0 0 0' }}>
+                  100% Lossless
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                padding: '14px 16px',
+                backgroundColor: 'var(--surface-alt)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--neutral-1)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+              }}
+            >
+              <div
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: '#FFFBEB',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#D97706',
+                  flexShrink: 0,
+                }}
+              >
+                <Clock size={18} />
+              </div>
+              <div>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                  Storage Window
+                </span>
+                <p style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: '2px 0 0 0' }}>
+                  Available 7 Days
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Included Sheets Sequence */}
+          {selectedPages.length > 0 && (
+            <div
+              style={{
+                padding: '14px 18px',
+                backgroundColor: 'var(--surface-alt)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--neutral-1)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
+                  Included Sheets in Order
+                </span>
+                <span style={{ fontSize: '11px', color: '#059669', fontWeight: 600 }}>
+                  Sequence preserved
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
                   gap: '8px',
-                  fontSize: '12px',
-                  color: exportResult.warning_watermark_applied ? '#92400E' : '#065F46',
+                  alignItems: 'center',
+                  maxHeight: '100px',
+                  overflowY: 'auto',
                 }}
               >
-                <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
-                <span>
-                  {exportResult.warning_watermark_applied
-                    ? 'Safety Notice: Stamped with indelible provenance banner. Manual verification required prior to field equipment isolation.'
-                    : 'Field Compliance Certified: 100% digital vector coverage. Clean XREF table. Approved for work order attachment & LOTO permits.'}
-                </span>
-              </div>
-            </>
-          ) : (
-            /* Tab 2: Cryptographic Audit & Lineage */
-            <>
-              {/* Provenance & Chain of Custody Box */}
-              <div
-                style={{
-                  padding: '16px',
-                  backgroundColor: 'var(--surface-alt)',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--neutral-1)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
-                }}
-              >
-                <div>
-                  <h4 style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
-                    Cryptographic Chain of Custody &amp; Checksums
-                  </h4>
-                  <p style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                    Deterministic mathematical proof establishing immutable lineage back to the vault master.
-                  </p>
-                </div>
 
-                {/* Output Hash */}
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    backgroundColor: 'var(--canvas)',
-                    borderRadius: 'var(--radius-xs)',
-                    border: '1px solid var(--neutral-1)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
-                      Output Work Pack SHA-256 Checksum:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(exportResult.output_sha256, 'output_hash_tab')}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: copiedField === 'output_hash_tab' ? '#059669' : 'var(--primary)',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      {copiedField === 'output_hash_tab' ? (
-                        <>
-                          <Check size={12} />
-                          <span>Copied Checksum</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={12} />
-                          <span>Copy Hash</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <p
-                    className="font-mono"
+                {selectedPages.map((pageNumber, i) => (
+                  <div
+                    key={i}
                     style={{
-                      fontSize: '11px',
-                      color: 'var(--ink)',
-                      wordBreak: 'break-all',
-                      margin: 0,
-                      lineHeight: '1.4',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '4px 10px',
+                      borderRadius: 'var(--radius-full)',
+                      backgroundColor: 'var(--canvas)',
+                      border: '1px solid var(--neutral-1)',
+                      fontSize: '12px',
                     }}
                   >
-                    {exportResult.output_sha256}
-                  </p>
-                </div>
-
-                {/* Source Master Hash */}
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    backgroundColor: 'var(--canvas)',
-                    borderRadius: 'var(--radius-xs)',
-                    border: '1px solid var(--neutral-1)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
-                        Vault Master Source SHA-256:
-                      </span>
-                      <span style={{ fontSize: '10px', color: '#059669', fontWeight: 600 }}>
-                        (Verified Match)
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(exportResult.source_sha256, 'source_hash_tab')}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: copiedField === 'source_hash_tab' ? '#059669' : 'var(--primary)',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      {copiedField === 'source_hash_tab' ? (
-                        <>
-                          <Check size={12} />
-                          <span>Copied Master Hash</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={12} />
-                          <span>Copy Master Hash</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                  <p
-                    className="font-mono"
-                    style={{
-                      fontSize: '11px',
-                      color: 'var(--muted)',
-                      wordBreak: 'break-all',
-                      margin: 0,
-                      lineHeight: '1.4',
-                    }}
-                  >
-                    {exportResult.source_sha256}
-                  </p>
-                </div>
-
-                {/* Work Pack UUID */}
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    backgroundColor: 'var(--canvas)',
-                    borderRadius: 'var(--radius-xs)',
-                    border: '1px solid var(--neutral-1)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                    <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
-                      Work Pack Unique Identifier (UUID):
+                    <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
+                      #{i + 1}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(exportResult.export_id, 'uuid_tab')}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: copiedField === 'uuid_tab' ? '#059669' : 'var(--primary)',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      {copiedField === 'uuid_tab' ? (
-                        <>
-                          <Check size={12} />
-                          <span>Copied UUID</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy size={12} />
-                          <span>Copy UUID</span>
-                        </>
-                      )}
-                    </button>
+                    <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {pageNumber}</span>
                   </div>
-                  <p
-                    className="font-mono"
-                    style={{
-                      fontSize: '11px',
-                      color: 'var(--ink)',
-                      margin: 0,
-                    }}
-                  >
-                    {exportResult.export_id}
-                  </p>
-                </div>
+                ))}
               </div>
-
-              {/* Two-Phase Validation Gate Breakdown */}
-              <div
-                style={{
-                  padding: '14px 16px',
-                  backgroundColor: 'var(--surface-alt)',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--neutral-1)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                }}
-              >
-                <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
-                  Automated Two-Phase Validation Verification Checklist
-                </span>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#059669' }}>
-                    <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
-                    <span style={{ color: 'var(--ink)' }}>
-                      <strong>Source Integrity Gate:</strong> Master hash validated against vault store before extraction.
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#059669' }}>
-                    <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
-                    <span style={{ color: 'var(--ink)' }}>
-                      <strong>Zero Rasterization:</strong> Direct stream-level extraction preserves raw vector paths, text objects, and fonts.
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#059669' }}>
-                    <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
-                    <span style={{ color: 'var(--ink)' }}>
-                      <strong>Geometric Dimensions:</strong> Point-level bounding dimensions (width, height, rotation) 100% equivalent.
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#059669' }}>
-                    <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
-                    <span style={{ color: 'var(--ink)' }}>
-                      <strong>Cross-Reference (XREF) Integrity:</strong> Validated intact table structure with zero structural repairs required.
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Physical Field Sign-off Cover Sheet Specification */}
-              <div
-                style={{
-                  padding: '12px 14px',
-                  backgroundColor: 'var(--surface-alt)',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--neutral-1)',
-                  fontSize: '12px',
-                  color: 'var(--body)',
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '10px',
-                }}
-              >
-                <FileText size={18} style={{ color: 'var(--primary)', flexShrink: 0, marginTop: '2px' }} />
-                <div>
-                  <span style={{ fontWeight: 600, color: 'var(--ink)', display: 'block', marginBottom: '2px' }}>
-                    Prepended Industrial Sign-Off Grid
-                  </span>
-                  <span>
-                    Sheet 1 contains a standardized field sign-off ledger containing generation timestamp, source lineage,
-                    and designated signature blocks for: (1) Prepared By, (2) Technical Reviewer (PE), and (3) Safety / LOTO Isolation Officer.
-                  </span>
-                </div>
-              </div>
-            </>
+            </div>
           )}
+
+          {/* SHA-256 Checksum Box (Clean & simple copy) */}
+          <div
+            style={{
+              padding: '12px 16px',
+              backgroundColor: 'var(--surface-alt)',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--neutral-1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '14px',
+            }}
+          >
+            <div style={{ overflow: 'hidden', flex: 1 }}>
+              <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase' }}>
+                SHA-256 Verification Hash
+              </span>
+              <p
+                className="font-mono"
+                style={{
+                  fontSize: '12px',
+                  color: 'var(--ink)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  marginTop: '2px',
+                  margin: '2px 0 0 0',
+                }}
+                title={exportResult.output_sha256}
+              >
+                {exportResult.output_sha256}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => copyToClipboard(exportResult.output_sha256, 'sha256')}
+              className="btn-ghost"
+              style={{
+                height: '32px',
+                padding: '0 12px',
+                fontSize: '12px',
+                gap: '6px',
+                flexShrink: 0,
+                color: copiedField === 'sha256' ? '#059669' : 'var(--ink)',
+                borderColor: copiedField === 'sha256' ? '#059669' : 'var(--neutral-1)',
+              }}
+            >
+              {copiedField === 'sha256' ? (
+                <>
+                  <Check size={13} style={{ color: '#059669' }} />
+                  <span style={{ color: '#059669', fontWeight: 600 }}>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy size={13} />
+                  <span>Copy Hash</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Download Error Banner */}
@@ -993,7 +545,7 @@ export const ExportResultModal: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              margin: '0 24px 8px 24px',
+              margin: '0 28px 10px 28px',
             }}
           >
             <AlertCircle size={16} style={{ flexShrink: 0 }} />
@@ -1004,7 +556,7 @@ export const ExportResultModal: React.FC = () => {
         {/* Modal Footer */}
         <div
           style={{
-            padding: '14px 24px',
+            padding: '16px 28px',
             borderTop: '1px solid var(--neutral-1)',
             backgroundColor: 'var(--surface-alt)',
             display: 'flex',
@@ -1013,52 +565,31 @@ export const ExportResultModal: React.FC = () => {
             gap: '16px',
           }}
         >
-          {/* Direct Stream Link & TTL Info */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', overflow: 'hidden' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <a
-                href={finalDownloadUrl}
-                download={finalFilename}
-                target="_self"
-                rel="noopener noreferrer"
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: 'var(--primary)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  textDecoration: 'none',
-                }}
-              >
-                <span>Direct HTTPS Stream Link</span>
-                <ExternalLink size={12} />
-              </a>
-              <button
-                type="button"
-                onClick={() => copyToClipboard(finalDownloadUrl, 'stream_url')}
-                title="Copy stream URL"
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  color: copiedField === 'stream_url' ? '#059669' : 'var(--faint)',
-                  fontSize: '11px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '2px',
-                }}
-              >
-                {copiedField === 'stream_url' ? <Check size={11} /> : <Copy size={11} />}
-              </button>
-            </div>
-            <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
-              Encrypted air-gapped stream • Cache expires {expiryFormatted}
-            </span>
+          {/* Direct link alternative */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ fontSize: '12px', color: 'var(--muted)' }}>Trouble downloading?</span>
+            <a
+              href={finalDownloadUrl}
+              download={finalFilename}
+              target="_self"
+              rel="noopener noreferrer"
+              style={{
+                fontSize: '12px',
+                color: 'var(--primary)',
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+              }}
+            >
+              Direct Link
+              <ExternalLink size={11} />
+            </a>
           </div>
 
-          {/* Action Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+          {/* Action buttons */}
+          <div style={{ display: 'flex', gap: '10px' }}>
             <button
               type="button"
               onClick={() => setExportModal(false)}
@@ -1083,22 +614,21 @@ export const ExportResultModal: React.FC = () => {
                 height: '38px',
                 padding: '0 20px',
                 fontSize: '13px',
-                gap: '8px',
               }}
             >
               {isDownloading ? (
                 <>
-                  <Loader2 size={16} className="spin-slow" />
-                  <span>Streaming Work Pack...</span>
+                  <Loader2 size={15} className="spin-slow" />
+                  <span>Downloading...</span>
                 </>
               ) : downloadSuccess ? (
                 <>
-                  <CheckCircle2 size={16} />
-                  <span>Work Pack Downloaded!</span>
+                  <CheckCircle2 size={15} />
+                  <span>Downloaded!</span>
                 </>
               ) : (
                 <>
-                  <Download size={16} />
+                  <Download size={15} />
                   <span>Download Work Pack (.PDF)</span>
                 </>
               )}
