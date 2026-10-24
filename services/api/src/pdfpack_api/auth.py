@@ -41,9 +41,9 @@ def _b64url_decode(str_val: str) -> bytes:
 
 
 def create_session_token(
-    sub: str = "pdfpack_engineer",
-    role: str = "engineer",
-    email: Optional[str] = "engineer@pdfpack.internal",
+    sub: str = "pdfpack_operator",
+    role: str = "admin",
+    email: Optional[str] = "operator@pdfpack.internal",
     expires_in_seconds: int = 86400 * 7,
 ) -> str:
     """Generates a standard HS256 cryptographically signed session token (JWT)."""
@@ -139,9 +139,10 @@ async def get_current_identity(request: Request) -> UserIdentity:
 
     # 3. Check Service API Key (For internal tasks or worker fleet)
     api_key_header = request.headers.get("X-API-Key")
-    if api_key_header:
-        expected_key = getattr(settings, "SERVICE_API_KEY", "pdfpack_internal_service_key")
-        if hmac.compare_digest(api_key_header, expected_key):
+    configured_key = getattr(settings, "SERVICE_API_KEY", None)
+
+    if api_key_header and configured_key and len(configured_key) >= 32:
+        if hmac.compare_digest(api_key_header, configured_key):
             return UserIdentity(
                 user_id="svc_internal_worker",
                 organization_id="org_system",
@@ -159,7 +160,7 @@ async def get_current_identity(request: Request) -> UserIdentity:
     # 5. Transparent Air-Gap / Internal Identity Headers (Dev mode when REQUIRE_AUTH=False)
     user_id = request.headers.get("X-User-Id") or f"usr_{uuid4().hex[:8]}"
     org_id = request.headers.get("X-Org-Id") or "org_default"
-    role = request.headers.get("X-User-Role") or "engineer"
+    role = request.headers.get("X-User-Role") or getattr(settings, "DEFAULT_USER_ROLE", "admin")
     email = request.headers.get("X-User-Email") or f"{user_id}@pdfpack.internal"
 
     return UserIdentity(

@@ -69,6 +69,19 @@ async def _redis_event_relay():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Enforce startup security guards for production mode (SEC-07)
+    INSECURE_SECRETS = {
+        "CHANGE_ME_IN_PRODUCTION_MIN_64_CHAR_HEX_RANDOM_SECRET_KEY_HERE_123456",
+        "default_secret_key_change_me_in_production_1234567890",
+    }
+    INSECURE_PASSWORDS = {"pdfpack2026", "2026", "password", "admin"}
+
+    if settings.ENVIRONMENT == "production":
+        if settings.JWT_SECRET in INSECURE_SECRETS or len(settings.JWT_SECRET) < 32:
+            raise RuntimeError("CRITICAL SECURITY ERROR: Default or weak JWT_SECRET in production!")
+        if settings.APP_ACCESS_PASSWORD in INSECURE_PASSWORDS or len(settings.APP_ACCESS_PASSWORD) < 8:
+            raise RuntimeError("CRITICAL SECURITY ERROR: Insecure or default APP_ACCESS_PASSWORD!")
+
     # Startup: Ensure vault directory exists & clean expired ephemeral artifacts
     settings.VAULT_DIR.mkdir(parents=True, exist_ok=True)
     relay_task = None
@@ -135,12 +148,13 @@ async def structured_logging_middleware(request: Request, call_next):
         raise exc
 
 
-# CORS Configuration for Frontend Workstation
+# CORS Configuration for Frontend Workstation (SEC-05)
+cors_origins = getattr(settings, "ALLOWED_CORS_ORIGINS", ["http://localhost", "http://127.0.0.1", "http://localhost:3000"])
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
     expose_headers=["Content-Disposition", "Content-Length", "Content-Type", "ETag", "X-Request-ID"],
 )

@@ -2,6 +2,7 @@
 PDFpack API Configuration and Environment Settings.
 """
 
+from typing import Optional, List
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,7 +15,7 @@ class Settings(BaseSettings):
     )
 
     # System Mode
-    ENVIRONMENT: str = "production"
+    ENVIRONMENT: str = "development"
     AIRGAP_STRICT_MODE: bool = True
     LOG_LEVEL: str = "INFO"
 
@@ -24,7 +25,9 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
     REQUIRE_AUTH: bool = True
     APP_ACCESS_PASSWORD: str = "pdfpack2026"
-    SERVICE_API_KEY: str = "pdfpack_internal_service_key"
+    DEFAULT_USER_ROLE: str = "admin"
+    SERVICE_API_KEY: Optional[str] = None
+    ALLOWED_CORS_ORIGINS: List[str] = ["http://localhost", "http://127.0.0.1", "http://localhost:3000"]
 
     # PostgreSQL
     DATABASE_URL: str = "postgresql+asyncpg://pdfpack_admin:CHANGE_ME_SECURE_POSTGRES_PASSWORD_998877@localhost:5432/pdfpack_db"

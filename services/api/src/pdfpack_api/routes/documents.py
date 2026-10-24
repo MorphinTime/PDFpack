@@ -9,7 +9,7 @@ import asyncio
 from pathlib import Path
 from uuid import UUID, uuid4
 from pydantic import BaseModel
-from fastapi import APIRouter, UploadFile, File, Form, BackgroundTasks, HTTPException, status, Response, Query
+from fastapi import APIRouter, UploadFile, File, Form, BackgroundTasks, HTTPException, status, Response, Query, Depends
 from fastapi.responses import StreamingResponse
 import pymupdf
 
@@ -18,6 +18,17 @@ from pdfpack_api.storage import storage_vault
 from pdfpack_api.repository import repo
 from pdfpack_api.events import event_bus
 from pdfpack_api.services.document_service import DocumentService
+from pdfpack_api.auth import get_current_identity, UserIdentity
+
+
+def check_document_access(doc: dict, identity: UserIdentity) -> None:
+    """Enforces Multi-Tenant Isolation & IDOR Protection (SEC-04)."""
+    doc_org = doc.get("organization_id", "org_default")
+    if identity.role != "admin" and doc_org != identity.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
 
 
 from pdfpack_common.tasks import TaskQueue
@@ -151,6 +162,7 @@ async def upload_chunk(
 async def complete_chunked_upload(
     payload: ChunkedUploadComplete,
     background_tasks: BackgroundTasks,
+    identity: UserIdentity = Depends(get_current_identity),
 ):
     """
     Assembles stored chunks, verifies SHA-256 and PDF structure,
@@ -177,6 +189,8 @@ async def complete_chunked_upload(
             storage_path=str(vault_path),
             sha256=sha256_hash,
             file_size=file_size,
+            organization_id=identity.organization_id,
+            uploaded_by=identity.user_id,
         )
 
         # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
@@ -213,6 +227,7 @@ async def upload_document(
     file: UploadFile = File(...),
     orientation: int = Form(0),
     is_engineering_drawing: bool = Form(False),
+    identity: UserIdentity = Depends(get_current_identity),
 ):
     """
     Streams PDF directly to storage vault while calculating SHA-256 on the fly (O(1) RAM).
@@ -229,13 +244,15 @@ async def upload_document(
         sha256_hash, vault_path, file_size = await storage_vault.save_upload_stream(file)
         doc_id = uuid4()
 
-        # Register document in repository
+        # Register document in repository with verified identity (SEC-04)
         repo.create_document(
             doc_id=doc_id,
             filename=file.filename,
             storage_path=str(vault_path),
             sha256=sha256_hash,
             file_size=file_size,
+            organization_id=identity.organization_id,
+            uploaded_by=identity.user_id,
         )
 
         # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
@@ -267,11 +284,15 @@ async def upload_document(
 
 
 @router.get("/{document_id}/progress")
-async def get_document_progress(document_id: UUID):
+async def get_document_progress(
+    document_id: UUID,
+    identity: UserIdentity = Depends(get_current_identity),
+):
     """Instant status recovery endpoint for clients reconnecting after network disruption."""
     doc = repo.get_document(document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    check_document_access(doc, identity)
 
     pages = repo.pages.get(document_id, [])
     total_pages = doc.get("total_pages", len(pages))
@@ -297,9 +318,11 @@ async def get_document_progress(document_id: UUID):
     }
 
 
-
 @router.get("/{document_id}/events")
-async def stream_document_events(document_id: UUID):
+async def stream_document_events(
+    document_id: UUID,
+    identity: UserIdentity = Depends(get_current_identity),
+):
     """
     Server-Sent Events (SSE) live progress stream.
     Nginx proxy buffering must be disabled for this route.
@@ -307,6 +330,7 @@ async def stream_document_events(document_id: UUID):
     doc = repo.get_document(document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    check_document_access(doc, identity)
 
     return StreamingResponse(
         event_bus.event_generator(str(document_id)),
@@ -320,11 +344,15 @@ async def stream_document_events(document_id: UUID):
 
 
 @router.get("/{document_id}")
-async def get_document_status(document_id: UUID):
+async def get_document_status(
+    document_id: UUID,
+    identity: UserIdentity = Depends(get_current_identity),
+):
     """Retrieves document processing status and page inventory summary."""
     doc = repo.get_document(document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    check_document_access(doc, identity)
 
     pages = repo.pages.get(document_id, [])
     status_val = doc["status"]
@@ -348,6 +376,7 @@ async def get_page_preview(
     document_id: UUID,
     page_number: int,
     dpi: int = Query(default=150, ge=36, le=300),
+    identity: UserIdentity = Depends(get_current_identity),
 ):
     """
     Renders a high-resolution raster preview of the requested PDF page using PyMuPDF.
@@ -356,6 +385,7 @@ async def get_page_preview(
     doc = repo.get_document(document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    check_document_access(doc, identity)
 
     pdf_path = Path(doc["storage_path"])
     if not pdf_path.exists():
@@ -400,6 +430,7 @@ async def get_page_preview(
 async def get_page_thumbnail(
     document_id: UUID,
     page_number: int,
+    identity: UserIdentity = Depends(get_current_identity),
 ):
     """
     Renders a lightweight thumbnail preview (~40 DPI) of the requested PDF page for rail listing.
@@ -407,6 +438,7 @@ async def get_page_thumbnail(
     doc = repo.get_document(document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    check_document_access(doc, identity)
 
     pdf_path = Path(doc["storage_path"])
     if not pdf_path.exists():
@@ -451,6 +483,7 @@ async def get_page_thumbnail(
 async def offload_document_session(
     document_id: UUID,
     purge_vault: bool = Query(False, description="If True, also permanently deletes master PDF and all database records from vault storage"),
+    identity: UserIdentity = Depends(get_current_identity),
 ):
     """
     Ultra-fast offload endpoint:
@@ -461,6 +494,8 @@ async def offload_document_session(
     doc = repo.get_document(document_id)
     if not doc and not purge_vault:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found or already offloaded.")
+    if doc:
+        check_document_access(doc, identity)
 
     # Immediately halt any active or queued background extraction jobs
     DocumentService.cancel_pipeline(document_id)
@@ -477,11 +512,18 @@ async def offload_document_session(
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_200_OK)
-async def delete_document_from_vault(document_id: UUID):
+async def delete_document_from_vault(
+    document_id: UUID,
+    identity: UserIdentity = Depends(get_current_identity),
+):
     """
     Permanently deletes document from vault storage, evicting all memory caches and database records.
     Immediately halts any ongoing indexing pipeline.
     """
+    doc = repo.get_document(document_id)
+    if doc:
+        check_document_access(doc, identity)
+
     # Immediately halt any active or queued background extraction jobs
     DocumentService.cancel_pipeline(document_id)
     TaskQueue.cancel_document(document_id)
@@ -492,10 +534,17 @@ async def delete_document_from_vault(document_id: UUID):
 
 
 @router.post("/{document_id}/cancel", status_code=status.HTTP_200_OK)
-async def cancel_document_indexing(document_id: UUID):
+async def cancel_document_indexing(
+    document_id: UUID,
+    identity: UserIdentity = Depends(get_current_identity),
+):
     """
     Aborts active background extraction/indexing for a document without offloading it.
     """
+    doc = repo.get_document(document_id)
+    if doc:
+        check_document_access(doc, identity)
+
     stopped = DocumentService.cancel_pipeline(document_id)
     TaskQueue.cancel_document(document_id)
     repo.cancel_document(document_id)

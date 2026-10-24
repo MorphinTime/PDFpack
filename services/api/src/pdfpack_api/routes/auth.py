@@ -122,14 +122,16 @@ async def login(req: LoginRequest, request: Request, response: Response):
 
     # Issue 30-day token if remember_me, else 24 hours
     expires_in_seconds = 86400 * 30 if req.remember_me else 86400
+    user_role = getattr(settings, "DEFAULT_USER_ROLE", "admin")
     token = create_session_token(
-        sub="pdfpack_engineer",
-        role="engineer",
-        email="engineer@pdfpack.internal",
+        sub="pdfpack_operator",
+        role=user_role,
+        email="operator@pdfpack.internal",
         expires_in_seconds=expires_in_seconds,
     )
 
-    # Set secure HttpOnly session cookie
+    # Set Secure flag if request is HTTPS or running in production behind SSL reverse proxy (SEC-07)
+    is_secure = (request.url.scheme == "https") or (request.headers.get("x-forwarded-proto") == "https")
     response.set_cookie(
         key="pdfpack_session",
         value=token,
@@ -137,14 +139,14 @@ async def login(req: LoginRequest, request: Request, response: Response):
         path="/",
         httponly=True,
         samesite="lax",
-        secure=False,  # Allow both http (direct/docker proxy) and https
+        secure=is_secure,
     )
 
-    logger.info("workstation_unlocked_successfully", client_ip=request.client.host if request.client else None)
+    logger.info("workstation_unlocked_successfully", client_ip=request.client.host if request.client else None, role=user_role)
     return LoginResponse(
         success=True,
         token=token,
-        role="engineer",
+        role=user_role,
         message="Workstation unlocked successfully.",
     )
 
@@ -173,10 +175,11 @@ async def auth_status(request: Request):
     if token:
         payload = verify_session_token(token)
         if payload:
+            default_role = getattr(settings, "DEFAULT_USER_ROLE", "admin")
             return AuthStatusResponse(
                 authenticated=True,
-                role=payload.get("role", "engineer"),
-                user_id=payload.get("sub", "pdfpack_engineer"),
+                role=payload.get("role", default_role),
+                user_id=payload.get("sub", "pdfpack_operator"),
             )
 
     return AuthStatusResponse(authenticated=False)

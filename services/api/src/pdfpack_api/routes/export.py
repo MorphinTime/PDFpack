@@ -21,9 +21,11 @@ from pdfpack_api.config import settings
 
 
 import datetime
+import structlog
 from pdfpack_api.auth import get_current_identity, UserIdentity
 from fastapi import Depends
 
+logger = structlog.get_logger("pdfpack_api.export")
 
 router = APIRouter(tags=["Exports"])
 
@@ -47,6 +49,14 @@ async def export_work_pack(
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
+    # Enforce Tenant Isolation (SEC-04)
+    doc_org = doc.get("organization_id", "org_default")
+    if identity.role != "admin" and doc_org != identity.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
     src_pdf_path = Path(doc["storage_path"])
     if not src_pdf_path.exists():
         raise HTTPException(
@@ -54,7 +64,7 @@ async def export_work_pack(
             detail="Source PDF missing from vault storage.",
         )
 
-    # 1. Enforce Fail-Closed Coverage Audit Gate (Finding F-01)
+    # 1. Enforce Fail-Closed Coverage Audit Gate (Finding F-01 & SEC-01)
     doc_status = doc.get("status")
     if hasattr(doc_status, "value"):
         doc_status = doc_status.value
@@ -78,11 +88,30 @@ async def export_work_pack(
         )
 
     if has_coverage_warning and request.override_unindexed_warning:
+        # Enforce strict RBAC: only safety_officer or admin can authorize an unindexed export (SEC-01)
+        if identity.role not in ("safety_officer", "admin"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "error_code": "SAFETY_OVERRIDE_UNAUTHORIZED",
+                    "message": (
+                        f"Access Denied: Role '{identity.role}' is not authorized to bypass safety coverage gates. "
+                        "An authenticated 'safety_officer' or 'admin' signature is legally required."
+                    ),
+                },
+            )
         if not request.override_reason or len(request.override_reason.strip()) < 8:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="A detailed override_reason (minimum 8 characters) is required to bypass unindexed coverage warnings.",
             )
+        logger.warning(
+            "safety_override_applied",
+            document_id=str(document_id),
+            user_id=identity.user_id,
+            role=identity.role,
+            reason=request.override_reason,
+        )
 
     export_id = uuid4()
     export_dir = settings.VAULT_DIR / "exports"
@@ -105,7 +134,8 @@ async def export_work_pack(
     manifest_meta = {
         "export_id": str(export_id),
         "timestamp": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "authorized_by": request.authorized_by or identity.user_id,
+        "authorized_by": identity.email or identity.user_id,
+        "authorized_role": identity.role,
         "override_reason": request.override_reason,
     }
 

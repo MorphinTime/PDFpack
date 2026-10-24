@@ -9,13 +9,8 @@ const JWT_SECRET =
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  // 1. Always permit internal container health checks and diagnostics
-  const userAgent = request.headers.get('user-agent') || '';
-  if (
-    pathname === '/api/health' ||
-    pathname === '/healthz' ||
-    userAgent.startsWith('Wget')
-  ) {
+  // 1. Strictly permit public container health checks by exact path only (SEC-03)
+  if (pathname === '/api/health' || pathname === '/healthz') {
     return NextResponse.next();
   }
 

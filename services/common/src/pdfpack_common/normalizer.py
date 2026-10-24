@@ -358,9 +358,17 @@ class TagNormalizer:
         pattern = rf"(?<![A-Z0-9]){inner}(?![A-Z0-9])"
         return re.compile(pattern, re.IGNORECASE)
 
-    @staticmethod
-    def build_regex_pattern(regex_query: str) -> re.Pattern:
-        """Compiles a user regex pattern safely with case-insensitivity."""
+    DANGEROUS_REDOS_PATTERNS = [
+        re.compile(r"\([^)]*[\+\*][^)]*\)[\+\*\{]"),
+        re.compile(r"(\+|\*)\s*(\+|\*)"),
+    ]
+
+    @classmethod
+    def build_regex_pattern(cls, regex_query: str) -> re.Pattern:
+        """
+        Compiles a user regex pattern safely with case-insensitivity and ReDoS sanitization (SEC-06).
+        Enforces 128-character maximum length and blocks dangerous nested quantifiers.
+        """
         q = regex_query.strip()
         if q.startswith("/") and q.endswith("/") and len(q) > 2:
             raw_pat = q[1:-1]
@@ -368,6 +376,13 @@ class TagNormalizer:
             raw_pat = q[6:].strip()
         else:
             raw_pat = q
+
+        if len(raw_pat) > 128:
+            raise ValueError(f"Regex pattern exceeds maximum allowed length of 128 characters ({len(raw_pat)} chars).")
+
+        for danger in cls.DANGEROUS_REDOS_PATTERNS:
+            if danger.search(raw_pat):
+                raise ValueError("Dangerous regular expression rejected: nested quantifiers or potential ReDoS vulnerability detected.")
 
         return re.compile(raw_pat, re.IGNORECASE)
 

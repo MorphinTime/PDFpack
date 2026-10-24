@@ -46,7 +46,16 @@ class StorageVault:
         total_bytes = 0
 
         try:
+            # Validate %PDF- magic header (SEC-08)
+            first_chunk = await upload_file.read(1024)
+            if not first_chunk.startswith(b"%PDF-"):
+                raise ValueError("Security Violation: File lacks valid %PDF- magic header.")
+
             with open(temp_path, "wb") as f:
+                total_bytes += len(first_chunk)
+                hasher.update(first_chunk)
+                f.write(first_chunk)
+
                 while chunk := await upload_file.read(1024 * 1024):  # 1MB chunks
                     total_bytes += len(chunk)
                     if total_bytes > max_bytes:

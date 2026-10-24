@@ -18,11 +18,11 @@ PDFpack is an air-gapped, deterministic PDF search and work-pack export system f
    - `POST /api/v1/documents/quick-preview`: Accepts the raw PDF stream and instantly renders Page 1 at 72 DPI in < 50ms with zero OCR overhead.
    - Frontend displays Page 1 in an interactive glassmorphic modal with instant CSS rotation (`Left 90°`, `Right 90°`, `Flip 180°`, `Reset`) and an optional "Engineering Blueprint" dual-angle toggle (`is_engineering_drawing`).
    - Confirmed orientation $\theta_{\text{user}} \in \{0^\circ, 90^\circ, 180^\circ, 270^\circ\}$ and `is_engineering_drawing` flag are dispatched with the upload payload.
-2. **Direct Stream**: Single-file upload via `POST /api/v1/documents/upload` with `orientation` and `is_engineering_drawing` form fields for standard documents (< 50 MB).
+2. **Direct Stream**: Single-file upload via `POST /api/v1/documents/upload` with `orientation` and `is_engineering_drawing` form fields for standard documents (< 50 MB). Validates `%PDF-` magic header within the first 1024 bytes before disk persistence, rejecting polyglots and invalid payloads with HTTP 400.
 3. **Chunked Multipart Session**: For giant packages (50 MB – 500 MB+):
    - `POST /upload/init`: Pre-allocates session, registers expected chunks and total bytes.
    - `POST /upload/chunk`: Uploads numbered binary parts saved to temporary staging.
-   - `POST /upload/complete`: Sequential byte reassembly streaming directly into the CAS vault while computing SHA-256 on the fly, committing `orientation` and `is_engineering_drawing` parameters to the task queue.
+   - `POST /upload/complete`: Sequential byte reassembly streaming directly into the CAS vault while computing SHA-256 on the fly, verifying the assembled binary begins with the `%PDF-` header, and committing `orientation` and `is_engineering_drawing` parameters to the task queue.
 4. **Pipeline Stages & Progressive Unlock**:
    - `VALIDATING` → `INVENTORYING` → `EXTRACTING` → `READY_FOR_SEARCH`.
    - **Progressive Unlock**: Emits `ready_for_view` via SSE immediately after page inventory (< 1.0s) with known `total_pages`, unlocking immediate workstation navigation while concurrent worker extraction completes in the background.
@@ -134,6 +134,12 @@ Automatically inspects query tokens and categorizes search intent without artifi
 - `WILDCARD`: Queries with `*` or `?`.
 - `REGEX`: `/pattern/` or `regex:pattern`.
 
+### ReDoS Sanitization & Execution Time Budget (`validate_regex_pattern`)
+To prevent Regular Expression Denial of Service (ReDoS) and catastrophic backtracking from un-sanitized user patterns:
+- **Pattern Length Boundary**: Regex expressions are capped at $\le 128$ characters.
+- **Nested Quantifier Rejection**: Automatically detects and rejects nested repetition constructs (e.g., `([a-z]+)+`, `(a*)*`, `(\w+)*`) before execution.
+- **Search Execution Time Budget**: Search evaluations enforce a strict 1.5-second time budget per request. Queries exceeding this budget abort gracefully and return partial hits flagged with a `TIMEOUT_WARNING` status code.
+
 ---
 
 ## 5. Five-Tier Search Classification & Universal Search Engine (`matching.py` & `search_service.py`)
@@ -187,7 +193,11 @@ Every search hit is classified deterministically without probabilistic score dri
 ## 7. Lossless Work-Pack Slicing Pattern (`exporter.py`)
 
 * **Byte-Level Stream Preservation**: Uses PyMuPDF / QPDF page extraction. Content streams, vector drawing commands, and font tables are preserved without re-rasterization or lossy re-compression.
-* **Audit Manifest**: Exports include an append-only cryptographic manifest linking source document SHA-256, selected page indices, output SHA-256, and generation timestamps.
+* **Audit Manifest**: Exports include an append-only cryptographic manifest linking source document SHA-256, selected page indices, output SHA-256, generation timestamps, and requesting server identity.
+* **Unindexed Export Safety Gate & RBAC Enforcement**:
+  - Exporting packages containing unindexed drawings (`status != READY_FOR_SEARCH`) is blocked by default to prevent hazardous field usage of unverified blueprints.
+  - **RBAC Role Restriction**: Overriding unindexed exports is strictly limited to users with the `safety_officer` or `admin` role. Standard engineers attempting an override are rejected with HTTP 403 Forbidden.
+  - **Audit Reason & Manifest Binding**: Overrides mandate a minimum 8-character justification string. The manifest immutably embeds `safety_override: true`, the justification reason, and the authenticated user identity (`user_id (role)`).
 
 ---
 
@@ -213,6 +223,9 @@ Every search hit is classified deterministically without probabilistic score dri
 * **Redis Pub/Sub Event Relay**:
   - Worker publishes milestone and page progress events to channel `pdfpack:events:{document_id}`.
   - API Gateway maintains a long-lived async listener (`_redis_event_relay`) inside its lifespan context, bridging Redis messages directly into the browser SSE event stream (`event_bus.publish`) with sub-millisecond latency.
+* **Multi-Tenant Schema Isolation & IDOR Protection**:
+  - The SQLite storage repository embeds `organization_id` and `uploaded_by` across `documents`, `pages`, `text_regions`, and `hit_verifications` tables with automatic schema migrations.
+  - Document retrieval, spatial text searches, work-pack slicing, and chunked upload pipelines strictly enforce organizational boundaries (`WHERE id = ? AND organization_id = ?`), preventing horizontal privilege escalation or cross-tenant IDOR access.
 
 ---
 
@@ -221,12 +234,13 @@ Every search hit is classified deterministically without probabilistic score dri
 * **Single-Passcode Access Model**:
   - Secured via `APP_ACCESS_PASSWORD` defined in `.env` (passed into frontend and API containers).
   - Can be toggled with `REQUIRE_AUTH=true|false`.
+  - Configurable operator role via `DEFAULT_USER_ROLE=admin` (defaults to `admin`). Unlocking the single-passcode workstation assigns the operator `admin` authority, allowing full operational capabilities (such as justified safety overrides) without requiring a multi-user UI or blocking single-seat field workflows.
 * **Next.js Edge Middleware Perimeter Gate (`middleware.ts`)**:
   - Intercepts all client page navigations and API routes before rendering.
   - Validates cryptographic `pdfpack_session` cookie using standard Web Crypto (`crypto.subtle`) HMAC-SHA256 signature and `exp` verification.
   - Unauthenticated page requests are redirected to `/login?from={encodeURIComponent(destination)}`.
   - Unauthenticated API calls under Next.js return `401 Unauthorized`.
-  - Internal container healthchecks (`/api/health`, `/healthz`, and requests with `User-Agent: Wget*`) are permitted without credentials.
+  - Internal container healthchecks are strictly path-whitelisted (`/api/health` and `/healthz`); User-Agent sniffing and bypasses have been completely eradicated.
 * **FastAPI Backend Authentication & Route Protection**:
   - Public unauthenticated endpoints: `/api/v1/health`, `/api/v1/auth/login`, `/api/v1/auth/logout`, `/api/v1/auth/status`.
   - Protected endpoints: `/api/v1/documents/*`, `/api/v1/search/*`, `/api/v1/exports/*` declare `dependencies=[Depends(get_current_identity)]`.
@@ -235,6 +249,17 @@ Every search hit is classified deterministically without probabilistic score dri
     2. Header `Authorization: Bearer <token>`
     3. Header `X-API-Key`
   - Rejects unauthenticated requests with `HTTP 401 Unauthorized: {"detail": "Authentication required. Please unlock the workstation."}`.
+* **Zero Static Backdoors & High-Entropy Service API Keys (`config.py` & `auth.py`)**:
+  - `SERVICE_API_KEY` must be explicitly configured and at least 32 characters in length.
+  - All fallback backdoor keys (`dev-service-key-change-in-production`) have been removed from the codebase; if unconfigured, API-key authentication is completely disabled.
+* **Ingress Confinement & Restrictive CORS (`docker-compose.yml` & `main.py`)**:
+  - Direct host port mapping for the API container (`8000:8000`) is eliminated (`expose: - "8000"`). All public traffic must enter through the Caddy reverse proxy on standard HTTPS/HTTP endpoints.
+  - CORS origins are restricted to configured values (`ALLOWED_CORS_ORIGINS`), explicitly disallowing open wildcard origins in production environments, with restricted HTTP method allowances (`GET, POST, PUT, DELETE, OPTIONS, HEAD`).
+* **Production Startup Cryptographic Verification & Secure Cookies (`main.py` & `routes/auth.py`)**:
+  - During lifespan startup in production (`ENVIRONMENT=production`), the application halts immediately with a fatal configuration error if `JWT_SECRET` is unset, default, or weak (< 32 chars), or if `APP_ACCESS_PASSWORD` uses trivial development passkeys.
+  - The `pdfpack_session` cookie dynamically enforces `Secure=True` when running behind TLS / HTTPS connections with `SameSite=Lax` and `HttpOnly=True`.
+* **Server-Verified Reviewer Identity (`routes/search.py`)**:
+  - Tag lookalike and fuzzy hit verifications (`POST /api/v1/search/verify-hit`) bind reviewer identity directly to the authenticated session context (`f"{identity.user_id} ({identity.role})"`), discarding untrusted client-supplied identity strings to guarantee untampered audit logs.
 * **Brute-Force Rate Limiting & Timing Attack Protection (`routes/auth.py`)**:
   - Password comparison uses `hmac.compare_digest` for constant-time evaluation, preventing side-channel timing attacks.
   - Redis key `pdfpack:ratelimit:login:{client_ip}` tracks consecutive failed attempts.

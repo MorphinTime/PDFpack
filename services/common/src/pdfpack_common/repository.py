@@ -103,9 +103,18 @@ class DurableRepository:
                     total_pages INTEGER NOT NULL DEFAULT 0,
                     status TEXT NOT NULL,
                     status_details TEXT NOT NULL DEFAULT '{}',
+                    organization_id TEXT NOT NULL DEFAULT 'org_default',
+                    uploaded_by TEXT NOT NULL DEFAULT 'pdfpack_engineer',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
                 """)
+                # Safe schema migration for multi-tenancy columns (SEC-04)
+                cursor.execute("PRAGMA table_info(documents);")
+                existing_cols = {col["name"] if isinstance(col, sqlite3.Row) else col[1] for col in cursor.fetchall()}
+                if "organization_id" not in existing_cols:
+                    cursor.execute("ALTER TABLE documents ADD COLUMN organization_id TEXT NOT NULL DEFAULT 'org_default';")
+                if "uploaded_by" not in existing_cols:
+                    cursor.execute("ALTER TABLE documents ADD COLUMN uploaded_by TEXT NOT NULL DEFAULT 'pdfpack_engineer';")
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS pages (
                     id TEXT PRIMARY KEY,
@@ -195,6 +204,9 @@ class DurableRepository:
                 for row in cursor.fetchall():
                     doc_id = UUID(row["id"])
                     details = json.loads(row["status_details"]) if row["status_details"] else {}
+                    row_keys = row.keys()
+                    org_id = row["organization_id"] if "organization_id" in row_keys else "org_default"
+                    up_by = row["uploaded_by"] if "uploaded_by" in row_keys else "pdfpack_engineer"
                     self.documents[doc_id] = {
                         "id": doc_id,
                         "original_filename": row["original_filename"],
@@ -205,6 +217,8 @@ class DurableRepository:
                         "status": DocStatus(row["status"]) if row["status"] in DocStatus.__members__.values() else row["status"],
                         "status_details": details,
                         "unindexed_pages": details.get("unindexed_pages", []),
+                        "organization_id": org_id,
+                        "uploaded_by": up_by,
                     }
                     self.pages[doc_id] = []
                     self.regions[doc_id] = []
@@ -262,6 +276,9 @@ class DurableRepository:
                     return None
 
                 details = json.loads(row["status_details"]) if row["status_details"] else {}
+                row_keys = row.keys()
+                org_id = row["organization_id"] if "organization_id" in row_keys else "org_default"
+                up_by = row["uploaded_by"] if "uploaded_by" in row_keys else "pdfpack_engineer"
                 doc_record = {
                     "id": doc_id,
                     "original_filename": row["original_filename"],
@@ -272,6 +289,8 @@ class DurableRepository:
                     "status": DocStatus(row["status"]) if row["status"] in DocStatus.__members__.values() else row["status"],
                     "status_details": details,
                     "unindexed_pages": details.get("unindexed_pages", []),
+                    "organization_id": org_id,
+                    "uploaded_by": up_by,
                 }
                 self.documents[doc_id] = doc_record
 
@@ -304,6 +323,8 @@ class DurableRepository:
         storage_path: str,
         sha256: str,
         file_size: int,
+        organization_id: str = "org_default",
+        uploaded_by: str = "pdfpack_engineer",
     ) -> dict:
         doc = {
             "id": doc_id,
@@ -315,6 +336,8 @@ class DurableRepository:
             "status": DocStatus.CREATED,
             "status_details": {},
             "unindexed_pages": [],
+            "organization_id": organization_id,
+            "uploaded_by": uploaded_by,
         }
         self.documents[doc_id] = doc
         self.pages[doc_id] = []
@@ -326,8 +349,8 @@ class DurableRepository:
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO documents 
-                    (id, original_filename, storage_path, sha256_hash, file_size_bytes, total_pages, status, status_details)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (id, original_filename, storage_path, sha256_hash, file_size_bytes, total_pages, status, status_details, organization_id, uploaded_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(doc_id),
@@ -338,6 +361,8 @@ class DurableRepository:
                         0,
                         DocStatus.CREATED.value,
                         "{}",
+                        organization_id,
+                        uploaded_by,
                     ),
                 )
                 conn.commit()

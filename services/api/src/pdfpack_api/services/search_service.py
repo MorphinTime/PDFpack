@@ -13,8 +13,11 @@ from __future__ import annotations
 
 import time
 import re
-from typing import List, Dict, Any, Optional, Set
+from typing import List, Dict, Any, Optional, Set, Tuple
 from uuid import UUID, uuid4
+import structlog
+
+logger = structlog.get_logger("pdfpack_api.search_service")
 
 from pdfpack_common.models import (
     SearchQueryRequest,
@@ -105,6 +108,7 @@ class SearchService:
         else:
             active_regions_by_page = regions_by_page
 
+        timed_out = False
         # Dispatch based on detected mode
         if detected_mode == "BOOLEAN":
             hits = cls._execute_boolean_search(
@@ -123,7 +127,7 @@ class SearchService:
             )
             canonical_query = raw_query
         elif detected_mode == "REGEX":
-            hits = cls._execute_regex_search(
+            hits, timed_out = cls._execute_regex_search(
                 regions_by_page=active_regions_by_page,
                 regex_query=raw_query,
                 allowed_modes=allowed_modes,
@@ -149,7 +153,10 @@ class SearchService:
             if p["status"] != PageStatus.INDEXED:
                 unindexed.append(p["page_number"])
 
-        coverage_status = "PARTIAL_WARNING" if unindexed else "FULL_COVERAGE"
+        if timed_out:
+            coverage_status = "TIMEOUT_WARNING"
+        else:
+            coverage_status = "PARTIAL_WARNING" if unindexed else "FULL_COVERAGE"
 
         # Sort hits stably: by page_number ascending, then confidence descending
         hits.sort(key=lambda h: (h.page_number, -h.confidence))
@@ -394,16 +401,30 @@ class SearchService:
         regions_by_page: Dict[int, List[PageTextRegion]],
         regex_query: str,
         allowed_modes: Set[MatchTier],
-    ) -> List[SearchHit]:
+    ) -> Tuple[List[SearchHit], bool]:
         try:
             pattern = TagNormalizer.build_regex_pattern(regex_query)
-        except Exception:
-            # If pattern is invalid, return empty hits gracefully
-            return []
+        except Exception as e:
+            logger.warning("regex_pattern_rejected", error=str(e), query=regex_query)
+            # If pattern is invalid or rejected by ReDoS protection, return empty hits gracefully
+            return [], False
 
         hits: List[SearchHit] = []
+        t0 = time.perf_counter()
+        timed_out = False
+
         for p_num, regions in regions_by_page.items():
+            if time.perf_counter() - t0 > 1.5:
+                timed_out = True
+                logger.warning("regex_search_budget_exceeded", budget_seconds=1.5, elapsed=time.perf_counter() - t0)
+                break
+
             for region in regions:
+                if time.perf_counter() - t0 > 1.5:
+                    timed_out = True
+                    logger.warning("regex_search_budget_exceeded", budget_seconds=1.5, elapsed=time.perf_counter() - t0)
+                    break
+
                 match = pattern.search(region.raw_text)
                 if not match:
                     match = pattern.search(region.normalized_text)
@@ -431,7 +452,7 @@ class SearchService:
                         )
                     )
 
-        return hits
+        return hits, timed_out
 
     @classmethod
     def _execute_boolean_search(

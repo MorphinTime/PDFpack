@@ -72,19 +72,34 @@ def test_hard_fail_closed_export_gate(sample_test_pdf):
     assert res_blocked.status_code == 409
     assert "UNINDEXED_COVERAGE_HAZARD" in str(res_blocked.json())
 
-    # 2. Attempt override with insufficient justification -> Expect 422
+    # 2a. Attempt override by unauthorized role (engineer) -> Expect 403 Forbidden (SEC-01)
+    res_unauth = client.post(
+        f"/api/v1/documents/{doc_id}/export",
+        json={
+            "selected_pages": [1, 2],
+            "override_unindexed_warning": True,
+            "override_reason": "Physical site walk-down completed; valve isolation confirmed in field.",
+            "authorized_by": "Junior Operator",
+        },
+        headers={"X-User-Role": "engineer"},
+    )
+    assert res_unauth.status_code == 403
+    assert "SAFETY_OVERRIDE_UNAUTHORIZED" in str(res_unauth.json())
+
+    # 2b. Attempt override by safety officer with insufficient justification -> Expect 422
     res_short = client.post(
         f"/api/v1/documents/{doc_id}/export",
         json={
             "selected_pages": [1, 2],
             "override_unindexed_warning": True,
             "override_reason": "ok",
-            "authorized_by": "Operator",
+            "authorized_by": "Chief Safety Engineer",
         },
+        headers={"X-User-Role": "safety_officer"},
     )
     assert res_short.status_code == 422
 
-    # 3. Export with valid safety override -> Expect 201 Created and warning_watermark_applied=True
+    # 3. Export with valid safety override by authorized safety officer -> Expect 201 Created
     res_allowed = client.post(
         f"/api/v1/documents/{doc_id}/export",
         json={
@@ -94,6 +109,7 @@ def test_hard_fail_closed_export_gate(sample_test_pdf):
             "authorized_by": "Chief Safety Engineer",
             "insert_manifest_cover": True,
         },
+        headers={"X-User-Role": "safety_officer"},
     )
     assert res_allowed.status_code == 201
     data = res_allowed.json()
