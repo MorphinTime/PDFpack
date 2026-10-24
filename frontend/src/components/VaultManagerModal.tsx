@@ -462,11 +462,11 @@ export const VaultManagerModal: React.FC = () => {
           }}
         >
           {/* Left: Search & Segmented Filter Tabs */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: 1 }}>
-            {/* Search Box */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
+            {/* Search Box - 36px Height */}
             <div
               style={{
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
                 gap: '8px',
                 backgroundColor: 'var(--canvas)',
@@ -475,10 +475,11 @@ export const VaultManagerModal: React.FC = () => {
                 padding: '0 12px',
                 height: '36px',
                 width: '320px',
+                boxSizing: 'border-box',
                 transition: 'border-color 0.15s ease',
               }}
             >
-              <Search size={14} color="var(--muted)" />
+              <Search size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
               <input
                 type="text"
                 placeholder="Search drawings, UUID, or hash..."
@@ -489,8 +490,12 @@ export const VaultManagerModal: React.FC = () => {
                   background: 'transparent',
                   outline: 'none',
                   fontSize: '12.5px',
+                  fontFamily: 'var(--font-sans)',
                   color: 'var(--ink)',
                   width: '100%',
+                  height: '100%',
+                  padding: 0,
+                  margin: 0,
                 }}
               />
               {searchFilter && (
@@ -503,8 +508,10 @@ export const VaultManagerModal: React.FC = () => {
                     cursor: 'pointer',
                     color: 'var(--muted)',
                     padding: '2px',
-                    display: 'flex',
+                    display: 'inline-flex',
                     alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
                   }}
                   title="Clear search filter"
                 >
@@ -513,34 +520,39 @@ export const VaultManagerModal: React.FC = () => {
               )}
             </div>
 
-            {/* Segmented Filter Pills */}
+            {/* Segmented Filter Pills - Exact 36px Height */}
             <div
               style={{
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
                 backgroundColor: 'var(--canvas)',
                 border: '1px solid var(--neutral-1)',
                 borderRadius: '6px',
                 padding: '3px',
-                gap: '2px',
+                gap: '3px',
+                height: '36px',
+                boxSizing: 'border-box',
               }}
             >
               <button
                 type="button"
                 onClick={() => setActiveTab('ALL')}
                 style={{
+                  height: '28px',
                   background: activeTab === 'ALL' ? 'var(--surface-alt)' : 'transparent',
                   border: 'none',
                   borderRadius: '4px',
-                  padding: '5px 12px',
-                  fontSize: '12px',
+                  padding: '0 12px',
+                  fontSize: '12.5px',
                   fontWeight: activeTab === 'ALL' ? 600 : 500,
                   color: activeTab === 'ALL' ? 'var(--ink)' : 'var(--muted)',
                   cursor: 'pointer',
                   boxShadow: activeTab === 'ALL' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
+                  boxSizing: 'border-box',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 <span>All Documents</span>
@@ -562,21 +574,24 @@ export const VaultManagerModal: React.FC = () => {
                 type="button"
                 onClick={() => setActiveTab('AUDITED')}
                 style={{
+                  height: '28px',
                   background: activeTab === 'AUDITED' ? 'var(--surface-alt)' : 'transparent',
                   border: 'none',
                   borderRadius: '4px',
-                  padding: '5px 12px',
-                  fontSize: '12px',
+                  padding: '0 12px',
+                  fontSize: '12.5px',
                   fontWeight: activeTab === 'AUDITED' ? 600 : 500,
                   color: activeTab === 'AUDITED' ? '#047857' : 'var(--muted)',
                   cursor: 'pointer',
                   boxShadow: activeTab === 'AUDITED' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
+                  boxSizing: 'border-box',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669' }} />
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669', flexShrink: 0 }} />
                 <span>Audited</span>
                 <span
                   style={{
@@ -596,21 +611,24 @@ export const VaultManagerModal: React.FC = () => {
                 type="button"
                 onClick={() => setActiveTab('WARNINGS')}
                 style={{
+                  height: '28px',
                   background: activeTab === 'WARNINGS' ? 'var(--surface-alt)' : 'transparent',
                   border: 'none',
                   borderRadius: '4px',
-                  padding: '5px 12px',
-                  fontSize: '12px',
+                  padding: '0 12px',
+                  fontSize: '12.5px',
                   fontWeight: activeTab === 'WARNINGS' ? 600 : 500,
                   color: activeTab === 'WARNINGS' ? '#D97706' : 'var(--muted)',
                   cursor: 'pointer',
                   boxShadow: activeTab === 'WARNINGS' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
+                  boxSizing: 'border-box',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#D97706' }} />
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#D97706', flexShrink: 0 }} />
                 <span>Warnings</span>
                 <span
                   style={{
@@ -630,21 +648,24 @@ export const VaultManagerModal: React.FC = () => {
                 type="button"
                 onClick={() => setActiveTab('IN_PACK')}
                 style={{
+                  height: '28px',
                   background: activeTab === 'IN_PACK' ? 'var(--surface-alt)' : 'transparent',
                   border: 'none',
                   borderRadius: '4px',
-                  padding: '5px 12px',
-                  fontSize: '12px',
+                  padding: '0 12px',
+                  fontSize: '12.5px',
                   fontWeight: activeTab === 'IN_PACK' ? 600 : 500,
                   color: activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
                   boxShadow: activeTab === 'IN_PACK' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
+                  boxSizing: 'border-box',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                <Layers size={12} color={activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)'} />
+                <Layers size={13} color={activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
                 <span>In WorkPack</span>
                 <span
                   style={{
@@ -664,7 +685,7 @@ export const VaultManagerModal: React.FC = () => {
 
           {/* Right: Master Upload & Storage Utility */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-            {/* Primary Action: Upload PDFs */}
+            {/* Primary Action: Upload PDFs - 36px Height */}
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
@@ -679,10 +700,12 @@ export const VaultManagerModal: React.FC = () => {
                 alignItems: 'center',
                 gap: '8px',
                 borderRadius: '6px',
+                boxSizing: 'border-box',
                 boxShadow: '0 2px 6px rgba(229, 50, 45, 0.25)',
+                whiteSpace: 'nowrap',
               }}
             >
-              <Upload size={14} />
+              <Upload size={14} style={{ flexShrink: 0 }} />
               <span>+ Batch Upload PDFs</span>
             </button>
             <input
@@ -694,7 +717,7 @@ export const VaultManagerModal: React.FC = () => {
               style={{ display: 'none' }}
             />
 
-            {/* Empty Vault Safe Utility Trigger */}
+            {/* Empty Vault Safe Utility Trigger - 36px Height */}
             <button
               type="button"
               onClick={() => setConfirmEmptyOpen(true)}
@@ -702,8 +725,9 @@ export const VaultManagerModal: React.FC = () => {
               className="btn-ghost"
               style={{
                 height: '36px',
-                padding: '0 12px',
-                fontSize: '12px',
+                padding: '0 14px',
+                fontSize: '12.5px',
+                fontWeight: 600,
                 color: 'var(--muted)',
                 border: '1px solid var(--neutral-1)',
                 borderRadius: '6px',
@@ -711,10 +735,12 @@ export const VaultManagerModal: React.FC = () => {
                 alignItems: 'center',
                 gap: '6px',
                 backgroundColor: 'var(--canvas)',
+                boxSizing: 'border-box',
+                whiteSpace: 'nowrap',
               }}
               title="Open total vault purge console"
             >
-              <Flame size={14} color="#B91C1C" />
+              <Flame size={14} color="#B91C1C" style={{ flexShrink: 0 }} />
               <span>Empty Vault...</span>
             </button>
           </div>
