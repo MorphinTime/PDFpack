@@ -520,15 +520,17 @@ export const PdfViewport: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '0 16px',
+          gap: '8px',
+          padding: '0 12px',
           boxSizing: 'border-box',
           zIndex: 15,
           whiteSpace: 'nowrap',
+          overflowX: 'auto',
           flexShrink: 0,
         }}
       >
         {/* Left: Viewport & Navigation Tools */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
           {/* Tool Modes: Pointer vs Hand */}
           <div
             style={{
@@ -541,6 +543,7 @@ export const PdfViewport: React.FC = () => {
               padding: '2px',
               gap: '2px',
               boxSizing: 'border-box',
+              flexShrink: 0,
             }}
           >
             <button
@@ -583,7 +586,7 @@ export const PdfViewport: React.FC = () => {
             </button>
           </div>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', margin: '0 3px' }} />
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
           {/* Zoom Out Button */}
           <button
@@ -598,6 +601,7 @@ export const PdfViewport: React.FC = () => {
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
             }}
             title="Zoom Out (Ctrl + Scroll Down)"
           >
@@ -611,9 +615,10 @@ export const PdfViewport: React.FC = () => {
               fontWeight: 600,
               fontFamily: 'var(--font-mono)',
               color: 'var(--ink)',
-              minWidth: '46px',
+              minWidth: '40px',
               textAlign: 'center',
               userSelect: 'none',
+              flexShrink: 0,
             }}
             title="Current Zoom Level"
           >
@@ -633,13 +638,14 @@ export const PdfViewport: React.FC = () => {
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
             }}
             title="Zoom In (Ctrl + Scroll Up)"
           >
             <ZoomIn size={13} />
           </button>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', margin: '0 3px' }} />
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
           {/* Fit Window Button */}
           <button
@@ -648,19 +654,22 @@ export const PdfViewport: React.FC = () => {
             className="btn-ghost"
             style={{
               height: '28px',
-              padding: '0 9px',
+              padding: '0 8px',
               borderRadius: 'var(--radius-sm)',
               fontSize: '12px',
               fontWeight: 500,
               gap: '4px',
               display: 'inline-flex',
               alignItems: 'center',
+              flexShrink: 0,
             }}
             title="Fit Entire Sheet to Window"
           >
             <Maximize2 size={13} />
             <span>Fit Window</span>
           </button>
+
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
           {/* 1:1 Reset Button */}
           <button
@@ -669,20 +678,21 @@ export const PdfViewport: React.FC = () => {
             className="btn-ghost"
             style={{
               height: '28px',
-              padding: '0 9px',
+              padding: '0 8px',
               borderRadius: 'var(--radius-sm)',
               fontSize: '12px',
               fontWeight: zoom === 100 ? 600 : 500,
               backgroundColor: zoom === 100 ? '#FDF2F2' : 'transparent',
               color: zoom === 100 ? 'var(--primary)' : 'var(--ink)',
               border: zoom === 100 ? '1px solid rgba(229, 50, 45, 0.4)' : '1px solid var(--neutral-1)',
+              flexShrink: 0,
             }}
             title="Reset Zoom to 100% (1:1 Native Resolution)"
           >
             1:1
           </button>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', margin: '0 3px' }} />
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
           {/* Rotation Control */}
           <button
@@ -691,13 +701,14 @@ export const PdfViewport: React.FC = () => {
             className="btn-ghost"
             style={{
               height: '28px',
-              padding: '0 9px',
+              padding: '0 8px',
               borderRadius: 'var(--radius-sm)',
               fontSize: '12px',
               fontWeight: 500,
               gap: '4px',
               display: 'inline-flex',
               alignItems: 'center',
+              flexShrink: 0,
             }}
             title="Rotate Clockwise (90°)"
           >
@@ -707,7 +718,7 @@ export const PdfViewport: React.FC = () => {
         </div>
 
         {/* Right: Search Highlights & Hits */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
           {/* Highlight Box Toggle Button */}
           <button
             type="button"
@@ -717,7 +728,7 @@ export const PdfViewport: React.FC = () => {
               display: 'inline-flex',
               alignItems: 'center',
               gap: '5px',
-              padding: '0 10px',
+              padding: '0 8px',
               borderRadius: 'var(--radius-sm)',
               fontSize: '12px',
               fontWeight: 600,
@@ -726,12 +737,15 @@ export const PdfViewport: React.FC = () => {
               backgroundColor: showHighlights ? '#FDF2F2' : 'var(--canvas)',
               border: showHighlights ? '1px solid rgba(229, 50, 45, 0.4)' : '1px solid var(--neutral-1)',
               color: showHighlights ? 'var(--primary)' : 'var(--muted)',
+              flexShrink: 0,
             }}
             title={showHighlights ? "Highlight Boxes Visible: Click to hide (Hotkey: H)" : "Highlight Boxes Hidden: Click to reveal (Hotkey: H)"}
           >
             {showHighlights ? <Eye size={13} /> : <EyeOff size={13} />}
             <span>Highlights</span>
           </button>
+
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
           {/* Export Markup Quick Cycle Tool */}
           <button
@@ -746,7 +760,7 @@ export const PdfViewport: React.FC = () => {
               display: 'inline-flex',
               alignItems: 'center',
               gap: '5px',
-              padding: '0 9px',
+              padding: '0 8px',
               borderRadius: 'var(--radius-sm)',
               fontSize: '11px',
               fontWeight: 600,
@@ -770,6 +784,7 @@ export const PdfViewport: React.FC = () => {
                   : exportMarkupStyle === 'HIGHLIGHT'
                   ? '#D97706'
                   : 'var(--muted)',
+              flexShrink: 0,
             }}
             title="Click to cycle export markup format: CAD Box → Highlight → Clean (None)"
           >
@@ -790,13 +805,15 @@ export const PdfViewport: React.FC = () => {
             </span>
           </button>
 
+          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
+
           {/* Page Hits Telemetry Badge */}
           {pageHits.length > 0 ? (
             <span
               className="badge-primary"
               style={{
                 height: '28px',
-                padding: '0 10px',
+                padding: '0 8px',
                 fontSize: '12px',
                 fontWeight: 600,
                 borderRadius: 'var(--radius-sm)',
@@ -804,6 +821,7 @@ export const PdfViewport: React.FC = () => {
                 alignItems: 'center',
                 gap: '5px',
                 boxSizing: 'border-box',
+                flexShrink: 0,
               }}
             >
               <Crosshair size={13} />
@@ -823,6 +841,7 @@ export const PdfViewport: React.FC = () => {
                 display: 'inline-flex',
                 alignItems: 'center',
                 boxSizing: 'border-box',
+                flexShrink: 0,
               }}
             >
               0 hits
