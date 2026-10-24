@@ -30,8 +30,8 @@ export const ThumbnailRail: React.FC = () => {
       style={{
         width: 'var(--left-rail-width)',
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
-        backgroundColor: 'var(--bg-canvas-rail)',
-        borderRight: '1px solid var(--border-hairline)',
+        backgroundColor: 'var(--canvas)',
+        borderRight: '1px solid var(--neutral-1)',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
@@ -41,19 +41,34 @@ export const ThumbnailRail: React.FC = () => {
       {/* Rail Header */}
       <div
         style={{
-          padding: '10px 14px',
-          borderBottom: '1px solid var(--border-hairline)',
+          padding: '12px 16px',
+          borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          backgroundColor: 'var(--bg-panel)',
+          backgroundColor: 'var(--surface-alt)',
         }}
       >
-        <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-tertiary)' }}>
+        <span
+          style={{
+            fontSize: '12px',
+            fontWeight: 600,
+            textTransform: 'uppercase',
+            letterSpacing: '0.04em',
+            color: 'var(--ink)',
+            fontFamily: 'var(--font-sans)',
+          }}
+        >
           Pages {document ? `(${document.total_pages})` : ''}
         </span>
         {document && (
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+          <span
+            className="badge-secondary"
+            style={{
+              fontSize: '11px',
+              padding: '2px 8px',
+            }}
+          >
             {selectedPages.length} Selected
           </span>
         )}
@@ -70,14 +85,14 @@ export const ThumbnailRail: React.FC = () => {
             justifyContent: 'center',
             padding: '24px 16px',
             textAlign: 'center',
-            color: 'var(--text-muted)',
+            color: 'var(--muted)',
           }}
         >
-          <FileText size={32} style={{ marginBottom: '10px', opacity: 0.4 }} />
-          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+          <FileText size={32} style={{ marginBottom: '12px', color: 'var(--faint)' }} />
+          <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>
             No Document Loaded
           </span>
-          <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', marginTop: '4px', lineHeight: '1.4' }}>
+          <span style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px', lineHeight: '1.4' }}>
             Upload an engineering drawing book to view sheets.
           </span>
         </div>
@@ -86,10 +101,10 @@ export const ThumbnailRail: React.FC = () => {
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '10px 8px',
+            padding: '12px 10px',
             display: 'flex',
             flexDirection: 'column',
-            gap: '8px',
+            gap: '10px',
           }}
         >
           {(document.pages || []).map((pg) => {
@@ -104,24 +119,25 @@ export const ThumbnailRail: React.FC = () => {
                 key={pg.page_number}
                 onClick={() => setActivePage(pg.page_number)}
                 style={{
-                  borderRadius: '6px',
-                  padding: '8px 10px',
-                  backgroundColor: isActive ? 'var(--bg-surface-active)' : 'var(--bg-surface)',
+                  borderRadius: 'var(--radius-none)',
+                  padding: '10px',
+                  backgroundColor: 'var(--surface-alt)',
                   border: isActive
-                    ? '1px solid var(--border-focus)'
+                    ? '2px solid var(--primary)'
                     : hasWarning
-                    ? '1px solid rgba(245, 158, 11, 0.4)'
-                    : '1px solid var(--border-hairline)',
+                    ? '1px solid rgba(217, 119, 6, 0.5)'
+                    : '1px solid var(--neutral-1)',
+                  boxShadow: isActive ? 'var(--shadow-card)' : 'none',
                   cursor: 'pointer',
                   transition: 'all 0.15s ease',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '6px',
+                  gap: '8px',
                 }}
               >
                 {/* Card Header */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <button
                       type="button"
                       onClick={(e) => {
@@ -135,18 +151,17 @@ export const ThumbnailRail: React.FC = () => {
                         padding: 0,
                         display: 'flex',
                         alignItems: 'center',
-                        color: isSelected ? 'var(--tier-1-native)' : 'var(--text-muted)',
+                        color: isSelected ? 'var(--primary)' : 'var(--faint)',
                       }}
                     >
-                      {isSelected ? <CheckSquare size={14} /> : <Square size={14} />}
+                      {isSelected ? <CheckSquare size={16} /> : <Square size={16} />}
                     </button>
 
                     <span
-                      className="font-mono"
                       style={{
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        color: isActive ? '#38bdf8' : 'var(--text-primary)',
+                        fontSize: '13px',
+                        fontWeight: 600,
+                        color: isActive ? 'var(--primary)' : 'var(--ink)',
                       }}
                     >
                       Sheet {pg.page_number}
@@ -156,25 +171,14 @@ export const ThumbnailRail: React.FC = () => {
                   {/* Hit Badge */}
                   {hitInfo && (
                     <span
-                      className="font-mono"
                       style={{
                         fontSize: '10px',
                         fontWeight: 700,
-                        padding: '2px 6px',
-                        borderRadius: '10px',
-                        backgroundColor:
-                          hitInfo.tier === 'EXACT_NATIVE'
-                            ? 'rgba(16, 185, 129, 0.2)'
-                            : hitInfo.tier === 'EXACT_OCR'
-                            ? 'rgba(2, 132, 199, 0.2)'
-                            : 'rgba(139, 92, 246, 0.2)',
-                        color:
-                          hitInfo.tier === 'EXACT_NATIVE'
-                            ? 'var(--tier-1-native)'
-                            : hitInfo.tier === 'EXACT_OCR'
-                            ? 'var(--tier-2-ocr)'
-                            : 'var(--tier-4-conf)',
-                        border: '1px solid currentColor',
+                        padding: '2px 8px',
+                        borderRadius: 'var(--radius-full)',
+                        backgroundColor: '#FDF2F2',
+                        color: 'var(--primary)',
+                        border: '1px solid rgba(229, 50, 45, 0.3)',
                       }}
                     >
                       ★ {hitInfo.count} hit{hitInfo.count > 1 ? 's' : ''}
@@ -184,7 +188,7 @@ export const ThumbnailRail: React.FC = () => {
                   {/* Warning Icon */}
                   {hasWarning && (
                     <span title={pg.warning_details || 'Page OCR warning'}>
-                      <AlertTriangle size={14} color="#f59e0b" />
+                      <AlertTriangle size={15} color="#D97706" />
                     </span>
                   )}
                 </div>
@@ -193,14 +197,13 @@ export const ThumbnailRail: React.FC = () => {
                 <div
                   style={{
                     width: '100%',
-                    height: '75px',
-                    backgroundColor: '#0c101d',
-                    borderRadius: '4px',
+                    height: '84px',
+                    backgroundColor: 'var(--canvas)',
+                    border: '1px solid var(--neutral-1)',
                     overflow: 'hidden',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    border: '1px solid rgba(255, 255, 255, 0.05)',
                   }}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -220,21 +223,22 @@ export const ThumbnailRail: React.FC = () => {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span
                     style={{
-                      fontSize: '10px',
-                      color: 'var(--text-muted)',
+                      fontSize: '11px',
+                      color: 'var(--muted)',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '4px',
+                      fontWeight: 500,
                     }}
                   >
                     {pg.route === 'LARGE_DRAWING' ? (
                       <>
-                        <Layers size={11} color="#38bdf8" />
+                        <Layers size={12} color="var(--primary)" />
                         A0 Drawing
                       </>
                     ) : pg.route === 'SCANNED_RASTER' ? (
                       <>
-                        <FileImage size={11} color="#f59e0b" />
+                        <FileImage size={12} color="#D97706" />
                         Scanned
                       </>
                     ) : (
@@ -242,7 +246,7 @@ export const ThumbnailRail: React.FC = () => {
                     )}
                   </span>
 
-                  <span style={{ fontSize: '9px', color: 'var(--text-tertiary)', fontFamily: 'var(--font-mono)' }}>
+                  <span style={{ fontSize: '10px', color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>
                     {Math.round(pg.width_points)}×{Math.round(pg.height_points)} pt
                   </span>
                 </div>

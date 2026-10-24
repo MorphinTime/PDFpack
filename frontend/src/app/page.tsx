@@ -104,7 +104,9 @@ export default function WorkstationPage() {
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
-        backgroundColor: 'var(--bg-app)',
+        backgroundColor: 'var(--canvas)',
+        color: 'var(--ink)',
+        fontFamily: 'var(--font-sans)',
       }}
     >
       {/* Top Header */}

@@ -28,9 +28,9 @@ export default function GlobalError({ error, reset }: ErrorProps) {
         alignItems: 'center',
         justifyContent: 'center',
         minHeight: '100vh',
-        backgroundColor: 'var(--bg-app, #080b12)',
-        color: 'var(--text-primary, #f1f5f9)',
-        fontFamily: 'var(--font-sans, system-ui, sans-serif)',
+        backgroundColor: 'var(--canvas)',
+        color: 'var(--ink)',
+        fontFamily: 'var(--font-sans)',
         padding: '24px',
         textAlign: 'center',
       }}
@@ -39,11 +39,11 @@ export default function GlobalError({ error, reset }: ErrorProps) {
         style={{
           maxWidth: '540px',
           width: '100%',
-          backgroundColor: 'var(--bg-panel, #101728)',
-          border: '1px solid var(--border-subtle, rgba(255,255,255,0.12))',
-          borderRadius: '12px',
-          padding: '32px',
-          boxShadow: '0 20px 40px rgba(0,0,0,0.5)',
+          backgroundColor: 'var(--surface-alt)',
+          border: '1px solid var(--neutral-1)',
+          borderRadius: 'var(--radius-none)',
+          padding: '36px 32px',
+          boxShadow: 'var(--shadow-md)',
         }}
       >
         <div
@@ -53,9 +53,9 @@ export default function GlobalError({ error, reset }: ErrorProps) {
             justifyContent: 'center',
             width: '56px',
             height: '56px',
-            borderRadius: '50%',
-            backgroundColor: 'rgba(244, 63, 94, 0.15)',
-            color: 'var(--status-danger, #f43f5e)',
+            borderRadius: 'var(--radius-full)',
+            backgroundColor: '#FDF2F2',
+            color: 'var(--primary)',
             marginBottom: '16px',
           }}
         >
@@ -67,7 +67,7 @@ export default function GlobalError({ error, reset }: ErrorProps) {
             fontSize: '20px',
             fontWeight: 600,
             marginBottom: '8px',
-            color: 'var(--text-primary, #f1f5f9)',
+            color: 'var(--ink)',
           }}
         >
           Workstation Encountered An Unexpected Error
@@ -76,7 +76,7 @@ export default function GlobalError({ error, reset }: ErrorProps) {
         <p
           style={{
             fontSize: '14px',
-            color: 'var(--text-secondary, #94a3b8)',
+            color: 'var(--muted)',
             marginBottom: '20px',
             lineHeight: 1.5,
           }}
@@ -87,13 +87,13 @@ export default function GlobalError({ error, reset }: ErrorProps) {
         {error.message && (
           <div
             style={{
-              backgroundColor: 'var(--bg-surface, #141c30)',
-              border: '1px solid var(--border-hairline, rgba(255,255,255,0.07))',
-              borderRadius: '6px',
-              padding: '12px',
+              backgroundColor: 'var(--canvas)',
+              border: '1px solid var(--neutral-1)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '12px 14px',
               fontSize: '12px',
-              fontFamily: 'var(--font-mono, monospace)',
-              color: 'var(--status-danger, #f43f5e)',
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--primary)',
               textAlign: 'left',
               wordBreak: 'break-word',
               marginBottom: '24px',
@@ -103,7 +103,7 @@ export default function GlobalError({ error, reset }: ErrorProps) {
           >
             {error.message}
             {error.digest && (
-              <div style={{ color: 'var(--text-muted, #475569)', marginTop: '4px' }}>
+              <div style={{ color: 'var(--muted)', marginTop: '4px' }}>
                 Digest: {error.digest}
               </div>
             )}
@@ -119,22 +119,11 @@ export default function GlobalError({ error, reset }: ErrorProps) {
         >
           <button
             onClick={() => reset()}
+            className="btn-primary"
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 18px',
-              backgroundColor: '#0284c7',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: '6px',
-              fontSize: '13px',
-              fontWeight: 500,
-              cursor: 'pointer',
-              transition: 'background-color 0.15s ease',
+              padding: '10px 20px',
+              fontSize: '14px',
             }}
-            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#0369a1')}
-            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#0284c7')}
           >
             <RotateCcw size={16} />
             Try Again
@@ -142,22 +131,12 @@ export default function GlobalError({ error, reset }: ErrorProps) {
 
           <button
             onClick={() => window.location.reload()}
+            className="btn-secondary"
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '10px 18px',
-              backgroundColor: 'var(--bg-surface, #141c30)',
-              color: 'var(--text-secondary, #94a3b8)',
-              border: '1px solid var(--border-subtle, rgba(255,255,255,0.12))',
-              borderRadius: '6px',
-              fontSize: '13px',
-              fontWeight: 500,
-              cursor: 'pointer',
-              transition: 'background-color 0.15s ease',
+              padding: '10px 20px',
+              fontSize: '14px',
+              color: 'var(--body)',
             }}
-            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover, #1b2640)')}
-            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface, #141c30)')}
           >
             <RefreshCw size={16} />
             Reload Page

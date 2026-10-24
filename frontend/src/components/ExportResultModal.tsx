@@ -34,52 +34,54 @@ export const ExportResultModal: React.FC = () => {
     }
   };
 
-
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(6px)',
-        zIndex: 50,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-      }}
+      className="modal-backdrop"
       onClick={() => setExportModal(false)}
     >
       <div
-        className="glass-panel"
+        className="modal-surface"
         style={{
           width: '580px',
-          borderRadius: '10px',
-          overflow: 'hidden',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.8)',
-          border: '1px solid rgba(16, 185, 129, 0.4)',
+          maxWidth: '96vw',
+          maxHeight: '92vh',
+          fontFamily: 'var(--font-sans)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <div
           style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--border-hairline)',
+            padding: '16px 24px',
+            borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+            backgroundColor: 'var(--surface-alt)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <CheckCircle2 size={22} color="#10b981" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: '#F0FDF4',
+                border: '1px solid rgba(5, 150, 105, 0.3)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#059669',
+              }}
+            >
+              <CheckCircle2 size={20} />
+            </div>
             <div>
-              <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
-                Lossless Work Pack Generated & Validated
+              <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
+                Lossless Work Pack Generated &amp; Validated
               </h3>
-              <p style={{ fontSize: '11px', color: '#94a3b8' }}>
-                Status: {exportResult.status} (Two-Phase Gate Passed)
+              <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
+                Status: {exportResult.status} (Two-Phase Verification Passed)
               </p>
             </div>
           </div>
@@ -87,11 +89,14 @@ export const ExportResultModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setExportModal(false)}
+            className="btn-ghost"
             style={{
-              background: 'transparent',
+              height: '32px',
+              width: '32px',
+              padding: 0,
+              borderRadius: 'var(--radius-sm)',
               border: 'none',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
+              color: 'var(--muted)',
             }}
           >
             <X size={18} />
@@ -99,48 +104,52 @@ export const ExportResultModal: React.FC = () => {
         </div>
 
         {/* Modal Content */}
-        <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', backgroundColor: 'var(--canvas)', overflowY: 'auto' }}>
           {/* Target Output File Banner */}
           <div
             style={{
-              padding: '12px 14px',
-              backgroundColor: 'rgba(56, 189, 248, 0.08)',
-              borderRadius: '8px',
-              border: '1px solid rgba(56, 189, 248, 0.25)',
+              padding: '14px 16px',
+              backgroundColor: 'var(--surface-alt)',
+              borderRadius: 'var(--radius-none)',
+              border: '1px solid var(--neutral-1)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '12px',
+              boxShadow: 'var(--shadow-sm)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', overflow: 'hidden' }}>
               <div
                 style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: 'var(--radius-sm)',
+                  backgroundColor: '#FDF2F2',
+                  border: '1px solid rgba(229, 50, 45, 0.25)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   flexShrink: 0,
+                  color: 'var(--primary)',
                 }}
               >
-                <FileText size={18} color="#38bdf8" />
+                <FileText size={18} />
               </div>
               <div style={{ overflow: 'hidden' }}>
-                <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
                   Verified Target Artifact
                 </span>
                 <p
                   className="font-mono"
                   style={{
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    color: '#f8fafc',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    color: 'var(--ink)',
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
+                    marginTop: '2px',
                   }}
                   title={finalFilename}
                 >
@@ -149,40 +158,38 @@ export const ExportResultModal: React.FC = () => {
               </div>
             </div>
 
-            <div
+            <span
+              className="badge-secondary"
               style={{
-                padding: '4px 8px',
-                borderRadius: '4px',
-                backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
                 fontSize: '10px',
                 fontWeight: 700,
-                color: '#10b981',
                 textTransform: 'uppercase',
-                flexShrink: 0,
+                backgroundColor: '#F0FDF4',
+                color: '#059669',
+                borderColor: 'rgba(5, 150, 105, 0.3)',
               }}
             >
               PDF Document
-            </div>
+            </span>
           </div>
 
           {/* Safety Watermark Warning Notice */}
           {exportResult.warning_watermark_applied && (
             <div
               style={{
-                padding: '10px 12px',
-                backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                borderRadius: '6px',
-                color: '#f87171',
-                fontSize: '11px',
+                padding: '12px 14px',
+                backgroundColor: '#FEF9E7',
+                border: '1px solid rgba(217, 119, 6, 0.35)',
+                borderRadius: 'var(--radius-sm)',
+                color: '#B45309',
+                fontSize: '12px',
                 fontWeight: 600,
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
               }}
             >
-              <AlertCircle size={16} />
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
               <span>
                 Safety Override Applied: This work pack contains unindexed sheets and has been stamped with an indelible warning banner and provenance manifest.
               </span>
@@ -192,29 +199,29 @@ export const ExportResultModal: React.FC = () => {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div
               style={{
-                padding: '12px',
-                backgroundColor: 'var(--bg-surface)',
-                borderRadius: '6px',
-                border: '1px solid var(--border-hairline)',
+                padding: '14px 16px',
+                backgroundColor: 'var(--surface-alt)',
+                borderRadius: 'var(--radius-none)',
+                border: '1px solid var(--neutral-1)',
               }}
             >
-              <span style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>Output Pages</span>
-              <p style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', marginTop: '2px' }}>
+              <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>Output Pages</span>
+              <p style={{ fontSize: '20px', fontWeight: 600, color: 'var(--ink)', marginTop: '4px' }}>
                 {exportResult.output_pages} Sliced Sheets
               </p>
             </div>
 
             <div
               style={{
-                padding: '12px',
-                backgroundColor: 'var(--bg-surface)',
-                borderRadius: '6px',
-                border: '1px solid var(--border-hairline)',
+                padding: '14px 16px',
+                backgroundColor: 'var(--surface-alt)',
+                borderRadius: 'var(--radius-none)',
+                border: '1px solid var(--neutral-1)',
               }}
             >
-              <span style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>Integrity Verification</span>
-              <p style={{ fontSize: '14px', fontWeight: 700, color: '#10b981', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <ShieldCheck size={16} />
+              <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>Integrity Verification</span>
+              <p style={{ fontSize: '15px', fontWeight: 600, color: '#059669', marginTop: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <ShieldCheck size={18} />
                 Bit-Stream Validated
               </p>
             </div>
@@ -223,45 +230,45 @@ export const ExportResultModal: React.FC = () => {
           {/* Cryptographic Hashes */}
           <div
             style={{
-              padding: '12px 14px',
-              backgroundColor: 'var(--bg-app)',
-              borderRadius: '6px',
-              border: '1px solid var(--border-hairline)',
+              padding: '14px 16px',
+              backgroundColor: 'var(--surface-alt)',
+              borderRadius: 'var(--radius-none)',
+              border: '1px solid var(--neutral-1)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '8px',
+              gap: '10px',
             }}
           >
             <div>
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
                 Output PDF SHA-256 Checksum:
               </span>
               <p
                 className="font-mono"
                 style={{
                   fontSize: '11px',
-                  color: '#38bdf8',
+                  color: 'var(--ink)',
                   wordBreak: 'break-all',
-                  marginTop: '2px',
+                  marginTop: '3px',
                 }}
               >
                 {exportResult.output_sha256}
               </p>
             </div>
 
-            <div style={{ height: '1px', backgroundColor: 'var(--border-hairline)' }} />
+            <div style={{ height: '1px', backgroundColor: 'var(--neutral-1)' }} />
 
             <div>
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
                 Source PDF Master SHA-256:
               </span>
               <p
                 className="font-mono"
                 style={{
                   fontSize: '11px',
-                  color: 'var(--text-secondary)',
+                  color: 'var(--muted)',
                   wordBreak: 'break-all',
-                  marginTop: '2px',
+                  marginTop: '3px',
                 }}
               >
                 {exportResult.source_sha256}
@@ -273,20 +280,20 @@ export const ExportResultModal: React.FC = () => {
           {selectedPages.length > 0 && (
             <div
               style={{
-                padding: '10px 14px',
-                backgroundColor: 'var(--bg-app)',
-                borderRadius: '6px',
-                border: '1px solid var(--border-hairline)',
+                padding: '12px 14px',
+                backgroundColor: 'var(--surface-alt)',
+                borderRadius: 'var(--radius-none)',
+                border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '8px',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
+                <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
                   Validated Output Sequence ({selectedPages.length} Sheets)
                 </span>
-                <span style={{ fontSize: '10px', color: '#10b981', fontWeight: 600 }}>
+                <span style={{ fontSize: '11px', color: '#059669', fontWeight: 600 }}>
                   Order Preserved
                 </span>
               </div>
@@ -297,17 +304,17 @@ export const ExportResultModal: React.FC = () => {
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '4px',
-                      padding: '3px 8px',
-                      borderRadius: '4px',
-                      backgroundColor: 'rgba(56, 189, 248, 0.08)',
-                      border: '1px solid rgba(56, 189, 248, 0.25)',
+                      gap: '5px',
+                      padding: '3px 10px',
+                      borderRadius: 'var(--radius-full)',
+                      backgroundColor: 'var(--canvas)',
+                      border: '1px solid var(--neutral-1)',
                     }}
                   >
-                    <span className="font-mono" style={{ fontSize: '10px', color: '#38bdf8', fontWeight: 700 }}>
+                    <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
                       #{i + 1}
                     </span>
-                    <span className="font-mono" style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
                       Sheet {p}
                     </span>
                   </div>
@@ -320,16 +327,16 @@ export const ExportResultModal: React.FC = () => {
         {downloadError && (
           <div
             style={{
-              padding: '10px 14px',
-              backgroundColor: 'rgba(239, 68, 68, 0.12)',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              borderRadius: '6px',
-              color: '#f87171',
+              padding: '10px 16px',
+              backgroundColor: '#FDF2F2',
+              border: '1px solid rgba(229, 50, 45, 0.3)',
+              borderRadius: 'var(--radius-sm)',
+              color: 'var(--primary)',
               fontSize: '12px',
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              margin: '0 20px 10px 20px',
+              margin: '0 24px 12px 24px',
             }}
           >
             <AlertCircle size={16} />
@@ -340,16 +347,16 @@ export const ExportResultModal: React.FC = () => {
         {/* Modal Footer */}
         <div
           style={{
-            padding: '16px 20px',
-            borderTop: '1px solid var(--border-hairline)',
-            backgroundColor: 'var(--bg-header)',
+            padding: '16px 24px',
+            borderTop: '1px solid var(--neutral-1)',
+            backgroundColor: 'var(--surface-alt)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
           }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+            <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
               Zero-distortion lossless PDF stream container
             </span>
             <a
@@ -359,7 +366,7 @@ export const ExportResultModal: React.FC = () => {
               rel="noopener noreferrer"
               style={{
                 fontSize: '11px',
-                color: '#38bdf8',
+                color: 'var(--primary)',
                 textDecoration: 'underline',
                 cursor: 'pointer',
               }}
@@ -368,19 +375,16 @@ export const ExportResultModal: React.FC = () => {
             </a>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '10px' }}>
             <button
               type="button"
               onClick={() => setExportModal(false)}
+              className="btn-secondary"
               style={{
-                padding: '8px 14px',
-                borderRadius: '6px',
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-secondary)',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
+                height: '38px',
+                padding: '0 16px',
+                fontSize: '13px',
+                color: 'var(--body)',
               }}
             >
               Close
@@ -391,39 +395,27 @@ export const ExportResultModal: React.FC = () => {
               id="download-workpack-btn"
               onClick={handleDownload}
               disabled={isDownloading}
+              className="btn-primary"
               style={{
-                padding: '8px 16px',
-                borderRadius: '6px',
-                background: downloadSuccess
-                  ? 'linear-gradient(135deg, #059669 0%, #047857 100%)'
-                  : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                color: '#ffffff',
-                border: 'none',
-                fontSize: '12px',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
-                cursor: isDownloading ? 'wait' : 'pointer',
-                transition: 'all 0.15s ease',
-                opacity: isDownloading ? 0.8 : 1,
+                height: '38px',
+                padding: '0 20px',
+                fontSize: '13px',
               }}
             >
               {isDownloading ? (
                 <>
-                  <Loader2 size={14} className="spin-slow" />
-                  Streaming Work Pack...
+                  <Loader2 size={15} className="spin-slow" />
+                  <span>Streaming Work Pack...</span>
                 </>
               ) : downloadSuccess ? (
                 <>
-                  <CheckCircle2 size={14} color="#ffffff" />
-                  Work Pack Downloaded!
+                  <CheckCircle2 size={15} />
+                  <span>Work Pack Downloaded!</span>
                 </>
               ) : (
                 <>
-                  <Download size={14} />
-                  Download Work Pack (.PDF)
+                  <Download size={15} />
+                  <span>Download Work Pack (.PDF)</span>
                 </>
               )}
             </button>
@@ -433,4 +425,3 @@ export const ExportResultModal: React.FC = () => {
     </div>
   );
 };
-

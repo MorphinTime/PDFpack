@@ -10,6 +10,7 @@ import {
   AlertCircle,
   Loader2,
   ShieldCheck,
+  Lock,
 } from 'lucide-react';
 import { loginWithPassword } from '../../lib/api';
 
@@ -58,46 +59,37 @@ export default function LoginPage() {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#070b14',
-        backgroundImage: `
-          radial-gradient(circle at 50% 10%, rgba(2, 132, 199, 0.12) 0%, transparent 60%),
-          linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px)
-        `,
-        backgroundSize: '100% 100%, 32px 32px, 32px 32px',
-        color: '#f8fafc',
-        fontFamily:
-          '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+        backgroundColor: 'var(--canvas)',
+        color: 'var(--ink)',
+        fontFamily: 'var(--font-sans)',
         userSelect: 'none',
         overflow: 'hidden',
         position: 'relative',
       }}
     >
-      {/* Ambient Top Glow Bar */}
+      {/* Subtle Top Red Accent Stripe */}
       <div
         style={{
           position: 'absolute',
           top: 0,
           left: 0,
           right: 0,
-          height: '2px',
-          background: 'linear-gradient(90deg, transparent, #0284c7, #38bdf8, transparent)',
+          height: '3px',
+          backgroundColor: 'var(--primary)',
         }}
       />
 
-      {/* Main Lock Card */}
+      {/* Main Authentication Card */}
       <div
         style={{
           width: '100%',
           maxWidth: '440px',
-          padding: '36px 32px',
+          padding: '40px 36px',
           margin: '0 16px',
-          borderRadius: '14px',
-          backgroundColor: 'rgba(15, 23, 42, 0.85)',
-          backdropFilter: 'blur(16px)',
-          WebkitBackdropFilter: 'blur(16px)',
-          border: '1px solid rgba(56, 189, 248, 0.25)',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 25px rgba(2, 132, 199, 0.15)',
+          borderRadius: 'var(--radius-none)',
+          backgroundColor: 'var(--surface-alt)',
+          border: '1px solid var(--neutral-1)',
+          boxShadow: 'var(--shadow-md)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -105,25 +97,32 @@ export default function LoginPage() {
         }}
       >
         {/* Monogram & Title */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
           <div
             style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '8px',
-              background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+              width: '40px',
+              height: '40px',
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'var(--primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: '16px',
-              color: '#ffffff',
-              boxShadow: '0 4px 12px rgba(2, 132, 199, 0.4)',
+              fontWeight: 700,
+              fontSize: '18px',
+              color: 'var(--on-primary)',
+              boxShadow: '0 2px 10px rgba(229, 50, 45, 0.3)',
             }}
           >
             P
           </div>
-          <span style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '-0.02em', color: '#f8fafc' }}>
+          <span
+            style={{
+              fontSize: '24px',
+              fontWeight: 600,
+              letterSpacing: '-0.02em',
+              color: 'var(--ink)',
+            }}
+          >
             PDFpack
           </span>
         </div>
@@ -131,10 +130,10 @@ export default function LoginPage() {
         <h1
           style={{
             fontSize: '14px',
-            fontWeight: 500,
-            color: '#94a3b8',
-            marginTop: '2px',
-            marginBottom: '24px',
+            fontWeight: 400,
+            color: 'var(--muted)',
+            marginTop: '4px',
+            marginBottom: '28px',
             textAlign: 'center',
           }}
         >
@@ -150,14 +149,13 @@ export default function LoginPage() {
               alignItems: 'center',
               gap: '10px',
               padding: '10px 14px',
-              borderRadius: '8px',
-              backgroundColor: 'rgba(239, 68, 68, 0.12)',
-              border: '1px solid rgba(239, 68, 68, 0.35)',
-              color: '#f87171',
-              fontSize: '12px',
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: '#FDF2F2',
+              border: '1px solid rgba(229, 50, 45, 0.3)',
+              color: 'var(--primary)',
+              fontSize: '13px',
               fontWeight: 500,
               marginBottom: '20px',
-              animation: 'shake 0.3s ease-in-out',
             }}
           >
             <AlertCircle size={16} style={{ flexShrink: 0 }} />
@@ -167,16 +165,16 @@ export default function LoginPage() {
 
         {/* Login Form */}
         <form onSubmit={handleSubmit} style={{ width: '100%' }}>
-          <div style={{ marginBottom: '16px' }}>
+          <div style={{ marginBottom: '18px' }}>
             <label
               htmlFor="passkey-input"
               style={{
                 display: 'block',
-                fontSize: '12px',
+                fontSize: '13px',
                 fontWeight: 600,
-                color: '#cbd5e1',
+                color: 'var(--ink)',
                 marginBottom: '8px',
-                letterSpacing: '0.02em',
+                letterSpacing: '0px',
               }}
             >
               System Security Passkey
@@ -186,14 +184,14 @@ export default function LoginPage() {
                 position: 'relative',
                 display: 'flex',
                 alignItems: 'center',
-                backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                border: '1px solid rgba(56, 189, 248, 0.3)',
-                borderRadius: '8px',
-                transition: 'all 0.15s ease',
+                backgroundColor: 'var(--surface-alt)',
+                border: '1px solid var(--neutral-1)',
+                borderRadius: 'var(--radius-sm)',
+                transition: 'border-color 0.15s ease',
               }}
             >
               <div style={{ paddingLeft: '12px', display: 'flex', alignItems: 'center' }}>
-                <KeyRound size={16} color="#64748b" />
+                <KeyRound size={16} color="var(--muted)" />
               </div>
               <input
                 id="passkey-input"
@@ -209,10 +207,10 @@ export default function LoginPage() {
                   background: 'transparent',
                   border: 'none',
                   outline: 'none',
-                  color: '#ffffff',
+                  color: 'var(--ink)',
                   fontSize: '14px',
                   fontWeight: 500,
-                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                  fontFamily: 'var(--font-mono)',
                   padding: '12px 10px',
                   letterSpacing: showPassword ? 'normal' : '0.12em',
                 }}
@@ -224,14 +222,14 @@ export default function LoginPage() {
                 style={{
                   background: 'transparent',
                   border: 'none',
-                  color: '#64748b',
+                  color: 'var(--muted)',
                   cursor: 'pointer',
                   padding: '0 12px',
                   display: 'flex',
                   alignItems: 'center',
                 }}
-                onMouseEnter={(e) => (e.currentTarget.style.color = '#94a3b8')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = '#64748b')}
+                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--ink)')}
+                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--muted)')}
                 title={showPassword ? 'Hide passkey' : 'Show passkey'}
               >
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -253,8 +251,8 @@ export default function LoginPage() {
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
-                fontSize: '12px',
-                color: '#94a3b8',
+                fontSize: '13px',
+                color: 'var(--muted)',
                 cursor: 'pointer',
               }}
             >
@@ -264,39 +262,23 @@ export default function LoginPage() {
                 onChange={(e) => setRememberMe(e.target.checked)}
                 style={{
                   cursor: 'pointer',
-                  accentColor: '#0284c7',
+                  accentColor: 'var(--primary)',
                 }}
               />
               <span>Remember session on this workstation</span>
             </label>
           </div>
 
-          {/* Submit Button */}
+          {/* Submit Button (Primary Red CTA) */}
           <button
             type="submit"
             disabled={loading || !password.trim()}
+            className="btn-primary"
             style={{
               width: '100%',
-              padding: '12px 16px',
-              borderRadius: '8px',
-              background:
-                loading || !password.trim()
-                  ? 'rgba(30, 41, 59, 0.8)'
-                  : 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-              border: 'none',
-              color: loading || !password.trim() ? '#64748b' : '#ffffff',
-              fontSize: '14px',
+              height: '44px',
+              fontSize: '15px',
               fontWeight: 600,
-              cursor: loading || !password.trim() ? 'not-allowed' : 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              boxShadow:
-                loading || !password.trim()
-                  ? 'none'
-                  : '0 4px 14px rgba(2, 132, 199, 0.4)',
-              transition: 'all 0.15s ease',
             }}
           >
             {loading ? (
@@ -319,16 +301,16 @@ export default function LoginPage() {
             marginTop: '28px',
             paddingTop: '20px',
             width: '100%',
-            borderTop: '1px solid rgba(255, 255, 255, 0.07)',
+            borderTop: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             gap: '8px',
-            fontSize: '11px',
-            color: '#64748b',
+            fontSize: '12px',
+            color: 'var(--muted)',
           }}
         >
-          <ShieldCheck size={13} color="#64748b" />
+          <ShieldCheck size={14} color="var(--primary)" />
           <span>Restricted System • Authorized Access Only</span>
         </div>
       </div>
@@ -336,15 +318,15 @@ export default function LoginPage() {
       {/* Subtle Bottom Credit */}
       <div
         style={{
-          marginTop: '20px',
-          fontSize: '12px',
-          color: '#475569',
+          marginTop: '24px',
+          fontSize: '13px',
+          color: 'var(--muted)',
           display: 'flex',
           alignItems: 'center',
-          gap: '6px',
+          gap: '8px',
         }}
       >
-        <span>PDFpack Industrial Workstation</span>
+        <span>PDFpack Workstation</span>
         <span>•</span>
         <span>Version 1.0</span>
       </div>

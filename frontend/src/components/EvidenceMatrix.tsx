@@ -33,37 +33,37 @@ export const EvidenceMatrix: React.FC = () => {
       case 'EXACT_NATIVE':
         return {
           label: 'EXACT NATIVE',
-          bg: 'rgba(16, 185, 129, 0.15)',
-          color: 'var(--tier-1-native)',
-          border: '1px solid rgba(16, 185, 129, 0.3)',
+          bg: '#F0FDF4',
+          color: '#059669',
+          border: '1px solid rgba(5, 150, 105, 0.3)',
         };
       case 'EXACT_OCR':
         return {
           label: 'EXACT OCR',
-          bg: 'rgba(2, 132, 199, 0.15)',
-          color: 'var(--tier-2-ocr)',
+          bg: '#F0F9FF',
+          color: '#0284C7',
           border: '1px solid rgba(2, 132, 199, 0.3)',
         };
       case 'NORMALIZED_VARIANT':
         return {
           label: 'VARIANT',
-          bg: 'rgba(245, 158, 11, 0.15)',
-          color: 'var(--tier-3-norm)',
-          border: '1px solid rgba(245, 158, 11, 0.3)',
+          bg: '#FEF9E7',
+          color: '#D97706',
+          border: '1px solid rgba(217, 119, 6, 0.3)',
         };
       case 'OCR_CONFUSION':
         return {
           label: 'LOOKALIKE CANDIDATE',
-          bg: 'rgba(139, 92, 246, 0.15)',
-          color: 'var(--tier-4-conf)',
-          border: '1px solid rgba(139, 92, 246, 0.3)',
+          bg: '#F5F3FF',
+          color: '#7C3AED',
+          border: '1px solid rgba(124, 58, 237, 0.3)',
         };
       case 'FUZZY_CANDIDATE':
         return {
           label: 'FUZZY STEM',
-          bg: 'rgba(249, 115, 22, 0.15)',
-          color: 'var(--tier-5-fuzzy)',
-          border: '1px solid rgba(249, 115, 22, 0.3)',
+          bg: '#FFF7ED',
+          color: '#EA580C',
+          border: '1px solid rgba(234, 88, 12, 0.3)',
         };
     }
   };
@@ -78,52 +78,59 @@ export const EvidenceMatrix: React.FC = () => {
   return (
     <section
       style={{
-        width: '320px',
+        width: '330px',
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
-        backgroundColor: 'var(--bg-panel)',
-        borderLeft: '1px solid var(--border-hairline)',
-        borderRight: '1px solid var(--border-hairline)',
+        backgroundColor: 'var(--surface-alt)',
+        borderLeft: '1px solid var(--neutral-1)',
+        borderRight: '1px solid var(--neutral-1)',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
         userSelect: 'none',
+        fontFamily: 'var(--font-sans)',
       }}
     >
       {/* Pane Header */}
       <div
         style={{
-          padding: '12px 14px',
-          borderBottom: '1px solid var(--border-hairline)',
+          padding: '12px 16px',
+          borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          backgroundColor: 'var(--surface-alt)',
         }}
       >
         <div>
-          <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-tertiary)' }}>
+          <span
+            style={{
+              fontSize: '11px',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              color: 'var(--muted)',
+            }}
+          >
             Evidence & Match Matrix
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '3px' }}>
+            <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>
               {searchResponse.total_hits} {searchResponse.total_hits === 1 ? 'Match' : 'Matches'}
             </span>
             {searchResponse.search_type_applied && (
               <span
+                className="badge-secondary"
                 style={{
-                  fontSize: '9px',
-                  fontWeight: 700,
-                  padding: '1px 5px',
-                  borderRadius: '3px',
-                  backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                  color: '#38bdf8',
-                  border: '1px solid rgba(56, 189, 248, 0.3)',
+                  fontSize: '10px',
+                  fontWeight: 600,
+                  padding: '1px 6px',
                 }}
               >
                 {searchResponse.search_type_applied}
               </span>
             )}
             {searchResponse.execution_time_ms !== undefined && (
-              <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
                 {searchResponse.execution_time_ms}ms
               </span>
             )}
@@ -136,15 +143,12 @@ export const EvidenceMatrix: React.FC = () => {
             <button
               type="button"
               onClick={jumpToPrevHit}
+              className="btn-ghost"
               style={{
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-hairline)',
-                color: 'var(--text-secondary)',
-                padding: '3px 8px',
-                borderRadius: '4px',
+                height: '26px',
+                padding: '0 8px',
                 fontSize: '11px',
-                cursor: 'pointer',
-                fontWeight: 600,
+                borderRadius: 'var(--radius-xs)',
               }}
               title="Hotkey: K"
             >
@@ -153,15 +157,12 @@ export const EvidenceMatrix: React.FC = () => {
             <button
               type="button"
               onClick={jumpToNextHit}
+              className="btn-ghost"
               style={{
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-hairline)',
-                color: 'var(--text-secondary)',
-                padding: '3px 8px',
-                borderRadius: '4px',
+                height: '26px',
+                padding: '0 8px',
                 fontSize: '11px',
-                cursor: 'pointer',
-                fontWeight: 600,
+                borderRadius: 'var(--radius-xs)',
               }}
               title="Hotkey: J"
             >
@@ -176,10 +177,10 @@ export const EvidenceMatrix: React.FC = () => {
         <div
           style={{
             display: 'flex',
-            padding: '6px 10px',
+            padding: '6px 12px',
             gap: '6px',
-            borderBottom: '1px solid var(--border-hairline)',
-            backgroundColor: 'var(--bg-header)',
+            borderBottom: '1px solid var(--neutral-1)',
+            backgroundColor: 'var(--canvas)',
           }}
         >
           {(['ALL', 'EXACT', 'LOOKALIKE'] as const).map((tab) => (
@@ -189,14 +190,16 @@ export const EvidenceMatrix: React.FC = () => {
               onClick={() => setActiveTab(tab)}
               style={{
                 flex: 1,
-                padding: '4px 6px',
-                borderRadius: '4px',
+                padding: '5px 8px',
+                borderRadius: 'var(--radius-sm)',
                 fontSize: '11px',
                 fontWeight: 600,
                 cursor: 'pointer',
-                border: 'none',
-                backgroundColor: activeTab === tab ? 'var(--bg-surface-active)' : 'transparent',
-                color: activeTab === tab ? '#38bdf8' : 'var(--text-tertiary)',
+                border: activeTab === tab ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                backgroundColor: activeTab === tab ? 'var(--surface-alt)' : 'transparent',
+                color: activeTab === tab ? 'var(--ink)' : 'var(--muted)',
+                boxShadow: activeTab === tab ? '0 1px 3px rgba(0,0,0,0.06)' : 'none',
+                transition: 'all 0.15s ease',
               }}
             >
               {tab === 'ALL'
@@ -214,56 +217,57 @@ export const EvidenceMatrix: React.FC = () => {
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '10px 8px',
+          padding: '12px 10px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '8px',
+          gap: '10px',
+          backgroundColor: 'var(--canvas)',
         }}
       >
         {!document ? (
           <div
             style={{
-              padding: '32px 16px',
+              padding: '36px 16px',
               textAlign: 'center',
-              color: 'var(--text-muted)',
+              color: 'var(--muted)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: '8px',
+              gap: '10px',
             }}
           >
-            <Search size={24} style={{ opacity: 0.4 }} />
-            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            <Search size={28} color="var(--faint)" />
+            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
               No Document Active
             </span>
-            <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', lineHeight: '1.4' }}>
+            <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
               Upload an engineering drawing book to index and search equipment tags.
             </span>
           </div>
         ) : searchResponse.hits.length === 0 ? (
           <div
             style={{
-              padding: '32px 16px',
+              padding: '36px 16px',
               textAlign: 'center',
-              color: 'var(--text-muted)',
+              color: 'var(--muted)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: '8px',
+              gap: '10px',
             }}
           >
-            <FileQuestion size={24} style={{ opacity: 0.4 }} />
-            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            <FileQuestion size={28} color="var(--faint)" />
+            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
               {searchQuery.trim() ? 'No Matches Found' : 'Ready to Search'}
             </span>
-            <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', lineHeight: '1.4' }}>
+            <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
               {searchQuery.trim()
                 ? `No tag occurrences found for "${searchQuery}". Check tag format or toggle "All Tiers".`
                 : 'Enter an equipment tag or query string above to search across all sheets.'}
             </span>
           </div>
         ) : filteredHits.length === 0 ? (
-          <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
+          <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: '13px' }}>
             No hits in the selected tab category.
           </div>
         ) : (
@@ -276,12 +280,13 @@ export const EvidenceMatrix: React.FC = () => {
                 key={idx}
                 onClick={() => setActiveHit(idx)}
                 style={{
-                  borderRadius: '6px',
-                  padding: '10px 12px',
-                  backgroundColor: isTarget ? 'var(--bg-surface-active)' : 'var(--bg-surface)',
+                  borderRadius: 'var(--radius-none)',
+                  padding: '12px 14px',
+                  backgroundColor: 'var(--surface-alt)',
                   border: isTarget
-                    ? `1px solid ${badge.color}`
-                    : '1px solid var(--border-hairline)',
+                    ? '2px solid var(--primary)'
+                    : '1px solid var(--neutral-1)',
+                  boxShadow: isTarget ? 'var(--shadow-card)' : 'none',
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
@@ -295,22 +300,22 @@ export const EvidenceMatrix: React.FC = () => {
                     style={{
                       fontSize: '10px',
                       fontWeight: 700,
-                      padding: '2px 6px',
-                      borderRadius: '4px',
+                      padding: '2px 8px',
+                      borderRadius: 'var(--radius-full)',
                       backgroundColor: badge.bg,
                       color: badge.color,
                       border: badge.border,
+                      letterSpacing: '0.02em',
                     }}
                   >
                     {badge.label}
                   </span>
 
                   <span
-                    className="font-mono"
                     style={{
-                      fontSize: '11px',
+                      fontSize: '12px',
                       fontWeight: 600,
-                      color: 'var(--text-secondary)',
+                      color: 'var(--muted)',
                     }}
                   >
                     Sheet {hit.page_number}
@@ -320,20 +325,18 @@ export const EvidenceMatrix: React.FC = () => {
                 {/* Matched Token & Confidence */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span
-                    className="font-mono"
                     style={{
-                      fontSize: '14px',
-                      fontWeight: 700,
-                      color: 'var(--text-primary)',
-                      letterSpacing: '0.02em',
+                      fontSize: '15px',
+                      fontWeight: 600,
+                      color: 'var(--ink)',
+                      letterSpacing: '-0.01em',
                     }}
                   >
                     "{hit.matched_text}"
                   </span>
                   <span
-                    className="font-mono"
                     style={{
-                      fontSize: '11px',
+                      fontSize: '12px',
                       fontWeight: 700,
                       color: badge.color,
                     }}
@@ -345,33 +348,33 @@ export const EvidenceMatrix: React.FC = () => {
                 {/* Snippet Context */}
                 <div
                   style={{
-                    fontSize: '11px',
-                    color: 'var(--text-secondary)',
-                    backgroundColor: 'var(--bg-app)',
-                    padding: '6px 8px',
-                    borderRadius: '4px',
-                    border: '1px solid var(--border-hairline)',
-                    lineHeight: '1.4',
+                    fontSize: '12px',
+                    color: 'var(--body)',
+                    backgroundColor: 'var(--canvas)',
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-xs)',
+                    border: '1px solid var(--neutral-1)',
+                    lineHeight: '1.45',
                     fontFamily: 'var(--font-mono)',
                   }}
                 >
                   {hit.context_snippet}
                 </div>
 
-                {/* Optical Lookalike Disambiguation & Verification Gate (Finding F-08) */}
+                {/* Optical Lookalike Disambiguation & Verification Gate */}
                 {hit.requires_verification && (
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      padding: '5px 8px',
-                      borderRadius: '4px',
-                      backgroundColor: 'rgba(245, 158, 11, 0.12)',
-                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      padding: '6px 10px',
+                      borderRadius: 'var(--radius-xs)',
+                      backgroundColor: '#FEF9E7',
+                      border: '1px solid rgba(217, 119, 6, 0.35)',
                     }}
                   >
-                    <span style={{ fontSize: '10px', color: '#f59e0b', fontWeight: 700 }}>
+                    <span style={{ fontSize: '11px', color: '#D97706', fontWeight: 600 }}>
                       ⚠️ Optical Guess (Verify)
                     </span>
                     <button
@@ -397,11 +400,11 @@ export const EvidenceMatrix: React.FC = () => {
                         }
                       }}
                       style={{
-                        padding: '2px 7px',
-                        borderRadius: '3px',
-                        fontSize: '9px',
+                        padding: '2px 8px',
+                        borderRadius: 'var(--radius-xs)',
+                        fontSize: '10px',
                         fontWeight: 700,
-                        backgroundColor: '#10b981',
+                        backgroundColor: '#059669',
                         color: '#ffffff',
                         border: 'none',
                         cursor: 'pointer',
@@ -418,16 +421,16 @@ export const EvidenceMatrix: React.FC = () => {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    fontSize: '10px',
-                    color: 'var(--text-muted)',
+                    fontSize: '11px',
+                    color: 'var(--faint)',
                     fontFamily: 'var(--font-mono)',
                   }}
                 >
                   <span>
                     BBox: [{hit.bbox.x.toFixed(1)}, {hit.bbox.y.toFixed(1)}]
                   </span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '3px', color: '#38bdf8' }}>
-                    <Target size={11} />
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--primary)', fontWeight: 600 }}>
+                    <Target size={12} />
                     Jump to Sheet {hit.page_number}
                   </span>
                 </div>

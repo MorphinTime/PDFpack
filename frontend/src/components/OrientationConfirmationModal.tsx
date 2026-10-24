@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { generateQuickPreview } from '../lib/api';
@@ -9,8 +11,6 @@ import {
   CheckCircle2,
   X,
   FileText,
-  Layers,
-  Sparkles,
   Loader2,
 } from 'lucide-react';
 
@@ -25,10 +25,10 @@ export const OrientationConfirmationModal: React.FC = () => {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [rotation, setRotation] = useState<number>(0); // 0, 90, 180, 270
+  const [rotation, setRotation] = useState<number>(0);
   const [isEngineeringDrawing, setIsEngineeringDrawing] = useState(false);
 
-  // When a new pending file is set, fetch Page 1 preview thumbnail instantly
+  // When a new pending file is set, fetch Page 1 preview thumbnail
   useEffect(() => {
     if (!pendingUploadFile || !isOrientationModalOpen) {
       if (previewUrl) {
@@ -106,81 +106,68 @@ export const OrientationConfirmationModal: React.FC = () => {
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(5, 11, 20, 0.82)',
-        backdropFilter: 'blur(10px)',
-        zIndex: 60,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          cancelPendingUpload();
+        }
       }}
     >
       <div
-        className="glass-panel"
+        className="modal-surface"
         style={{
           width: '580px',
+          maxWidth: '96vw',
           maxHeight: '92vh',
-          display: 'flex',
-          flexDirection: 'column',
-          backgroundColor: 'rgba(15, 23, 42, 0.96)',
-          border: '1px solid rgba(56, 189, 248, 0.35)',
-          borderRadius: '12px',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65), 0 0 30px rgba(56, 189, 248, 0.15)',
-          overflow: 'hidden',
-          animation: 'modalSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+          fontFamily: 'var(--font-sans)',
         }}
       >
         {/* Header */}
         <div
           style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+            padding: '16px 24px',
+            borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'linear-gradient(180deg, rgba(56, 189, 248, 0.08) 0%, transparent 100%)',
+            backgroundColor: 'var(--surface-alt)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div
               style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                border: '1px solid rgba(56, 189, 248, 0.35)',
+                width: '36px',
+                height: '36px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: '#FDF2F2',
+                border: '1px solid rgba(229, 50, 45, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#38bdf8',
+                color: 'var(--primary)',
               }}
             >
-              <Compass size={18} />
+              <Compass size={20} />
             </div>
             <div>
-              <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', margin: 0 }}>
+              <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
                 Confirm Document Orientation
               </h3>
-              <p style={{ fontSize: '12px', color: 'var(--text-tertiary)', margin: '2px 0 0' }}>
+              <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '2px 0 0' }}>
                 Ensure Page 1 is upright for high-speed, 100% accurate OCR indexing
               </p>
             </div>
           </div>
           <button
             onClick={cancelPendingUpload}
+            className="btn-ghost"
             style={{
-              background: 'transparent',
+              height: '32px',
+              width: '32px',
+              padding: 0,
+              borderRadius: 'var(--radius-sm)',
               border: 'none',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              padding: '6px',
-              borderRadius: '6px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              color: 'var(--muted)',
             }}
             title="Cancel Upload"
           >
@@ -191,11 +178,12 @@ export const OrientationConfirmationModal: React.FC = () => {
         {/* Content Body */}
         <div
           style={{
-            padding: '20px',
+            padding: '24px',
             overflowY: 'auto',
             display: 'flex',
             flexDirection: 'column',
             gap: '16px',
+            backgroundColor: 'var(--canvas)',
           }}
         >
           {/* File Name Tag */}
@@ -203,20 +191,20 @@ export const OrientationConfirmationModal: React.FC = () => {
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
-              padding: '8px 12px',
-              backgroundColor: 'rgba(30, 41, 59, 0.6)',
-              borderRadius: '6px',
-              border: '1px solid rgba(255, 255, 255, 0.05)',
-              fontSize: '12px',
-              color: 'var(--text-secondary)',
+              gap: '10px',
+              padding: '10px 14px',
+              backgroundColor: 'var(--surface-alt)',
+              borderRadius: 'var(--radius-none)',
+              border: '1px solid var(--neutral-1)',
+              fontSize: '13px',
+              color: 'var(--ink)',
             }}
           >
-            <FileText size={14} color="#38bdf8" />
-            <span style={{ fontWeight: 600, color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <FileText size={16} color="var(--primary)" />
+            <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {pendingUploadFile.name}
             </span>
-            <span style={{ marginLeft: 'auto', color: 'var(--text-muted)', fontSize: '11px', whiteSpace: 'nowrap' }}>
+            <span style={{ marginLeft: 'auto', color: 'var(--faint)', fontSize: '11px', whiteSpace: 'nowrap' }}>
               {(pendingUploadFile.size / (1024 * 1024)).toFixed(1)} MB
             </span>
           </div>
@@ -226,26 +214,25 @@ export const OrientationConfirmationModal: React.FC = () => {
             style={{
               position: 'relative',
               height: '280px',
-              backgroundColor: '#090d16',
-              borderRadius: '8px',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
+              backgroundColor: '#EBEBEF',
+              borderRadius: 'var(--radius-none)',
+              border: '1px solid var(--neutral-1)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               overflow: 'hidden',
-              boxShadow: 'inset 0 2px 10px rgba(0, 0, 0, 0.5)',
             }}
           >
             {loadingPreview ? (
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                <Loader2 size={24} className="spin-slow" color="#38bdf8" />
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                <Loader2 size={28} className="spin-slow" color="var(--primary)" />
+                <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
                   Rendering instant Page 1 preview...
                 </span>
               </div>
             ) : previewError ? (
-              <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-muted)' }}>
-                <p style={{ fontSize: '13px', color: '#f87171', marginBottom: '4px' }}>
+              <div style={{ textAlign: 'center', padding: '20px', color: 'var(--muted)' }}>
+                <p style={{ fontSize: '13px', color: 'var(--primary)', marginBottom: '4px', fontWeight: 600 }}>
                   Preview unavailable
                 </p>
                 <p style={{ fontSize: '11px' }}>{previewError}</p>
@@ -261,10 +248,11 @@ export const OrientationConfirmationModal: React.FC = () => {
                   maxHeight: '240px',
                   maxWidth: '90%',
                   objectFit: 'contain',
-                  borderRadius: '4px',
-                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.7)',
+                  borderRadius: 'var(--radius-none)',
+                  boxShadow: 'var(--shadow-sm)',
                   transform: `rotate(${rotation}deg)`,
                   transition: 'transform 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                  backgroundColor: '#FFFFFF',
                 }}
               />
             ) : null}
@@ -276,16 +264,16 @@ export const OrientationConfirmationModal: React.FC = () => {
                 top: '12px',
                 right: '12px',
                 padding: '4px 10px',
-                borderRadius: '6px',
-                backgroundColor: rotation === 0 ? 'rgba(16, 185, 129, 0.18)' : 'rgba(56, 189, 248, 0.2)',
-                border: rotation === 0 ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(56, 189, 248, 0.4)',
-                color: rotation === 0 ? '#10b981' : '#38bdf8',
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: 'var(--surface-alt)',
+                border: '1px solid var(--neutral-1)',
+                color: rotation === 0 ? '#059669' : 'var(--primary)',
                 fontSize: '11px',
                 fontWeight: 600,
                 display: 'flex',
                 alignItems: 'center',
                 gap: '5px',
-                backdropFilter: 'blur(8px)',
+                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.08)',
               }}
             >
               <RotateCw size={12} />
@@ -304,72 +292,51 @@ export const OrientationConfirmationModal: React.FC = () => {
             <button
               type="button"
               onClick={handleRotateLeft}
+              className="btn-ghost"
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                padding: '8px 10px',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(30, 41, 59, 0.7)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                color: '#f8fafc',
+                height: '36px',
+                padding: '0 10px',
                 fontSize: '12px',
-                fontWeight: 500,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
+                fontWeight: 600,
+                backgroundColor: 'var(--surface-alt)',
               }}
               title="Rotate Left 90°"
             >
-              <RotateCcw size={14} color="#38bdf8" />
+              <RotateCcw size={14} color="var(--primary)" />
               <span>Left 90°</span>
             </button>
 
             <button
               type="button"
               onClick={handleRotateRight}
+              className="btn-ghost"
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                padding: '8px 10px',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(30, 41, 59, 0.7)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                color: '#f8fafc',
+                height: '36px',
+                padding: '0 10px',
                 fontSize: '12px',
-                fontWeight: 500,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
+                fontWeight: 600,
+                backgroundColor: 'var(--surface-alt)',
               }}
               title="Rotate Right 90°"
             >
-              <RotateCw size={14} color="#38bdf8" />
+              <RotateCw size={14} color="var(--primary)" />
               <span>Right 90°</span>
             </button>
 
             <button
               type="button"
               onClick={handleFlip180}
+              className="btn-ghost"
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                padding: '8px 10px',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(30, 41, 59, 0.7)',
-                border: '1px solid rgba(255, 255, 255, 0.1)',
-                color: '#f8fafc',
+                height: '36px',
+                padding: '0 10px',
                 fontSize: '12px',
-                fontWeight: 500,
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
+                fontWeight: 600,
+                backgroundColor: 'var(--surface-alt)',
               }}
               title="Flip Upside Down 180°"
             >
-              <RefreshCw size={14} color="#38bdf8" />
+              <RefreshCw size={14} color="var(--primary)" />
               <span>Flip 180°</span>
             </button>
 
@@ -377,21 +344,14 @@ export const OrientationConfirmationModal: React.FC = () => {
               type="button"
               onClick={handleReset}
               disabled={rotation === 0}
+              className="btn-ghost"
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                padding: '8px 10px',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(30, 41, 59, 0.4)',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
-                color: rotation === 0 ? 'var(--text-muted)' : '#f8fafc',
+                height: '36px',
+                padding: '0 10px',
                 fontSize: '12px',
                 fontWeight: 500,
-                cursor: rotation === 0 ? 'default' : 'pointer',
-                opacity: rotation === 0 ? 0.5 : 1,
-                transition: 'all 0.15s ease',
+                backgroundColor: 'var(--surface-alt)',
+                opacity: rotation === 0 ? 0.4 : 1,
               }}
               title="Reset to 0°"
             >
@@ -406,10 +366,10 @@ export const OrientationConfirmationModal: React.FC = () => {
               display: 'flex',
               alignItems: 'flex-start',
               gap: '12px',
-              padding: '12px',
-              backgroundColor: isEngineeringDrawing ? 'rgba(56, 189, 248, 0.1)' : 'rgba(30, 41, 59, 0.4)',
-              borderRadius: '8px',
-              border: isEngineeringDrawing ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid rgba(255, 255, 255, 0.08)',
+              padding: '14px',
+              backgroundColor: 'var(--surface-alt)',
+              borderRadius: 'var(--radius-none)',
+              border: isEngineeringDrawing ? '2px solid var(--primary)' : '1px solid var(--neutral-1)',
               cursor: 'pointer',
               transition: 'all 0.15s ease',
             }}
@@ -419,27 +379,29 @@ export const OrientationConfirmationModal: React.FC = () => {
               checked={isEngineeringDrawing}
               onChange={(e) => setIsEngineeringDrawing(e.target.checked)}
               onClick={(e) => e.stopPropagation()}
-              style={{ marginTop: '3px', cursor: 'pointer' }}
+              style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--primary)' }}
             />
             <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: '#f8fafc' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
                   Engineering Blueprint / Multi-Directional Drawing
                 </span>
                 <span
+                  className="badge-secondary"
                   style={{
                     fontSize: '10px',
-                    padding: '1px 6px',
-                    borderRadius: '4px',
-                    backgroundColor: 'rgba(56, 189, 248, 0.2)',
-                    color: '#38bdf8',
+                    fontWeight: 600,
+                    padding: '2px 8px',
+                    backgroundColor: '#FEF9E7',
+                    borderColor: 'rgba(217, 119, 6, 0.3)',
+                    color: '#B45309',
                   }}
                 >
-                  Dual-Scan 0° & 90°
+                  Dual-Scan 0° &amp; 90°
                 </span>
               </div>
-              <p style={{ fontSize: '11px', color: 'var(--text-tertiary)', margin: '3px 0 0', lineHeight: 1.4 }}>
-                Enable for schematics or P&IDs with text callouts oriented vertically along pipes and borders.
+              <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '4px 0 0', lineHeight: 1.45 }}>
+                Enable for schematics or P&amp;IDs with text callouts oriented vertically along pipes and borders.
               </p>
             </div>
           </div>
@@ -448,28 +410,24 @@ export const OrientationConfirmationModal: React.FC = () => {
         {/* Footer Actions */}
         <div
           style={{
-            padding: '14px 20px',
-            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+            padding: '16px 24px',
+            borderTop: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'flex-end',
             gap: '10px',
-            backgroundColor: 'rgba(15, 23, 42, 0.8)',
+            backgroundColor: 'var(--surface-alt)',
           }}
         >
           <button
             type="button"
             onClick={cancelPendingUpload}
+            className="btn-secondary"
             style={{
-              padding: '8px 16px',
-              borderRadius: '6px',
-              backgroundColor: 'transparent',
-              border: '1px solid rgba(255, 255, 255, 0.12)',
-              color: 'var(--text-secondary)',
+              height: '38px',
+              padding: '0 16px',
               fontSize: '13px',
-              fontWeight: 500,
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
+              color: 'var(--body)',
             }}
           >
             Cancel
@@ -478,24 +436,15 @@ export const OrientationConfirmationModal: React.FC = () => {
           <button
             type="button"
             onClick={handleConfirm}
+            className="btn-primary"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 20px',
-              borderRadius: '6px',
-              background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-              border: '1px solid #38bdf8',
-              color: '#ffffff',
+              height: '38px',
+              padding: '0 20px',
               fontSize: '13px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              boxShadow: '0 4px 14px rgba(2, 132, 199, 0.4)',
-              transition: 'all 0.15s ease',
             }}
           >
             <CheckCircle2 size={16} />
-            <span>Confirm & Start Indexing</span>
+            <span>Confirm &amp; Start Indexing</span>
           </button>
         </div>
       </div>

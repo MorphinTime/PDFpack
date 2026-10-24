@@ -1,53 +1,102 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 
+/* ==========================================================================
+   DESIGN SYSTEM TOKENS - Derived directly from Docs/DESIGN.md
+   ========================================================================== */
+
 :root {
-  /* Surface & Background Hierarchy */
-  --bg-app: #080b12;
-  --bg-header: #0d121f;
-  --bg-panel: #101728;
-  --bg-surface: #141c30;
-  --bg-surface-hover: #1b2640;
-  --bg-surface-active: #212e4d;
-  --bg-canvas-rail: #07090f;
+  /* Color Palette */
+  --primary: #E5322D;          /* Primary brand red accent / primary CTAs */
+  --primary-hover: #BD060A;    /* Darkened hover red */
+  --primary-active: #161616;   /* Active red transitions to ink */
+  --accent: #FFC233;           /* Secondary yellow accent / hero highlights */
+  --accent-hover: #EF9E02;     /* Darkened hover yellow */
+  --canvas: #F5F5FA;           /* Default bright neutral canvas */
+  --surface-alt: #FFFFFF;      /* Clean white card & surface background */
+  --on-primary: #FFFFFF;       /* Text on primary surfaces */
+  --ink: #161616;              /* Primary headings and critical text */
+  --body: #33333B;             /* Primary body copy */
+  --muted: #47474F;            /* Captions, nav items, secondary copy */
+  --faint: #707078;            /* Placeholders and disabled states */
+  --accent-1: #292931;         /* Decorative dark tone / filled dark badges */
+  --neutral-1: #D6D6DF;        /* Hairline borders, dividers, subtle boundaries */
 
-  /* Text & Typography */
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  /* Application Workspace Semantic Mappings */
+  --bg-app: var(--canvas);
+  --bg-header: #FFFFFF;
+  --bg-panel: #FFFFFF;
+  --bg-surface: #FFFFFF;
+  --bg-surface-raised: #F5F5FA;
+  --bg-surface-hover: #EFEFF5;
+  --bg-surface-active: #E5E5ED;
+  --bg-canvas-rail: #F5F5FA;
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-tertiary: #64748b;
-  --text-muted: #475569;
+  /* Typography */
+  --font-sans: 'Graphik', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* Borders & Dividers */
-  --border-hairline: rgba(255, 255, 255, 0.07);
-  --border-subtle: rgba(255, 255, 255, 0.12);
-  --border-focus: #38bdf8;
-  --border-active: rgba(56, 189, 248, 0.6);
+  --text-primary: var(--ink);
+  --text-secondary: var(--body);
+  --text-tertiary: var(--muted);
+  --text-muted: var(--faint);
 
-  /* Five-Tier Result Hierarchy Badges & Highlights */
-  --tier-1-native: #10b981;        /* EXACT_NATIVE - Emerald */
-  --tier-1-glow: rgba(16, 185, 129, 0.25);
-  --tier-2-ocr: #0284c7;           /* EXACT_OCR - Sky */
-  --tier-2-glow: rgba(2, 132, 199, 0.25);
-  --tier-3-norm: #f59e0b;          /* NORMALIZED_VARIANT - Amber */
-  --tier-3-glow: rgba(245, 158, 11, 0.25);
-  --tier-4-conf: #8b5cf6;          /* OCR_CONFUSION - Violet */
-  --tier-4-glow: rgba(139, 92, 246, 0.25);
-  --tier-5-fuzzy: #f97316;         /* FUZZY_CANDIDATE - Orange */
-  --tier-5-glow: rgba(249, 115, 22, 0.25);
+  /* Borders & Dividers (thin: 1px per DESIGN.md) */
+  --border-hairline: var(--neutral-1);
+  --border-subtle: #D6D6DF;
+  --border-focus: var(--primary);
+  --border-active: var(--primary);
 
-  --accent-cyan: #06b6d4;
-  --status-warning: #f59e0b;
-  --status-danger: #f43f5e;
-  --status-success: #10b981;
+  /* Shadows (Single-tier shadow philosophy from DESIGN.md) */
+  --shadow-sm: rgba(22, 22, 22, 0.1) 0px 5px 30px 0px;
+  --shadow-md: rgba(22, 22, 22, 0.1) 0px 5px 45px 0px;
+  --shadow-card: rgba(22, 22, 22, 0.08) 0px 4px 20px 0px;
+  --shadow-hover: rgba(0, 0, 0, 0.14) 0px 1px 26px 0px;
+
+  /* Border Radii */
+  --radius-none: 0px;          /* Sharp corners for cards and containers */
+  --radius-xs: 4px;
+  --radius-sm: 8px;           /* Soft rounded buttons, inputs, dropdowns */
+  --radius-md: 24px;
+  --radius-full: 9999px;      /* Pill-shaped badges and toggles */
+
+  /* Spacing Scale */
+  --space-xxs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 20px;
+  --space-xl: 24px;
+  --space-xxl: 28px;
+  --space-xxxl: 32px;
+  --space-section: 36px;
+  --space-band: 40px;
+
+  /* Five-Tier Match Hierarchy (refined for bright neutral canvas) */
+  --tier-1-native: #059669;    /* EXACT_NATIVE - Emerald */
+  --tier-1-glow: rgba(5, 150, 105, 0.15);
+  --tier-2-ocr: #0284C7;       /* EXACT_OCR - Sky */
+  --tier-2-glow: rgba(2, 132, 199, 0.15);
+  --tier-3-norm: #D97706;      /* NORMALIZED_VARIANT - Amber */
+  --tier-3-glow: rgba(217, 119, 6, 0.15);
+  --tier-4-conf: #7C3AED;      /* OCR_CONFUSION - Violet */
+  --tier-4-glow: rgba(124, 58, 237, 0.15);
+  --tier-5-fuzzy: #EA580C;     /* FUZZY_CANDIDATE - Orange */
+  --tier-5-glow: rgba(234, 88, 12, 0.15);
+
+  --status-warning: #D97706;
+  --status-danger: #E5322D;
+  --status-success: #059669;
 
   /* Layout Constants */
   --header-height: 58px;
-  --footer-height: 32px;
-  --left-rail-width: 220px;
+  --footer-height: 34px;
+  --left-rail-width: 240px;
   --right-panel-width: 360px;
 }
+
+/* ==========================================================================
+   BASE & RESET
+   ========================================================================== */
 
 * {
   box-sizing: border-box;
@@ -60,42 +109,398 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: var(--bg-app);
-  color: var(--text-primary);
+  background-color: var(--canvas);
+  color: var(--ink);
   font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.25;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom Sleek Scrollbar */
+/* Custom Refined Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--bg-app);
+  background: var(--canvas);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border-subtle);
-  border-radius: 3px;
+  background: var(--neutral-1);
+  border-radius: var(--radius-xs);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-tertiary);
+  background: var(--faint);
 }
 
-/* Utility Animations */
+/* ==========================================================================
+   TYPOGRAPHY UTILITIES - per DESIGN.md Section 3
+   ========================================================================== */
+
+.text-display {
+  font-family: var(--font-sans);
+  font-size: 42px;
+  font-weight: 600;
+  line-height: 1.24;
+  letter-spacing: 0px;
+}
+
+.text-heading-lg {
+  font-family: var(--font-sans);
+  font-size: 36px;
+  font-weight: 400;
+  line-height: 1.06;
+  letter-spacing: 0px;
+}
+
+.text-heading-md {
+  font-family: var(--font-sans);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.07;
+  letter-spacing: 0px;
+}
+
+.text-heading-sm {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0px;
+}
+
+.text-body-xl {
+  font-family: var(--font-sans);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0px;
+}
+
+.text-body-lg {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: 0px;
+}
+
+.text-body-lg-strong {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.63;
+  letter-spacing: 0px;
+}
+
+.text-body-lg-uppercase {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0px;
+  text-transform: uppercase;
+}
+
+.text-body-md {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.38;
+  letter-spacing: 0.3px;
+}
+
+.text-nav {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.29;
+  letter-spacing: 0px;
+  text-transform: uppercase;
+}
+
+.text-caption-xs {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.67;
+  letter-spacing: 0px;
+}
+
+.text-caption-xs-strong {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.33;
+  letter-spacing: 0px;
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* ==========================================================================
+   BUTTON STYLES - per DESIGN.md Section 4
+   ========================================================================== */
+
+/* Primary Button: #E5322D, 8px radius, white text */
+.btn-primary {
+  background-color: var(--primary);
+  color: var(--on-primary);
+  height: 38px;
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.29;
+  border-radius: var(--radius-sm);
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--primary-hover);
+}
+
+.btn-primary:active:not(:disabled) {
+  background-color: var(--primary-active);
+}
+
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Filled Yellow Button: #FFC233, 8px radius, dark text */
+.btn-filled {
+  background-color: var(--accent);
+  color: var(--body);
+  height: 44px;
+  padding: 8px 20px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.63;
+  border-radius: var(--radius-sm);
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background-color 0.15s ease;
+}
+
+.btn-filled:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+.btn-filled:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Secondary Button: White background, primary red text, 8px radius */
+.btn-secondary {
+  background-color: var(--surface-alt);
+  color: var(--primary);
+  height: 38px;
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.29;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--primary-hover);
+  color: var(--primary-hover);
+  background-color: #FFF9F9;
+}
+
+.btn-secondary:active:not(:disabled) {
+  color: var(--ink);
+  background-color: var(--canvas);
+}
+
+/* Ghost / Tertiary Button: Transparent, ink text, 1px border */
+.btn-ghost {
+  background: transparent;
+  color: var(--ink);
+  height: 38px;
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background-color: var(--canvas);
+  border-color: var(--faint);
+}
+
+/* Muted Button: Transparent, muted text */
+.btn-muted {
+  background: transparent;
+  color: var(--muted);
+  height: 34px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-muted:hover:not(:disabled) {
+  background-color: var(--canvas);
+  color: var(--ink);
+}
+
+/* ==========================================================================
+   BADGES - Pill-shaped (9999px) per DESIGN.md Section 4
+   ========================================================================== */
+
+/* Outlined Pill Badge */
+.badge-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 14px;
+  border-radius: var(--radius-full);
+  background-color: var(--surface-alt);
+  color: var(--muted);
+  border: 1px solid var(--neutral-1);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Filled Dark Badge */
+.badge-filled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 14px;
+  border-radius: var(--radius-full);
+  background-color: var(--accent-1);
+  color: var(--surface-alt);
+  border: 1px solid var(--accent-1);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Primary Pill Badge */
+.badge-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 14px;
+  border-radius: var(--radius-full);
+  background-color: #FDF2F2;
+  color: var(--primary);
+  border: 1px solid rgba(229, 50, 45, 0.3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   CARDS & CONTAINERS - Sharp corners (0px) or clean rounded per DESIGN.md
+   ========================================================================== */
+
+.design-card {
+  background-color: var(--surface-alt);
+  border-radius: var(--radius-none);
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--neutral-1);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.design-card-hover:hover {
+  transform: scale(1.015);
+  box-shadow: var(--shadow-md);
+}
+
+/* ==========================================================================
+   MODAL & OVERLAY SYSTEM
+   ========================================================================== */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(22, 22, 22, 0.45);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 1041;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: fadeIn 0.15s ease-out;
+}
+
+.modal-surface {
+  background-color: var(--surface-alt);
+  border: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Animations */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @keyframes pulse-box {
   0% {
-    box-shadow: 0 0 0 0 var(--pulse-color, rgba(16, 185, 129, 0.7));
+    box-shadow: 0 0 0 0 rgba(229, 50, 45, 0.5);
   }
   70% {
-    box-shadow: 0 0 0 10px rgba(16, 185, 129, 0);
+    box-shadow: 0 0 0 8px rgba(229, 50, 45, 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+    box-shadow: 0 0 0 0 rgba(229, 50, 45, 0);
   }
 }
 
@@ -114,23 +519,19 @@ body {
   }
 }
 
+@keyframes spin-slow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin-slow {
+  animation: spin-slow 1.5s linear infinite;
+}
+
 .pulsing-box {
   animation: pulse-box 2s infinite;
 }
 
 .live-beacon {
   animation: live-ping 1.8s infinite ease-in-out;
-}
-
-/* Monospace text */
-.font-mono {
-  font-family: var(--font-mono);
-}
-
-/* Glassmorphism card */
-.glass-panel {
-  background: rgba(16, 23, 40, 0.85);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--border-hairline);
 }

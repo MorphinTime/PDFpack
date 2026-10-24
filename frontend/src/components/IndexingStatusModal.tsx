@@ -5,7 +5,6 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Cpu,
   X,
-  CheckCircle2,
   AlertTriangle,
   Zap,
   Layers,
@@ -19,7 +18,6 @@ import {
   Eye,
   ShieldCheck,
 } from 'lucide-react';
-import { PageRoute, PageStatus } from '../types';
 
 export const IndexingStatusModal: React.FC = () => {
   const {
@@ -63,18 +61,7 @@ export const IndexingStatusModal: React.FC = () => {
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(3, 7, 18, 0.82)',
-        backdropFilter: 'blur(8px)',
-        zIndex: 100,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '24px',
-        animation: 'fadeIn 0.15s ease-out',
-      }}
+      className="modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           setIndexingModal(false);
@@ -82,74 +69,55 @@ export const IndexingStatusModal: React.FC = () => {
       }}
     >
       <div
-        className="glass-panel"
+        className="modal-surface"
         style={{
           width: '780px',
           maxWidth: '96vw',
           maxHeight: '90vh',
-          display: 'flex',
-          flexDirection: 'column',
-          backgroundColor: '#0c1322',
-          border: '1px solid rgba(56, 189, 248, 0.3)',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.85), 0 0 35px rgba(56, 189, 248, 0.15)',
-          borderRadius: '12px',
-          overflow: 'hidden',
+          fontFamily: 'var(--font-sans)',
         }}
       >
         {/* Header */}
         <div
           style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--border-hairline)',
+            padding: '16px 24px',
+            borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'linear-gradient(90deg, rgba(16, 23, 40, 0.95), rgba(12, 19, 34, 0.95))',
+            backgroundColor: 'var(--surface-alt)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div
               style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                backgroundColor: isCompleted ? 'rgba(16, 185, 129, 0.15)' : 'rgba(56, 189, 248, 0.15)',
-                border: isCompleted ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid rgba(56, 189, 248, 0.4)',
+                width: '36px',
+                height: '36px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: isCompleted ? '#F0FDF4' : '#FDF2F2',
+                border: isCompleted ? '1px solid rgba(5, 150, 105, 0.3)' : '1px solid rgba(229, 50, 45, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: isCompleted ? '#10b981' : '#38bdf8',
+                color: isCompleted ? '#059669' : 'var(--primary)',
               }}
             >
-              {isCompleted ? <ShieldCheck size={18} /> : <Cpu size={18} className={isBackgroundIndexing ? 'spin-slow' : ''} />}
+              {isCompleted ? <ShieldCheck size={20} /> : <Cpu size={20} className={isBackgroundIndexing ? 'spin-slow' : ''} />}
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f1f5f9', letterSpacing: '-0.01em' }}>
-                  Pipeline Ingestion & Indexing Engine
+                <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', letterSpacing: '-0.01em', margin: 0 }}>
+                  Pipeline Ingestion &amp; Indexing Engine
                 </h3>
                 <span
+                  className="badge-secondary"
                   style={{
                     fontSize: '11px',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                    padding: '2px 8px',
-                    borderRadius: '9999px',
-                    backgroundColor: isCompleted
-                      ? 'rgba(16, 185, 129, 0.15)'
-                      : isBackgroundIndexing
-                      ? 'rgba(56, 189, 248, 0.15)'
-                      : 'rgba(148, 163, 184, 0.15)',
-                    color: isCompleted ? '#10b981' : isBackgroundIndexing ? '#38bdf8' : '#94a3b8',
-                    border: isCompleted
-                      ? '1px solid rgba(16, 185, 129, 0.3)'
-                      : isBackgroundIndexing
-                      ? '1px solid rgba(56, 189, 248, 0.3)'
-                      : '1px solid rgba(148, 163, 184, 0.3)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '5px',
+                    fontWeight: 600,
+                    padding: '2px 10px',
+                    backgroundColor: isCompleted ? '#F0FDF4' : isBackgroundIndexing ? '#FEF9E7' : 'var(--canvas)',
+                    color: isCompleted ? '#059669' : isBackgroundIndexing ? '#D97706' : 'var(--muted)',
+                    borderColor: isCompleted ? 'rgba(5, 150, 105, 0.3)' : isBackgroundIndexing ? 'rgba(217, 119, 6, 0.3)' : 'var(--neutral-1)',
                   }}
                 >
                   <span
@@ -157,8 +125,7 @@ export const IndexingStatusModal: React.FC = () => {
                       width: '6px',
                       height: '6px',
                       borderRadius: '50%',
-                      backgroundColor: isCompleted ? '#10b981' : isBackgroundIndexing ? '#38bdf8' : '#94a3b8',
-                      boxShadow: isBackgroundIndexing ? '0 0 8px #38bdf8' : 'none',
+                      backgroundColor: isCompleted ? '#059669' : isBackgroundIndexing ? '#D97706' : 'var(--faint)',
                     }}
                   />
                   {isCompleted
@@ -168,8 +135,8 @@ export const IndexingStatusModal: React.FC = () => {
                     : uploadStage || 'Idle'}
                 </span>
               </div>
-              <p style={{ fontSize: '12px', color: 'var(--text-tertiary)', marginTop: '2px' }}>
-                Real-time concurrent extraction, dual-route vectorization & fail-closed auditing
+              <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
+                Real-time concurrent extraction, dual-route vectorization &amp; fail-closed auditing
               </p>
             </div>
           </div>
@@ -177,25 +144,14 @@ export const IndexingStatusModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setIndexingModal(false)}
+            className="btn-ghost"
             style={{
-              background: 'transparent',
+              height: '32px',
+              width: '32px',
+              padding: 0,
+              borderRadius: 'var(--radius-sm)',
               border: 'none',
-              color: 'var(--text-tertiary)',
-              cursor: 'pointer',
-              padding: '6px',
-              borderRadius: '6px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              transition: 'all 0.15s ease',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.08)';
-              e.currentTarget.style.color = '#f1f5f9';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'transparent';
-              e.currentTarget.style.color = 'var(--text-tertiary)';
+              color: 'var(--muted)',
             }}
             title="Close dialog (Indexing continues safely in background)"
           >
@@ -204,29 +160,30 @@ export const IndexingStatusModal: React.FC = () => {
         </div>
 
         {/* Modal Body */}
-        <div style={{ padding: '20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '18px' }}>
+        <div style={{ padding: '24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '18px', backgroundColor: 'var(--canvas)' }}>
           {/* Document Header Card */}
           <div
             style={{
-              padding: '14px 16px',
-              borderRadius: '8px',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-subtle)',
+              padding: '14px 18px',
+              borderRadius: 'var(--radius-none)',
+              backgroundColor: 'var(--surface-alt)',
+              border: '1px solid var(--neutral-1)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '12px',
+              boxShadow: 'var(--shadow-sm)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', overflow: 'hidden' }}>
               <div
                 style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(56, 189, 248, 0.1)',
-                  border: '1px solid rgba(56, 189, 248, 0.25)',
-                  color: '#38bdf8',
+                  width: '38px',
+                  height: '38px',
+                  borderRadius: 'var(--radius-sm)',
+                  backgroundColor: '#FDF2F2',
+                  border: '1px solid rgba(229, 50, 45, 0.25)',
+                  color: 'var(--primary)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -240,7 +197,7 @@ export const IndexingStatusModal: React.FC = () => {
                   style={{
                     fontSize: '14px',
                     fontWeight: 600,
-                    color: '#f8fafc',
+                    color: 'var(--ink)',
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
@@ -249,7 +206,7 @@ export const IndexingStatusModal: React.FC = () => {
                 >
                   {document?.filename || 'Unknown Document'}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '3px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '3px' }}>
                   {document?.document_id && (
                     <button
                       type="button"
@@ -257,7 +214,7 @@ export const IndexingStatusModal: React.FC = () => {
                       style={{
                         background: 'transparent',
                         border: 'none',
-                        color: 'var(--text-tertiary)',
+                        color: 'var(--muted)',
                         cursor: 'pointer',
                         fontSize: '11px',
                         fontFamily: 'var(--font-mono)',
@@ -269,15 +226,15 @@ export const IndexingStatusModal: React.FC = () => {
                       title="Copy Document UUID"
                     >
                       <span>UUID: {document.document_id.slice(0, 8)}...</span>
-                      {copiedId ? <Check size={11} style={{ color: '#10b981' }} /> : <Copy size={11} />}
+                      {copiedId ? <Check size={12} color="#059669" /> : <Copy size={12} />}
                     </button>
                   )}
                   {document?.file_size_bytes ? (
-                    <span style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>
+                    <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
                       {(document.file_size_bytes / (1024 * 1024)).toFixed(2)} MB
                     </span>
                   ) : null}
-                  <span style={{ fontSize: '11px', color: 'var(--text-tertiary)' }}>
+                  <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
                     {totalPages} total pages
                   </span>
                 </div>
@@ -288,26 +245,12 @@ export const IndexingStatusModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setIndexingModal(false)}
+              className="btn-ghost"
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(56, 189, 248, 0.1)',
-                border: '1px solid rgba(56, 189, 248, 0.3)',
-                color: '#38bdf8',
+                height: '32px',
+                padding: '0 12px',
                 fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.2)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'rgba(56, 189, 248, 0.1)';
+                borderRadius: 'var(--radius-xs)',
               }}
             >
               <Eye size={13} />
@@ -318,32 +261,31 @@ export const IndexingStatusModal: React.FC = () => {
           {/* Progress Section */}
           <div
             style={{
-              padding: '16px',
-              borderRadius: '8px',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-hairline)',
+              padding: '18px 20px',
+              borderRadius: 'var(--radius-none)',
+              backgroundColor: 'var(--surface-alt)',
+              border: '1px solid var(--neutral-1)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '10px',
+              gap: '12px',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--text-tertiary)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600 }}>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>
                   Extraction Pipeline Progress
                 </span>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: '#e2e8f0', marginTop: '2px' }}>
+                <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)', marginTop: '2px' }}>
                   {uploadStage || (isCompleted ? 'INDEXED' : 'PROCESSING')}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <span
                   style={{
-                    fontSize: '24px',
+                    fontSize: '28px',
                     fontWeight: 700,
                     fontFamily: 'var(--font-mono)',
-                    color: isCompleted ? '#10b981' : '#38bdf8',
-                    textShadow: isCompleted ? '0 0 12px rgba(16, 185, 129, 0.3)' : '0 0 12px rgba(56, 189, 248, 0.3)',
+                    color: isCompleted ? '#059669' : 'var(--primary)',
                   }}
                 >
                   {uploadProgress}%
@@ -351,13 +293,13 @@ export const IndexingStatusModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Glowing Shimmer Progress Bar */}
+            {/* Progress Bar */}
             <div
               style={{
                 width: '100%',
                 height: '8px',
-                borderRadius: '4px',
-                backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: 'var(--canvas)',
                 overflow: 'hidden',
                 position: 'relative',
               }}
@@ -366,18 +308,15 @@ export const IndexingStatusModal: React.FC = () => {
                 style={{
                   width: `${Math.min(100, Math.max(0, uploadProgress))}%`,
                   height: '100%',
-                  background: isCompleted
-                    ? 'linear-gradient(90deg, #10b981, #059669)'
-                    : 'linear-gradient(90deg, #0284c7, #38bdf8, #06b6d4)',
-                  borderRadius: '4px',
-                  boxShadow: isCompleted ? '0 0 10px #10b981' : '0 0 10px #38bdf8',
+                  backgroundColor: isCompleted ? '#059669' : 'var(--primary)',
+                  borderRadius: 'var(--radius-full)',
                   transition: 'width 0.25s ease-out',
                 }}
               />
             </div>
 
             {/* Sub-status and throughput */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-tertiary)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', color: 'var(--muted)' }}>
               <span>
                 {indexedCount} of {totalPages} sheets ready for coordinate search
               </span>
@@ -394,26 +333,26 @@ export const IndexingStatusModal: React.FC = () => {
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(4, 1fr)',
-              gap: '10px',
+              gap: '12px',
             }}
           >
             {/* Card 1: Total Sheets */}
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid var(--border-hairline)',
+                padding: '14px 16px',
+                borderRadius: 'var(--radius-none)',
+                backgroundColor: 'var(--surface-alt)',
+                border: '1px solid var(--neutral-1)',
               }}
             >
-              <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <Layers size={12} />
+              <div style={{ fontSize: '11px', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
+                <Layers size={13} />
                 <span>Total Sheets</span>
               </div>
-              <div style={{ fontSize: '18px', fontWeight: 700, color: '#f1f5f9', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
                 {totalPages}
               </div>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--faint)', marginTop: '2px' }}>
                 Engineering drawings
               </div>
             </div>
@@ -421,20 +360,20 @@ export const IndexingStatusModal: React.FC = () => {
             {/* Card 2: Native Digital Vector */}
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid rgba(16, 185, 129, 0.2)',
+                padding: '14px 16px',
+                borderRadius: 'var(--radius-none)',
+                backgroundColor: 'var(--surface-alt)',
+                border: '1px solid var(--neutral-1)',
               }}
             >
-              <div style={{ fontSize: '11px', color: '#10b981', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <Zap size={12} />
+              <div style={{ fontSize: '11px', color: '#059669', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
+                <Zap size={13} />
                 <span>Native Vector</span>
               </div>
-              <div style={{ fontSize: '18px', fontWeight: 700, color: '#10b981', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, color: '#059669', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
                 {nativeCount}
               </div>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--faint)', marginTop: '2px' }}>
                 Exact vector precision
               </div>
             </div>
@@ -442,20 +381,20 @@ export const IndexingStatusModal: React.FC = () => {
             {/* Card 3: Tiled OCR Passes */}
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--bg-surface)',
-                border: '1px solid rgba(56, 189, 248, 0.2)',
+                padding: '14px 16px',
+                borderRadius: 'var(--radius-none)',
+                backgroundColor: 'var(--surface-alt)',
+                border: '1px solid var(--neutral-1)',
               }}
             >
-              <div style={{ fontSize: '11px', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <RefreshCw size={12} />
+              <div style={{ fontSize: '11px', color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
+                <RefreshCw size={13} />
                 <span>Tiled OCR</span>
               </div>
-              <div style={{ fontSize: '18px', fontWeight: 700, color: '#38bdf8', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
                 {ocrCount}
               </div>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--faint)', marginTop: '2px' }}>
                 Multi-angle rotated
               </div>
             </div>
@@ -463,20 +402,20 @@ export const IndexingStatusModal: React.FC = () => {
             {/* Card 4: Audit & Warnings */}
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: '8px',
-                backgroundColor: 'var(--bg-surface)',
-                border: warningCount > 0 ? '1px solid rgba(245, 158, 11, 0.3)' : '1px solid var(--border-hairline)',
+                padding: '14px 16px',
+                borderRadius: 'var(--radius-none)',
+                backgroundColor: 'var(--surface-alt)',
+                border: warningCount > 0 ? '1px solid rgba(217, 119, 6, 0.4)' : '1px solid var(--neutral-1)',
               }}
             >
-              <div style={{ fontSize: '11px', color: warningCount > 0 ? '#f59e0b' : 'var(--text-tertiary)', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <AlertTriangle size={12} />
+              <div style={{ fontSize: '11px', color: warningCount > 0 ? '#D97706' : 'var(--muted)', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
+                <AlertTriangle size={13} />
                 <span>Fail-Closed</span>
               </div>
-              <div style={{ fontSize: '18px', fontWeight: 700, color: warningCount > 0 ? '#f59e0b' : '#94a3b8', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
+              <div style={{ fontSize: '20px', fontWeight: 700, color: warningCount > 0 ? '#D97706' : 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
                 {warningCount}
               </div>
-              <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <div style={{ fontSize: '11px', color: 'var(--faint)', marginTop: '2px' }}>
                 {warningCount === 0 ? 'Zero compliance flaws' : 'Audit gate applied'}
               </div>
             </div>
@@ -485,10 +424,10 @@ export const IndexingStatusModal: React.FC = () => {
           {/* Engineering & Safety Compliance Standards Strip */}
           <div
             style={{
-              padding: '12px 14px',
-              borderRadius: '8px',
-              backgroundColor: 'rgba(15, 23, 42, 0.65)',
-              border: '1px solid rgba(56, 189, 248, 0.18)',
+              padding: '14px 16px',
+              borderRadius: 'var(--radius-none)',
+              backgroundColor: 'var(--surface-alt)',
+              border: '1px solid var(--neutral-1)',
               display: 'flex',
               flexDirection: 'column',
               gap: '10px',
@@ -496,30 +435,30 @@ export const IndexingStatusModal: React.FC = () => {
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <ShieldCheck size={14} color="#38bdf8" />
+                <ShieldCheck size={14} color="var(--primary)" />
                 <span
                   style={{
                     fontSize: '11px',
                     fontWeight: 700,
                     textTransform: 'uppercase',
                     letterSpacing: '0.04em',
-                    color: 'var(--text-secondary)',
+                    color: 'var(--ink)',
                   }}
                 >
-                  Audited Engineering & Safety Standards
+                  Audited Engineering &amp; Safety Standards
                 </span>
               </div>
               <span
                 style={{
                   fontSize: '10px',
-                  fontFamily: 'var(--font-mono)',
-                  color: '#10b981',
+                  color: '#059669',
+                  fontWeight: 600,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '4px',
                 }}
               >
-                <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: '#10b981' }} />
+                <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: '#059669' }} />
                 Active Pipeline Enforcement
               </span>
             </div>
@@ -535,76 +474,76 @@ export const IndexingStatusModal: React.FC = () => {
               <div
                 style={{
                   padding: '8px 10px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: 'var(--canvas)',
+                  border: '1px solid var(--neutral-1)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '2px',
                 }}
-                title="OSHA 1910.119 Process Safety Management: Enforces fail-closed export gates preventing incomplete hazardous isolation packages."
+                title="OSHA 1910.119 Process Safety Management"
               >
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   OSHA 1910 PSM
                 </span>
-                <span style={{ fontSize: '10px', color: '#94a3b8' }}>Fail-Closed Isolation Gate</span>
+                <span style={{ fontSize: '10px', color: 'var(--muted)' }}>Fail-Closed Isolation Gate</span>
               </div>
 
               {/* Standard 2: ISA-5.1 P&ID */}
               <div
                 style={{
                   padding: '8px 10px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: 'var(--canvas)',
+                  border: '1px solid var(--neutral-1)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '2px',
                 }}
-                title="ISA-5.1 Instrumentation Symbols & Identification: Automated vertical reassembly of P&ID stacked instrument balloons into compound tags."
+                title="ISA-5.1 Instrumentation Symbols & Identification"
               >
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   ISA-5.1
                 </span>
-                <span style={{ fontSize: '10px', color: '#94a3b8' }}>P&ID Tag Grammar</span>
+                <span style={{ fontSize: '10px', color: 'var(--muted)' }}>P&amp;ID Tag Grammar</span>
               </div>
 
               {/* Standard 3: FIPS 180-4 SHA-256 */}
               <div
                 style={{
                   padding: '8px 10px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: 'var(--canvas)',
+                  border: '1px solid var(--neutral-1)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '2px',
                 }}
-                title="FIPS 180-4 Cryptographic Hash Standard: SHA-256 tamper-evident sealing with 0400 read-only file custody verification."
+                title="FIPS 180-4 Cryptographic Hash Standard"
               >
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   FIPS 180-4
                 </span>
-                <span style={{ fontSize: '10px', color: '#94a3b8' }}>SHA-256 Tamper Proof</span>
+                <span style={{ fontSize: '10px', color: 'var(--muted)' }}>SHA-256 Tamper Proof</span>
               </div>
 
               {/* Standard 4: ISO 19005-1 PDF/A */}
               <div
                 style={{
                   padding: '8px 10px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
-                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: 'var(--canvas)',
+                  border: '1px solid var(--neutral-1)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '2px',
                 }}
-                title="ISO 19005-1 Archival PDF/A Standard: Two-phase XREF table verification with lossless vector preservation (zero raster flattening)."
+                title="ISO 19005-1 Archival PDF/A Standard"
               >
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   ISO 19005-1
                 </span>
-                <span style={{ fontSize: '10px', color: '#94a3b8' }}>Lossless PDF/A Stream</span>
+                <span style={{ fontSize: '10px', color: 'var(--muted)' }}>Lossless PDF/A Stream</span>
               </div>
             </div>
           </div>
@@ -612,34 +551,34 @@ export const IndexingStatusModal: React.FC = () => {
           {/* Interactive Sheet Grid Matrix */}
           <div
             style={{
-              padding: '14px',
-              borderRadius: '8px',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-hairline)',
+              padding: '16px',
+              borderRadius: 'var(--radius-none)',
+              backgroundColor: 'var(--surface-alt)',
+              border: '1px solid var(--neutral-1)',
               display: 'flex',
               flexDirection: 'column',
               gap: '10px',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: '12px', fontWeight: 600, color: '#e2e8f0' }}>
-                Sheet Matrix & Route Allocation (Click sheet to inspect)
+              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
+                Sheet Matrix &amp; Route Allocation (Click sheet to inspect)
               </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '10px' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#10b981' }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#10b981' }} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '11px' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#059669', fontWeight: 500 }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669' }} />
                   Native Vector
                 </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#38bdf8' }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#38bdf8' }} />
+                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--primary)', fontWeight: 500 }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--primary)' }} />
                   Tiled OCR
                 </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#f59e0b' }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#f59e0b' }} />
+                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#D97706', fontWeight: 500 }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#D97706' }} />
                   Warning
                 </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#64748b' }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#64748b' }} />
+                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--faint)', fontWeight: 500 }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--faint)' }} />
                   Pending
                 </span>
               </div>
@@ -662,30 +601,30 @@ export const IndexingStatusModal: React.FC = () => {
                   const pageRec = pages.find((p) => p.page_number === pNum);
                   const isIndexed = pageRec?.status === 'INDEXED';
                   const isWarning = pageRec?.status === 'PARTIAL_WARNING' || document?.unindexed_pages?.includes(pNum);
-                  const isNative = pageRec?.route === 'NATIVE_DIGITAL' || (pageRec?.native_char_count && pageRec.native_char_count > 50);
+                  const isNative = pageRec?.route === 'NATIVE_DIGITAL' || ((pageRec?.native_char_count ?? 0) > 50);
 
-                  let bg = 'rgba(255, 255, 255, 0.04)';
-                  let border = 'rgba(255, 255, 255, 0.08)';
-                  let color = '#64748b';
+                  let bg = 'var(--canvas)';
+                  let border = 'var(--neutral-1)';
+                  let color = 'var(--muted)';
 
                   if (isWarning) {
-                    bg = 'rgba(245, 158, 11, 0.15)';
-                    border = 'rgba(245, 158, 11, 0.4)';
-                    color = '#f59e0b';
+                    bg = '#FEF9E7';
+                    border = 'rgba(217, 119, 6, 0.4)';
+                    color = '#D97706';
                   } else if (isIndexed) {
                     if (isNative) {
-                      bg = 'rgba(16, 185, 129, 0.15)';
-                      border = 'rgba(16, 185, 129, 0.35)';
-                      color = '#10b981';
+                      bg = '#F0FDF4';
+                      border = 'rgba(5, 150, 105, 0.35)';
+                      color = '#059669';
                     } else {
-                      bg = 'rgba(56, 189, 248, 0.15)';
-                      border = 'rgba(56, 189, 248, 0.35)';
-                      color = '#38bdf8';
+                      bg = '#FDF2F2';
+                      border = 'rgba(229, 50, 45, 0.35)';
+                      color = 'var(--primary)';
                     }
                   } else if (isBackgroundIndexing) {
-                    bg = 'rgba(56, 189, 248, 0.06)';
-                    border = 'rgba(56, 189, 248, 0.2)';
-                    color = '#7dd3fc';
+                    bg = '#FEF9E7';
+                    border = 'rgba(217, 119, 6, 0.2)';
+                    color = '#D97706';
                   }
 
                   return (
@@ -698,7 +637,7 @@ export const IndexingStatusModal: React.FC = () => {
                       }}
                       style={{
                         padding: '4px 8px',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-xs)',
                         backgroundColor: bg,
                         border: `1px solid ${border}`,
                         color,
@@ -709,17 +648,17 @@ export const IndexingStatusModal: React.FC = () => {
                         transition: 'all 0.15s ease',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '3px',
+                        gap: '4px',
                       }}
                       title={`Page ${pNum} - ${isIndexed ? (isNative ? 'Native Digital' : 'Tiled OCR') : 'Processing'}. Click to view.`}
                     >
                       <span>p.{pNum}</span>
-                      {isIndexed && <Check size={10} />}
+                      {isIndexed && <Check size={11} />}
                     </button>
                   );
                 })
               ) : (
-                <div style={{ fontSize: '12px', color: 'var(--text-tertiary)', padding: '12px' }}>
+                <div style={{ fontSize: '12px', color: 'var(--muted)', padding: '12px' }}>
                   Awaiting inventory stage...
                 </div>
               )}
@@ -730,9 +669,9 @@ export const IndexingStatusModal: React.FC = () => {
         {/* Modal Footer Controls */}
         <div
           style={{
-            padding: '14px 20px',
-            borderTop: '1px solid var(--border-hairline)',
-            backgroundColor: 'var(--bg-panel)',
+            padding: '16px 24px',
+            borderTop: '1px solid var(--neutral-1)',
+            backgroundColor: 'var(--surface-alt)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -745,19 +684,11 @@ export const IndexingStatusModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setConfirmCancel(true)}
+                className="btn-secondary"
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                  border: '1px solid rgba(239, 68, 68, 0.3)',
-                  color: '#ef4444',
+                  height: '34px',
+                  padding: '0 12px',
                   fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
                 }}
                 title="Stop background indexing immediately"
               >
@@ -769,18 +700,11 @@ export const IndexingStatusModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCancelIndexing}
+                  className="btn-primary"
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    padding: '6px 12px',
-                    borderRadius: '6px',
-                    backgroundColor: '#ef4444',
-                    border: '1px solid #ef4444',
-                    color: '#ffffff',
+                    height: '34px',
+                    padding: '0 12px',
                     fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
                   }}
                 >
                   <StopCircle size={14} />
@@ -789,14 +713,11 @@ export const IndexingStatusModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setConfirmCancel(false)}
+                  className="btn-ghost"
                   style={{
-                    padding: '6px 10px',
-                    borderRadius: '6px',
-                    background: 'transparent',
-                    border: '1px solid var(--border-subtle)',
-                    color: 'var(--text-secondary)',
+                    height: '34px',
+                    padding: '0 10px',
                     fontSize: '12px',
-                    cursor: 'pointer',
                   }}
                 >
                   Keep Running
@@ -813,23 +734,16 @@ export const IndexingStatusModal: React.FC = () => {
                     setIndexingModal(false);
                   }
                 }}
+                className="btn-ghost"
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(148, 163, 184, 0.1)',
-                  border: '1px solid var(--border-subtle)',
-                  color: 'var(--text-secondary)',
+                  height: '34px',
+                  padding: '0 12px',
                   fontSize: '12px',
-                  fontWeight: 500,
-                  cursor: 'pointer',
                 }}
                 title="Evicts memory and cancels indexing immediately"
               >
                 <LogOut size={13} />
-                <span>Offload & Evict</span>
+                <span>Offload &amp; Evict</span>
               </button>
             )}
           </div>
@@ -838,26 +752,11 @@ export const IndexingStatusModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setIndexingModal(false)}
+            className="btn-primary"
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 18px',
-              borderRadius: '6px',
-              backgroundColor: '#0284c7',
-              border: '1px solid #38bdf8',
-              color: '#ffffff',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              boxShadow: '0 0 15px rgba(2, 132, 199, 0.4)',
-              transition: 'all 0.15s ease',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = '#0369a1';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = '#0284c7';
+              height: '36px',
+              padding: '0 18px',
+              fontSize: '13px',
             }}
           >
             <span>Continue Working</span>

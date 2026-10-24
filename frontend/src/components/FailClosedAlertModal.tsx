@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { ShieldAlert, X, FileQuestion, ArrowRight, Lock, CheckCircle2 } from 'lucide-react';
@@ -40,49 +42,51 @@ export const FailClosedAlertModal: React.FC = () => {
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(6px)',
-        zIndex: 50,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '20px',
-      }}
+      className="modal-backdrop"
       onClick={() => setWarningDrawer(false)}
     >
       <div
-        className="glass-panel"
+        className="modal-surface"
         style={{
           width: '620px',
+          maxWidth: '96vw',
           maxHeight: '90vh',
-          borderRadius: '10px',
-          overflowY: 'auto',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.8)',
-          border: '1px solid rgba(245, 158, 11, 0.4)',
+          fontFamily: 'var(--font-sans)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <div
           style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--border-hairline)',
+            padding: '16px 24px',
+            borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+            backgroundColor: 'var(--surface-alt)',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <ShieldAlert size={20} color="#f59e0b" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '36px',
+                height: '36px',
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: '#FEF9E7',
+                border: '1px solid rgba(217, 119, 6, 0.3)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#D97706',
+              }}
+            >
+              <ShieldAlert size={20} />
+            </div>
             <div>
-              <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
-                Fail-Closed Policy: Coverage Diagnostic & Safety Gate
+              <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
+                Fail-Closed Policy: Coverage Diagnostic &amp; Safety Gate
               </h3>
-              <p style={{ fontSize: '11px', color: '#94a3b8' }}>
+              <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
                 Document Status: {document.status} | Unindexed Sheets: {unindexed.length}
               </p>
             </div>
@@ -91,11 +95,14 @@ export const FailClosedAlertModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setWarningDrawer(false)}
+            className="btn-ghost"
             style={{
-              background: 'transparent',
+              height: '32px',
+              width: '32px',
+              padding: 0,
+              borderRadius: 'var(--radius-sm)',
               border: 'none',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
+              color: 'var(--muted)',
             }}
           >
             <X size={18} />
@@ -103,30 +110,30 @@ export const FailClosedAlertModal: React.FC = () => {
         </div>
 
         {/* Modal Content */}
-        <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', backgroundColor: 'var(--canvas)' }}>
           <div
             style={{
-              padding: '12px 14px',
-              backgroundColor: 'rgba(245, 158, 11, 0.08)',
-              borderRadius: '6px',
-              border: '1px solid rgba(245, 158, 11, 0.25)',
-              fontSize: '12px',
-              color: '#f8fafc',
+              padding: '14px 16px',
+              backgroundColor: '#FEF9E7',
+              borderRadius: 'var(--radius-none)',
+              border: '1px solid rgba(217, 119, 6, 0.3)',
+              fontSize: '13px',
+              color: '#78350F',
               lineHeight: '1.5',
             }}
           >
-            <strong style={{ color: '#f59e0b' }}>Industrial Integrity Axiom:</strong> In accordance with strict OSHA 1910 PSM protocols, work-pack export is blocked by default when unindexed sheets exist to prevent incomplete field isolation packages.
+            <strong style={{ color: '#B45309' }}>Industrial Integrity Axiom:</strong> In accordance with strict OSHA 1910 PSM protocols, work-pack export is blocked by default when unindexed sheets exist to prevent incomplete field isolation packages.
           </div>
 
           {/* Unindexed Pages List */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-tertiary)' }}>
+            <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--muted)' }}>
               Unindexed Sheets ({unindexed.length})
             </span>
 
             {unindexed.length === 0 ? (
-              <div style={{ padding: '16px', color: '#10b981', fontSize: '12px', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                <CheckCircle2 size={16} /> All pages in this document have been fully verified with 100% deterministic coverage.
+              <div style={{ padding: '20px', color: '#059669', fontSize: '13px', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', backgroundColor: 'var(--surface-alt)', borderRadius: 'var(--radius-none)', border: '1px solid var(--neutral-1)' }}>
+                <CheckCircle2 size={18} /> All pages in this document have been fully verified with 100% deterministic coverage.
               </div>
             ) : (
               unindexed.map((pageNum) => {
@@ -140,24 +147,24 @@ export const FailClosedAlertModal: React.FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      padding: '10px 12px',
-                      backgroundColor: 'var(--bg-surface)',
-                      borderRadius: '6px',
-                      border: '1px solid var(--border-hairline)',
+                      padding: '12px 14px',
+                      backgroundColor: 'var(--surface-alt)',
+                      borderRadius: 'var(--radius-none)',
+                      border: '1px solid var(--neutral-1)',
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <FileQuestion size={18} color="#f59e0b" />
+                      <FileQuestion size={18} color="#D97706" />
                       <div>
-                        <span className="font-mono" style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
+                        <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>
                           Sheet {pageNum}
                         </span>
                         <span
                           className="font-mono"
                           style={{
                             display: 'block',
-                            fontSize: '10px',
-                            color: '#f59e0b',
+                            fontSize: '11px',
+                            color: '#D97706',
                             marginTop: '2px',
                           }}
                         >
@@ -172,21 +179,15 @@ export const FailClosedAlertModal: React.FC = () => {
                         setActivePage(pageNum);
                         setWarningDrawer(false);
                       }}
+                      className="btn-ghost"
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '6px 10px',
-                        borderRadius: '4px',
-                        background: 'var(--bg-surface-active)',
-                        border: '1px solid var(--border-subtle)',
-                        color: '#38bdf8',
+                        height: '30px',
+                        padding: '0 10px',
                         fontSize: '11px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
+                        borderRadius: 'var(--radius-xs)',
                       }}
                     >
-                      Inspect Sheet {pageNum}
+                      <span>Inspect Sheet {pageNum}</span>
                       <ArrowRight size={12} />
                     </button>
                   </div>
@@ -200,27 +201,27 @@ export const FailClosedAlertModal: React.FC = () => {
             <div
               style={{
                 marginTop: '10px',
-                padding: '14px',
-                backgroundColor: 'rgba(239, 68, 68, 0.06)',
-                borderRadius: '8px',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
+                padding: '16px',
+                backgroundColor: '#FDF2F2',
+                borderRadius: 'var(--radius-none)',
+                border: '1px solid rgba(229, 50, 45, 0.3)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '10px',
+                gap: '12px',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Lock size={16} color="#ef4444" />
-                <span style={{ fontSize: '12px', fontWeight: 700, color: '#ef4444' }}>
+                <Lock size={16} color="var(--primary)" />
+                <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--primary)' }}>
                   Safety Officer Dual-Authorization Protocol
                 </span>
               </div>
-              <p style={{ fontSize: '11px', color: '#cbd5e1', lineHeight: '1.4' }}>
+              <p style={{ fontSize: '12px', color: 'var(--body)', lineHeight: '1.45' }}>
                 To override the export block and generate this work-pack with a permanent red safety banner and audit certificate, provide formal justification:
               </p>
 
               <div>
-                <label style={{ display: 'block', fontSize: '10px', color: '#94a3b8', marginBottom: '4px' }}>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: 'var(--ink)', marginBottom: '4px' }}>
                   Authorized Signer / Title:
                 </label>
                 <input
@@ -229,18 +230,19 @@ export const FailClosedAlertModal: React.FC = () => {
                   onChange={(e) => setAuthorizedBy(e.target.value)}
                   style={{
                     width: '100%',
-                    padding: '6px 10px',
-                    fontSize: '12px',
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '4px',
-                    color: '#f8fafc',
+                    padding: '8px 12px',
+                    fontSize: '13px',
+                    backgroundColor: 'var(--surface-alt)',
+                    border: '1px solid var(--neutral-1)',
+                    borderRadius: 'var(--radius-sm)',
+                    color: 'var(--ink)',
+                    outline: 'none',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '10px', color: '#94a3b8', marginBottom: '4px' }}>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: 'var(--ink)', marginBottom: '4px' }}>
                   Override Justification / Field Verification Details:
                 </label>
                 <textarea
@@ -250,19 +252,20 @@ export const FailClosedAlertModal: React.FC = () => {
                   onChange={(e) => setOverrideReason(e.target.value)}
                   style={{
                     width: '100%',
-                    padding: '6px 10px',
-                    fontSize: '12px',
-                    backgroundColor: 'var(--bg-surface)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: '4px',
-                    color: '#f8fafc',
+                    padding: '8px 12px',
+                    fontSize: '13px',
+                    backgroundColor: 'var(--surface-alt)',
+                    border: '1px solid var(--neutral-1)',
+                    borderRadius: 'var(--radius-sm)',
+                    color: 'var(--ink)',
+                    outline: 'none',
                     resize: 'none',
                   }}
                 />
               </div>
 
               {overrideError && (
-                <div style={{ color: '#ef4444', fontSize: '11px', fontWeight: 600 }}>
+                <div style={{ color: 'var(--primary)', fontSize: '12px', fontWeight: 600 }}>
                   {overrideError}
                 </div>
               )}
@@ -271,20 +274,12 @@ export const FailClosedAlertModal: React.FC = () => {
                 type="button"
                 disabled={isExporting}
                 onClick={handleAuthorizedExport}
+                className="btn-primary"
                 style={{
                   alignSelf: 'flex-start',
-                  padding: '8px 14px',
-                  borderRadius: '6px',
-                  backgroundColor: '#dc2626',
-                  border: 'none',
-                  color: '#ffffff',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: isExporting ? 'not-allowed' : 'pointer',
-                  opacity: isExporting ? 0.6 : 1,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
+                  height: '38px',
+                  padding: '0 16px',
+                  fontSize: '13px',
                 }}
               >
                 {isExporting ? 'Exporting with Watermark...' : 'Authorize Quarantine Release & Export Work-Pack'}
@@ -296,9 +291,9 @@ export const FailClosedAlertModal: React.FC = () => {
         {/* Modal Footer */}
         <div
           style={{
-            padding: '12px 20px',
-            borderTop: '1px solid var(--border-hairline)',
-            backgroundColor: 'var(--bg-header)',
+            padding: '14px 24px',
+            borderTop: '1px solid var(--neutral-1)',
+            backgroundColor: 'var(--surface-alt)',
             display: 'flex',
             justifyContent: 'flex-end',
           }}
@@ -306,22 +301,18 @@ export const FailClosedAlertModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setWarningDrawer(false)}
+            className="btn-secondary"
             style={{
-              padding: '8px 16px',
-              borderRadius: '6px',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-primary)',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
+              height: '36px',
+              padding: '0 18px',
+              fontSize: '13px',
+              color: 'var(--body)',
             }}
           >
-            Acknowledge & Close
+            Acknowledge &amp; Close
           </button>
         </div>
       </div>
     </div>
   );
 };
-
