@@ -20,7 +20,6 @@ import {
   Square,
   RefreshCw,
   ExternalLink,
-  ShieldCheck,
   Flame,
   Copy,
   Check,
@@ -336,37 +335,18 @@ export const VaultManagerModal: React.FC = () => {
               <Database size={20} />
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <h2
-                  id="vault-modal-title"
-                  style={{
-                    fontSize: '17px',
-                    fontWeight: 700,
-                    color: 'var(--ink)',
-                    margin: 0,
-                    letterSpacing: '-0.02em',
-                  }}
-                >
-                  Engineering Vault &amp; Master Document Index
-                </h2>
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '11px',
-                    fontWeight: 600,
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                    backgroundColor: '#ECFDF5',
-                    color: '#047857',
-                    border: '1px solid #A7F3D0',
-                  }}
-                >
-                  <ShieldCheck size={12} />
-                  <span>Air-Gapped Isolation</span>
-                </div>
-              </div>
+              <h2
+                id="vault-modal-title"
+                style={{
+                  fontSize: '17px',
+                  fontWeight: 700,
+                  color: 'var(--ink)',
+                  margin: 0,
+                  letterSpacing: '-0.02em',
+                }}
+              >
+                Vault Console
+              </h2>
               <p style={{ fontSize: '12.5px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
                 Deterministic master PDF storage, cryptographic SHA-256 validation, and vector indices.
               </p>
@@ -1008,10 +988,10 @@ export const VaultManagerModal: React.FC = () => {
                         backgroundColor: isSelected
                           ? 'rgba(229, 50, 45, 0.04)'
                           : isCurrent
-                          ? '#FBFBFE'
-                          : isHovered
-                          ? 'var(--surface-alt)'
-                          : 'transparent',
+                            ? '#FBFBFE'
+                            : isHovered
+                              ? 'var(--surface-alt)'
+                              : 'transparent',
                         transition: 'background-color 0.1s ease',
                       }}
                     >
@@ -1375,7 +1355,7 @@ export const VaultManagerModal: React.FC = () => {
               borderRadius: '6px',
             }}
           >
-            Done &amp; Return to Workstation
+            Close Console
           </button>
         </div>
 
