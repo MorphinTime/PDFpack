@@ -309,9 +309,9 @@ export const Header: React.FC = () => {
 
 
 
-      {/* Right Telemetry & Fail-Closed Policy Indicator */}
+      {/* Right Telemetry: Unified Health Badge & Upload Action */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        {/* Indexing Diagnostics Indicator Button (Opens detailed indexing information modal) */}
+        {/* Unified Pipeline & Audit Health Indicator */}
         {(isBackgroundIndexing || (document && (document.status === 'EXTRACTING' || document.status === 'INVENTORYING' || document.status === 'VALIDATING'))) ? (
           <button
             type="button"
@@ -346,28 +346,80 @@ export const Header: React.FC = () => {
             />
           </button>
         ) : document && !isUploading ? (
-          <button
-            type="button"
-            onClick={() => setIndexingModal(true)}
+          hasWarnings ? (
+            <button
+              type="button"
+              onClick={() => setWarningDrawer(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '5px 12px',
+                borderRadius: '6px',
+                backgroundColor: 'rgba(245, 158, 11, 0.12)',
+                border: '1px solid rgba(245, 158, 11, 0.3)',
+                cursor: 'pointer',
+                color: '#f59e0b',
+                fontSize: '12px',
+                fontWeight: 600,
+                transition: 'all 0.15s ease',
+              }}
+              title="Click to view fail-closed coverage diagnostics and unindexed sheets"
+            >
+              <span
+                className="live-beacon"
+                style={{
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '50%',
+                  backgroundColor: '#f59e0b',
+                  display: 'inline-block',
+                }}
+              />
+              <span>Coverage: {coveragePercent}% ({document.unindexed_pages?.length} Warn)</span>
+              <ShieldAlert size={14} style={{ marginLeft: '2px' }} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIndexingModal(true)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 12px',
+                borderRadius: '6px',
+                backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                color: '#10b981',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+              }}
+              title="100% Deterministic Coverage: Click to view sheet routing matrix and pipeline diagnostics"
+            >
+              <CheckCircle2 size={13} />
+              <span>Indexed (100% Audited)</span>
+            </button>
+          )
+        ) : !document && !isUploading ? (
+          <div
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '5px',
-              padding: '5px 10px',
+              gap: '6px',
+              padding: '5px 12px',
               borderRadius: '6px',
-              backgroundColor: 'rgba(16, 185, 129, 0.1)',
-              border: '1px solid rgba(16, 185, 129, 0.3)',
-              color: '#10b981',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--border-hairline)',
+              color: 'var(--text-muted)',
               fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
             }}
-            title="Extraction Complete: Click to view sheet routing matrix and pipeline diagnostics"
           >
-            <CheckCircle2 size={13} />
-            <span>Indexed</span>
-          </button>
+            <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--text-muted)' }} />
+            <span>Awaiting PDF</span>
+          </div>
         ) : null}
 
         {/* Upload Master PDF Button (Transmitting state or Clean File Picker) */}
@@ -423,70 +475,6 @@ export const Header: React.FC = () => {
               style={{ display: 'none' }}
             />
           </label>
-        )}
-
-
-        {/* Coverage Diagnostic Indicator */}
-        {document ? (
-          <button
-            type="button"
-            onClick={() => setWarningDrawer(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '5px 12px',
-              borderRadius: '6px',
-              backgroundColor: hasWarnings ? 'rgba(245, 158, 11, 0.12)' : 'rgba(16, 185, 129, 0.1)',
-              border: hasWarnings
-                ? '1px solid rgba(245, 158, 11, 0.3)'
-                : '1px solid rgba(16, 185, 129, 0.25)',
-              cursor: 'pointer',
-              color: hasWarnings ? '#f59e0b' : '#10b981',
-              fontSize: '12px',
-              fontWeight: 600,
-            }}
-            title="Click to view fail-closed coverage diagnostics"
-          >
-            <span
-              className={hasWarnings ? 'live-beacon' : ''}
-              style={{
-                width: '8px',
-                height: '8px',
-                borderRadius: '50%',
-                backgroundColor: hasWarnings ? '#f59e0b' : '#10b981',
-                display: 'inline-block',
-              }}
-            />
-            {hasWarnings ? (
-              <>
-                Coverage: {coveragePercent}% ({document.unindexed_pages?.length} Warn)
-                <ShieldAlert size={14} style={{ marginLeft: '4px' }} />
-              </>
-            ) : (
-              <>
-                Coverage: 100% (Audited)
-                <CheckCircle2 size={14} style={{ marginLeft: '4px' }} />
-              </>
-            )}
-          </button>
-        ) : (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '5px 12px',
-              borderRadius: '6px',
-              backgroundColor: 'var(--bg-surface)',
-              border: '1px solid var(--border-hairline)',
-              color: 'var(--text-muted)',
-              fontSize: '12px',
-            }}
-          >
-            <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--text-muted)' }} />
-            <span>Awaiting PDF</span>
-          </div>
         )}
       </div>
     </header>

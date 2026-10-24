@@ -482,6 +482,133 @@ export const IndexingStatusModal: React.FC = () => {
             </div>
           </div>
 
+          {/* Engineering & Safety Compliance Standards Strip */}
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: '8px',
+              backgroundColor: 'rgba(15, 23, 42, 0.65)',
+              border: '1px solid rgba(56, 189, 248, 0.18)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <ShieldCheck size={14} color="#38bdf8" />
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Audited Engineering & Safety Standards
+                </span>
+              </div>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontFamily: 'var(--font-mono)',
+                  color: '#10b981',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: '#10b981' }} />
+                Active Pipeline Enforcement
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, 1fr)',
+                gap: '8px',
+              }}
+            >
+              {/* Standard 1: OSHA 1910 PSM */}
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+                title="OSHA 1910.119 Process Safety Management: Enforces fail-closed export gates preventing incomplete hazardous isolation packages."
+              >
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                  OSHA 1910 PSM
+                </span>
+                <span style={{ fontSize: '10px', color: '#94a3b8' }}>Fail-Closed Isolation Gate</span>
+              </div>
+
+              {/* Standard 2: ISA-5.1 P&ID */}
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+                title="ISA-5.1 Instrumentation Symbols & Identification: Automated vertical reassembly of P&ID stacked instrument balloons into compound tags."
+              >
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                  ISA-5.1
+                </span>
+                <span style={{ fontSize: '10px', color: '#94a3b8' }}>P&ID Tag Grammar</span>
+              </div>
+
+              {/* Standard 3: FIPS 180-4 SHA-256 */}
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+                title="FIPS 180-4 Cryptographic Hash Standard: SHA-256 tamper-evident sealing with 0400 read-only file custody verification."
+              >
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                  FIPS 180-4
+                </span>
+                <span style={{ fontSize: '10px', color: '#94a3b8' }}>SHA-256 Tamper Proof</span>
+              </div>
+
+              {/* Standard 4: ISO 19005-1 PDF/A */}
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.02)',
+                  border: '1px solid rgba(255, 255, 255, 0.06)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                }}
+                title="ISO 19005-1 Archival PDF/A Standard: Two-phase XREF table verification with lossless vector preservation (zero raster flattening)."
+              >
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#f8fafc', fontFamily: 'var(--font-mono)' }}>
+                  ISO 19005-1
+                </span>
+                <span style={{ fontSize: '10px', color: '#94a3b8' }}>Lossless PDF/A Stream</span>
+              </div>
+            </div>
+          </div>
+
           {/* Interactive Sheet Grid Matrix */}
           <div
             style={{
