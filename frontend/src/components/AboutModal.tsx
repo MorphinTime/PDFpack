@@ -529,7 +529,7 @@ export const AboutModal: React.FC = () => {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              © 2026 Janak Rathod. All rights reserved.
+              © 2026 PDFpack. All rights reserved.
             </span>
 
             <button
