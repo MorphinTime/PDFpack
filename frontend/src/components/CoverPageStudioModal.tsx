@@ -2333,13 +2333,14 @@ export const CoverPageStudioModal: React.FC = () => {
         >
           <div
             style={{
-              width: '420px',
+              width: '440px',
               maxWidth: '92vw',
-              backgroundColor: 'var(--surface)',
+              backgroundColor: '#FFFFFF',
               borderRadius: '10px',
               border: '1px solid var(--neutral-1)',
-              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.6)',
-              padding: '20px',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.1)',
+              padding: '22px',
+              color: 'var(--ink, #161616)',
             }}
             onClick={(e) => e.stopPropagation()}
           >

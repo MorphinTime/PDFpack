@@ -6,8 +6,6 @@ import {
   Sparkles,
   Search,
   Plus,
-  Download,
-  Upload,
   Copy,
   Pencil,
   Trash2,
@@ -16,7 +14,6 @@ import {
   User,
   Check,
   AlertTriangle,
-  FileJson,
   Layers,
   ArrowRight,
   Sliders,
@@ -34,9 +31,6 @@ import {
   updateCustomTemplateConfig,
   duplicateTemplate,
   deleteCustomTemplate,
-  exportTemplateAsJson,
-  exportAllTemplatesAsJson,
-  importTemplatesFromJson,
   TEMPLATES_CHANGED_EVENT,
 } from '../utils/coverPageTemplateStorage';
 
@@ -75,8 +69,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = (msg: string) => {
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
@@ -204,38 +196,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     showToast(`Duplicated "${template.name}" as "${cloned.name}"`);
   };
 
-  const handleExportSingle = (template: CoverPageTemplate) => {
-    exportTemplateAsJson(template);
-    showToast(`Exported "${template.name}" JSON file`);
-  };
-
-  const handleExportAll = () => {
-    exportAllTemplatesAsJson();
-    showToast(`Exported template backup package`);
-  };
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-
-    const file = files[0];
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
-      if (content) {
-        const result = importTemplatesFromJson(content);
-        if (result.success) {
-          reloadTemplates();
-          showToast(result.message);
-        } else {
-          alert(`Import failed: ${result.message}`);
-        }
-      }
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    };
-    reader.readAsText(file);
-  };
-
   const handleApply = (template: CoverPageTemplate) => {
     onApplyTemplate(template);
     showToast(`Applied "${template.name}" layout to Cover Page`);
@@ -265,7 +225,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
           width: '920px',
           maxWidth: '96vw',
           maxHeight: '90vh',
-          backgroundColor: 'var(--surface)',
+          backgroundColor: '#FFFFFF',
           borderRadius: '12px',
           border: '1px solid var(--neutral-1)',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.65)',
@@ -284,7 +244,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            backgroundColor: 'var(--surface-alt)',
+            backgroundColor: 'var(--surface-alt, #FFFFFF)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -355,7 +315,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
           </button>
         </div>
 
-        {/* ─── Toolbar (Search, Filter Tabs, Global Actions) ─────────────────── */}
+        {/* ─── Toolbar (Search, Filter Tabs, Save Action) ─────────────────────── */}
         <div
           style={{
             padding: '12px 22px',
@@ -393,7 +353,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   fontSize: '12px',
                   borderRadius: 'var(--radius-xs)',
                   border: '1px solid var(--neutral-1)',
-                  backgroundColor: 'var(--surface-alt)',
+                  backgroundColor: '#FFFFFF',
                   color: 'var(--ink)',
                   outline: 'none',
                 }}
@@ -422,7 +382,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                backgroundColor: 'var(--surface-alt)',
+                backgroundColor: '#FFFFFF',
                 borderRadius: '6px',
                 padding: '2px',
                 border: '1px solid var(--neutral-1)',
@@ -479,61 +439,8 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             </div>
           </div>
 
-          {/* Right: Actions (Save Current As New, Import, Export) */}
+          {/* Right: Save Current as Template Action */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {/* Hidden file input for import */}
-            <input
-              type="file"
-              ref={fileInputRef}
-              accept=".json"
-              style={{ display: 'none' }}
-              onChange={handleFileUpload}
-            />
-
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '6px 11px',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                borderRadius: 'var(--radius-xs)',
-                backgroundColor: 'var(--surface-alt)',
-                border: '1px solid var(--neutral-1)',
-                color: 'var(--ink)',
-                cursor: 'pointer',
-              }}
-              title="Import Cover Page template(s) from a JSON file"
-            >
-              <Upload size={13} />
-              <span>Import</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportAll}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '6px 11px',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                borderRadius: 'var(--radius-xs)',
-                backgroundColor: 'var(--surface-alt)',
-                border: '1px solid var(--neutral-1)',
-                color: 'var(--ink)',
-                cursor: 'pointer',
-              }}
-              title="Export all templates as a backup JSON file"
-            >
-              <Download size={13} />
-              <span>Export All</span>
-            </button>
-
             <button
               type="button"
               onClick={() => {
@@ -570,7 +477,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             display: 'flex',
             flexDirection: 'column',
             gap: '12px',
-            backgroundColor: 'var(--surface)',
+            backgroundColor: '#FFFFFF',
           }}
         >
           {filteredTemplates.length === 0 ? (
@@ -616,7 +523,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     style={{
                       borderRadius: '8px',
                       border: '1px solid var(--neutral-1)',
-                      backgroundColor: 'var(--surface-alt)',
+                      backgroundColor: 'var(--canvas)',
                       padding: '14px',
                       display: 'flex',
                       flexDirection: 'column',
@@ -741,7 +648,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                             fontWeight: 600,
                             padding: '1px 6px',
                             borderRadius: '3px',
-                            backgroundColor: 'var(--canvas)',
+                            backgroundColor: '#FFFFFF',
                             border: '1px solid var(--neutral-1)',
                             color: 'var(--ink)',
                           }}
@@ -755,7 +662,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                             fontWeight: 600,
                             padding: '1px 6px',
                             borderRadius: '3px',
-                            backgroundColor: 'var(--canvas)',
+                            backgroundColor: '#FFFFFF',
                             border: '1px solid var(--neutral-1)',
                             color: 'var(--ink)',
                           }}
@@ -769,7 +676,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                             fontWeight: 600,
                             padding: '1px 6px',
                             borderRadius: '3px',
-                            backgroundColor: 'var(--canvas)',
+                            backgroundColor: '#FFFFFF',
                             border: '1px solid var(--neutral-1)',
                             color: hasAuditTable ? 'var(--ink)' : 'var(--muted)',
                           }}
@@ -813,16 +720,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                           title="Duplicate this template as a copy"
                         >
                           <Copy size={13} />
-                        </button>
-
-                        {/* Export JSON */}
-                        <button
-                          type="button"
-                          onClick={() => handleExportSingle(template)}
-                          style={iconBtnStyle}
-                          title="Export template as JSON"
-                        >
-                          <Download size={13} />
                         </button>
 
                         {/* Custom Template specific actions: Update, Rename, Delete */}
@@ -915,7 +812,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            backgroundColor: 'var(--surface-alt)',
+            backgroundColor: 'var(--surface-alt, #FFFFFF)',
           }}
         >
           <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
@@ -950,21 +847,24 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               style={dialogBoxStyle}
               onClick={(e) => e.stopPropagation()}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-                <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ink)' }}>
-                  Save As New Cover Page Template
-                </h4>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Sparkles size={16} color="var(--primary)" />
+                  <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#161616' }}>
+                    Save As New Cover Page Template
+                  </h4>
+                </div>
                 <button
                   type="button"
                   onClick={() => setSaveModalOpen(false)}
-                  style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer' }}
+                  style={{ background: 'none', border: 'none', color: '#47474F', cursor: 'pointer', padding: '4px' }}
                 >
                   <X size={16} />
                 </button>
               </div>
 
               <form onSubmit={handleSaveAsNew}>
-                <div style={{ marginBottom: '12px' }}>
+                <div style={{ marginBottom: '14px' }}>
                   <label style={labelStyle}>Template Name *</label>
                   <input
                     type="text"
@@ -977,7 +877,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   />
                 </div>
 
-                <div style={{ marginBottom: '12px' }}>
+                <div style={{ marginBottom: '14px' }}>
                   <label style={labelStyle}>Category / Badge</label>
                   <input
                     type="text"
@@ -988,7 +888,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   />
                 </div>
 
-                <div style={{ marginBottom: '16px' }}>
+                <div style={{ marginBottom: '18px' }}>
                   <label style={labelStyle}>Description (Optional)</label>
                   <textarea
                     rows={2}
@@ -1010,7 +910,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   <button
                     type="submit"
                     className="btn-primary"
-                    style={{ padding: '6px 14px', fontSize: '12px', fontWeight: 600, borderRadius: '4px' }}
+                    style={{ padding: '7px 16px', fontSize: '12px', fontWeight: 600, borderRadius: '4px' }}
                   >
                     Save Template
                   </button>
@@ -1030,21 +930,24 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               style={dialogBoxStyle}
               onClick={(e) => e.stopPropagation()}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
-                <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ink)' }}>
-                  Rename & Edit Template
-                </h4>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Pencil size={16} color="var(--primary)" />
+                  <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#161616' }}>
+                    Rename & Edit Template
+                  </h4>
+                </div>
                 <button
                   type="button"
                   onClick={() => setEditTarget(null)}
-                  style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer' }}
+                  style={{ background: 'none', border: 'none', color: '#47474F', cursor: 'pointer', padding: '4px' }}
                 >
                   <X size={16} />
                 </button>
               </div>
 
               <form onSubmit={handleEditSubmit}>
-                <div style={{ marginBottom: '12px' }}>
+                <div style={{ marginBottom: '14px' }}>
                   <label style={labelStyle}>Template Name *</label>
                   <input
                     type="text"
@@ -1056,7 +959,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   />
                 </div>
 
-                <div style={{ marginBottom: '12px' }}>
+                <div style={{ marginBottom: '14px' }}>
                   <label style={labelStyle}>Category / Badge</label>
                   <input
                     type="text"
@@ -1066,7 +969,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   />
                 </div>
 
-                <div style={{ marginBottom: '16px' }}>
+                <div style={{ marginBottom: '18px' }}>
                   <label style={labelStyle}>Description</label>
                   <textarea
                     rows={2}
@@ -1087,7 +990,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   <button
                     type="submit"
                     className="btn-primary"
-                    style={{ padding: '6px 14px', fontSize: '12px', fontWeight: 600, borderRadius: '4px' }}
+                    style={{ padding: '7px 16px', fontSize: '12px', fontWeight: 600, borderRadius: '4px' }}
                   >
                     Save Changes
                   </button>
@@ -1107,12 +1010,12 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               style={dialogBoxStyle}
               onClick={(e) => e.stopPropagation()}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
                 <div
                   style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '6px',
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '8px',
                     backgroundColor: 'rgba(8, 145, 178, 0.15)',
                     display: 'flex',
                     alignItems: 'center',
@@ -1120,19 +1023,19 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     color: '#0891B2',
                   }}
                 >
-                  <RefreshCw size={16} />
+                  <RefreshCw size={18} />
                 </div>
                 <div>
-                  <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ink)' }}>
+                  <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#161616' }}>
                     Overwrite Template?
                   </h4>
-                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--muted)' }}>
+                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#47474F' }}>
                     Update &ldquo;{overwriteTarget.name}&rdquo; with current studio configuration.
                   </p>
                 </div>
               </div>
 
-              <p style={{ fontSize: '12px', color: 'var(--ink)', lineHeight: 1.4, margin: '10px 0 16px' }}>
+              <p style={{ fontSize: '12.5px', color: '#161616', lineHeight: 1.5, margin: '12px 0 20px' }}>
                 This will replace the saved header titles, sign-offs, and table settings of this template with your currently active studio settings.
               </p>
 
@@ -1148,7 +1051,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   type="button"
                   onClick={handleConfirmOverwrite}
                   className="btn-primary"
-                  style={{ padding: '6px 14px', fontSize: '12px', fontWeight: 600, borderRadius: '4px' }}
+                  style={{ padding: '7px 16px', fontSize: '12px', fontWeight: 600, borderRadius: '4px' }}
                 >
                   Yes, Overwrite Template
                 </button>
@@ -1167,12 +1070,12 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               style={dialogBoxStyle}
               onClick={(e) => e.stopPropagation()}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
                 <div
                   style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '6px',
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '8px',
                     backgroundColor: 'rgba(220, 38, 38, 0.15)',
                     display: 'flex',
                     alignItems: 'center',
@@ -1180,21 +1083,21 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     color: '#DC2626',
                   }}
                 >
-                  <AlertTriangle size={16} />
+                  <AlertTriangle size={18} />
                 </div>
                 <div>
-                  <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ink)' }}>
+                  <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#161616' }}>
                     Delete Template?
                   </h4>
-                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--muted)' }}>
+                  <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#47474F' }}>
                     This action cannot be undone.
                   </p>
                 </div>
               </div>
 
-              <p style={{ fontSize: '12px', color: 'var(--ink)', lineHeight: 1.4, margin: '10px 0 16px' }}>
+              <p style={{ fontSize: '12.5px', color: '#161616', lineHeight: 1.5, margin: '12px 0 20px' }}>
                 Are you sure you want to permanently delete custom template &ldquo;
-                <strong style={{ color: 'var(--ink)' }}>{deleteTarget.name}</strong>&rdquo; from your workstation?
+                <strong style={{ color: '#161616' }}>{deleteTarget.name}</strong>&rdquo; from your workstation?
               </p>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
@@ -1209,7 +1112,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   type="button"
                   onClick={handleConfirmDelete}
                   style={{
-                    padding: '6px 14px',
+                    padding: '7px 16px',
                     fontSize: '12px',
                     fontWeight: 600,
                     borderRadius: '4px',
@@ -1244,7 +1147,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
-              zIndex: 150,
+              zIndex: 160,
               animation: 'fadeIn 0.2s ease',
             }}
           >
@@ -1262,9 +1165,9 @@ const iconBtnStyle: React.CSSProperties = {
   width: '28px',
   height: '28px',
   borderRadius: '4px',
-  backgroundColor: 'transparent',
-  border: '1px solid var(--neutral-1)',
-  color: 'var(--muted)',
+  backgroundColor: '#FFFFFF',
+  border: '1px solid var(--neutral-1, #D6D6DF)',
+  color: 'var(--muted, #47474F)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -1272,11 +1175,11 @@ const iconBtnStyle: React.CSSProperties = {
 };
 
 const overlayStyle: React.CSSProperties = {
-  position: 'absolute',
+  position: 'fixed',
   inset: 0,
-  backgroundColor: 'rgba(0, 0, 0, 0.6)',
-  backdropFilter: 'blur(3px)',
-  zIndex: 130,
+  backgroundColor: 'rgba(15, 23, 42, 0.75)',
+  backdropFilter: 'blur(4px)',
+  zIndex: 140,
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -1284,44 +1187,46 @@ const overlayStyle: React.CSSProperties = {
 };
 
 const dialogBoxStyle: React.CSSProperties = {
-  width: '420px',
+  width: '460px',
   maxWidth: '92vw',
-  backgroundColor: 'var(--surface)',
-  borderRadius: '8px',
-  border: '1px solid var(--neutral-1)',
-  boxShadow: 'var(--shadow-lg)',
-  padding: '18px',
+  backgroundColor: '#FFFFFF',
+  borderRadius: '12px',
+  border: '1px solid var(--neutral-1, #D6D6DF)',
+  boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.1)',
+  padding: '24px',
+  color: '#161616',
+  position: 'relative',
 };
 
 const labelStyle: React.CSSProperties = {
   display: 'block',
   fontSize: '11px',
   fontWeight: 700,
-  color: 'var(--muted)',
-  marginBottom: '4px',
+  color: '#47474F',
+  marginBottom: '5px',
   textTransform: 'uppercase',
   letterSpacing: '0.04em',
 };
 
 const dialogInputStyle: React.CSSProperties = {
   width: '100%',
-  padding: '7px 10px',
+  padding: '8px 12px',
   fontSize: '12px',
-  borderRadius: 'var(--radius-xs)',
-  border: '1px solid var(--neutral-1)',
-  backgroundColor: 'var(--surface-alt)',
-  color: 'var(--ink)',
+  borderRadius: '4px',
+  border: '1px solid var(--neutral-1, #D6D6DF)',
+  backgroundColor: '#F8F9FA',
+  color: '#161616',
   outline: 'none',
   boxSizing: 'border-box',
 };
 
 const dialogCancelBtnStyle: React.CSSProperties = {
-  padding: '6px 12px',
+  padding: '7px 14px',
   fontSize: '12px',
   fontWeight: 600,
   borderRadius: '4px',
-  backgroundColor: 'transparent',
-  border: '1px solid var(--neutral-1)',
-  color: 'var(--muted)',
+  backgroundColor: '#F1F3F5',
+  border: '1px solid var(--neutral-1, #D6D6DF)',
+  color: '#161616',
   cursor: 'pointer',
 };

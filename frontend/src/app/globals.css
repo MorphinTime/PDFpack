@@ -12,6 +12,7 @@
   --accent: #FFC233;           /* Secondary yellow accent / hero highlights */
   --accent-hover: #EF9E02;     /* Darkened hover yellow */
   --canvas: #F5F5FA;           /* Default bright neutral canvas */
+  --surface: #FFFFFF;          /* Opaque white modal & card surface */
   --surface-alt: #FFFFFF;      /* Clean white card & surface background */
   --on-primary: #FFFFFF;       /* Text on primary surfaces */
   --ink: #161616;              /* Primary headings and critical text */
