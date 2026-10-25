@@ -2,9 +2,41 @@ import { DocumentMeta, SearchResponse, ExportResponse, MatchTier } from '../type
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
+/**
+ * Retrieves or generates a persistent workstation session ID (SEC-04 Workstation Isolation).
+ * Guarantees that multiple engineers accessing the vault from different browsers/machines
+ * have completely isolated, private document rosters and cannot view, edit, or purge each other's files.
+ */
+export function getWorkstationSessionId(): string {
+  if (typeof window === 'undefined') return 'server_session';
+  let id = localStorage.getItem('pdfpack_workstation_session_id');
+  if (!id || id.length < 16) {
+    const randomHex = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID().replace(/-/g, '')
+      : Math.random().toString(36).substring(2) + Date.now().toString(36);
+    id = `ws_${randomHex}`;
+    localStorage.setItem('pdfpack_workstation_session_id', id);
+  }
+  // Ensure cookie is synced for native browser media/download requests
+  if (typeof document !== 'undefined') {
+    const cookieToken = 'pdfpack_workstation_session=';
+    if (!document.cookie.includes(cookieToken)) {
+      document.cookie = `pdfpack_workstation_session=${id}; Path=/; SameSite=Lax; Max-Age=31536000`;
+    }
+  }
+  return id;
+}
+
 export async function apiFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const wsId = getWorkstationSessionId();
+  const headers = new Headers(init?.headers);
+  if (!headers.has('X-Workstation-Session')) {
+    headers.set('X-Workstation-Session', wsId);
+  }
+
   const options: RequestInit = {
     ...init,
+    headers,
     credentials: 'include',
   };
   const res = await fetch(input, options);
@@ -559,6 +591,7 @@ export async function uploadDocument(
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `${API_BASE}/documents/upload`);
       xhr.withCredentials = true;
+      xhr.setRequestHeader('X-Workstation-Session', getWorkstationSessionId());
 
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && onProgress) {

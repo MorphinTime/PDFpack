@@ -115,6 +115,9 @@ class DurableRepository:
                     cursor.execute("ALTER TABLE documents ADD COLUMN organization_id TEXT NOT NULL DEFAULT 'org_default';")
                 if "uploaded_by" not in existing_cols:
                     cursor.execute("ALTER TABLE documents ADD COLUMN uploaded_by TEXT NOT NULL DEFAULT 'pdfpack_engineer';")
+                if "workstation_id" not in existing_cols:
+                    cursor.execute("ALTER TABLE documents ADD COLUMN workstation_id TEXT;")
+                    cursor.execute("CREATE INDEX IF NOT EXISTS idx_documents_workstation ON documents(workstation_id);")
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS pages (
                     id TEXT PRIMARY KEY,
@@ -207,6 +210,7 @@ class DurableRepository:
                     row_keys = row.keys()
                     org_id = row["organization_id"] if "organization_id" in row_keys else "org_default"
                     up_by = row["uploaded_by"] if "uploaded_by" in row_keys else "pdfpack_engineer"
+                    ws_id = row["workstation_id"] if "workstation_id" in row_keys else None
                     self.documents[doc_id] = {
                         "id": doc_id,
                         "original_filename": row["original_filename"],
@@ -219,6 +223,7 @@ class DurableRepository:
                         "unindexed_pages": details.get("unindexed_pages", []),
                         "organization_id": org_id,
                         "uploaded_by": up_by,
+                        "workstation_id": ws_id,
                     }
                     self.pages[doc_id] = []
                     self.regions[doc_id] = []
@@ -279,6 +284,7 @@ class DurableRepository:
                 row_keys = row.keys()
                 org_id = row["organization_id"] if "organization_id" in row_keys else "org_default"
                 up_by = row["uploaded_by"] if "uploaded_by" in row_keys else "pdfpack_engineer"
+                ws_id = row["workstation_id"] if "workstation_id" in row_keys else None
                 doc_record = {
                     "id": doc_id,
                     "original_filename": row["original_filename"],
@@ -291,6 +297,7 @@ class DurableRepository:
                     "unindexed_pages": details.get("unindexed_pages", []),
                     "organization_id": org_id,
                     "uploaded_by": up_by,
+                    "workstation_id": ws_id,
                 }
                 self.documents[doc_id] = doc_record
 
@@ -325,6 +332,7 @@ class DurableRepository:
         file_size: int,
         organization_id: str = "org_default",
         uploaded_by: str = "pdfpack_engineer",
+        workstation_id: Optional[str] = None,
     ) -> dict:
         doc = {
             "id": doc_id,
@@ -338,6 +346,7 @@ class DurableRepository:
             "unindexed_pages": [],
             "organization_id": organization_id,
             "uploaded_by": uploaded_by,
+            "workstation_id": workstation_id,
         }
         self.documents[doc_id] = doc
         self.pages[doc_id] = []
@@ -349,8 +358,8 @@ class DurableRepository:
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO documents 
-                    (id, original_filename, storage_path, sha256_hash, file_size_bytes, total_pages, status, status_details, organization_id, uploaded_by)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (id, original_filename, storage_path, sha256_hash, file_size_bytes, total_pages, status, status_details, organization_id, uploaded_by, workstation_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(doc_id),
@@ -363,6 +372,7 @@ class DurableRepository:
                         "{}",
                         organization_id,
                         uploaded_by,
+                        workstation_id,
                     ),
                 )
                 conn.commit()
@@ -384,12 +394,22 @@ class DurableRepository:
                 return refreshed
         return doc
 
-    def list_documents(self, org_id: Optional[str] = None) -> List[dict]:
-        """Returns all documents, optionally filtered by organization, newest first."""
+    def list_documents(
+        self,
+        org_id: Optional[str] = None,
+        workstation_id: Optional[str] = None,
+    ) -> List[dict]:
+        """Returns all documents, optionally filtered by organization and workstation session, newest first."""
         docs = []
         for doc in self.documents.values():
-            if org_id is None or doc.get("organization_id") == org_id:
-                docs.append(doc)
+            if org_id is not None and doc.get("organization_id") != org_id:
+                continue
+            if workstation_id is not None:
+                doc_ws = doc.get("workstation_id")
+                # When workstation_id is supplied, isolate to matching workstation
+                if doc_ws is not None and doc_ws != workstation_id:
+                    continue
+            docs.append(doc)
         return sorted(docs, key=lambda d: str(d.get("created_at") or d.get("id")), reverse=True)
 
     def update_document_status(
@@ -836,8 +856,22 @@ class DurableRepository:
 
                 if storage_path:
                     p = Path(storage_path)
-                    # Safety guard: never unlink permanent test corpus fixtures
-                    if p.exists() and p.is_file() and "tests/corpus" not in str(p):
+                    # CAS Ref-Count Protection: Only unlink physical PDF if no other document references it
+                    other_refs = 0
+                    try:
+                        with self._get_connection() as check_conn:
+                            check_cur = check_conn.cursor()
+                            check_cur.execute(
+                                "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ? AND id != ?",
+                                (storage_path, str(doc_id)),
+                            )
+                            cnt_row = check_cur.fetchone()
+                            other_refs = cnt_row["cnt"] if cnt_row else 0
+                    except Exception:
+                        other_refs = 0
+
+                    # Safety guard: never unlink permanent test corpus fixtures or files still referenced
+                    if other_refs == 0 and p.exists() and p.is_file() and "tests/corpus" not in str(p):
                         p.unlink()
                         purged_file = True
             except Exception as e:

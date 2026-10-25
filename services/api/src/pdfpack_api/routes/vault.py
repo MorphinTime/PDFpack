@@ -40,7 +40,7 @@ async def get_vault_statistics(
     is_admin = identity.role == "admin"
     org_id = None if is_admin else identity.organization_id
 
-    documents = repo.list_documents(org_id)
+    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
     total_docs = len(documents)
     total_pages = 0
     total_bytes = 0
@@ -104,6 +104,10 @@ async def bulk_delete_documents(
         doc_org = doc.get("organization_id", "org_default")
         if not is_admin and doc_org != identity.organization_id:
             continue
+        # Workstation isolation check
+        doc_ws = doc.get("workstation_id")
+        if identity.workstation_id and doc_ws and doc_ws != identity.workstation_id:
+            continue
 
         try:
             DocumentService.cancel_pipeline(doc_id)
@@ -139,7 +143,7 @@ async def empty_tenant_vault(
     is_admin = identity.role == "admin"
     org_id = None if is_admin else identity.organization_id
 
-    documents = repo.list_documents(org_id)
+    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
     purged_count = 0
 
     for doc in documents:

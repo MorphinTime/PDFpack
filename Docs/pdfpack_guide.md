@@ -383,8 +383,14 @@ Exports support end-to-end cover page customization through an extensible config
   - Worker publishes milestone and page progress events to channel `pdfpack:events:{document_id}`.
   - API Gateway maintains a long-lived async listener (`_redis_event_relay`) inside its lifespan context, bridging Redis messages directly into the browser SSE event stream (`event_bus.publish`) with sub-millisecond latency.
 * **Multi-Tenant Schema Isolation & IDOR Protection**:
-  - The SQLite storage repository embeds `organization_id` and `uploaded_by` across `documents`, `pages`, `text_regions`, and `hit_verifications` tables with automatic schema migrations.
+  - The SQLite storage repository embeds `organization_id`, `uploaded_by`, and `workstation_id` across `documents`, `pages`, `text_regions`, and `hit_verifications` tables with automatic schema migrations.
   - Document retrieval, spatial text searches, work-pack slicing, and chunked upload pipelines strictly enforce organizational boundaries (`WHERE id = ? AND organization_id = ?`), preventing horizontal privilege escalation or cross-tenant IDOR access.
+* **Concurrent Multi-User Workstation Session Isolation (SEC-04)**:
+  - While operating under the streamlined single-passcode unlock model, PDFpack assigns each client machine/browser an isolated `workstation_id` (persisted in browser storage and transmitted via `X-Workstation-Session` header and cookies).
+  - Master PDF rosters (`GET /api/v1/documents`), vault telemetry (`GET /api/v1/vault/stats`), document switching, and search queries are strictly isolated to the active workstation session. Concurrent operators never see or access each other's drawings.
+  - Destructive lifecycle actions (`POST /api/v1/vault/bulk-delete` and `POST /api/v1/vault/empty`) operate exclusively within the initiating operator's workstation session, preventing cross-user data loss.
+* **CAS Storage Ref-Counting Protection**:
+  - Content-Addressable Storage (CAS) continues to deduplicate identical master PDFs by SHA-256 digest on disk. When an operator deletes or purges a drawing, `repo.offload_document(purge_vault=True)` checks `SELECT COUNT(*) FROM documents WHERE storage_path = ? AND id != ?`. The underlying physical file is preserved if another concurrent operator still references it.
 * **Corpus Protection Guard**:
   - `repo.offload_document` explicitly checks `if "tests/corpus" not in str(p):` before unlinking files, preventing automated test runs or vault emptying from ever deleting repository test fixtures.
 

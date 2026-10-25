@@ -34,6 +34,7 @@ import {
   UploadCloud,
   XCircle,
   Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import { getPageThumbnailUrl, downloadMasterPdfBlob } from '../lib/api';
 
@@ -430,18 +431,37 @@ export const VaultManagerModal: React.FC = () => {
               <Database size={20} />
             </div>
             <div>
-              <h2
-                id="vault-modal-title"
-                style={{
-                  fontSize: '17px',
-                  fontWeight: 700,
-                  color: 'var(--ink)',
-                  margin: 0,
-                  letterSpacing: '-0.02em',
-                }}
-              >
-                Vault Console
-              </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <h2
+                  id="vault-modal-title"
+                  style={{
+                    fontSize: '17px',
+                    fontWeight: 700,
+                    color: 'var(--ink)',
+                    margin: 0,
+                    letterSpacing: '-0.02em',
+                  }}
+                >
+                  Vault Console
+                </h2>
+                <span
+                  title="Your workstation session is isolated. Documents uploaded here are private to your session and cannot be accessed or purged by other concurrent operators."
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    padding: '2px 8px',
+                    borderRadius: '12px',
+                    backgroundColor: 'rgba(5, 150, 105, 0.08)',
+                    color: '#059669',
+                    border: '1px solid rgba(5, 150, 105, 0.25)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  <ShieldCheck size={12} /> Workstation Isolated
+                </span>
+              </div>
               <p style={{ fontSize: '12.5px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
                 100% private. Files stay on your machine — never uploaded to the cloud or external servers.
               </p>

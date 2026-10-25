@@ -22,13 +22,21 @@ from pdfpack_api.auth import get_current_identity, UserIdentity
 
 
 def check_document_access(doc: dict, identity: UserIdentity) -> None:
-    """Enforces Multi-Tenant Isolation & IDOR Protection (SEC-04)."""
+    """Enforces Multi-Tenant Isolation & Workstation Boundaries (SEC-04)."""
     doc_org = doc.get("organization_id", "org_default")
     if identity.role != "admin" and doc_org != identity.organization_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found.",
         )
+    # Enforce Workstation Session Isolation
+    if identity.workstation_id:
+        doc_ws = doc.get("workstation_id")
+        if doc_ws and doc_ws != identity.workstation_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Document not found.",
+            )
 
 
 from pdfpack_common.tasks import TaskQueue
@@ -191,6 +199,7 @@ async def complete_chunked_upload(
             file_size=file_size,
             organization_id=identity.organization_id,
             uploaded_by=identity.user_id,
+            workstation_id=identity.workstation_id,
         )
 
         # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
@@ -253,6 +262,7 @@ async def upload_document(
             file_size=file_size,
             organization_id=identity.organization_id,
             uploaded_by=identity.user_id,
+            workstation_id=identity.workstation_id,
         )
 
         # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
@@ -350,7 +360,7 @@ async def list_vault_documents(
 ):
     """Lists all accessible documents currently registered in the storage vault."""
     org_id = None if identity.role == "admin" else identity.organization_id
-    raw_docs = repo.list_documents(org_id=org_id)
+    raw_docs = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
     result = []
     for d in raw_docs:
         s_val = d.get("status")

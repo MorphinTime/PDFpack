@@ -27,6 +27,7 @@ class UserIdentity(BaseModel):
     role: str  # 'engineer' | 'lead_engineer' | 'safety_officer' | 'admin'
     email: Optional[str] = None
     is_authenticated: bool = True
+    workstation_id: Optional[str] = None
 
 
 def _b64url_encode(data: bytes) -> str:
@@ -109,6 +110,19 @@ async def get_current_identity(request: Request) -> UserIdentity:
     """
     token: Optional[str] = None
 
+    # Extract Workstation Session ID (SEC-04 Multi-User Workstation Isolation)
+    raw_ws = (
+        request.headers.get("X-Workstation-Session")
+        or request.headers.get("X-Workstation-Id")
+        or request.cookies.get("pdfpack_workstation_session")
+        or None
+    )
+    workstation_id: Optional[str] = None
+    if raw_ws:
+        cleaned_ws = "".join(c for c in raw_ws.strip() if c.isalnum() or c in ("-", "_"))
+        if cleaned_ws:
+            workstation_id = cleaned_ws[:64]
+
     # 1. Check HTTP Session Cookie (Set by Login Gatekeeper)
     cookie_token = request.cookies.get("pdfpack_session")
     if cookie_token:
@@ -129,6 +143,7 @@ async def get_current_identity(request: Request) -> UserIdentity:
                 role=str(payload.get("role") or "engineer").lower(),
                 email=payload.get("email"),
                 is_authenticated=True,
+                workstation_id=workstation_id,
             )
         elif getattr(settings, "REQUIRE_AUTH", True):
             # Token was provided but invalid/expired
@@ -148,6 +163,7 @@ async def get_current_identity(request: Request) -> UserIdentity:
                 organization_id="org_system",
                 role="admin",
                 is_authenticated=True,
+                workstation_id=workstation_id,
             )
 
     # 4. Strict Enforcement Check
@@ -169,6 +185,7 @@ async def get_current_identity(request: Request) -> UserIdentity:
         role=role.lower(),
         email=email,
         is_authenticated=True,
+        workstation_id=workstation_id,
     )
 
 
