@@ -36,5 +36,7 @@ WORKDIR /app
 USER appuser
 
 ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
+ENV WEB_CONCURRENCY=4
 EXPOSE 8000
-CMD ["python", "-m", "uvicorn", "pdfpack_api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "python -m uvicorn pdfpack_api.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-${WEB_CONCURRENCY:-4}}"]
+

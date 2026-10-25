@@ -119,6 +119,8 @@ services:
       - DEFAULT_USER_ROLE=${DEFAULT_USER_ROLE:-admin}
       - JWT_SECRET=${JWT_SECRET:-CHANGE_ME_IN_PRODUCTION_MIN_64_CHAR_HEX_RANDOM_SECRET_KEY_HERE_123456}
       - REQUIRE_AUTH=${REQUIRE_AUTH:-true}
+      - WEB_CONCURRENCY=${WEB_CONCURRENCY:-4}
+      - UVICORN_WORKERS=${UVICORN_WORKERS:-4}
     volumes:
       - api_vault:/data/vault
     expose:
