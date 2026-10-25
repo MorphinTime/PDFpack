@@ -368,8 +368,8 @@ class LosslessExportEngine:
             page.draw_rect(table_header_rect, color=(0.85, 0.88, 0.92), fill=(0.92, 0.94, 0.97))
             page.insert_text(pymupdf.Point(margin + 16, y + 12), "Idx", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
             page.insert_text(pymupdf.Point(margin + 45, y + 12), "Document Type", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 160, y + 12), "Source Master Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 365, y + 12), "Slices (Pages)", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 180, y + 12), "Source Master Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 420, y + 12), "Slices (Pages)", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
             y += 20
 
             # Row sorting: support sorting by idx, doc_type, document_name, slices
@@ -382,10 +382,10 @@ class LosslessExportEngine:
                     return (str(doc_item.get("document_type") or doc_item.get("doc_type") or "").lower(), doc_item.get("idx", 0))
                 elif sort_by in ("document_name", "filename"):
                     return (str(doc_item.get("filename") or "").lower(), doc_item.get("idx", 0))
-                elif sort_by == "slices":
+                elif sort_by in ("slices", "pages"):
                     pages = doc_item.get("pages", [])
                     first_page = pages[0] if pages else 0
-                    return (first_page, str(doc_item.get("slices_display") or ""))
+                    return (first_page, str(pages))
                 else:  # "idx"
                     return (doc_item.get("idx", 0), str(doc_item.get("filename") or ""))
 
@@ -396,14 +396,14 @@ class LosslessExportEngine:
                 src = sorted_sources[i]
                 row_idx = src.get("idx", i + 1)
                 doc_type = str(src.get("document_type") or src.get("doc_type") or "Technical Document")
-                if len(doc_type) > 20:
-                    doc_type = doc_type[:18] + "..."
+                if len(doc_type) > 28:
+                    doc_type = doc_type[:26] + "..."
                 fname = str(src.get("filename", "Unknown"))
-                if len(fname) > 36:
-                    fname = fname[:33] + "..."
-                slices_str = str(src.get("slices_display") or src.get("pages", []))
-                if len(slices_str) > 32:
-                    slices_str = slices_str[:30] + "..."
+                if len(fname) > 46:
+                    fname = fname[:43] + "..."
+                pages_str = str(src.get("pages", []))
+                if len(pages_str) > 28:
+                    pages_str = pages_str[:26] + "..."
 
                 bg_color = (0.98, 0.98, 0.99) if i % 2 == 0 else (1.0, 1.0, 1.0)
                 row_rect = pymupdf.Rect(margin + 10, y - 2, rect.width - margin - 10, y + 14)
@@ -411,8 +411,8 @@ class LosslessExportEngine:
 
                 page.insert_text(pymupdf.Point(margin + 16, y + 10), f"#{row_idx}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
                 page.insert_text(pymupdf.Point(margin + 45, y + 10), doc_type, fontsize=7.5, color=(0.2, 0.25, 0.35), fontname="helv")
-                page.insert_text(pymupdf.Point(margin + 160, y + 10), fname, fontsize=7.5, color=(0.1, 0.12, 0.18), fontname="helv")
-                page.insert_text(pymupdf.Point(margin + 365, y + 10), slices_str, fontsize=7.5, color=(0.15, 0.23, 0.36), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 180, y + 10), fname, fontsize=7.5, color=(0.1, 0.12, 0.18), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 420, y + 10), pages_str, fontsize=7.5, color=(0.15, 0.23, 0.36), fontname="helv")
                 y += 16
 
             if len(sorted_sources) > max_rows:
@@ -845,30 +845,33 @@ class LosslessExportEngine:
                             {
                                 "idx": idx + 1,
                                 "filename": str(item.get("filename") or "source.pdf"),
-                                "document_type": item.get("document_type") or infer_document_type(str(item.get("filename") or "")),
+                                "document_type": str(item.get("document_type") or item.get("slice_name") or infer_document_type(str(item.get("filename") or ""))).strip(),
                                 "pages": [int(item["page_number"])],
                                 "document_id": str(item["document_id"]),
-                                "slice_names": {int(item["page_number"]): item.get("slice_name")} if item.get("slice_name") else {},
-                                "slices_display": f"P.{item['page_number']}: {item['slice_name']}" if item.get("slice_name") else f"P.{item['page_number']}",
                             }
                             for idx, item in enumerate(items)
                         ]
                     else:
-                        sources_list = [
-                            {
-                                "idx": sinfo.get("idx", i + 1),
-                                "filename": sinfo["filename"],
-                                "document_type": sinfo.get("document_type") or infer_document_type(sinfo["filename"]),
-                                "pages": list(dict.fromkeys(sinfo["pages"])),
-                                "document_id": str(did),
-                                "slice_names": sinfo.get("slice_names", {}),
-                                "slices_display": format_slices_display(
-                                    list(dict.fromkeys(sinfo["pages"])),
-                                    sinfo.get("slice_names", {})
-                                ),
-                            }
-                            for i, (did, sinfo) in enumerate(unique_sources.items())
-                        ]
+                        grouped_sources: Dict[Any, Dict[str, Any]] = {}
+                        idx_counter = 0
+                        for item in items:
+                            did = str(item["document_id"])
+                            fname = str(item.get("filename") or "source.pdf")
+                            dtype = str(item.get("document_type") or item.get("slice_name") or infer_document_type(fname)).strip()
+                            gkey = (did, dtype)
+                            if gkey not in grouped_sources:
+                                idx_counter += 1
+                                grouped_sources[gkey] = {
+                                    "idx": idx_counter,
+                                    "filename": fname,
+                                    "document_type": dtype,
+                                    "pages": [],
+                                    "document_id": did,
+                                }
+                            p = int(item["page_number"])
+                            if p not in grouped_sources[gkey]["pages"]:
+                                grouped_sources[gkey]["pages"].append(p)
+                        sources_list = list(grouped_sources.values())
 
                     cover_doc = cls.create_multi_document_provenance_manifest_page(
                         width=first_page.rect.width,

@@ -28,7 +28,6 @@ import {
   AuditTableSortBy,
   AuditTableSortOrder,
   AuditTableRowMode,
-  COMMON_DOCUMENT_TYPES,
   inferDocumentType,
 } from '../types';
 import { useWorkstationStore } from '../store/useWorkstationStore';
@@ -253,45 +252,47 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
         idx: i + 1,
         docType: sheet.documentType || inferDocumentType(sheet.documentName),
         filename: sheet.documentName,
-        slicesDisplay: sheet.sliceName ? `P.${sheet.pageNumber}: ${sheet.sliceName}` : `P.${sheet.pageNumber}`,
+        slicesDisplay: `[${sheet.pageNumber}]`,
         sheets: [sheet],
       }));
     } else {
-      // Group by document
+      // Group by (documentId, docType)
       const grouped: Record<string, {
         idx: number;
         docType: string;
         filename: string;
+        pages: number[];
         sheets: typeof workpackSheets;
       }> = {};
 
       let idxCounter = 0;
       for (const s of workpackSheets) {
-        if (!grouped[s.documentId]) {
+        const docType = s.documentType || inferDocumentType(s.documentName);
+        const groupKey = `${s.documentId}::${docType}`;
+        if (!grouped[groupKey]) {
           idxCounter++;
-          grouped[s.documentId] = {
+          grouped[groupKey] = {
             idx: idxCounter,
-            docType: s.documentType || inferDocumentType(s.documentName),
+            docType,
             filename: s.documentName,
+            pages: [],
             sheets: [],
           };
         }
-        grouped[s.documentId].sheets.push(s);
+        if (!grouped[groupKey].pages.includes(s.pageNumber)) {
+          grouped[groupKey].pages.push(s.pageNumber);
+        }
+        grouped[groupKey].sheets.push(s);
       }
 
-      rows = Object.entries(grouped).map(([docId, g]) => {
-        const slicesParts = g.sheets.map((s) =>
-          s.sliceName ? `P.${s.pageNumber}: ${s.sliceName}` : `P.${s.pageNumber}`
-        );
-        return {
-          id: docId,
-          idx: g.idx,
-          docType: g.docType,
-          filename: g.filename,
-          slicesDisplay: slicesParts.join(', '),
-          sheets: g.sheets,
-        };
-      });
+      rows = Object.entries(grouped).map(([key, g]) => ({
+        id: key,
+        idx: g.idx,
+        docType: g.docType,
+        filename: g.filename,
+        slicesDisplay: `[${g.pages.join(', ')}]`,
+        sheets: g.sheets,
+      }));
     }
 
     // Sort rows
@@ -538,7 +539,7 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                     </div>
                   </div>
 
-                  {/* Live Audit Table Layout & Slice Name Editor */}
+                  {/* Live Audit Table Layout */}
                   <div
                     style={{
                       border: '1px solid var(--neutral-1)',
@@ -552,8 +553,8 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                     <div
                       style={{
                         display: 'grid',
-                        gridTemplateColumns: '24px 70px 1fr 1fr',
-                        gap: '4px',
+                        gridTemplateColumns: '24px 110px 1fr 60px',
+                        gap: '6px',
                         padding: '4px 6px',
                         backgroundColor: 'var(--surface-alt)',
                         borderBottom: '1px solid var(--neutral-1)',
@@ -576,7 +577,7 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                         style={{ cursor: 'pointer', color: config.audit_table_sort_by === 'doc_type' ? 'var(--primary)' : undefined }}
                         title="Click to sort by Document Type"
                       >
-                        Doc Type
+                        Document Type
                       </span>
                       <span
                         onClick={() => onChange({ ...config, audit_table_sort_by: 'document_name' })}
@@ -587,8 +588,8 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                       </span>
                       <span
                         onClick={() => onChange({ ...config, audit_table_sort_by: 'slices' })}
-                        style={{ cursor: 'pointer', color: config.audit_table_sort_by === 'slices' ? 'var(--primary)' : undefined }}
-                        title="Click to sort by Slices"
+                        style={{ cursor: 'pointer', color: config.audit_table_sort_by === 'slices' ? 'var(--primary)' : undefined, textAlign: 'right' }}
+                        title="Click to sort by Slices (Pages)"
                       >
                         Slices (Pages)
                       </span>
@@ -605,102 +606,74 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                           <div
                             key={row.id}
                             style={{
-                              padding: '5px 6px',
+                              padding: '4px 6px',
                               borderBottom: '1px solid var(--neutral-1)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '4px',
+                              display: 'grid',
+                              gridTemplateColumns: '24px 110px 1fr 60px',
+                              gap: '6px',
+                              alignItems: 'center',
                               backgroundColor: 'transparent',
                             }}
                           >
-                            <div style={{ display: 'grid', gridTemplateColumns: '24px 70px 1fr 1fr', gap: '4px', alignItems: 'center' }}>
-                              <span style={{ fontSize: '9px', fontWeight: 700, color: 'var(--muted)' }}>
-                                #{row.idx}
-                              </span>
+                            <span style={{ fontSize: '9px', fontWeight: 700, color: 'var(--muted)' }}>
+                              #{row.idx}
+                            </span>
 
-                              {/* Document Type Dropdown */}
-                              <select
-                                value={row.docType}
-                                onChange={(e) => {
-                                  row.sheets.forEach((sh) => updateWorkpackSheet(sh.id, { documentType: e.target.value }));
-                                }}
-                                style={{
-                                  fontSize: '9px',
-                                  padding: '1px 2px',
-                                  backgroundColor: 'var(--surface-alt)',
-                                  border: '1px solid var(--neutral-1)',
-                                  borderRadius: '2px',
-                                  color: 'var(--ink)',
-                                  maxWidth: '68px',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {COMMON_DOCUMENT_TYPES.map((t) => (
-                                  <option key={t} value={t}>
-                                    {t}
-                                  </option>
-                                ))}
-                              </select>
+                            {/* Document Type Input (Customizable text input, no dropdown) */}
+                            <input
+                              type="text"
+                              value={row.docType}
+                              placeholder="Document Type..."
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                row.sheets.forEach((sh) => updateWorkpackSheet(sh.id, { documentType: val, sliceName: val }));
+                              }}
+                              title="Custom Document Type for this slice/document"
+                              style={{
+                                fontSize: '9px',
+                                padding: '1px 4px',
+                                backgroundColor: 'var(--surface-alt)',
+                                border: '1px solid var(--neutral-1)',
+                                borderRadius: '2px',
+                                color: 'var(--ink)',
+                                width: '100%',
+                                minWidth: 0,
+                                outline: 'none',
+                              }}
+                              onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
+                              onBlur={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
+                            />
 
-                              {/* Document Filename */}
-                              <span
-                                style={{
-                                  fontSize: '9.5px',
-                                  fontWeight: 500,
-                                  color: 'var(--ink)',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                                title={row.filename}
-                              >
-                                {row.filename}
-                              </span>
+                            {/* Document Filename */}
+                            <span
+                              style={{
+                                fontSize: '9.5px',
+                                fontWeight: 500,
+                                color: 'var(--ink)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                              title={row.filename}
+                            >
+                              {row.filename}
+                            </span>
 
-                              {/* Slices summary */}
-                              <span
-                                style={{
-                                  fontSize: '9px',
-                                  color: 'var(--primary)',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                  fontWeight: 600,
-                                }}
-                                title={row.slicesDisplay}
-                              >
-                                {row.slicesDisplay}
-                              </span>
-                            </div>
-
-                            {/* Slice name editing per sheet */}
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingLeft: '24px' }}>
-                              {row.sheets.map((sh) => (
-                                <div key={sh.id} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                  <span style={{ fontSize: '8.5px', fontWeight: 600, color: 'var(--muted)', minWidth: '28px' }}>
-                                    P.{sh.pageNumber}:
-                                  </span>
-                                  <input
-                                    type="text"
-                                    value={sh.sliceName || ''}
-                                    placeholder="Name this slice (e.g. Suction Line)..."
-                                    onChange={(e) => updateWorkpackSheet(sh.id, { sliceName: e.target.value })}
-                                    style={{
-                                      flex: 1,
-                                      fontSize: '9.5px',
-                                      padding: '1px 5px',
-                                      backgroundColor: 'var(--surface-alt)',
-                                      border: '1px solid var(--neutral-1)',
-                                      borderRadius: '2px',
-                                      color: 'var(--ink)',
-                                      outline: 'none',
-                                    }}
-                                    onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
-                                    onBlur={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
-                                  />
-                                </div>
-                              ))}
-                            </div>
+                            {/* Slices summary (Pages) */}
+                            <span
+                              style={{
+                                fontSize: '9px',
+                                color: 'var(--primary)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                fontWeight: 600,
+                                textAlign: 'right',
+                              }}
+                              title={row.slicesDisplay}
+                            >
+                              {row.slicesDisplay}
+                            </span>
                           </div>
                         ))}
                       </div>

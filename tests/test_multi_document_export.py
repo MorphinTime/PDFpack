@@ -177,8 +177,7 @@ def test_audit_table_enhancements_and_slice_names(tmp_path):
             "source_pdf_path": DIGITAL_SAMPLE,
             "expected_source_sha256": sha1,
             "filename": "boiler_feed.pdf",
-            "slice_name": "Feed Pump Line P&ID",
-            "document_type": "P&ID",
+            "document_type": "P&ID Overall",
         },
         {
             "document_id": doc_id_2,
@@ -186,8 +185,7 @@ def test_audit_table_enhancements_and_slice_names(tmp_path):
             "source_pdf_path": A0_SAMPLE,
             "expected_source_sha256": sha2,
             "filename": "electrical_substation.pdf",
-            "slice_name": "MCC Power Schema",
-            "document_type": "Electrical Schematic",
+            "document_type": "MCC Electrical Schematic",
         },
     ]
 
@@ -223,19 +221,15 @@ def test_audit_table_enhancements_and_slice_names(tmp_path):
     # 2. Check that SHA-256 Digest column is NOT in the audit table
     assert "Source SHA-256 Digest" not in cover_text
 
-    # 3. Check custom slice names are rendered
-    assert "Feed Pump Line P&ID" in cover_text
-    assert "MCC Power Schema" in cover_text
+    # 3. Check custom manual document types are rendered
+    assert "P&ID Overall" in cover_text
+    assert "MCC Electrical Schematic" in cover_text
 
-    # 4. Check Document Types are rendered
-    assert "Electrical Schematic" in cover_text
-    assert "P&ID" in cover_text
-
-    # 5. Check sort order by doc_type ascending: "Electrical Schematic" appears before "P&ID" in audit table
-    pos_elec = cover_text.find("Electrical Schematic")
-    pos_pid = cover_text.find("P&ID")
+    # 4. Check sort order by doc_type ascending: "MCC Electrical Schematic" appears before "P&ID Overall"
+    pos_elec = cover_text.find("MCC Electrical Schematic")
+    pos_pid = cover_text.find("P&ID Overall")
     assert pos_elec != -1 and pos_pid != -1
-    assert pos_elec < pos_pid, "Audit table rows should be sorted by doc_type ascending (Electrical before P&ID)"
+    assert pos_elec < pos_pid, "Audit table rows should be sorted by doc_type ascending (MCC before P&ID)"
 
     doc.close()
 

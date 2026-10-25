@@ -19,7 +19,7 @@ import {
   Settings2,
 } from 'lucide-react';
 import { CoverPageEditor } from './CoverPageEditor';
-import { COMMON_DOCUMENT_TYPES, inferDocumentType, AuditTableSortBy, AuditTableSortOrder } from '../types';
+import { inferDocumentType, AuditTableSortBy, AuditTableSortOrder } from '../types';
 
 export const WorkPackManifest: React.FC = () => {
   const {
@@ -576,7 +576,7 @@ export const WorkPackManifest: React.FC = () => {
                       </span>
                     </div>
 
-                    {/* Inline Slice Name Input & Document Type Dropdown */}
+                    {/* Customizable Document Type Input */}
                     <div
                       style={{
                         display: 'flex',
@@ -588,10 +588,10 @@ export const WorkPackManifest: React.FC = () => {
                     >
                       <input
                         type="text"
-                        value={sheet.sliceName || ''}
-                        placeholder="Slice name (e.g. Pump P&ID)..."
-                        onChange={(e) => updateWorkpackSheet(sheet.id, { sliceName: e.target.value })}
-                        title="Add/edit custom slice name for this sheet in the Audit Table"
+                        value={sheet.documentType ?? inferDocumentType(sheet.documentName)}
+                        placeholder="Document Type (e.g. P&ID, Wiring)..."
+                        onChange={(e) => updateWorkpackSheet(sheet.id, { documentType: e.target.value, sliceName: e.target.value })}
+                        title="Document Type for this slice in the Audit Table"
                         style={{
                           flex: 1,
                           minWidth: 0,
@@ -606,28 +606,6 @@ export const WorkPackManifest: React.FC = () => {
                         onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
                         onBlur={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
                       />
-                      <select
-                        value={sheet.documentType || inferDocumentType(sheet.documentName)}
-                        onChange={(e) => updateWorkpackSheet(sheet.id, { documentType: e.target.value })}
-                        title="Select Document Type for Audit Table"
-                        style={{
-                          fontSize: '9.5px',
-                          padding: '2px 4px',
-                          backgroundColor: 'var(--canvas)',
-                          border: '1px solid var(--neutral-1)',
-                          borderRadius: 'var(--radius-xs)',
-                          color: 'var(--muted)',
-                          outline: 'none',
-                          cursor: 'pointer',
-                          maxWidth: '82px',
-                        }}
-                      >
-                        {COMMON_DOCUMENT_TYPES.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </select>
                     </div>
                   </div>
                 </div>
