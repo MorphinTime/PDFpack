@@ -2234,7 +2234,7 @@ export const CoverPageStudioModal: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--muted)' }}>
             <Layers size={14} color="var(--primary)" />
             <span>
-              Work Pack Dossier:{' '}
+              Included in Workpack:{' '}
               <strong style={{ color: 'var(--ink)' }}>{workpackSheets.length} Sheets</strong> across{' '}
               <strong style={{ color: 'var(--ink)' }}>{uniqueDocIds.length} Master Source Files</strong>
             </span>

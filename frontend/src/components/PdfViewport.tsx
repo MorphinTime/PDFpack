@@ -428,7 +428,7 @@ export const PdfViewport: React.FC = () => {
                 Load Master PDF Document
               </h2>
               <p style={{ fontSize: '14px', color: 'var(--muted)', maxWidth: '420px', lineHeight: '1.5', margin: '0 0 24px 0' }}>
-                Drag and drop your engineering drawing book, P&ID master set, or specification document here, or click to browse.
+                Drag and drop your document here, or click to Select PDF File.
               </p>
 
               {/* Action Buttons Bar: Select PDF File + Batch Upload PDFs */}
@@ -529,7 +529,7 @@ export const PdfViewport: React.FC = () => {
               </div>
 
               <span style={{ fontSize: '12px', color: 'var(--faint)', marginTop: '12px', display: 'block' }}>
-                PDF engineering drawings, P&IDs, or specifications up to 500MB
+                PDF format • Max file size: 500 MB • Optimized for large files
               </span>
 
               {/* Compact Ingestion Status Capsule: Re-opens Batch Upload Modal */}
@@ -546,10 +546,10 @@ export const PdfViewport: React.FC = () => {
                         ? '#FFFBEB'
                         : '#F0FDF4',
                     border: `1px solid ${batchUploadState.isActive
-                        ? 'rgba(229, 50, 45, 0.25)'
-                        : batchUploadState.failedCount > 0
-                          ? 'rgba(217, 119, 6, 0.3)'
-                          : 'rgba(5, 150, 105, 0.3)'
+                      ? 'rgba(229, 50, 45, 0.25)'
+                      : batchUploadState.failedCount > 0
+                        ? 'rgba(217, 119, 6, 0.3)'
+                        : 'rgba(5, 150, 105, 0.3)'
                       }`,
                     display: 'flex',
                     alignItems: 'center',
