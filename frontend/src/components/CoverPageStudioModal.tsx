@@ -552,7 +552,7 @@ export const CoverPageStudioModal: React.FC = () => {
               title="Toggle inclusion of Cover Page in the exported Work Pack"
             >
               {coverPageConfig.enabled ? <Check size={14} /> : null}
-              <span>{coverPageConfig.enabled ? 'Included in Dossier' : 'Cover Page OFF'}</span>
+              <span>{coverPageConfig.enabled ? 'Included in WorkPack' : 'Cover Page OFF'}</span>
             </button>
 
             {/* Templates Menu & Manager Trigger */}
@@ -1001,10 +1001,10 @@ export const CoverPageStudioModal: React.FC = () => {
                   >
                     <div>
                       <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                        Include Master Sources Audit Trail
+                        Include Document Summary Table
                       </div>
                       <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
-                        Prints constituent master documents, document types, and extracted page slices directly on the cover page.
+                        Prints the list of source files, document types, and included pages on the cover page.
                       </div>
                     </div>
                     <button
@@ -1152,9 +1152,6 @@ export const CoverPageStudioModal: React.FC = () => {
                           <label style={fieldLabelStyle}>
                             Constituent Sheets & Custom Document Types ({auditRows.length} Rows)
                           </label>
-                          <span style={{ fontSize: '10px', color: 'var(--muted)' }}>
-                            Edit document types below to customize audit trail metadata.
-                          </span>
                         </div>
 
                         {auditRows.length === 0 ? (
@@ -1298,7 +1295,7 @@ export const CoverPageStudioModal: React.FC = () => {
 
                   {/* Subtitle */}
                   <div>
-                    <label style={fieldLabelStyle}>Subtitle / Compliance Notice</label>
+                    <label style={fieldLabelStyle}>COVER PAGE SUBTITLE</label>
                     <input
                       type="text"
                       value={coverPageConfig.header.subtitle}
@@ -1310,7 +1307,7 @@ export const CoverPageStudioModal: React.FC = () => {
 
                   {/* Frame Color Picker */}
                   <div>
-                    <label style={fieldLabelStyle}>Outer Vector Frame Color</label>
+                    <label style={fieldLabelStyle}>Outer Frame Color</label>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginTop: '6px' }}>
                       {FRAME_COLOR_OPTIONS.map((opt) => {
                         const isSelected =
@@ -1360,7 +1357,7 @@ export const CoverPageStudioModal: React.FC = () => {
                     <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
                       {[
                         { pt: 24, label: 'Compact (24 pt)' },
-                        { pt: 36, label: 'Standard Industrial (36 pt)' },
+                        { pt: 36, label: 'Standard (36 pt)' },
                         { pt: 48, label: 'Spacious (48 pt)' },
                       ].map((m) => {
                         const isSel = (coverPageConfig.margin || 36) === m.pt;
@@ -1396,7 +1393,7 @@ export const CoverPageStudioModal: React.FC = () => {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <div>
                       <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                        Provenance & Traceability Specifications
+                        Document Metadata Fields
                       </div>
                       <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
                         Drag to reorder. Leave values blank to auto-compute from session state.
@@ -1576,7 +1573,7 @@ export const CoverPageStudioModal: React.FC = () => {
                         Enable Sign-off Approval Grid
                       </div>
                       <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
-                        Places engineering authorization boxes along the bottom edge of the cover certificate.
+                        Places authorization boxes along the bottom edge of the cover page.
                       </div>
                     </div>
                     <button
@@ -1771,7 +1768,7 @@ export const CoverPageStudioModal: React.FC = () => {
                         Show Verification / Caution Banner
                       </div>
                       <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
-                        Renders an industrial green verification seal or amber caution override banner on the cover sheet.
+                        Renders a green verification seal on the cover page.
                       </div>
                     </div>
                     <button
@@ -1811,7 +1808,7 @@ export const CoverPageStudioModal: React.FC = () => {
                       </span>
                     </div>
                     <p style={{ fontSize: '11px', color: '#166534', margin: 0 }}>
-                      VERIFIED: 100% Deterministic Extraction Across Master Documents ({workpackSheets.length} Sheets)
+                      VERIFIED: {workpackSheets.length} sheets compiled from source documents
                     </p>
                   </div>
                 </div>
@@ -1848,26 +1845,10 @@ export const CoverPageStudioModal: React.FC = () => {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#E2E8F0', letterSpacing: '0.02em' }}>
-                  LIVE VECTOR PREVIEW
-                </span>
-                <span
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: '#4ADE80',
-                    backgroundColor: 'rgba(74, 222, 128, 0.15)',
-                    padding: '2px 6px',
-                    borderRadius: '10px',
-                  }}
-                >
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#4ADE80', display: 'inline-block' }} />
-                  REALTIME SYNC
+                  LIVE PREVIEW
                 </span>
                 <span style={{ fontSize: '11px', color: '#94A3B8' }}>
-                  A4 Engineering Sheet (595 × 842 pt)
+                  A4 Sheet (595 × 842 pt)
                 </span>
               </div>
 
@@ -1999,7 +1980,7 @@ export const CoverPageStudioModal: React.FC = () => {
                         letterSpacing: '0.02em',
                       }}
                     >
-                      VERIFIED: 100% Deterministic Extraction Across {uniqueDocNames.length} Master Documents ({workpackSheets.length} Sheets)
+                      VERIFIED: {workpackSheets.length} sheets compiled from source documents
                     </span>
                   </div>
                 )}

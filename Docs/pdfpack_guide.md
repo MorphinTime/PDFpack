@@ -258,7 +258,7 @@ Exports support end-to-end cover page customization through an extensible config
   - `audit_table_row_mode`: `'by_document'` (aggregates slices per master PDF) or `'by_slice'` (individual audit entry per slice).
 * **Constituent Slice Naming & Document Classification**:
   - `slice_name`: Custom descriptive label for each constituent slice (e.g., `"Feed Pump Line P&ID"`, `"MCC Switchgear Diagram"`). Configurable inline from the WorkPack Binder UI or via API item payload.
-  - `document_type`: Engineering classification selectable from standard industrial taxonomies or auto-inferred from master filename.
+  - `document_type`: Engineering classification selectable from Standard taxonomies or auto-inferred from master filename.
 * **Dynamic Provenance Metadata Fields (`CoverPageFieldConfig[]`)**:
   - Configurable list of audit key-value pairs (e.g. Work-Pack Identifier, Generation Timestamp, Master Source Files, Constituent Sheets, Authorized Reviewer).
   - Dynamic `value`: supports explicit user strings or `null` for automatic runtime context computation.
@@ -381,7 +381,7 @@ Exports support end-to-end cover page customization through an extensible config
   - Positioned directly above the primary "Export Work Pack" CTA button in the manifest footer with visual ON/OFF indicator.
   - Launches an expansive maximum-window-size modal dialog (`CoverPageStudioModal.tsx`) featuring a live side-by-side interactive vector preview (595 × 842 pt A4 drafting canvas).
   - Solves sidebar space restrictions by giving engineers maximum workspace to configure document titles, subheadings, vector frame colors, provenance fields (drag-and-drop), multi-tier PE sign-off boxes, and constituent audit trail rows with instant WYSIWYG feedback.
-  - Includes industry preset templates (Standard Industrial, Strict QA & Safety, Executive Engineering Dossier, Minimalist Air-Gap Slip) and direct one-click export straight from the studio.
+  - Includes industry preset templates (Standard, Strict QA & Safety, Executive Engineering Dossier, Minimalist Air-Gap Slip) and direct one-click export straight from the studio.
 * **Integrated Cover Page Editor Accordion (`CoverPageEditor.tsx`)**:
   - Provides quick inline summary and studio launch shortcut in the WorkPack Compiler pane.
   - Real-time synchronization with `useWorkstationStore` (`coverPageConfig`), seamlessly transmitted with export payloads.

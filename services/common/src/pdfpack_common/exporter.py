@@ -308,7 +308,7 @@ class LosslessExportEngine:
                 page.draw_rect(status_rect, color=(0.13, 0.77, 0.37), fill=(0.94, 0.99, 0.95), width=1.0)
                 page.insert_text(
                     pymupdf.Point(margin + 20, y + 17),
-                    f"VERIFIED: 100% Deterministic Extraction Across {len(source_documents)} Master Documents ({total_sheets} Sheets)",
+                    f"VERIFIED: {total_sheets} sheets compiled from source documents",
                     fontsize=9,
                     color=(0.08, 0.45, 0.22),
                     fontname="helv",

@@ -281,7 +281,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 </span>
               </div>
               <p style={{ margin: '2px 0 0', fontSize: '11.5px', color: 'var(--muted)' }}>
-                Apply industrial standards, customize layouts, or manage your organization templates.
+                Choose a ready-to-use layout, customize styles, or save your own templates.
               </p>
             </div>
           </div>
@@ -816,7 +816,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
           }}
         >
           <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
-            Templates include all titles, sign-off roles, audit table sort rules, and visual color themes.
+            Templates include all titles, sign-off roles, table sort rules, and visual color themes.
           </div>
 
           <button

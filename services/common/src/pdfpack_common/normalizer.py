@@ -314,7 +314,7 @@ class TagNormalizer:
         - BOOLEAN: contains AND, OR, NOT, or NEAR/N
         - PHRASE: enclosed in quotes or multi-word natural text
         - WILDCARD: contains '*' or '?'
-        - TAG: standard industrial tag / identifier
+        - TAG: Standard tag / identifier
         - WORD: general word / keyword
         """
         classified = TagNormalizer.classify_query_type(query)
