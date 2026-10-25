@@ -377,10 +377,13 @@ Exports support end-to-end cover page customization through an extensible config
   - Renders compiled sheets with source document badge pills, mini-thumbnails, and title-block tags.
   - 1-Click Document Jumping: Clicking any sheet's source badge switches the active viewer to that document and navigates to that page.
   - Full drag-and-drop / button reordering, ascending/descending sheet sorting, and sheet removal.
+* **Dedicated Cover Page Studio Launcher Button & Studio Modal (`CoverPageStudioModal.tsx`)**:
+  - Positioned directly above the primary "Export Work Pack" CTA button in the manifest footer with visual ON/OFF indicator.
+  - Launches an expansive maximum-window-size modal dialog (`CoverPageStudioModal.tsx`) featuring a live side-by-side interactive vector preview (595 × 842 pt A4 drafting canvas).
+  - Solves sidebar space restrictions by giving engineers maximum workspace to configure document titles, subheadings, vector frame colors, provenance fields (drag-and-drop), multi-tier PE sign-off boxes, and constituent audit trail rows with instant WYSIWYG feedback.
+  - Includes industry preset templates (Standard Industrial, Strict QA & Safety, Executive Engineering Dossier, Minimalist Air-Gap Slip) and direct one-click export straight from the studio.
 * **Integrated Cover Page Editor Accordion (`CoverPageEditor.tsx`)**:
-  - Positioned directly above the export CTA button for seamless pre-flight customization.
-  - Accordion toggle with visual ON/OFF status badge.
-  - In-line customization for manifest header (title, subtitle, font sizes), provenance metadata fields, and industrial sign-off blocks.
+  - Provides quick inline summary and studio launch shortcut in the WorkPack Compiler pane.
   - Real-time synchronization with `useWorkstationStore` (`coverPageConfig`), seamlessly transmitted with export payloads.
 * **Consolidated Export Markup Controls**:
   - Redundant export markup segmented control cards were removed from the manifest pane, consolidating markup style controls into `PdfViewport.tsx` (the tri-state `CAD Box` / `Highlight` / `Clean` tool in the viewport control bar) and the Evidence Matrix.

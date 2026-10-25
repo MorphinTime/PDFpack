@@ -17,8 +17,10 @@ import {
   Layers,
   FolderOpen,
   Settings2,
+  Maximize2,
+  ExternalLink,
+  Sparkles,
 } from 'lucide-react';
-import { CoverPageEditor } from './CoverPageEditor';
 import { inferDocumentType, AuditTableSortBy, AuditTableSortOrder } from '../types';
 
 export const WorkPackManifest: React.FC = () => {
@@ -42,13 +44,11 @@ export const WorkPackManifest: React.FC = () => {
     coverPageConfig,
     setCoverPageConfig,
     resetCoverPageConfig,
+    setCoverPageModal,
   } = useWorkstationStore();
 
   const [activeSortKey, setActiveSortKey] = useState<AuditTableSortBy>('idx');
   const [activeSortOrder, setActiveSortOrder] = useState<AuditTableSortOrder>('asc');
-
-  // Cover page editor accordion state
-  const [coverEditorOpen, setCoverEditorOpen] = useState(false);
 
   // Drag and drop state
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -691,82 +691,70 @@ export const WorkPackManifest: React.FC = () => {
         )}
       </div>
 
-      {/* ── Cover Page Editor Accordion ───────────────────────────────────── */}
-      <div
-        style={{
-          borderTop: '1px solid var(--neutral-1)',
-          backgroundColor: 'var(--surface-alt)',
-          flexShrink: 0,
-        }}
-      >
-        {/* Accordion Toggle Header */}
-        <button
-          type="button"
-          id="cover-page-editor-toggle"
-          onClick={() => setCoverEditorOpen((o) => !o)}
-          style={{
-            width: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '7px',
-            padding: '9px 14px',
-            background: coverEditorOpen ? 'var(--canvas)' : 'transparent',
-            border: 'none',
-            cursor: 'pointer',
-            transition: 'background 0.15s',
-            borderBottom: coverEditorOpen ? '1px solid var(--neutral-1)' : 'none',
-          }}
-          onMouseEnter={(e) => { if (!coverEditorOpen) e.currentTarget.style.background = 'var(--canvas)'; }}
-          onMouseLeave={(e) => { if (!coverEditorOpen) e.currentTarget.style.background = 'transparent'; }}
-          title="Customize cover page layout, fields, labels and sign-off grid"
-        >
-          <Settings2 size={13} color={coverEditorOpen ? 'var(--primary)' : 'var(--muted)'} />
-          <span style={{
-            flex: 1,
-            textAlign: 'left',
-            fontSize: '10.5px',
-            fontWeight: 700,
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
-            color: coverEditorOpen ? 'var(--ink)' : 'var(--muted)',
-          }}>
-            Cover Page
-          </span>
-          {!coverPageConfig.enabled && (
-            <span style={{ fontSize: '9px', fontWeight: 700, color: 'var(--faint)', background: 'var(--canvas)', border: '1px solid var(--neutral-1)', padding: '1px 5px', borderRadius: '8px' }}>
-              OFF
-            </span>
-          )}
-          {coverEditorOpen ? (
-            <ChevronDown size={13} color="var(--muted)" />
-          ) : (
-            <ChevronUp size={13} color="var(--faint)" />
-          )}
-        </button>
-
-        {/* Editor Panel */}
-        {coverEditorOpen && (
-          <div style={{ padding: '4px 6px 8px', maxHeight: '380px', overflowY: 'auto' }}>
-            <CoverPageEditor
-              config={coverPageConfig}
-              onChange={setCoverPageConfig}
-              onReset={resetCoverPageConfig}
-            />
-          </div>
-        )}
-      </div>
-
       {/* Export Action & Integrity Footer */}
       <div
         style={{
-          padding: '14px 16px',
+          padding: '12px 16px 14px',
           borderTop: '1px solid var(--neutral-1)',
           backgroundColor: 'var(--surface-alt)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '10px',
+          gap: '8px',
         }}
       >
+        {/* Dedicated Cover Page Studio Button directly above Export Work Pack */}
+        <button
+          type="button"
+          id="open-cover-page-studio-btn"
+          onClick={() => setCoverPageModal(true)}
+          style={{
+            width: '100%',
+            height: '36px',
+            padding: '0 12px',
+            borderRadius: 'var(--radius-sm)',
+            backgroundColor: 'var(--canvas)',
+            border: '1px solid var(--neutral-1)',
+            color: 'var(--ink)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: '11.5px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            transition: 'all 0.15s ease',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+            e.currentTarget.style.borderColor = 'var(--primary)';
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.backgroundColor = 'var(--canvas)';
+            e.currentTarget.style.borderColor = 'var(--neutral-1)';
+          }}
+          title="Open Cover Page & Audit Trail Studio with live side-by-side interactive preview"
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+            <Settings2 size={14} color="var(--primary)" />
+            <span>Customize Cover Page</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span
+              style={{
+                fontSize: '9.5px',
+                fontWeight: 700,
+                padding: '2px 6px',
+                borderRadius: '10px',
+                backgroundColor: coverPageConfig.enabled ? 'rgba(34, 197, 94, 0.15)' : 'var(--neutral-1)',
+                color: coverPageConfig.enabled ? '#15803d' : 'var(--muted)',
+                border: `1px solid ${coverPageConfig.enabled ? 'rgba(34, 197, 94, 0.3)' : 'transparent'}`,
+              }}
+            >
+              {coverPageConfig.enabled ? 'ENABLED' : 'OFF'}
+            </span>
+            <Maximize2 size={12} color="var(--muted)" />
+          </div>
+        </button>
+
         {/* Primary Export CTA Button: Red per DESIGN.md */}
         <button
           type="button"

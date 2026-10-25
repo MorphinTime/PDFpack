@@ -13,6 +13,7 @@ import { IndexingStatusModal } from '../components/IndexingStatusModal';
 import { OrientationConfirmationModal } from '../components/OrientationConfirmationModal';
 import { AboutModal } from '../components/AboutModal';
 import { VaultManagerModal } from '../components/VaultManagerModal';
+import { CoverPageStudioModal } from '../components/CoverPageStudioModal';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 export default function WorkstationPage() {
@@ -29,6 +30,7 @@ export default function WorkstationPage() {
     setIndexingModal,
     vaultModalOpen,
     setVaultModal,
+    setCoverPageModal,
     cancelPendingUpload,
     toggleHighlights,
   } = useWorkstationStore();
@@ -60,6 +62,7 @@ export default function WorkstationPage() {
         setExportModal(false);
         setIndexingModal(false);
         setVaultModal(false);
+        setCoverPageModal(false);
         cancelPendingUpload();
         return;
       }
@@ -155,6 +158,7 @@ export default function WorkstationPage() {
       <OrientationConfirmationModal />
       <AboutModal />
       <VaultManagerModal />
+      <CoverPageStudioModal />
     </div>
   );
 }

@@ -118,6 +118,7 @@ interface WorkstationState {
   exportModalOpen: boolean;
   indexingModalOpen: boolean;
   aboutModalOpen: boolean;
+  coverPageModalOpen: boolean;
   exportResult: ExportResponse | null;
   isExporting: boolean;
   isUploading: boolean;
@@ -189,6 +190,7 @@ interface WorkstationState {
   setIndexingModal: (open: boolean) => void;
   setAboutModal: (open: boolean) => void;
   setVaultModal: (open: boolean) => void;
+  setCoverPageModal: (open: boolean) => void;
   refreshVaultStats: () => Promise<void>;
   deleteVaultDocument: (docId: string) => Promise<void>;
   bulkDeleteVaultDocuments: (docIds: string[]) => Promise<void>;
@@ -223,6 +225,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   exportModalOpen: false,
   indexingModalOpen: false,
   aboutModalOpen: false,
+  coverPageModalOpen: false,
   pendingUploadFile: null,
   isOrientationModalOpen: false,
 
@@ -246,6 +249,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   coverPageConfig: DEFAULT_COVER_PAGE_CONFIG,
   setCoverPageConfig: (config) => set({ coverPageConfig: config }),
   resetCoverPageConfig: () => set({ coverPageConfig: DEFAULT_COVER_PAGE_CONFIG }),
+  setCoverPageModal: (open) => set({ coverPageModalOpen: open }),
   toggleHitExclusionForExport: (hitIndex) =>
     set((state) => {
       const exists = state.excludedHitIndicesForExport.includes(hitIndex);
