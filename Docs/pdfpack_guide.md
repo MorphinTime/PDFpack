@@ -30,11 +30,13 @@ PDFpack is an air-gapped, deterministic PDF search and work-pack export system f
 
 ### Comprehensive Vault Management Protocol
 * **Vault Telemetry (`GET /api/v1/vault/stats`)**:
-  - Aggregates tenant storage metrics: total master PDFs, total audited sheets, total physical bytes on disk, and OSHA 1910 audit compliance ratio.
+  - Aggregates tenant storage metrics: total master PDFs, total audited sheets, total physical bytes on disk, and OSHA 1910 audit compliance ratio. Documents in `READY_FOR_SEARCH` status with zero unindexed sheets count toward full audit compliance.
 * **Pristine Master PDF Download (`GET /api/v1/documents/{id}/download`)**:
   - Streams unaltered master PDFs directly from CAS vault storage to the client machine with RFC 5987 / 6266 attachment headers (`Content-Disposition: attachment; filename="..."; filename*=UTF-8''...`).
-* **Multi-File Batch Ingestion**:
-  - Interactive batch ingestion (`+ Batch Upload PDFs`) supporting simultaneous selection or drag-and-drop of multiple drawing books with real-time sequence telemetry.
+* **Multi-File Batch Ingestion Cockpit & Queue Manager**:
+  - Unified multi-file batch intake supporting simultaneous selection or full-modal drag-and-drop of multiple drawing books.
+  - Features real-time throughput telemetry (MB/s), live byte counters, animated aggregate progress rails, and per-file state tracking (`pending`, `uploading`, `processing`, `completed`, `error`, `cancelled`).
+  - Supports user cancellation (`cancelBatchUpload`), per-file retry, and a collapsible queue manager drawer.
 * **In-Memory Cache Eviction (`POST /documents/{id}/offload?purge_vault=false`)**:
   - Evicts parsed text regions, page metadata, and raster caches from active RAM.
   - Cleans up ephemeral upload chunks and preview caches to prevent workstation memory leaks while keeping the master PDF intact in the CAS vault for future sessions and cross-document WorkPack compilation.
@@ -239,18 +241,52 @@ PDFpack completely decouples the **Workstation Viewer** (ephemeral CAD inspectio
    - **Chronological Sheet Routing Matrix**: Documents the final assembled sequence (e.g. `Sheet 1: Cover`, `Sheet 2: DocA P.2`, `Sheet 3: DocB P.1`).
    - **OSHA 1910 PSM Field Sign-Off Grid**: Operator name, process safety verification status, sign-off blocks for Lead Electrical, Mechanical, and Safety Officers.
 
+### Customizable Industrial Cover Page System (`CoverPageConfig`)
+Exports support end-to-end cover page customization through an extensible configuration schema (`pdfpack_common/models.py` & `frontend/src/types/coverPage.ts`):
+* **Custom Header Block (`CoverPageHeaderConfig`)**:
+  - Configurable `title` (default: `"PDFPACK INDUSTRIAL PROVENANCE & SAFETY AUDIT MANIFEST"`) and `subtitle` (default: `"Deterministic Air-Gapped Work-Pack Export Certificate"`).
+  - Scalable font sizing (`title_font_size`, `subtitle_font_size`).
+* **Dynamic Provenance Metadata Fields (`CoverPageFieldConfig[]`)**:
+  - Configurable list of audit key-value pairs (e.g. Work-Pack Identifier, Generation Timestamp, Master Source Files, SHA-256 Hashes, Constituent Sheets, Authorized Reviewer).
+  - Dynamic `value`: supports explicit user strings or `null` for automatic runtime context computation.
+  - Granular visibility toggles (`visible: boolean`) and typography sizing (`font_size`).
+* **Customizable Sign-Off Grid (`CoverPageSignoffConfig[]`)**:
+  - Configurable blocks (e.g. *Prepared By*, *Technical Reviewer (PE)*, *Safety / LOTO Officer*).
+  - Fields for role label, reviewer name (or auto-assigned session identity), signature line inclusion (`include_signature_line: boolean`), and date inclusion (`include_date: boolean`).
+* **Section Visibility Toggles**:
+  - `show_status_banner`: Renders the green verified badge or amber OSHA safety override warning strip.
+  - `show_audit_table`: Controls rendering of the multi-document source table.
+  - `show_signoff_grid`: Controls rendering of the sign-off credential blocks.
+* **Styling Parameters**:
+  - `frame_color`: RGB tuple (e.g. `[0.15, 0.23, 0.36]`).
+  - `margin`: Page margin in points (default: `36.0`).
+* **Backward Compatibility**:
+  - Fully optional; if omitted, the backend defaults to the standardized industrial audit layout.
+
 ### Multi-Document Export API (`POST /api/v1/workpack/export`)
-* **Payload Structure (`MultiDocumentExportPayload`)**:
+* **Payload Structure (`MultiDocumentExportRequest`)**:
   ```json
   {
     "items": [
-      { "document_id": "...", "page_number": 2, "highlight_hits": [] },
-      { "document_id": "...", "page_number": 1, "highlight_hits": [] }
+      { "document_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "page_number": 2, "highlight_hits": [] },
+      { "document_id": "7b8e5c32-1111-4b2a-89cf-4e5a6b7c8d9e", "page_number": 1, "highlight_hits": [] }
     ],
     "title": "Unit 4 Boiler Isolation WorkPack",
     "insert_manifest_cover": true,
     "markup_style": "CALLOUT_BOX",
-    "override_unindexed_warning": false
+    "override_unindexed_warning": false,
+    "override_reason": null,
+    "authorized_by": null,
+    "cover_page_config": {
+      "enabled": true,
+      "header": {
+        "title": "PLANT RELIABILITY WORK PACK",
+        "subtitle": "Certified Lossless Engineering Dossier"
+      },
+      "show_status_banner": true,
+      "show_audit_table": true,
+      "show_signoff_grid": true
+    }
   }
   ```
 * **Tenant Isolation Verification (SEC-04)**:
@@ -268,37 +304,59 @@ PDFpack completely decouples the **Workstation Viewer** (ephemeral CAD inspectio
 * **Access Modes**:
   - Top Header **Vault Console** action button.
   - Dropdown selector link (`Open Full Vault Console`).
-  - Global keyboard hotkey: `V` (toggles modal open/closed).
-* **Storage Telemetry Cards**:
-  1. **Master Documents**: Live count of all stored drawing sets.
-  2. **Audited Sheets**: Total pages indexed with coordinate bounding boxes.
-  3. **Vault Disk Storage**: Formatted physical byte footprint (KB / MB / GB).
-  4. **OSHA 1910 Audit Score**: Real-time deterministic coverage ratio.
+  - Standby status pill (`Awaiting PDF` clicks open Vault Console).
+  - Global keyboard hotkey: `V` (toggles modal open/closed) or `Esc` (closes modal).
+* **Executive Header & Local Privacy Guarantee**:
+  - Highlights complete local execution: *"100% private. Files stay on your machine — never uploaded to the cloud or external servers."*
+  - Replaced redundant top metric ribbons with an expansive, high-density layout prioritizing drawing rosters and batch ingestion telemetry.
+* **Batch Ingestion Cockpit & Live Telemetry Drawer**:
+  - **Live Gradient Progress Rail**: Top animated linear progress bar reflecting overall transfer progress across all queued drawings.
+  - **Aggregate Telemetry Metrics**: Monospace percentage badge, real-time throughput transfer speed (`MB/s`), and exact byte counters (`uploadedBytes of totalBytes`).
+  - **Pipeline Stage Tracking**: Live status indicator for the active file (`currentStage`), indicating upload progress, verification, vector extraction, and vault commitment.
+  - **Success / Warning Tallies**: Real-time counter of successfully indexed drawings vs failed items.
+  - **Collapsible Detailed Queue Drawer (`batchQueueExpanded`)**:
+    - Itemized roster showing all queued and active files.
+    - Per-file progress bars, file sizes, and stage badges (`pending`, `uploading`, `processing`, `completed`, `error`, `cancelled`).
+    - **Cancellation & Control**: Instant abort capability via `cancelBatchUpload` / `cancelActiveBatchUpload` to gracefully halt in-flight network transfers and worker pipelines.
+* **Search, Filter & Bulk Operations**:
+  - Instant Filter Tabs: `All`, `Audited Only` (zero unindexed pages), `Warnings Only` (has unindexed pages), `In WorkPack`.
+  - Real-Time Search Filter: Filters document roster instantly by filename, SHA-256 fingerprint, or UUID.
+  - Selection & Bulk Actions: Checkbox multi-select, Select All toggle, bulk "+ Add to WorkPack", and bulk "Delete Selected".
+  - Hazard-Gated "Empty Vault": Requires explicitly typing `"PURGE ALL"` to confirm complete vault wipeout.
 * **Granular Document Roster**:
   - Visual mini-thumbnails rendered on the fly via `getPageThumbnailUrl(docId, 1)`.
   - Document filename, UUID, sheet count, and audit health badges (`100% Audited` vs `⚠️ X Warn`).
   - Active WorkPack indicator: Shows how many sheets from this file are currently compiled in the binder (`X in Pack`).
   - Actions:
     - **Inspect**: 1-click load into CAD viewport.
-    - **Download**: Instant download of the pristine master PDF.
+    - **Download**: Instant download of the pristine master PDF directly from CAS vault storage.
     - **+ Pack**: 1-click batch inclusion of all document pages into the WorkPack.
     - **Purge**: Permanent deletion with WorkPack dependency warnings.
-* **Multi-File Batch Operations**:
-  - `+ Batch Upload PDFs`: Simultaneous multipart intake of multiple files with progress sequence telemetry.
-  - Filter Tabs: `All`, `Audited Only`, `Warnings Only`, `In WorkPack`.
-  - Real-time search filter input (by filename or UUID).
-  - Bulk Delete Selected: Multi-select checkboxes for batch purging.
-  - Hazard-Gated "Empty Vault": Enforces typing `"PURGE ALL"` to prevent catastrophic accidental data loss.
 
-### Header Document Capsule & Switcher (`Header.tsx`)
+### Header Document Capsule & Workstation Telemetry (`Header.tsx`)
+* **Unified Pipeline & Ingestion Telemetry**:
+  - Displays dynamic contextual workstation status pill:
+    - `Awaiting PDF`: Standby indicator when no document is open (clicking directly triggers Vault Console).
+    - `Uploading: X%`: Live upload progress indicator.
+    - `Indexing: X%`: Background vector extraction and OCR worker progress.
+    - `Indexed (100% Audited)` / `⚠️ X Unindexed Warnings`: Instant audit coverage status.
 * Displays active master PDF identity, sheet count, and instant switcher dropdown when multiple vault files exist.
 * "Offload" button frees RAM while preserving vault cache.
 * "Purge" button warns operators if active sheets are in the compiled WorkPack before deleting.
+* Lock button triggers instant workstation terminal lock via `POST /api/v1/auth/logout`.
 
 ### WorkPack Compiler Manifest Pane (`WorkPackManifest.tsx`)
-* Renders compiled sheets with source document badge pills, mini-thumbnails, and title-block tags.
-* 1-Click Document Jumping: Clicking any sheet's source badge switches the active viewer to that document and navigates to that page.
-* Full drag-and-drop / button reordering, ascending/descending sheet sorting, and export configuration.
+* **Compiled Sheet Roster**:
+  - Renders compiled sheets with source document badge pills, mini-thumbnails, and title-block tags.
+  - 1-Click Document Jumping: Clicking any sheet's source badge switches the active viewer to that document and navigates to that page.
+  - Full drag-and-drop / button reordering, ascending/descending sheet sorting, and sheet removal.
+* **Integrated Cover Page Editor Accordion (`CoverPageEditor.tsx`)**:
+  - Positioned directly above the export CTA button for seamless pre-flight customization.
+  - Accordion toggle with visual ON/OFF status badge.
+  - In-line customization for manifest header (title, subtitle, font sizes), provenance metadata fields, and industrial sign-off blocks.
+  - Real-time synchronization with `useWorkstationStore` (`coverPageConfig`), seamlessly transmitted with export payloads.
+* **Consolidated Export Markup Controls**:
+  - Redundant export markup segmented control cards were removed from the manifest pane, consolidating markup style controls into `PdfViewport.tsx` (the tri-state `CAD Box` / `Highlight` / `Clean` tool in the viewport control bar) and the Evidence Matrix.
 
 ---
 
