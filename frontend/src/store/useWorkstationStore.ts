@@ -10,6 +10,10 @@ import {
   VaultStats,
   CoverPageConfig,
   DEFAULT_COVER_PAGE_CONFIG,
+  AuditTableSortBy,
+  AuditTableSortOrder,
+  AuditTableRowMode,
+  inferDocumentType,
 } from '../types';
 import {
   EMPTY_SEARCH_RESPONSE,
@@ -165,11 +169,17 @@ interface WorkstationState {
   togglePageSelection: (page: number) => void;
   removeSelectedPage: (page: number) => void;
   removeWorkpackSheet: (id: string) => void;
+  updateWorkpackSheet: (id: string, patch: Partial<WorkPackSheetItem>) => void;
+  setSliceName: (id: string, sliceName: string) => void;
+  setDocumentType: (idOrDocId: string, documentType: string) => void;
   clearSelection: () => void;
   clearWorkpack: () => void;
   reorderSelectedPages: (startIndex: number, endIndex: number) => void;
   moveSelectedPage: (index: number, direction: 'up' | 'down') => void;
   sortSelectedPages: (direction?: 'asc' | 'desc') => void;
+  sortWorkpackBy: (sortBy: 'idx' | 'doc_type' | 'document_name' | 'slices', direction?: 'asc' | 'desc') => void;
+  setAuditTableSort: (sortBy: AuditTableSortBy, order?: AuditTableSortOrder) => void;
+  setAuditTableRowMode: (mode: AuditTableRowMode) => void;
   reverseSelectedPages: () => void;
   setSelectedPages: (pages: number[]) => void;
   switchDocumentAndPage: (documentId: string, pageNumber: number) => Promise<void>;
@@ -608,6 +618,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         sha256: doc.sha256,
         addedAt: Date.now(),
         highlightHits: pageHits.length > 0 ? pageHits : undefined,
+        documentType: inferDocumentType(doc.filename),
       };
       nextSheets = [...currentSheets, newItem];
     }
@@ -646,6 +657,43 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         : [],
     });
   },
+
+  updateWorkpackSheet: (id: string, patch: Partial<WorkPackSheetItem>) =>
+    set((state) => {
+      const updated = state.workpackSheets.map((s) => (s.id === id ? { ...s, ...patch } : s));
+      persistWorkpackSheets(updated);
+      return { workpackSheets: updated };
+    }),
+
+  setSliceName: (id: string, sliceName: string) => {
+    get().updateWorkpackSheet(id, { sliceName });
+  },
+
+  setDocumentType: (idOrDocId: string, documentType: string) =>
+    set((state) => {
+      const updated = state.workpackSheets.map((s) =>
+        s.id === idOrDocId || s.documentId === idOrDocId ? { ...s, documentType } : s
+      );
+      persistWorkpackSheets(updated);
+      return { workpackSheets: updated };
+    }),
+
+  setAuditTableSort: (sortBy: AuditTableSortBy, order: AuditTableSortOrder = 'asc') =>
+    set((state) => ({
+      coverPageConfig: {
+        ...state.coverPageConfig,
+        audit_table_sort_by: sortBy,
+        audit_table_sort_order: order,
+      },
+    })),
+
+  setAuditTableRowMode: (mode: AuditTableRowMode) =>
+    set((state) => ({
+      coverPageConfig: {
+        ...state.coverPageConfig,
+        audit_table_row_mode: mode,
+      },
+    })),
 
   clearWorkpack: () => {
     persistWorkpackSheets([]);
@@ -723,6 +771,40 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       };
     }),
 
+  sortWorkpackBy: (sortBy: 'idx' | 'doc_type' | 'document_name' | 'slices', direction: 'asc' | 'desc' = 'asc') =>
+    set((state) => {
+      const sorted = [...state.workpackSheets].sort((a, b) => {
+        let cmp = 0;
+        if (sortBy === 'doc_type') {
+          const typeA = (a.documentType || inferDocumentType(a.documentName)).toLowerCase();
+          const typeB = (b.documentType || inferDocumentType(b.documentName)).toLowerCase();
+          cmp = typeA.localeCompare(typeB);
+          if (cmp === 0) cmp = a.documentName.localeCompare(b.documentName);
+          if (cmp === 0) cmp = a.pageNumber - b.pageNumber;
+        } else if (sortBy === 'document_name') {
+          cmp = a.documentName.localeCompare(b.documentName);
+          if (cmp === 0) cmp = a.pageNumber - b.pageNumber;
+        } else if (sortBy === 'slices') {
+          if (a.sliceName || b.sliceName) {
+            cmp = (a.sliceName || '').localeCompare(b.sliceName || '');
+          }
+          if (cmp === 0) cmp = a.pageNumber - b.pageNumber;
+        } else {
+          // 'idx' - natural creation sequence
+          cmp = a.addedAt - b.addedAt;
+        }
+        return direction === 'asc' ? cmp : -cmp;
+      });
+      persistWorkpackSheets(sorted);
+      const currentDocId = state.document?.document_id;
+      return {
+        workpackSheets: sorted,
+        selectedPages: currentDocId
+          ? sorted.filter((s) => s.documentId === currentDocId).map((s) => s.pageNumber)
+          : [],
+      };
+    }),
+
   reverseSelectedPages: () =>
     set((state) => {
       const reversed = [...state.workpackSheets].reverse();
@@ -780,6 +862,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       return {
         document_id: sheet.documentId,
         page_number: sheet.pageNumber,
+        slice_name: sheet.sliceName || undefined,
+        document_type: sheet.documentType || undefined,
         highlight_hits: hits,
       };
     });
@@ -1200,6 +1284,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
             totalDocumentPages: doc.total_pages,
             sha256: doc.sha256,
             addedAt: Date.now(),
+            documentType: inferDocumentType(doc.filename),
           });
         }
       }

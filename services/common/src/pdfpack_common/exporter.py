@@ -16,6 +16,40 @@ import pymupdf
 from pdfpack_common.models import CoverPageConfig, CoverPageHeaderConfig, CoverPageFieldConfig, CoverPageSignoffConfig
 
 
+def infer_document_type(filename: str) -> str:
+    """Intelligently detects engineering/industrial document type from filename."""
+    fn = (filename or "").lower()
+    if "p&id" in fn or "pid" in fn:
+        return "P&ID"
+    if "dwg" in fn or "drawing" in fn or "cad" in fn:
+        return "Engineering Drawing"
+    if "elec" in fn or "wiring" in fn or "schematic" in fn:
+        return "Electrical Schematic"
+    if "data" in fn or "datasheet" in fn:
+        return "Datasheet"
+    if "spec" in fn or "specification" in fn:
+        return "Specification"
+    if "sop" in fn or "procedure" in fn or "manual" in fn:
+        return "Procedure / SOP"
+    if "loto" in fn or "safety" in fn or "isolation" in fn:
+        return "Safety / LOTO"
+    if "report" in fn or "inspection" in fn:
+        return "Inspection Report"
+    return "Technical Document"
+
+
+def format_slices_display(pages: List[int], slice_names: Dict[int, str]) -> str:
+    """Formats page numbers with custom slice names if provided."""
+    parts = []
+    for p in pages:
+        s_name = slice_names.get(p)
+        if s_name and s_name.strip():
+            parts.append(f"P.{p}: {s_name.strip()}")
+        else:
+            parts.append(f"P.{p}")
+    return ", ".join(parts)
+
+
 class LosslessExportEngine:
     """
     Slices pages directly from the immutable master PDF container using byte-level stream
@@ -149,7 +183,6 @@ class LosslessExportEngine:
                 ("Work-Pack Identifier:", export_id_str, 8.5),
                 ("Generation Timestamp:", timestamp_str, 8.5),
                 ("Master Source File:", source_filename, 8.5),
-                ("Source SHA-256 Digest:", source_sha256, 8.5),
                 ("Constituent Sheets Exported:", f"{len(selected_pages)} pages: {selected_pages[:12]}{'...' if len(selected_pages) > 12 else ''}", 8.5),
                 ("Authorized Reviewer:", authorized_by_str, 8.5),
             ]
@@ -230,9 +263,10 @@ class LosslessExportEngine:
         page.draw_rect(header_rect, color=frame_color, fill=(0.06, 0.09, 0.16))
 
         # Title
+        title_text = hdr.title if cover_config is not None else "PDFPACK INDUSTRIAL MULTI-SOURCE PROVENANCE & AUDIT MANIFEST"
         page.insert_text(
             pymupdf.Point(margin + 16, margin + 30),
-            hdr.title,
+            title_text,
             fontsize=hdr.title_font_size,
             color=(0.95, 0.96, 0.98),
             fontname="helv",
@@ -333,38 +367,58 @@ class LosslessExportEngine:
             table_header_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 18)
             page.draw_rect(table_header_rect, color=(0.85, 0.88, 0.92), fill=(0.92, 0.94, 0.97))
             page.insert_text(pymupdf.Point(margin + 16, y + 12), "Idx", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 42, y + 12), "Source Master Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 260, y + 12), "Source SHA-256 Digest", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 450, y + 12), "Slices (Pages)", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 45, y + 12), "Document Type", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 160, y + 12), "Source Master Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 365, y + 12), "Slices (Pages)", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
             y += 20
 
-            max_rows = min(len(source_documents), 14)
+            # Row sorting: support sorting by idx, doc_type, document_name, slices
+            sort_by = (getattr(cfg, "audit_table_sort_by", None) or "idx").lower()
+            sort_order = (getattr(cfg, "audit_table_sort_order", None) or "asc").lower()
+            is_desc = (sort_order == "desc")
+
+            def get_sort_key(doc_item):
+                if sort_by == "doc_type":
+                    return (str(doc_item.get("document_type") or doc_item.get("doc_type") or "").lower(), doc_item.get("idx", 0))
+                elif sort_by in ("document_name", "filename"):
+                    return (str(doc_item.get("filename") or "").lower(), doc_item.get("idx", 0))
+                elif sort_by == "slices":
+                    pages = doc_item.get("pages", [])
+                    first_page = pages[0] if pages else 0
+                    return (first_page, str(doc_item.get("slices_display") or ""))
+                else:  # "idx"
+                    return (doc_item.get("idx", 0), str(doc_item.get("filename") or ""))
+
+            sorted_sources = sorted(source_documents, key=get_sort_key, reverse=is_desc)
+
+            max_rows = min(len(sorted_sources), 14)
             for i in range(max_rows):
-                src = source_documents[i]
+                src = sorted_sources[i]
+                row_idx = src.get("idx", i + 1)
+                doc_type = str(src.get("document_type") or src.get("doc_type") or "Technical Document")
+                if len(doc_type) > 20:
+                    doc_type = doc_type[:18] + "..."
                 fname = str(src.get("filename", "Unknown"))
                 if len(fname) > 36:
                     fname = fname[:33] + "..."
-                sha_short = str(src.get("sha256", ""))
-                if len(sha_short) > 28:
-                    sha_short = f"{sha_short[:14]}...{sha_short[-10:]}"
-                pages_str = str(src.get("pages", []))
-                if len(pages_str) > 22:
-                    pages_str = pages_str[:20] + "..."
+                slices_str = str(src.get("slices_display") or src.get("pages", []))
+                if len(slices_str) > 32:
+                    slices_str = slices_str[:30] + "..."
 
                 bg_color = (0.98, 0.98, 0.99) if i % 2 == 0 else (1.0, 1.0, 1.0)
                 row_rect = pymupdf.Rect(margin + 10, y - 2, rect.width - margin - 10, y + 14)
                 page.draw_rect(row_rect, color=(0.9, 0.92, 0.95), fill=bg_color, width=0.5)
 
-                page.insert_text(pymupdf.Point(margin + 16, y + 10), f"#{i + 1}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
-                page.insert_text(pymupdf.Point(margin + 42, y + 10), fname, fontsize=7.5, color=(0.1, 0.12, 0.18), fontname="helv")
-                page.insert_text(pymupdf.Point(margin + 260, y + 10), sha_short, fontsize=7, color=(0.3, 0.35, 0.45), fontname="helv")
-                page.insert_text(pymupdf.Point(margin + 450, y + 10), pages_str, fontsize=7.5, color=(0.15, 0.23, 0.36), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 16, y + 10), f"#{row_idx}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 45, y + 10), doc_type, fontsize=7.5, color=(0.2, 0.25, 0.35), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 160, y + 10), fname, fontsize=7.5, color=(0.1, 0.12, 0.18), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 365, y + 10), slices_str, fontsize=7.5, color=(0.15, 0.23, 0.36), fontname="helv")
                 y += 16
 
-            if len(source_documents) > max_rows:
+            if len(sorted_sources) > max_rows:
                 page.insert_text(
-                    pymupdf.Point(margin + 42, y + 10),
-                    f"... and {len(source_documents) - max_rows} additional source documents in vault.",
+                    pymupdf.Point(margin + 45, y + 10),
+                    f"... and {len(sorted_sources) - max_rows} additional source documents in vault.",
                     fontsize=7.5,
                     color=(0.5, 0.55, 0.6),
                     fontname="helv",
@@ -704,16 +758,25 @@ class LosslessExportEngine:
 
         # Step 1: Verify all constituent source PDF integrity & open documents
         unique_sources: Dict[Any, Dict[str, Any]] = {}
+        source_idx_counter = 0
         for item in items:
             doc_id = item["document_id"]
             if doc_id not in unique_sources:
+                source_idx_counter += 1
                 unique_sources[doc_id] = {
+                    "idx": source_idx_counter,
                     "path": Path(item["source_pdf_path"]),
                     "expected_sha256": str(item["expected_source_sha256"]),
                     "filename": str(item.get("filename") or "source.pdf"),
+                    "document_type": item.get("document_type") or infer_document_type(str(item.get("filename") or "")),
                     "pages": [],
+                    "slice_names": {},
                 }
-            unique_sources[doc_id]["pages"].append(int(item["page_number"]))
+            p = int(item["page_number"])
+            unique_sources[doc_id]["pages"].append(p)
+            s_name = item.get("slice_name")
+            if s_name:
+                unique_sources[doc_id]["slice_names"][p] = s_name
 
         src_docs: Dict[Any, pymupdf.Document] = {}
         try:
@@ -775,18 +838,42 @@ class LosslessExportEngine:
                     first_item = items[0]
                     first_src = src_docs[first_item["document_id"]]
                     first_page = first_src[first_item["page_number"] - 1]
+
+                    row_mode = getattr(cover_page_config, "audit_table_row_mode", "by_document") if cover_page_config else "by_document"
+                    if row_mode == "by_slice":
+                        sources_list = [
+                            {
+                                "idx": idx + 1,
+                                "filename": str(item.get("filename") or "source.pdf"),
+                                "document_type": item.get("document_type") or infer_document_type(str(item.get("filename") or "")),
+                                "pages": [int(item["page_number"])],
+                                "document_id": str(item["document_id"]),
+                                "slice_names": {int(item["page_number"]): item.get("slice_name")} if item.get("slice_name") else {},
+                                "slices_display": f"P.{item['page_number']}: {item['slice_name']}" if item.get("slice_name") else f"P.{item['page_number']}",
+                            }
+                            for idx, item in enumerate(items)
+                        ]
+                    else:
+                        sources_list = [
+                            {
+                                "idx": sinfo.get("idx", i + 1),
+                                "filename": sinfo["filename"],
+                                "document_type": sinfo.get("document_type") or infer_document_type(sinfo["filename"]),
+                                "pages": list(dict.fromkeys(sinfo["pages"])),
+                                "document_id": str(did),
+                                "slice_names": sinfo.get("slice_names", {}),
+                                "slices_display": format_slices_display(
+                                    list(dict.fromkeys(sinfo["pages"])),
+                                    sinfo.get("slice_names", {})
+                                ),
+                            }
+                            for i, (did, sinfo) in enumerate(unique_sources.items())
+                        ]
+
                     cover_doc = cls.create_multi_document_provenance_manifest_page(
                         width=first_page.rect.width,
                         height=first_page.rect.height,
-                        source_documents=[
-                            {
-                                "filename": sinfo["filename"],
-                                "sha256": sinfo["actual_sha256"],
-                                "pages": list(dict.fromkeys(sinfo["pages"])),
-                                "document_id": str(did),
-                            }
-                            for did, sinfo in unique_sources.items()
-                        ],
+                        source_documents=sources_list,
                         total_sheets=len(items),
                         metadata=meta,
                         has_warning=bool(warning_watermark),

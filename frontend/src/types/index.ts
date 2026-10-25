@@ -5,8 +5,16 @@ export type MatchTier =
   | 'OCR_CONFUSION'
   | 'FUZZY_CANDIDATE';
 
-export type { CoverPageConfig, CoverPageFieldConfig, CoverPageSignoffConfig, CoverPageHeaderConfig } from './coverPage';
-export { DEFAULT_COVER_PAGE_CONFIG } from './coverPage';
+export type {
+  CoverPageConfig,
+  CoverPageFieldConfig,
+  CoverPageSignoffConfig,
+  CoverPageHeaderConfig,
+  AuditTableSortBy,
+  AuditTableSortOrder,
+  AuditTableRowMode,
+} from './coverPage';
+export { DEFAULT_COVER_PAGE_CONFIG, COMMON_DOCUMENT_TYPES, inferDocumentType } from './coverPage';
 
 export interface BoundingBox {
   x: number;
@@ -89,12 +97,16 @@ export interface WorkPackSheetItem {
   sha256?: string;
   addedAt: number;
   highlightHits?: SearchHit[];
+  sliceName?: string;
+  documentType?: string;
 }
 
 export interface MultiDocumentExportPayload {
   items: {
     document_id: string;
     page_number: number;
+    slice_name?: string;
+    document_type?: string;
     highlight_hits?: SearchHit[];
   }[];
   title?: string;

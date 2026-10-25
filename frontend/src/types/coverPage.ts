@@ -26,6 +26,35 @@ export interface CoverPageHeaderConfig {
   subtitle_font_size?: number;
 }
 
+export type AuditTableSortBy = 'idx' | 'doc_type' | 'document_name' | 'slices';
+export type AuditTableSortOrder = 'asc' | 'desc';
+export type AuditTableRowMode = 'by_document' | 'by_slice';
+
+export const COMMON_DOCUMENT_TYPES = [
+  'P&ID',
+  'Engineering Drawing',
+  'Electrical Schematic',
+  'Datasheet',
+  'Procedure / SOP',
+  'Specification',
+  'Safety / LOTO',
+  'Inspection Report',
+  'Technical Document',
+] as const;
+
+export function inferDocumentType(filename: string): string {
+  const fn = (filename || '').toLowerCase();
+  if (fn.includes('pid') || fn.includes('p&id')) return 'P&ID';
+  if (fn.includes('dwg') || fn.includes('drawing') || fn.includes('cad')) return 'Engineering Drawing';
+  if (fn.includes('elec') || fn.includes('wiring') || fn.includes('schematic')) return 'Electrical Schematic';
+  if (fn.includes('data') || fn.includes('datasheet')) return 'Datasheet';
+  if (fn.includes('spec') || fn.includes('specification')) return 'Specification';
+  if (fn.includes('sop') || fn.includes('procedure') || fn.includes('manual')) return 'Procedure / SOP';
+  if (fn.includes('loto') || fn.includes('safety') || fn.includes('isolation')) return 'Safety / LOTO';
+  if (fn.includes('report') || fn.includes('inspection')) return 'Inspection Report';
+  return 'Technical Document';
+}
+
 export interface CoverPageConfig {
   enabled: boolean;
   header: CoverPageHeaderConfig;
@@ -36,9 +65,12 @@ export interface CoverPageConfig {
   show_signoff_grid: boolean;
   frame_color?: [number, number, number] | null; // RGB 0.0–1.0
   margin?: number;
+  audit_table_sort_by?: AuditTableSortBy;
+  audit_table_sort_order?: AuditTableSortOrder;
+  audit_table_row_mode?: AuditTableRowMode;
 }
 
-// Default config — exactly mirrors current hardcoded backend values
+// Default config — mirrors current backend values
 export const DEFAULT_COVER_PAGE_CONFIG: CoverPageConfig = {
   enabled: true,
   header: {
@@ -51,7 +83,6 @@ export const DEFAULT_COVER_PAGE_CONFIG: CoverPageConfig = {
     { label: 'Work-Pack Identifier:', value: null, visible: true },
     { label: 'Generation Timestamp:', value: null, visible: true },
     { label: 'Master Source File:', value: null, visible: true },
-    { label: 'Source SHA-256 Digest:', value: null, visible: true },
     { label: 'Constituent Sheets Exported:', value: null, visible: true },
     { label: 'Authorized Reviewer:', value: null, visible: true },
   ],
@@ -65,4 +96,7 @@ export const DEFAULT_COVER_PAGE_CONFIG: CoverPageConfig = {
   show_signoff_grid: true,
   frame_color: null,
   margin: 36.0,
+  audit_table_sort_by: 'idx',
+  audit_table_sort_order: 'asc',
+  audit_table_row_mode: 'by_document',
 };

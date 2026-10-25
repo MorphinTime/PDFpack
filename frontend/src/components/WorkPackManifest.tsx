@@ -19,16 +19,19 @@ import {
   Settings2,
 } from 'lucide-react';
 import { CoverPageEditor } from './CoverPageEditor';
+import { COMMON_DOCUMENT_TYPES, inferDocumentType, AuditTableSortBy, AuditTableSortOrder } from '../types';
 
 export const WorkPackManifest: React.FC = () => {
   const {
     document,
     workpackSheets,
     removeWorkpackSheet,
+    updateWorkpackSheet,
     clearWorkpack,
     reorderSelectedPages,
     moveSelectedPage,
     sortSelectedPages,
+    sortWorkpackBy,
     reverseSelectedPages,
     switchDocumentAndPage,
     triggerExport,
@@ -40,6 +43,9 @@ export const WorkPackManifest: React.FC = () => {
     setCoverPageConfig,
     resetCoverPageConfig,
   } = useWorkstationStore();
+
+  const [activeSortKey, setActiveSortKey] = useState<AuditTableSortBy>('idx');
+  const [activeSortOrder, setActiveSortOrder] = useState<AuditTableSortOrder>('asc');
 
   // Cover page editor accordion state
   const [coverEditorOpen, setCoverEditorOpen] = useState(false);
@@ -203,58 +209,151 @@ export const WorkPackManifest: React.FC = () => {
           )}
         </div>
 
-        {/* Quick Ordering Toolbar */}
+        {/* Quick Ordering & Audit Table Row Sorting Toolbar */}
         {workpackSheets.length > 1 && (
           <div
             style={{
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
+              flexDirection: 'column',
+              gap: '6px',
               padding: '6px 10px',
               borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--canvas)',
               border: '1px solid var(--neutral-1)',
             }}
           >
-            <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase' }}>
-              Reorder:
-            </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <button
-                type="button"
-                onClick={() => sortSelectedPages('asc')}
-                className="btn-ghost"
-                style={{
-                  height: '24px',
-                  padding: '0 8px',
-                  fontSize: '10px',
-                  fontWeight: 600,
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'var(--surface-alt)',
-                }}
-                title="Sort sheets by document name and page number"
-              >
-                <ArrowDownAZ size={11} />
-                <span>1 → N</span>
-              </button>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Sort Rows:
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSortKey('idx');
+                    sortWorkpackBy('idx', activeSortOrder);
+                  }}
+                  className="btn-ghost"
+                  style={{
+                    height: '22px',
+                    padding: '0 6px',
+                    fontSize: '9.5px',
+                    fontWeight: activeSortKey === 'idx' ? 700 : 500,
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeSortKey === 'idx' ? 'var(--surface-alt)' : 'transparent',
+                    border: activeSortKey === 'idx' ? '1px solid var(--neutral-1)' : 'none',
+                    color: activeSortKey === 'idx' ? 'var(--primary)' : 'var(--muted)',
+                  }}
+                  title="Sort by original WorkPack sequence (#)"
+                >
+                  Idx
+                </button>
 
-              <button
-                type="button"
-                onClick={reverseSelectedPages}
-                className="btn-ghost"
-                style={{
-                  height: '24px',
-                  padding: '0 8px',
-                  fontSize: '10px',
-                  fontWeight: 600,
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'var(--surface-alt)',
-                }}
-                title="Reverse the current sheet export sequence"
-              >
-                <ArrowUpDown size={11} />
-                <span>Reverse</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSortKey('doc_type');
+                    sortWorkpackBy('doc_type', activeSortOrder);
+                  }}
+                  className="btn-ghost"
+                  style={{
+                    height: '22px',
+                    padding: '0 6px',
+                    fontSize: '9.5px',
+                    fontWeight: activeSortKey === 'doc_type' ? 700 : 500,
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeSortKey === 'doc_type' ? 'var(--surface-alt)' : 'transparent',
+                    border: activeSortKey === 'doc_type' ? '1px solid var(--neutral-1)' : 'none',
+                    color: activeSortKey === 'doc_type' ? 'var(--primary)' : 'var(--muted)',
+                  }}
+                  title="Sort rows by Document Type (P&ID, Drawing, Electrical...)"
+                >
+                  Type
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSortKey('document_name');
+                    sortWorkpackBy('document_name', activeSortOrder);
+                  }}
+                  className="btn-ghost"
+                  style={{
+                    height: '22px',
+                    padding: '0 6px',
+                    fontSize: '9.5px',
+                    fontWeight: activeSortKey === 'document_name' ? 700 : 500,
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeSortKey === 'document_name' ? 'var(--surface-alt)' : 'transparent',
+                    border: activeSortKey === 'document_name' ? '1px solid var(--neutral-1)' : 'none',
+                    color: activeSortKey === 'document_name' ? 'var(--primary)' : 'var(--muted)',
+                  }}
+                  title="Sort rows by Source Master Document Name (A→Z)"
+                >
+                  Doc
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSortKey('slices');
+                    sortWorkpackBy('slices', activeSortOrder);
+                  }}
+                  className="btn-ghost"
+                  style={{
+                    height: '22px',
+                    padding: '0 6px',
+                    fontSize: '9.5px',
+                    fontWeight: activeSortKey === 'slices' ? 700 : 500,
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeSortKey === 'slices' ? 'var(--surface-alt)' : 'transparent',
+                    border: activeSortKey === 'slices' ? '1px solid var(--neutral-1)' : 'none',
+                    color: activeSortKey === 'slices' ? 'var(--primary)' : 'var(--muted)',
+                  }}
+                  title="Sort rows by Slices (Slice Name & Page Number)"
+                >
+                  Slices
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextOrder = activeSortOrder === 'asc' ? 'desc' : 'asc';
+                    setActiveSortOrder(nextOrder);
+                    sortWorkpackBy(activeSortKey, nextOrder);
+                  }}
+                  className="btn-ghost"
+                  style={{
+                    height: '22px',
+                    padding: '0 5px',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: 'var(--surface-alt)',
+                    color: 'var(--ink)',
+                  }}
+                  title={activeSortOrder === 'asc' ? 'Ascending (A→Z / 1→N). Click for Descending' : 'Descending (Z→A / N→1). Click for Ascending'}
+                >
+                  {activeSortOrder === 'asc' ? '↑' : '↓'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={reverseSelectedPages}
+                  className="btn-ghost"
+                  style={{
+                    height: '22px',
+                    padding: '0 5px',
+                    fontSize: '9.5px',
+                    fontWeight: 600,
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: 'var(--surface-alt)',
+                  }}
+                  title="Reverse the current sheet export sequence"
+                >
+                  <ArrowUpDown size={11} />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -460,21 +559,76 @@ export const WorkPackManifest: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Sheet Number */}
-                    <span
+                    {/* Sheet Number & Type */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '2px', gap: '6px' }}>
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 600,
+                          color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        Sheet {sheet.pageNumber}
+                        {sheet.totalDocumentPages ? ` of ${sheet.totalDocumentPages}` : ''}
+                      </span>
+                    </div>
+
+                    {/* Inline Slice Name Input & Document Type Dropdown */}
+                    <div
                       style={{
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
-                        marginTop: '2px',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        marginTop: '4px',
                       }}
+                      onClick={(e) => e.stopPropagation()}
                     >
-                      Sheet {sheet.pageNumber}
-                      {sheet.totalDocumentPages ? ` of ${sheet.totalDocumentPages}` : ''}
-                    </span>
+                      <input
+                        type="text"
+                        value={sheet.sliceName || ''}
+                        placeholder="Slice name (e.g. Pump P&ID)..."
+                        onChange={(e) => updateWorkpackSheet(sheet.id, { sliceName: e.target.value })}
+                        title="Add/edit custom slice name for this sheet in the Audit Table"
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          fontSize: '10px',
+                          padding: '2px 6px',
+                          backgroundColor: 'var(--canvas)',
+                          border: '1px solid var(--neutral-1)',
+                          borderRadius: 'var(--radius-xs)',
+                          color: 'var(--ink)',
+                          outline: 'none',
+                        }}
+                        onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
+                        onBlur={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
+                      />
+                      <select
+                        value={sheet.documentType || inferDocumentType(sheet.documentName)}
+                        onChange={(e) => updateWorkpackSheet(sheet.id, { documentType: e.target.value })}
+                        title="Select Document Type for Audit Table"
+                        style={{
+                          fontSize: '9.5px',
+                          padding: '2px 4px',
+                          backgroundColor: 'var(--canvas)',
+                          border: '1px solid var(--neutral-1)',
+                          borderRadius: 'var(--radius-xs)',
+                          color: 'var(--muted)',
+                          outline: 'none',
+                          cursor: 'pointer',
+                          maxWidth: '82px',
+                        }}
+                      >
+                        {COMMON_DOCUMENT_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
 

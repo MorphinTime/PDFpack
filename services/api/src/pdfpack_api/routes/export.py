@@ -152,6 +152,8 @@ async def export_multi_document_work_pack(
             "source_pdf_path": Path(d["storage_path"]),
             "expected_source_sha256": d["sha256_hash"],
             "filename": d["original_filename"],
+            "slice_name": item.slice_name,
+            "document_type": item.document_type or d.get("document_type"),
             "highlight_hits": item.highlight_hits,
         })
 

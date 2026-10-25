@@ -221,6 +221,9 @@ class CoverPageConfig(BaseModel):
     show_signoff_grid: bool = True
     frame_color: Optional[List[float]] = None  # RGB 0.0–1.0, e.g. [0.15, 0.23, 0.36]
     margin: float = 36.0
+    audit_table_sort_by: Optional[str] = "idx"  # "idx", "doc_type", "document_name", "slices"
+    audit_table_sort_order: Optional[str] = "asc"  # "asc" or "desc"
+    audit_table_row_mode: Optional[str] = "by_document"  # "by_document" or "by_slice"
 
 
 # ------------------------------------------------------------------------------
@@ -266,6 +269,8 @@ class ExportResponse(BaseModel):
 class WorkPackSheetExportItem(BaseModel):
     document_id: UUID
     page_number: int  # 1-indexed
+    slice_name: Optional[str] = None
+    document_type: Optional[str] = None
     highlight_hits: Optional[List[SearchHit]] = None
 
 

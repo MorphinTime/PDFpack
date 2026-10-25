@@ -1,6 +1,4 @@
-'use client';
-
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   Settings2,
   ChevronDown,
@@ -18,9 +16,22 @@ import {
   ToggleLeft,
   ToggleRight,
   Info,
+  Table,
+  ArrowUpDown,
+  Layers,
 } from 'lucide-react';
-import { CoverPageConfig, CoverPageFieldConfig, CoverPageSignoffConfig } from '../types';
-import { DEFAULT_COVER_PAGE_CONFIG } from '../types';
+import {
+  CoverPageConfig,
+  CoverPageFieldConfig,
+  CoverPageSignoffConfig,
+  DEFAULT_COVER_PAGE_CONFIG,
+  AuditTableSortBy,
+  AuditTableSortOrder,
+  AuditTableRowMode,
+  COMMON_DOCUMENT_TYPES,
+  inferDocumentType,
+} from '../types';
+import { useWorkstationStore } from '../store/useWorkstationStore';
 
 interface CoverPageEditorProps {
   config: CoverPageConfig;
@@ -131,9 +142,12 @@ const InlineInput: React.FC<{
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChange, onReset }) => {
+  const { workpackSheets, updateWorkpackSheet } = useWorkstationStore();
+
   const [sections, setSections] = useState({
     header: false,
-    toggles: true,
+    toggles: false,
+    auditTable: true,
     fields: false,
     signoff: false,
   });
@@ -215,6 +229,89 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
     arr.splice(to, 0, item);
     onChange({ ...config, signoff_boxes: arr });
   };
+
+  // Group sheets for audit table preview based on row mode and sort
+  const auditRows = useMemo(() => {
+    if (!workpackSheets || workpackSheets.length === 0) return [];
+
+    const sortBy = config.audit_table_sort_by || 'idx';
+    const sortOrder = config.audit_table_sort_order || 'asc';
+    const rowMode = config.audit_table_row_mode || 'by_document';
+
+    let rows: Array<{
+      id: string;
+      idx: number;
+      docType: string;
+      filename: string;
+      slicesDisplay: string;
+      sheets: typeof workpackSheets;
+    }> = [];
+
+    if (rowMode === 'by_slice') {
+      rows = workpackSheets.map((sheet, i) => ({
+        id: sheet.id,
+        idx: i + 1,
+        docType: sheet.documentType || inferDocumentType(sheet.documentName),
+        filename: sheet.documentName,
+        slicesDisplay: sheet.sliceName ? `P.${sheet.pageNumber}: ${sheet.sliceName}` : `P.${sheet.pageNumber}`,
+        sheets: [sheet],
+      }));
+    } else {
+      // Group by document
+      const grouped: Record<string, {
+        idx: number;
+        docType: string;
+        filename: string;
+        sheets: typeof workpackSheets;
+      }> = {};
+
+      let idxCounter = 0;
+      for (const s of workpackSheets) {
+        if (!grouped[s.documentId]) {
+          idxCounter++;
+          grouped[s.documentId] = {
+            idx: idxCounter,
+            docType: s.documentType || inferDocumentType(s.documentName),
+            filename: s.documentName,
+            sheets: [],
+          };
+        }
+        grouped[s.documentId].sheets.push(s);
+      }
+
+      rows = Object.entries(grouped).map(([docId, g]) => {
+        const slicesParts = g.sheets.map((s) =>
+          s.sliceName ? `P.${s.pageNumber}: ${s.sliceName}` : `P.${s.pageNumber}`
+        );
+        return {
+          id: docId,
+          idx: g.idx,
+          docType: g.docType,
+          filename: g.filename,
+          slicesDisplay: slicesParts.join(', '),
+          sheets: g.sheets,
+        };
+      });
+    }
+
+    // Sort rows
+    rows.sort((a, b) => {
+      let cmp = 0;
+      if (sortBy === 'doc_type') {
+        cmp = a.docType.localeCompare(b.docType);
+        if (cmp === 0) cmp = a.filename.localeCompare(b.filename);
+      } else if (sortBy === 'document_name') {
+        cmp = a.filename.localeCompare(b.filename);
+      } else if (sortBy === 'slices') {
+        cmp = a.slicesDisplay.localeCompare(b.slicesDisplay);
+      } else {
+        cmp = a.idx - b.idx;
+      }
+      return sortOrder === 'asc' ? cmp : -cmp;
+    });
+
+    return rows;
+  }, [workpackSheets, config.audit_table_sort_by, config.audit_table_sort_order, config.audit_table_row_mode]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -302,13 +399,6 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                 />
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={sectionLabelStyle}>Source Audit Table</span>
-                <Toggle
-                  checked={config.show_audit_table}
-                  onChange={(v) => onChange({ ...config, show_audit_table: v })}
-                />
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span style={sectionLabelStyle}>Sign-off Grid</span>
                 <Toggle
                   checked={config.show_signoff_grid}
@@ -318,7 +408,308 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
             </div>
           )}
 
-          {/* ── Section: Provenance Fields ───────────────────────────────────── */}
+          {/* ── Section: Audit Table & Slices ─────────────────────────────── */}
+          <SectionHeader
+            icon={<Table size={13} />}
+            title="Audit Table & Slices"
+            open={sections.auditTable}
+            onToggle={() => toggleSection('auditTable')}
+            badge={`${auditRows.length} rows`}
+          />
+          {sections.auditTable && (
+            <div style={{ padding: '8px 10px 10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {/* Master toggle */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '4px', borderBottom: '1px solid var(--neutral-1)' }}>
+                <span style={sectionLabelStyle}>Include Audit Table on Cover Sheet</span>
+                <Toggle
+                  checked={config.show_audit_table}
+                  onChange={(v) => onChange({ ...config, show_audit_table: v })}
+                />
+              </div>
+
+              {config.show_audit_table && (
+                <>
+                  {/* Row Sorting Controls */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        Row Sorting:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({
+                            ...config,
+                            audit_table_sort_order: config.audit_table_sort_order === 'asc' ? 'desc' : 'asc',
+                          })
+                        }
+                        className="btn-ghost"
+                        style={{
+                          height: '20px',
+                          padding: '0 6px',
+                          fontSize: '9px',
+                          fontWeight: 700,
+                          borderRadius: 'var(--radius-xs)',
+                          backgroundColor: 'var(--canvas)',
+                          border: '1px solid var(--neutral-1)',
+                          color: 'var(--primary)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '3px',
+                        }}
+                        title={config.audit_table_sort_order === 'asc' ? 'Ascending. Click for Descending' : 'Descending. Click for Ascending'}
+                      >
+                        <ArrowUpDown size={10} />
+                        <span>{config.audit_table_sort_order === 'desc' ? 'Desc (Z→A)' : 'Asc (A→Z)'}</span>
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '4px' }}>
+                      {[
+                        { key: 'idx' as const, label: 'Idx (#)' },
+                        { key: 'doc_type' as const, label: 'Doc Type' },
+                        { key: 'document_name' as const, label: 'Doc Name' },
+                        { key: 'slices' as const, label: 'Slices' },
+                      ].map((item) => {
+                        const isSelected = (config.audit_table_sort_by || 'idx') === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => onChange({ ...config, audit_table_sort_by: item.key })}
+                            style={{
+                              padding: '4px 2px',
+                              fontSize: '9.5px',
+                              fontWeight: isSelected ? 700 : 500,
+                              borderRadius: 'var(--radius-xs)',
+                              backgroundColor: isSelected ? 'var(--primary)' : 'var(--canvas)',
+                              color: isSelected ? '#FFFFFF' : 'var(--muted)',
+                              border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--neutral-1)'}`,
+                              cursor: 'pointer',
+                              textAlign: 'center',
+                              transition: 'all 0.15s ease',
+                            }}
+                          >
+                            {item.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Row Display Mode Toggle */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 0' }}>
+                    <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 600 }}>
+                      Row Grouping Mode:
+                    </span>
+                    <div style={{ display: 'flex', gap: '3px' }}>
+                      <button
+                        type="button"
+                        onClick={() => onChange({ ...config, audit_table_row_mode: 'by_document' })}
+                        style={{
+                          padding: '2px 6px',
+                          fontSize: '9px',
+                          fontWeight: (config.audit_table_row_mode || 'by_document') === 'by_document' ? 700 : 500,
+                          borderRadius: 'var(--radius-xs)',
+                          backgroundColor: (config.audit_table_row_mode || 'by_document') === 'by_document' ? 'var(--surface-alt)' : 'transparent',
+                          color: (config.audit_table_row_mode || 'by_document') === 'by_document' ? 'var(--primary)' : 'var(--muted)',
+                          border: `1px solid ${(config.audit_table_row_mode || 'by_document') === 'by_document' ? 'var(--neutral-1)' : 'transparent'}`,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        By Document
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChange({ ...config, audit_table_row_mode: 'by_slice' })}
+                        style={{
+                          padding: '2px 6px',
+                          fontSize: '9px',
+                          fontWeight: config.audit_table_row_mode === 'by_slice' ? 700 : 500,
+                          borderRadius: 'var(--radius-xs)',
+                          backgroundColor: config.audit_table_row_mode === 'by_slice' ? 'var(--surface-alt)' : 'transparent',
+                          color: config.audit_table_row_mode === 'by_slice' ? 'var(--primary)' : 'var(--muted)',
+                          border: `1px solid ${config.audit_table_row_mode === 'by_slice' ? 'var(--neutral-1)' : 'transparent'}`,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        By Slice
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Live Audit Table Layout & Slice Name Editor */}
+                  <div
+                    style={{
+                      border: '1px solid var(--neutral-1)',
+                      borderRadius: 'var(--radius-xs)',
+                      backgroundColor: 'var(--canvas)',
+                      overflow: 'hidden',
+                      marginTop: '2px',
+                    }}
+                  >
+                    {/* Header Columns: [ Idx, Document Type, Source Master Document Name, Slices (Pages) ] */}
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '24px 70px 1fr 1fr',
+                        gap: '4px',
+                        padding: '4px 6px',
+                        backgroundColor: 'var(--surface-alt)',
+                        borderBottom: '1px solid var(--neutral-1)',
+                        fontSize: '8.5px',
+                        fontWeight: 700,
+                        color: 'var(--muted)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                      }}
+                    >
+                      <span
+                        onClick={() => onChange({ ...config, audit_table_sort_by: 'idx' })}
+                        style={{ cursor: 'pointer', color: config.audit_table_sort_by === 'idx' ? 'var(--primary)' : undefined }}
+                        title="Click to sort by Idx"
+                      >
+                        Idx
+                      </span>
+                      <span
+                        onClick={() => onChange({ ...config, audit_table_sort_by: 'doc_type' })}
+                        style={{ cursor: 'pointer', color: config.audit_table_sort_by === 'doc_type' ? 'var(--primary)' : undefined }}
+                        title="Click to sort by Document Type"
+                      >
+                        Doc Type
+                      </span>
+                      <span
+                        onClick={() => onChange({ ...config, audit_table_sort_by: 'document_name' })}
+                        style={{ cursor: 'pointer', color: config.audit_table_sort_by === 'document_name' ? 'var(--primary)' : undefined }}
+                        title="Click to sort by Source Master Document Name"
+                      >
+                        Document Name
+                      </span>
+                      <span
+                        onClick={() => onChange({ ...config, audit_table_sort_by: 'slices' })}
+                        style={{ cursor: 'pointer', color: config.audit_table_sort_by === 'slices' ? 'var(--primary)' : undefined }}
+                        title="Click to sort by Slices"
+                      >
+                        Slices (Pages)
+                      </span>
+                    </div>
+
+                    {/* Rows */}
+                    {auditRows.length === 0 ? (
+                      <div style={{ padding: '14px 8px', textAlign: 'center', fontSize: '10.5px', color: 'var(--muted)' }}>
+                        No sheets in WorkPack Binder. Select pages to configure Audit Table.
+                      </div>
+                    ) : (
+                      <div style={{ maxHeight: '200px', overflowY: 'auto' }}>
+                        {auditRows.map((row) => (
+                          <div
+                            key={row.id}
+                            style={{
+                              padding: '5px 6px',
+                              borderBottom: '1px solid var(--neutral-1)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '4px',
+                              backgroundColor: 'transparent',
+                            }}
+                          >
+                            <div style={{ display: 'grid', gridTemplateColumns: '24px 70px 1fr 1fr', gap: '4px', alignItems: 'center' }}>
+                              <span style={{ fontSize: '9px', fontWeight: 700, color: 'var(--muted)' }}>
+                                #{row.idx}
+                              </span>
+
+                              {/* Document Type Dropdown */}
+                              <select
+                                value={row.docType}
+                                onChange={(e) => {
+                                  row.sheets.forEach((sh) => updateWorkpackSheet(sh.id, { documentType: e.target.value }));
+                                }}
+                                style={{
+                                  fontSize: '9px',
+                                  padding: '1px 2px',
+                                  backgroundColor: 'var(--surface-alt)',
+                                  border: '1px solid var(--neutral-1)',
+                                  borderRadius: '2px',
+                                  color: 'var(--ink)',
+                                  maxWidth: '68px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {COMMON_DOCUMENT_TYPES.map((t) => (
+                                  <option key={t} value={t}>
+                                    {t}
+                                  </option>
+                                ))}
+                              </select>
+
+                              {/* Document Filename */}
+                              <span
+                                style={{
+                                  fontSize: '9.5px',
+                                  fontWeight: 500,
+                                  color: 'var(--ink)',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                                title={row.filename}
+                              >
+                                {row.filename}
+                              </span>
+
+                              {/* Slices summary */}
+                              <span
+                                style={{
+                                  fontSize: '9px',
+                                  color: 'var(--primary)',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                  fontWeight: 600,
+                                }}
+                                title={row.slicesDisplay}
+                              >
+                                {row.slicesDisplay}
+                              </span>
+                            </div>
+
+                            {/* Slice name editing per sheet */}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingLeft: '24px' }}>
+                              {row.sheets.map((sh) => (
+                                <div key={sh.id} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                  <span style={{ fontSize: '8.5px', fontWeight: 600, color: 'var(--muted)', minWidth: '28px' }}>
+                                    P.{sh.pageNumber}:
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={sh.sliceName || ''}
+                                    placeholder="Name this slice (e.g. Suction Line)..."
+                                    onChange={(e) => updateWorkpackSheet(sh.id, { sliceName: e.target.value })}
+                                    style={{
+                                      flex: 1,
+                                      fontSize: '9.5px',
+                                      padding: '1px 5px',
+                                      backgroundColor: 'var(--surface-alt)',
+                                      border: '1px solid var(--neutral-1)',
+                                      borderRadius: '2px',
+                                      color: 'var(--ink)',
+                                      outline: 'none',
+                                    }}
+                                    onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
+                                    onBlur={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
           <SectionHeader
             icon={<AlignLeft size={13} />}
             title="Provenance Fields"

@@ -237,7 +237,12 @@ PDFpack completely decouples the **Workstation Viewer** (ephemeral CAD inspectio
    - Applies red CAD callout boxes (`#DC2626`) or amber marker highlights (`#F59E0B`) to target coordinates if configured.
 3. **Multi-Source Industrial Provenance Certificate (`create_multi_document_provenance_manifest_page`)**:
    - Pre-pends **Cover Sheet 1** certifying the complete chain of custody.
-   - **Origin Audit Table**: Lists every referenced master PDF, original filename, cryptographic SHA-256 vault fingerprint, total page count, and exact sheet range extracted.
+   - **Origin Audit Table (4 Columns)**: `[ Idx, Document Type, Source Master Document Name, Slices (Pages) ]`.
+     - `Idx`: Sequential numeric identifier (`#1`, `#2`...).
+     - `Document Type`: Classified engineering category (e.g. `P&ID`, `Engineering Drawing`, `Electrical Schematic`, `Datasheet`, `Procedure / SOP`, `Specification`, `Safety / LOTO`, `Inspection Report`).
+     - `Source Master Document Name`: Original vault source PDF filename.
+     - `Slices (Pages)`: Constituent extracted sheets formatted with user-defined slice names (e.g. `P.1: Suction Line, P.2: Control Loop`).
+     - *Note*: Cryptographic SHA-256 Digest has been cleanly removed from the audit table to maximize clarity and prioritize engineering classification and slice names.
    - **Chronological Sheet Routing Matrix**: Documents the final assembled sequence (e.g. `Sheet 1: Cover`, `Sheet 2: DocA P.2`, `Sheet 3: DocB P.1`).
    - **OSHA 1910 PSM Field Sign-Off Grid**: Operator name, process safety verification status, sign-off blocks for Lead Electrical, Mechanical, and Safety Officers.
 
@@ -246,8 +251,16 @@ Exports support end-to-end cover page customization through an extensible config
 * **Custom Header Block (`CoverPageHeaderConfig`)**:
   - Configurable `title` (default: `"PDFPACK INDUSTRIAL PROVENANCE & SAFETY AUDIT MANIFEST"`) and `subtitle` (default: `"Deterministic Air-Gapped Work-Pack Export Certificate"`).
   - Scalable font sizing (`title_font_size`, `subtitle_font_size`).
+* **Origin Audit Table Customization & Row Sorting**:
+  - `show_audit_table`: Controls rendering of the multi-document source table.
+  - `audit_table_sort_by`: Sort audit table rows by `'idx'`, `'doc_type'`, `'document_name'`, or `'slices'`.
+  - `audit_table_sort_order`: `'asc'` (ascending) or `'desc'` (descending).
+  - `audit_table_row_mode`: `'by_document'` (aggregates slices per master PDF) or `'by_slice'` (individual audit entry per slice).
+* **Constituent Slice Naming & Document Classification**:
+  - `slice_name`: Custom descriptive label for each constituent slice (e.g., `"Feed Pump Line P&ID"`, `"MCC Switchgear Diagram"`). Configurable inline from the WorkPack Binder UI or via API item payload.
+  - `document_type`: Engineering classification selectable from standard industrial taxonomies or auto-inferred from master filename.
 * **Dynamic Provenance Metadata Fields (`CoverPageFieldConfig[]`)**:
-  - Configurable list of audit key-value pairs (e.g. Work-Pack Identifier, Generation Timestamp, Master Source Files, SHA-256 Hashes, Constituent Sheets, Authorized Reviewer).
+  - Configurable list of audit key-value pairs (e.g. Work-Pack Identifier, Generation Timestamp, Master Source Files, Constituent Sheets, Authorized Reviewer).
   - Dynamic `value`: supports explicit user strings or `null` for automatic runtime context computation.
   - Granular visibility toggles (`visible: boolean`) and typography sizing (`font_size`).
 * **Customizable Sign-Off Grid (`CoverPageSignoffConfig[]`)**:
@@ -268,8 +281,20 @@ Exports support end-to-end cover page customization through an extensible config
   ```json
   {
     "items": [
-      { "document_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "page_number": 2, "highlight_hits": [] },
-      { "document_id": "7b8e5c32-1111-4b2a-89cf-4e5a6b7c8d9e", "page_number": 1, "highlight_hits": [] }
+      {
+        "document_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+        "page_number": 2,
+        "slice_name": "Feed Line P&ID",
+        "document_type": "P&ID",
+        "highlight_hits": []
+      },
+      {
+        "document_id": "7b8e5c32-1111-4b2a-89cf-4e5a6b7c8d9e",
+        "page_number": 1,
+        "slice_name": "Switchgear Cabinet Layout",
+        "document_type": "Electrical Schematic",
+        "highlight_hits": []
+      }
     ],
     "title": "Unit 4 Boiler Isolation WorkPack",
     "insert_manifest_cover": true,
@@ -285,7 +310,9 @@ Exports support end-to-end cover page customization through an extensible config
       },
       "show_status_banner": true,
       "show_audit_table": true,
-      "show_signoff_grid": true
+      "show_signoff_grid": true,
+      "audit_table_sort_by": "doc_type",
+      "audit_table_sort_order": "asc"
     }
   }
   ```
