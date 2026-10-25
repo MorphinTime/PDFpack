@@ -33,10 +33,11 @@ PDFpack is an air-gapped, deterministic PDF search and work-pack export system f
   - Aggregates tenant storage metrics: total master PDFs, total audited sheets, total physical bytes on disk, and OSHA 1910 audit compliance ratio. Documents in `READY_FOR_SEARCH` status with zero unindexed sheets count toward full audit compliance.
 * **Pristine Master PDF Download (`GET /api/v1/documents/{id}/download`)**:
   - Streams unaltered master PDFs directly from CAS vault storage to the client machine with RFC 5987 / 6266 attachment headers (`Content-Disposition: attachment; filename="..."; filename*=UTF-8''...`).
-* **Multi-File Batch Ingestion Cockpit & Queue Manager**:
-  - Unified multi-file batch intake supporting simultaneous selection or full-modal drag-and-drop of multiple drawing books.
-  - Features real-time throughput telemetry (MB/s), live byte counters, animated aggregate progress rails, and per-file state tracking (`pending`, `uploading`, `processing`, `completed`, `error`, `cancelled`).
-  - Supports user cancellation (`cancelBatchUpload`), per-file retry, and a collapsible queue manager drawer.
+* **Multi-File Batch Ingestion Cockpit & Floating Progress HUD (`BatchUploadModal.tsx` & `BatchUploadProgress.tsx`)**:
+  - Unified multi-file batch intake supporting simultaneous selection or full-viewport drag-and-drop of multiple drawing books.
+  - Dedicated Batch Upload Modal (`BatchUploadModal.tsx`) featuring real-time throughput telemetry (MB/s), live byte counters, animated aggregate progress rails, and per-file state tracking (`pending`, `uploading`, `processing`, `completed`, `error`, `cancelled`).
+  - Non-intrusive floating HUD (`BatchUploadProgress.tsx`) rendered in the CAD viewport, enabling operators to monitor background uploads without interrupting active drawing inspections.
+  - Supports user cancellation (`cancelBatchUpload`), per-file retry, adding additional drawings mid-transfer, and 1-click CAD viewport inspection of finished files.
 * **In-Memory Cache Eviction (`POST /documents/{id}/offload?purge_vault=false`)**:
   - Evicts parsed text regions, page metadata, and raster caches from active RAM.
   - Cleans up ephemeral upload chunks and preview caches to prevent workstation memory leaks while keeping the master PDF intact in the CAS vault for future sessions and cross-document WorkPack compilation.
@@ -255,10 +256,10 @@ Exports support end-to-end cover page customization through an extensible config
   - `show_audit_table`: Controls rendering of the multi-document source table.
   - `audit_table_sort_by`: Sort audit table rows by `'idx'`, `'doc_type'`, `'document_name'`, or `'slices'`.
   - `audit_table_sort_order`: `'asc'` (ascending) or `'desc'` (descending).
-  - `audit_table_row_mode`: `'by_document'` (aggregates slices per master PDF) or `'by_slice'` (individual audit entry per slice).
+  - `audit_table_row_mode`: `'by_document'` (aggregates pages per document) or `'by_slice'` (individual audit entry per page).
 * **Constituent Slice Naming & Document Classification**:
-  - `slice_name`: Custom descriptive label for each constituent slice (e.g., `"Feed Pump Line P&ID"`, `"MCC Switchgear Diagram"`). Configurable inline from the WorkPack Binder UI or via API item payload.
-  - `document_type`: Engineering classification selectable from Standard taxonomies or auto-inferred from master filename.
+  - `slice_name`: Custom descriptive label for each constituent slice/page (e.g., `"Feed Pump Line P&ID"`, `"MCC Switchgear Diagram"`). Configurable from the Cover Page Studio (`CoverPageStudioModal.tsx`) under the Audit Table tab or via API item payload.
+  - `document_type`: Engineering classification selectable from standard taxonomies or auto-inferred from master filename.
 * **Dynamic Provenance Metadata Fields (`CoverPageFieldConfig[]`)**:
   - Configurable list of audit key-value pairs (e.g. Work-Pack Identifier, Generation Timestamp, Master Source Files, Constituent Sheets, Authorized Reviewer).
   - Dynamic `value`: supports explicit user strings or `null` for automatic runtime context computation.
@@ -335,16 +336,8 @@ Exports support end-to-end cover page customization through an extensible config
   - Global keyboard hotkey: `V` (toggles modal open/closed) or `Esc` (closes modal).
 * **Executive Header & Local Privacy Guarantee**:
   - Highlights complete local execution: *"100% private. Files stay on your machine — never uploaded to the cloud or external servers."*
-  - Replaced redundant top metric ribbons with an expansive, high-density layout prioritizing drawing rosters and batch ingestion telemetry.
-* **Batch Ingestion Cockpit & Live Telemetry Drawer**:
-  - **Live Gradient Progress Rail**: Top animated linear progress bar reflecting overall transfer progress across all queued drawings.
-  - **Aggregate Telemetry Metrics**: Monospace percentage badge, real-time throughput transfer speed (`MB/s`), and exact byte counters (`uploadedBytes of totalBytes`).
-  - **Pipeline Stage Tracking**: Live status indicator for the active file (`currentStage`), indicating upload progress, verification, vector extraction, and vault commitment.
-  - **Success / Warning Tallies**: Real-time counter of successfully indexed drawings vs failed items.
-  - **Collapsible Detailed Queue Drawer (`batchQueueExpanded`)**:
-    - Itemized roster showing all queued and active files.
-    - Per-file progress bars, file sizes, and stage badges (`pending`, `uploading`, `processing`, `completed`, `error`, `cancelled`).
-    - **Cancellation & Control**: Instant abort capability via `cancelBatchUpload` / `cancelActiveBatchUpload` to gracefully halt in-flight network transfers and worker pipelines.
+  - Expansive, high-density layout prioritizing master drawing rosters, search/filtering, multi-select operations, and atomic purging.
+  - *Note*: Batch ingestion telemetry was decoupled and relocated to `BatchUploadModal.tsx` and `BatchUploadProgress.tsx` to maintain a dedicated, clean vault management cockpit.
 * **Search, Filter & Bulk Operations**:
   - Instant Filter Tabs: `All`, `Audited Only` (zero unindexed pages), `Warnings Only` (has unindexed pages), `In WorkPack`.
   - Real-Time Search Filter: Filters document roster instantly by filename, SHA-256 fingerprint, or UUID.
@@ -360,6 +353,19 @@ Exports support end-to-end cover page customization through an extensible config
     - **+ Pack**: 1-click batch inclusion of all document pages into the WorkPack.
     - **Purge**: Permanent deletion with WorkPack dependency warnings.
 
+### Dedicated Multi-File Batch Ingestion Modal & Progress HUD (`BatchUploadModal.tsx` & `BatchUploadProgress.tsx`)
+* **Intake Triggers**:
+  - Main Viewport Standby State: "+ Batch Upload PDFs" button and full-viewport drag-and-drop.
+  - Status Capsule: Compact batch progress pill in the CAD viewport re-opens the batch modal.
+* **Dedicated Batch Intake Modal (`BatchUploadModal.tsx`)**:
+  - **Live Gradient Progress Rail**: Top animated linear progress bar reflecting aggregate upload and extraction progress.
+  - **Aggregate Telemetry Metrics**: Monospace percentage badge, real-time throughput speed (`MB/s`), and exact byte counters (`uploadedBytes of totalBytes`).
+  - **Pipeline Stage Tracking**: Live status indicator for active files (`pending`, `uploading`, `processing`, `completed`, `error`, `cancelled`).
+  - **Mid-Flight Additions & Control**: Add more drawings to the active queue without restarting, user cancellation (`cancelBatchUpload`), per-file retry, and 1-click CAD inspection of finished drawings.
+* **Non-Intrusive Floating HUD (`BatchUploadProgress.tsx`)**:
+  - Embedded directly into `PdfViewport.tsx` (compact floating capsule during active drawing review, or landing banner when awaiting documents).
+  - Displays at-a-glance progress (`Uploading X of Y · Z%`) with success/failure counters and 1-click trigger to expand `BatchUploadModal`.
+
 ### Header Document Capsule & Workstation Telemetry (`Header.tsx`)
 * **Unified Pipeline & Ingestion Telemetry**:
   - Displays dynamic contextual workstation status pill:
@@ -374,19 +380,70 @@ Exports support end-to-end cover page customization through an extensible config
 
 ### WorkPack Compiler Manifest Pane (`WorkPackManifest.tsx`)
 * **Compiled Sheet Roster**:
-  - Renders compiled sheets with source document badge pills, mini-thumbnails, and title-block tags.
+  - Renders compiled sheets with source document badge pills, mini-thumbnails, and page indicators.
   - 1-Click Document Jumping: Clicking any sheet's source badge switches the active viewer to that document and navigates to that page.
-  - Full drag-and-drop / button reordering, ascending/descending sheet sorting, and sheet removal.
-* **Dedicated Cover Page Studio Launcher Button & Studio Modal (`CoverPageStudioModal.tsx`)**:
+  - Full drag-and-drop / button reordering, ascending/descending page sorting, and sheet removal.
+  - *Streamlined Interface*: Redundant sorting toolbars and document type inputs were relocated to the Cover Page Studio (`CoverPageStudioModal.tsx`) to keep the compiler pane focused and uncluttered.
+* **Dedicated Cover Page Studio Launcher Button (`CoverPageStudioModal.tsx`)**:
   - Positioned directly above the primary "Export Work Pack" CTA button in the manifest footer with visual ON/OFF indicator.
-  - Launches an expansive maximum-window-size modal dialog (`CoverPageStudioModal.tsx`) featuring a live side-by-side interactive vector preview (595 × 842 pt A4 drafting canvas).
-  - Solves sidebar space restrictions by giving engineers maximum workspace to configure document titles, subheadings, vector frame colors, provenance fields (drag-and-drop), multi-tier PE sign-off boxes, and constituent audit trail rows with instant WYSIWYG feedback.
-  - Includes industry preset templates (Standard, Strict QA & Safety, Executive Engineering Dossier, Minimalist Air-Gap Slip) and direct one-click export straight from the studio.
+  - Launches the expansive Cover Page Studio Modal for visual styling, provenance metadata, sign-off credentials, and audit table configuration.
 * **Integrated Cover Page Editor Accordion (`CoverPageEditor.tsx`)**:
   - Provides quick inline summary and studio launch shortcut in the WorkPack Compiler pane.
   - Real-time synchronization with `useWorkstationStore` (`coverPageConfig`), seamlessly transmitted with export payloads.
 * **Consolidated Export Markup Controls**:
-  - Redundant export markup segmented control cards were removed from the manifest pane, consolidating markup style controls into `PdfViewport.tsx` (the tri-state `CAD Box` / `Highlight` / `Clean` tool in the viewport control bar) and the Evidence Matrix.
+  - Markup controls are consolidated into `PdfViewport.tsx` (the tri-state `CAD Box` / `Highlight` / `Clean` tool in the viewport control bar) and the Evidence Matrix.
+
+### Dedicated Cover Page Studio Modal (`CoverPageStudioModal.tsx`)
+* **Expansive Two-Pane Architecture**:
+  - **Configuration Controls Panel**: Sized at `clamp(660px, 46%, 720px)` (`minWidth: 640px`) to prevent cramped form controls and horizontal scrollbar clipping.
+  - **Interactive Live Preview Canvas**: Dark drafting board (`#0F172A`) rendering an exact vector preview of the A4 Cover Sheet (595 × 842 pt) with zoom controls (Fit, 75%, 100%, 125%).
+* **Five Dedicated Configuration Tabs**:
+  1. **Audit Table (`audit`)**:
+     - Toggle audit table visibility (`show_audit_table`).
+     - Row grouping mode: `by_document` (aggregates pages per document) vs `by_slice` (individual audit entry per page).
+     - Audit table sorting criteria: Sort by `idx`, `doc_type`, `document_name`, or `slices` in ascending (`asc`) or descending (`desc`) order.
+     - Per-document engineering classification (`document_type`) and constituent slice naming (`slice_name`).
+  2. **Header & Frame (`header`)**:
+     - Document title (default: `"Enter Cover Page Title Here"`) and subtitle (default: `"Enter Cover Page Subtitle Here"`).
+     - Independent typography font size controls (`title_font_size: 13.0 pt`, `subtitle_font_size: 9.0 pt`).
+     - Outer frame color palette: Deep Navy (`[0.15, 0.23, 0.36]`), Slate Gray (`[0.3, 0.35, 0.45]`), Forest Green (`[0.08, 0.35, 0.18]`), Safety Crimson (`[0.65, 0.15, 0.15]`), Charcoal (`[0.12, 0.14, 0.18]`), or None.
+     - Frame margin presets: `24 pt` (Compact), `36 pt` (Standard), `48 pt` (Spacious).
+  3. **Document Fields (`fields`)**:
+     - Dynamic provenance key-value pairs (Work-Pack Identifier, Generation Timestamp, Master Source Files, Constituent Sheets, Authorized Reviewer).
+     - Drag-and-drop field reordering, inline label edits, custom values vs runtime auto-computed values, font size adjustments, and visibility toggles.
+  4. **Sign-off Grid (`signoff`)**:
+     - Multi-tier engineering authorization boxes (1 to 4 blocks).
+     - Customizable role labels, reviewer names, signature line inclusion, and date line inclusion.
+  5. **Safety Banner (`status`)**:
+     - Toggleable verified extraction seal (`VERIFIED: X sheets compiled from source documents`) or amber safety caution override strip.
+* **Top Studio Toolbar & Quick Actions**:
+  - **Templates Menu**: Live count badge, search filter, quick apply, direct launcher for `CoverPageTemplateManagerModal`, and "Save Current as Template..." action.
+  - **Studio Footer**: Live WorkPack sheet counter, Reset to Default action, and direct one-click "Export Work Pack Now" CTA button.
+
+### Comprehensive Cover Page Template Management System (`CoverPageTemplateManagerModal.tsx` & `coverPageTemplateStorage.ts`)
+* **Built-in Factory Presets (`BUILTIN_PRESET_TEMPLATES`)**:
+  - `Industrial Standard`: Standard air-gapped industrial export certificate with full audit trail and 3-tier PE sign-off.
+  - `Strict QA & Safety`: Enhanced for hazardous environments, featuring rigorous LOTO sign-offs and explicit inspection rows.
+  - `Executive Engineering Dossier`: Clean high-level presentation for executive stakeholders highlighting master sources and PE authorization.
+  - `Minimalist Air-Gap Slip`: Compact, ink-efficient cover slip focusing strictly on source traceability without signature boxes.
+* **Template Lifecycle & CRUD Operations**:
+  - **Interactive Live Preview**: Real-time side-by-side visual preview of any template before applying.
+  - **Apply Template**: Instant 1-click application of template settings to the active Cover Page Studio configuration.
+  - **Quick Save as Template**: Save current Studio customization as a new custom template with name, description, and category badge.
+  - **Duplicate / Clone**: 1-click duplication of any preset or custom template into an editable custom version.
+  - **Edit Metadata**: In-place editing of custom template names, descriptions, and category badges.
+  - **Update / Overwrite**: Overwrite existing custom templates with current Studio settings.
+  - **Delete Custom Templates**: Safe deletion of custom templates with protected status for built-in factory presets.
+* **Persistent Storage & Cross-Component Synchronization**:
+  - Stored in client `localStorage` under key `'pdfpack_custom_cover_templates_v2'`.
+  - Event-driven synchronization via `pdfpack_cover_page_templates_changed` custom event, keeping all listening modals and menus synchronized.
+
+### Export Result Modal (`ExportResultModal.tsx`)
+* Displays lossless work-pack compilation completion state:
+  - Output document filename with clean sanitization (`{docStem}_{output_pages}p.pdf`).
+  - Output page count, physical file size, and cryptographic SHA-256 fingerprint.
+  - Primary "Download Work Pack" CTA button streaming the assembled file directly.
+  - 1-click copy for job references, download URLs, and cryptographic fingerprints.
 
 ---
 
