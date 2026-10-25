@@ -344,8 +344,8 @@ export const WorkPackManifest: React.FC = () => {
                   border: isCurrentActivePage
                     ? '2px solid var(--primary)'
                     : isCurrentActiveDoc
-                    ? '1px solid rgba(229, 50, 45, 0.4)'
-                    : '1px solid var(--neutral-1)',
+                      ? '1px solid rgba(229, 50, 45, 0.4)'
+                      : '1px solid var(--neutral-1)',
                   boxShadow: isCurrentActivePage ? 'var(--shadow-card)' : 'none',
                   opacity: isDraggingThis ? 0.35 : 1,
                   borderTop:
@@ -635,24 +635,6 @@ export const WorkPackManifest: React.FC = () => {
           gap: '10px',
         }}
       >
-
-        {/* Integrity Trust Badge */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            fontSize: '11px',
-            fontWeight: 500,
-            color: 'var(--muted)',
-          }}
-          title="Direct stream extraction without rasterization. Verified against immutable source SHA-256 hash."
-        >
-          <ShieldCheck size={14} color="#059669" />
-          <span>100% Lossless Vector · Multi-Source Verified</span>
-        </div>
-
         {/* Primary Export CTA Button: Red per DESIGN.md */}
         <button
           type="button"

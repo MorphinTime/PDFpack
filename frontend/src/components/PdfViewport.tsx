@@ -380,21 +380,6 @@ export const PdfViewport: React.FC = () => {
                       100% Secure & Client-Session Private
                     </span>
                   </div>
-
-                  <span
-                    className="badge-secondary"
-                    style={{
-                      fontSize: '10px',
-                      fontWeight: 700,
-                      textTransform: 'uppercase',
-                      padding: '2px 8px',
-                      backgroundColor: '#F0FDF4',
-                      color: '#059669',
-                      borderColor: 'rgba(5, 150, 105, 0.3)',
-                    }}
-                  >
-                    Zero Server Storage
-                  </span>
                 </div>
 
                 <p style={{ margin: 0, fontSize: '13px', color: 'var(--muted)', lineHeight: 1.5 }}>
@@ -771,20 +756,20 @@ export const PdfViewport: React.FC = () => {
                 exportMarkupStyle === 'CALLOUT_BOX'
                   ? '#FEF2F2'
                   : exportMarkupStyle === 'HIGHLIGHT'
-                  ? '#FFFBEB'
-                  : 'var(--canvas)',
+                    ? '#FFFBEB'
+                    : 'var(--canvas)',
               border:
                 exportMarkupStyle === 'CALLOUT_BOX'
                   ? '1px solid #F87171'
                   : exportMarkupStyle === 'HIGHLIGHT'
-                  ? '1px solid #FBBF24'
-                  : '1px solid var(--neutral-1)',
+                    ? '1px solid #FBBF24'
+                    : '1px solid var(--neutral-1)',
               color:
                 exportMarkupStyle === 'CALLOUT_BOX'
                   ? '#DC2626'
                   : exportMarkupStyle === 'HIGHLIGHT'
-                  ? '#D97706'
-                  : 'var(--muted)',
+                    ? '#D97706'
+                    : 'var(--muted)',
               flexShrink: 0,
             }}
             title="Click to cycle export markup format: CAD Box → Highlight → Clean (None)"
@@ -801,8 +786,8 @@ export const PdfViewport: React.FC = () => {
               {exportMarkupStyle === 'CALLOUT_BOX'
                 ? 'CAD Box'
                 : exportMarkupStyle === 'HIGHLIGHT'
-                ? 'Highlight'
-                : 'Clean'}
+                  ? 'Highlight'
+                  : 'Clean'}
             </span>
           </button>
 
@@ -1033,8 +1018,8 @@ export const PdfViewport: React.FC = () => {
                           isExcluded
                             ? '0.06'
                             : exportMarkupStyle === 'HIGHLIGHT'
-                            ? (isTargetHit ? '0.38' : isHovered ? '0.30' : '0.22')
-                            : (isTargetHit ? '0.32' : isHovered ? '0.24' : '0.15')
+                              ? (isTargetHit ? '0.38' : isHovered ? '0.30' : '0.22')
+                              : (isTargetHit ? '0.32' : isHovered ? '0.24' : '0.15')
                         }
                         rx="1"
                         style={{ mixBlendMode: 'multiply' }}

@@ -176,19 +176,6 @@ export const AboutModal: React.FC = () => {
                   </div>
                 </div>
               </div>
-
-              <span
-                className="badge-secondary"
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  backgroundColor: '#F0FDF4',
-                  borderColor: 'rgba(5, 150, 105, 0.3)',
-                  color: '#059669',
-                }}
-              >
-                <CheckCircle2 size={12} /> Verified Architect
-              </span>
             </div>
 
             <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: '1.5', margin: 0 }}>
@@ -260,8 +247,7 @@ export const AboutModal: React.FC = () => {
               <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
                 Security Architecture
               </span>
-              <span style={{ fontSize: '13px', color: '#059669', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <ShieldCheck size={14} />
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
                 Cryptographic Audit Vault
               </span>
               <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
@@ -333,19 +319,6 @@ export const AboutModal: React.FC = () => {
                   Enforced Industry Standards
                 </span>
               </div>
-              <span
-                style={{
-                  fontSize: '10px',
-                  color: '#059669',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669' }} />
-                Active Verification
-              </span>
             </div>
 
             <div
