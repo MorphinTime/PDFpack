@@ -357,7 +357,7 @@ class LosslessExportEngine:
         if cfg.show_audit_table:
             page.insert_text(
                 pymupdf.Point(margin + 16, y + 10),
-                "CONSTITUENT MASTER SOURCES & EXTRACTED PAGE AUDIT TRAIL:",
+                "INCLUDED DOCUMENTS & PAGES:",
                 fontsize=8.5,
                 color=(0.2, 0.25, 0.35),
                 fontname="helv",
@@ -368,8 +368,8 @@ class LosslessExportEngine:
             page.draw_rect(table_header_rect, color=(0.85, 0.88, 0.92), fill=(0.92, 0.94, 0.97))
             page.insert_text(pymupdf.Point(margin + 16, y + 12), "Idx", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
             page.insert_text(pymupdf.Point(margin + 45, y + 12), "Document Type", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 180, y + 12), "Source Master Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
-            page.insert_text(pymupdf.Point(margin + 420, y + 12), "Slices (Pages)", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 180, y + 12), "Source Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+            page.insert_text(pymupdf.Point(margin + 420, y + 12), "Source Page", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
             y += 20
 
             # Row sorting: support sorting by idx, doc_type, document_name, slices

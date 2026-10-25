@@ -220,7 +220,7 @@ export const WorkPackManifest: React.FC = () => {
         >
           <ListOrdered size={12} color="#D97706" />
           <span style={{ fontSize: '10.5px', color: '#92400E', fontWeight: 500 }}>
-            Drag handles to order sheets. Click any sheet to view in viewport.
+            Drag handles to order sheets.
           </span>
         </div>
       )}

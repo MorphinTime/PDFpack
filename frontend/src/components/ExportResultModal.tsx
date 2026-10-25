@@ -32,8 +32,8 @@ export const ExportResultModal: React.FC = () => {
   const docStem = document?.filename
     ? document.filename.replace(/\.[^/.]+$/, '').replace(/[^\w\-.]/g, '_')
     : workpackSheets.length > 0
-    ? 'MultiSource_WorkPack'
-    : 'WorkPack';
+      ? 'MultiSource_WorkPack'
+      : 'WorkPack';
   const cleanFilename = exportResult.filename || `${docStem}_${exportResult.output_pages}p.pdf`;
   const finalFilename = cleanFilename.toLowerCase().endsWith('.pdf') ? cleanFilename : `${cleanFilename}.pdf`;
   const finalDownloadUrl = getExportDownloadUrl(exportResult.download_url);
@@ -134,7 +134,7 @@ export const ExportResultModal: React.FC = () => {
                 Work Pack Ready for Download
               </h3>
               <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '3px', margin: 0 }}>
-                Your selected pages have been sliced and verified with zero quality loss.
+                Your selected pages have been extacted and verified with zero quality loss.
               </p>
             </div>
           </div>
@@ -465,48 +465,48 @@ export const ExportResultModal: React.FC = () => {
               >
                 {workpackSheets.length > 0
                   ? workpackSheets.map((sheet, i) => (
-                      <div
-                        key={sheet.id || i}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '4px 10px',
-                          borderRadius: 'var(--radius-full)',
-                          backgroundColor: 'var(--canvas)',
-                          border: '1px solid var(--neutral-1)',
-                          fontSize: '11.5px',
-                        }}
-                      >
-                        <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
-                          #{i + 1}
-                        </span>
-                        <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 600 }}>
-                          [{sheet.documentName.length > 14 ? sheet.documentName.slice(0, 12) + '...' : sheet.documentName}]
-                        </span>
-                        <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {sheet.pageNumber}</span>
-                      </div>
-                    ))
+                    <div
+                      key={sheet.id || i}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '4px 10px',
+                        borderRadius: 'var(--radius-full)',
+                        backgroundColor: 'var(--canvas)',
+                        border: '1px solid var(--neutral-1)',
+                        fontSize: '11.5px',
+                      }}
+                    >
+                      <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
+                        #{i + 1}
+                      </span>
+                      <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 600 }}>
+                        [{sheet.documentName.length > 14 ? sheet.documentName.slice(0, 12) + '...' : sheet.documentName}]
+                      </span>
+                      <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {sheet.pageNumber}</span>
+                    </div>
+                  ))
                   : selectedPages.map((pageNumber, i) => (
-                      <div
-                        key={i}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '4px 10px',
-                          borderRadius: 'var(--radius-full)',
-                          backgroundColor: 'var(--canvas)',
-                          border: '1px solid var(--neutral-1)',
-                          fontSize: '12px',
-                        }}
-                      >
-                        <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
-                          #{i + 1}
-                        </span>
-                        <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {pageNumber}</span>
-                      </div>
-                    ))}
+                    <div
+                      key={i}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '4px 10px',
+                        borderRadius: 'var(--radius-full)',
+                        backgroundColor: 'var(--canvas)',
+                        border: '1px solid var(--neutral-1)',
+                        fontSize: '12px',
+                      }}
+                    >
+                      <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
+                        #{i + 1}
+                      </span>
+                      <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {pageNumber}</span>
+                    </div>
+                  ))}
               </div>
             </div>
           )}

@@ -1118,7 +1118,7 @@ export const CoverPageStudioModal: React.FC = () => {
                             { key: 'idx' as const, label: 'Idx (#)' },
                             { key: 'doc_type' as const, label: 'Document Type' },
                             { key: 'document_name' as const, label: 'Document Name' },
-                            { key: 'slices' as const, label: 'Slices (Pages)' },
+                            { key: 'slices' as const, label: 'Source Page' },
                           ].map((col) => {
                             const isSel = (coverPageConfig.audit_table_sort_by || 'idx') === col.key;
                             return (
@@ -2046,7 +2046,7 @@ export const CoverPageStudioModal: React.FC = () => {
                         marginBottom: `${(5 * zoomLevel) / 100}px`,
                       }}
                     >
-                      CONSTITUENT MASTER SOURCES & EXTRACTED PAGE AUDIT TRAIL:
+                      INCLUDED DOCUMENTS & PAGES:
                     </div>
 
                     <div
@@ -2072,8 +2072,8 @@ export const CoverPageStudioModal: React.FC = () => {
                       >
                         <span>Idx</span>
                         <span>Document Type</span>
-                        <span>Source Master Document Name</span>
-                        <span style={{ textAlign: 'right' }}>Slices (Pages)</span>
+                        <span>Source Document Name</span>
+                        <span style={{ textAlign: 'right' }}>Source Page</span>
                       </div>
 
                       {/* Audit Table Rows */}

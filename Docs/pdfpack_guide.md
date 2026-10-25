@@ -237,11 +237,11 @@ PDFpack completely decouples the **Workstation Viewer** (ephemeral CAD inspectio
    - Applies red CAD callout boxes (`#DC2626`) or amber marker highlights (`#F59E0B`) to target coordinates if configured.
 3. **Multi-Source Industrial Provenance Certificate (`create_multi_document_provenance_manifest_page`)**:
    - Pre-pends **Cover Sheet 1** certifying the complete chain of custody.
-   - **Origin Audit Table (4 Columns)**: `[ Idx, Document Type, Source Master Document Name, Slices (Pages) ]`.
+   - **Origin Audit Table (4 Columns)**: `[ Idx, Document Type, Source Document Name, Source Page ]`.
      - `Idx`: Sequential numeric identifier (`#1`, `#2`...).
      - `Document Type`: Classified engineering category (e.g. `P&ID`, `Engineering Drawing`, `Electrical Schematic`, `Datasheet`, `Procedure / SOP`, `Specification`, `Safety / LOTO`, `Inspection Report`).
-     - `Source Master Document Name`: Original vault source PDF filename.
-     - `Slices (Pages)`: Constituent extracted sheets formatted with user-defined slice names (e.g. `P.1: Suction Line, P.2: Control Loop`).
+     - `Source Document Name`: Original vault source PDF filename.
+     - `Source Page`: Constituent extracted sheets formatted with user-defined slice names (e.g. `P.1: Suction Line, P.2: Control Loop`).
      - *Note*: Cryptographic SHA-256 Digest has been cleanly removed from the audit table to maximize clarity and prioritize engineering classification and slice names.
    - **Chronological Sheet Routing Matrix**: Documents the final assembled sequence (e.g. `Sheet 1: Cover`, `Sheet 2: DocA P.2`, `Sheet 3: DocB P.1`).
    - **OSHA 1910 PSM Field Sign-Off Grid**: Operator name, process safety verification status, sign-off blocks for Lead Electrical, Mechanical, and Safety Officers.

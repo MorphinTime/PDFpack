@@ -549,7 +549,7 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                       marginTop: '2px',
                     }}
                   >
-                    {/* Header Columns: [ Idx, Document Type, Source Master Document Name, Slices (Pages) ] */}
+                    {/* Header Columns: [ Idx, Document Type, Source Document Name, Source Page ] */}
                     <div
                       style={{
                         display: 'grid',
@@ -582,16 +582,16 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                       <span
                         onClick={() => onChange({ ...config, audit_table_sort_by: 'document_name' })}
                         style={{ cursor: 'pointer', color: config.audit_table_sort_by === 'document_name' ? 'var(--primary)' : undefined }}
-                        title="Click to sort by Source Master Document Name"
+                        title="Click to sort by Source Document Name"
                       >
                         Document Name
                       </span>
                       <span
                         onClick={() => onChange({ ...config, audit_table_sort_by: 'slices' })}
                         style={{ cursor: 'pointer', color: config.audit_table_sort_by === 'slices' ? 'var(--primary)' : undefined, textAlign: 'right' }}
-                        title="Click to sort by Slices (Pages)"
+                        title="Click to sort by Source Page"
                       >
-                        Slices (Pages)
+                        Source Page
                       </span>
                     </div>
 

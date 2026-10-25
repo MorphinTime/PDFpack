@@ -179,7 +179,7 @@ export const AboutModal: React.FC = () => {
             </div>
 
             <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: '1.5', margin: 0 }}>
-              Engineered for high-reliability technical drawing verification, automated P&amp;ID instrumentation loop extraction, and process safety compliance across complex industrial work-packs.
+              A precision tool for inspecting technical drawings, extracting specific pages, and compiling audit-ready PDF WorkPacks.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px' }}>

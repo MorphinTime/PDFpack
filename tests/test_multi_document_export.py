@@ -156,7 +156,7 @@ def test_api_multi_document_export_endpoint(tmp_path):
 def test_audit_table_enhancements_and_slice_names(tmp_path):
     """
     Verifies the enhanced Audit Table on the cover sheet:
-    - 4 columns: [ Idx, Document Type, Source Master Document Name, Slices (Pages) ]
+    - 4 columns: [ Idx, Document Type, Source Document Name, Source Page ]
     - User-defined slice names (e.g. 'Feed Pump P&ID', 'MCC Power Schema')
     - User-defined / inferred Document Types (e.g. 'P&ID', 'Electrical Schematic')
     - Row sorting by Document Type and Slices
@@ -215,8 +215,8 @@ def test_audit_table_enhancements_and_slice_names(tmp_path):
 
     # 1. Check Header Columns
     assert "Document Type" in cover_text
-    assert "Source Master Document Name" in cover_text
-    assert "Slices (Pages)" in cover_text
+    assert "Source Document Name" in cover_text
+    assert "Source Page" in cover_text
 
     # 2. Check that SHA-256 Digest column is NOT in the audit table
     assert "Source SHA-256 Digest" not in cover_text
