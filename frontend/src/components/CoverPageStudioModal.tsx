@@ -33,6 +33,8 @@ import {
   FileCheck2,
   Hash,
   AlertTriangle,
+  Search,
+  ArrowRight,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
@@ -45,119 +47,15 @@ import {
   AuditTableRowMode,
   COMMON_DOCUMENT_TYPES,
   inferDocumentType,
+  CoverPageTemplate,
 } from '../types';
+import {
+  getAllTemplates,
+  createCustomTemplate,
+  TEMPLATES_CHANGED_EVENT,
+} from '../utils/coverPageTemplateStorage';
+import { CoverPageTemplateManagerModal } from './CoverPageTemplateManagerModal';
 
-// ─── Preset Templates ────────────────────────────────────────────────────────
-interface PresetTemplate {
-  name: string;
-  description: string;
-  badge: string;
-  config: Partial<CoverPageConfig>;
-}
-
-const PRESET_TEMPLATES: PresetTemplate[] = [
-  {
-    name: 'Industrial Standard',
-    badge: 'Standard',
-    description: 'Standard air-gapped industrial export certificate with full audit trail and 3-tier PE sign-off.',
-    config: {
-      ...DEFAULT_COVER_PAGE_CONFIG,
-      header: {
-        title: 'Enter Cover Page Title Here',
-        subtitle: 'Enter Cover Page Subtitle Here',
-        title_font_size: 13.0,
-        subtitle_font_size: 9.0,
-      },
-      show_status_banner: true,
-      show_audit_table: true,
-      show_signoff_grid: true,
-      audit_table_row_mode: 'by_document',
-      audit_table_sort_by: 'idx',
-      audit_table_sort_order: 'asc',
-      frame_color: null,
-    },
-  },
-  {
-    name: 'Strict QA & Safety',
-    badge: 'High Security',
-    description: 'Enhanced for hazardous environments, featuring rigorous LOTO sign-offs and explicit inspection rows.',
-    config: {
-      ...DEFAULT_COVER_PAGE_CONFIG,
-      header: {
-        title: 'SAFETY & CRITICAL ISOLATION WORK PACK MANIFEST',
-        subtitle: 'Lossless Engineering Extraction · Verified Against Master Technical Vault',
-        title_font_size: 13.5,
-        subtitle_font_size: 9.0,
-      },
-      signoff_boxes: [
-        { role_label: 'Safety / LOTO Officer', name: null, visible: true, include_signature_line: true, include_date: true },
-        { role_label: 'Lead Process Engineer', name: null, visible: true, include_signature_line: true, include_date: true },
-        { role_label: 'Field QA Inspector', name: null, visible: true, include_signature_line: true, include_date: true },
-        { role_label: 'Operations Supervisor', name: null, visible: true, include_signature_line: true, include_date: true },
-      ],
-      show_status_banner: true,
-      show_audit_table: true,
-      show_signoff_grid: true,
-      audit_table_row_mode: 'by_slice',
-      audit_table_sort_by: 'doc_type',
-      audit_table_sort_order: 'asc',
-      frame_color: [0.12, 0.2, 0.35],
-    },
-  },
-  {
-    name: 'Executive Engineering Dossier',
-    badge: 'Executive',
-    description: 'Clean high-level presentation for executive stakeholders, highlighting master sources and PE authorization.',
-    config: {
-      ...DEFAULT_COVER_PAGE_CONFIG,
-      header: {
-        title: 'ENGINEERING WORK-PACK DOSSIER CERTIFICATE',
-        subtitle: 'Compiled Technical Documentation & Verified Slices',
-        title_font_size: 14.0,
-        subtitle_font_size: 9.5,
-      },
-      provenance_fields: [
-        { label: 'Work-Pack Identifier:', value: null, visible: true },
-        { label: 'Generation Timestamp:', value: null, visible: true },
-        { label: 'Authorized Reviewer:', value: null, visible: true },
-        { label: 'Master Source Files:', value: null, visible: true },
-        { label: 'Total Constituent Sheets:', value: null, visible: true },
-      ],
-      signoff_boxes: [
-        { role_label: 'Project Director', name: null, visible: true, include_signature_line: true, include_date: true },
-        { role_label: 'Chief Technical Engineer (PE)', name: null, visible: true, include_signature_line: true, include_date: true },
-      ],
-      show_status_banner: true,
-      show_audit_table: true,
-      show_signoff_grid: true,
-      audit_table_row_mode: 'by_document',
-      audit_table_sort_by: 'document_name',
-      audit_table_sort_order: 'asc',
-      frame_color: [0.15, 0.23, 0.36],
-    },
-  },
-  {
-    name: 'Minimalist Air-Gap Slip',
-    badge: 'Minimal',
-    description: 'Compact and ink-efficient cover slip focusing strictly on source traceability without signature boxes.',
-    config: {
-      ...DEFAULT_COVER_PAGE_CONFIG,
-      header: {
-        title: 'TECHNICAL DOSSIER TRANSMITTAL SLIP',
-        subtitle: 'Air-Gapped Page Extraction Log',
-        title_font_size: 12.0,
-        subtitle_font_size: 8.5,
-      },
-      show_status_banner: false,
-      show_signoff_grid: false,
-      show_audit_table: true,
-      audit_table_row_mode: 'by_slice',
-      audit_table_sort_by: 'idx',
-      audit_table_sort_order: 'asc',
-      frame_color: [0.3, 0.35, 0.45],
-    },
-  },
-];
 
 // ─── Color Themes ────────────────────────────────────────────────────────────
 const FRAME_COLOR_OPTIONS: Array<{ name: string; rgb: [number, number, number] | null; hex: string }> = [
@@ -244,8 +142,88 @@ export const CoverPageStudioModal: React.FC = () => {
   const [dragFieldIdx, setDragFieldIdx] = useState<number | null>(null);
   const [dragSignoffIdx, setDragSignoffIdx] = useState<number | null>(null);
 
-  // Template dropdown toggle
+  // Template management state
+  const [templateManagerOpen, setTemplateManagerOpen] = useState(false);
   const [presetMenuOpen, setPresetMenuOpen] = useState(false);
+  const [templatesList, setTemplatesList] = useState<CoverPageTemplate[]>([]);
+  const [dropdownSearch, setDropdownSearch] = useState('');
+  const presetMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Quick save dialog state
+  const [quickSaveModalOpen, setQuickSaveModalOpen] = useState(false);
+  const [quickSaveName, setQuickSaveName] = useState('');
+  const [quickSaveBadge, setQuickSaveBadge] = useState('Custom');
+  const [quickSaveDesc, setQuickSaveDesc] = useState('');
+
+  // Studio Toast state
+  const [studioToast, setStudioToast] = useState<string | null>(null);
+  const studioToastTimer = useRef<NodeJS.Timeout | null>(null);
+
+  const showStudioToast = (msg: string) => {
+    if (studioToastTimer.current) clearTimeout(studioToastTimer.current);
+    setStudioToast(msg);
+    studioToastTimer.current = setTimeout(() => {
+      setStudioToast(null);
+    }, 3000);
+  };
+
+  // Sync templates on mount and storage events
+  useEffect(() => {
+    setTemplatesList(getAllTemplates());
+    const handleSync = () => setTemplatesList(getAllTemplates());
+    window.addEventListener(TEMPLATES_CHANGED_EVENT, handleSync);
+    return () => window.removeEventListener(TEMPLATES_CHANGED_EVENT, handleSync);
+  }, []);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (presetMenuRef.current && !presetMenuRef.current.contains(e.target as Node)) {
+        setPresetMenuOpen(false);
+      }
+    };
+    if (presetMenuOpen) {
+      document.addEventListener('mousedown', handleOutsideClick);
+    }
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [presetMenuOpen]);
+
+  // Filtered dropdown templates
+  const filteredDropdownTemplates = useMemo(() => {
+    const q = dropdownSearch.trim().toLowerCase();
+    if (!q) return templatesList;
+    return templatesList.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        (t.badge && t.badge.toLowerCase().includes(q)) ||
+        (t.description && t.description.toLowerCase().includes(q))
+    );
+  }, [templatesList, dropdownSearch]);
+
+  const applyTemplateConfig = (template: CoverPageTemplate) => {
+    setCoverPageConfig({
+      ...DEFAULT_COVER_PAGE_CONFIG,
+      ...template.config,
+      enabled: true,
+    });
+    showStudioToast(`Applied template: "${template.name}"`);
+  };
+
+  const handleQuickSaveTemplate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickSaveName.trim()) return;
+    const created = createCustomTemplate({
+      name: quickSaveName.trim(),
+      badge: quickSaveBadge.trim() || 'Custom',
+      description: quickSaveDesc.trim(),
+      config: coverPageConfig,
+    });
+    setQuickSaveModalOpen(false);
+    setQuickSaveName('');
+    setQuickSaveDesc('');
+    setQuickSaveBadge('Custom');
+    showStudioToast(`Template "${created.name}" saved!`);
+  };
 
   // Close on ESC
   useEffect(() => {
@@ -577,10 +555,12 @@ export const CoverPageStudioModal: React.FC = () => {
               <span>{coverPageConfig.enabled ? 'Included in Dossier' : 'Cover Page OFF'}</span>
             </button>
 
-            {/* Presets Menu Button */}
-            <div style={{ position: 'relative' }}>
+            {/* Templates Menu & Manager Trigger */}
+            <div style={{ position: 'relative' }} ref={presetMenuRef}>
+
               <button
                 type="button"
+                id="cover-page-templates-btn"
                 onClick={() => setPresetMenuOpen((p) => !p)}
                 style={{
                   display: 'flex',
@@ -594,10 +574,28 @@ export const CoverPageStudioModal: React.FC = () => {
                   cursor: 'pointer',
                   fontSize: '12px',
                   fontWeight: 600,
+                  transition: 'border-color 0.15s ease',
                 }}
+                onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
+                onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
+                title="Select preset or manage custom cover page templates"
               >
                 <Sparkles size={14} color="var(--primary)" />
-                <span>Presets</span>
+                <span>Templates</span>
+                {templatesList.length > 0 && (
+                  <span
+                    style={{
+                      fontSize: '9.5px',
+                      fontWeight: 700,
+                      backgroundColor: 'rgba(8, 145, 178, 0.15)',
+                      color: '#0891B2',
+                      padding: '1px 5px',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    {templatesList.length}
+                  </span>
+                )}
                 <ChevronDown size={12} color="var(--muted)" />
               </button>
 
@@ -608,56 +606,237 @@ export const CoverPageStudioModal: React.FC = () => {
                     top: '100%',
                     right: 0,
                     marginTop: '6px',
-                    width: '320px',
+                    width: '360px',
                     backgroundColor: 'var(--surface-alt)',
                     borderRadius: '8px',
                     border: '1px solid var(--neutral-1)',
-                    boxShadow: 'var(--shadow-md)',
-                    padding: '6px',
-                    zIndex: 20,
+                    boxShadow: 'var(--shadow-lg)',
+                    padding: '8px',
+                    zIndex: 40,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
                   }}
                 >
-                  <div style={{ padding: '6px 10px', fontSize: '10.5px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase' }}>
-                    Select Cover Page Template
-                  </div>
-                  {PRESET_TEMPLATES.map((tmpl) => (
+                  {/* Dropdown Header & Quick Manage */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '4px 6px 6px',
+                      borderBottom: '1px solid var(--neutral-1)',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        color: 'var(--muted)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                      }}
+                    >
+                      Cover Page Templates
+                    </span>
                     <button
-                      key={tmpl.name}
                       type="button"
                       onClick={() => {
-                        setCoverPageConfig({
-                          ...DEFAULT_COVER_PAGE_CONFIG,
-                          ...tmpl.config,
-                          enabled: true,
-                        });
                         setPresetMenuOpen(false);
+                        setTemplateManagerOpen(true);
                       }}
                       style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        padding: '8px 10px',
-                        borderRadius: '6px',
-                        background: 'transparent',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: 'var(--primary)',
+                        background: 'none',
                         border: 'none',
                         cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '2px',
+                        padding: '2px 4px',
                       }}
-                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--canvas)')}
-                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>{tmpl.name}</span>
-                        <span style={{ fontSize: '9px', fontWeight: 700, padding: '1px 5px', borderRadius: '4px', background: 'var(--neutral-1)', color: 'var(--muted)' }}>
-                          {tmpl.badge}
-                        </span>
-                      </div>
-                      <span style={{ fontSize: '10.5px', color: 'var(--muted)', lineHeight: 1.3 }}>
-                        {tmpl.description}
-                      </span>
+                      <span>Manage Library</span>
+                      <ArrowRight size={12} />
                     </button>
-                  ))}
+                  </div>
+
+                  {/* Dropdown Quick Filter */}
+                  <div style={{ position: 'relative', marginBottom: '4px' }}>
+                    <Search
+                      size={12}
+                      style={{
+                        position: 'absolute',
+                        left: '8px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--muted)',
+                      }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Filter templates..."
+                      value={dropdownSearch}
+                      onChange={(e) => setDropdownSearch(e.target.value)}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        width: '100%',
+                        padding: '5px 8px 5px 26px',
+                        fontSize: '11px',
+                        borderRadius: '4px',
+                        border: '1px solid var(--neutral-1)',
+                        backgroundColor: 'var(--canvas)',
+                        color: 'var(--ink)',
+                        outline: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
+
+                  {/* Template List Container */}
+                  <div
+                    style={{
+                      maxHeight: '260px',
+                      overflowY: 'auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '3px',
+                    }}
+                  >
+                    {filteredDropdownTemplates.length === 0 ? (
+                      <div
+                        style={{
+                          padding: '16px 8px',
+                          textAlign: 'center',
+                          fontSize: '11.5px',
+                          color: 'var(--muted)',
+                        }}
+                      >
+                        No matching templates found.
+                      </div>
+                    ) : (
+                      filteredDropdownTemplates.map((tmpl) => (
+                        <button
+                          key={tmpl.id}
+                          type="button"
+                          onClick={() => {
+                            applyTemplateConfig(tmpl);
+                            setPresetMenuOpen(false);
+                          }}
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            padding: '7px 9px',
+                            borderRadius: '6px',
+                            background: 'transparent',
+                            border: 'none',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '2px',
+                            transition: 'background-color 0.1s ease',
+                          }}
+                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--canvas)')}
+                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
+                              {tmpl.name}
+                            </span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              <span
+                                style={{
+                                  fontSize: '9px',
+                                  fontWeight: 700,
+                                  padding: '1px 5px',
+                                  borderRadius: '3px',
+                                  backgroundColor: tmpl.isBuiltIn
+                                    ? 'var(--neutral-1)'
+                                    : 'rgba(16, 185, 129, 0.12)',
+                                  color: tmpl.isBuiltIn ? 'var(--muted)' : '#059669',
+                                }}
+                              >
+                                {tmpl.badge}
+                              </span>
+                            </div>
+                          </div>
+                          <span style={{ fontSize: '10.5px', color: 'var(--muted)', lineHeight: 1.3 }}>
+                            {tmpl.description}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+
+                  {/* Dropdown Bottom Actions */}
+                  <div
+                    style={{
+                      borderTop: '1px solid var(--neutral-1)',
+                      marginTop: '4px',
+                      paddingTop: '6px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '6px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPresetMenuOpen(false);
+                        setQuickSaveName('');
+                        setQuickSaveDesc('');
+                        setQuickSaveBadge('Custom');
+                        setQuickSaveModalOpen(true);
+                      }}
+                      style={{
+                        flex: 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '5px',
+                        padding: '6px 8px',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        borderRadius: '4px',
+                        backgroundColor: 'var(--canvas)',
+                        border: '1px solid var(--neutral-1)',
+                        color: 'var(--ink)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Plus size={12} color="var(--primary)" />
+                      <span>Save Current as New...</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPresetMenuOpen(false);
+                        setTemplateManagerOpen(true);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '4px',
+                        padding: '6px 10px',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        borderRadius: '4px',
+                        backgroundColor: 'var(--primary)',
+                        border: 'none',
+                        color: '#FFFFFF',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span>Manager</span>
+                      <ArrowRight size={12} />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -2124,9 +2303,195 @@ export const CoverPageStudioModal: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Template Manager Modal */}
+      <CoverPageTemplateManagerModal
+        isOpen={templateManagerOpen}
+        onClose={() => setTemplateManagerOpen(false)}
+        currentConfig={coverPageConfig}
+        onApplyTemplate={(tmpl) => {
+          applyTemplateConfig(tmpl);
+          setTemplateManagerOpen(false);
+        }}
+      />
+
+      {/* Quick Save As New Template Modal */}
+      {quickSaveModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 130,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+          onClick={() => setQuickSaveModalOpen(false)}
+        >
+          <div
+            style={{
+              width: '420px',
+              maxWidth: '92vw',
+              backgroundColor: 'var(--surface)',
+              borderRadius: '10px',
+              border: '1px solid var(--neutral-1)',
+              boxShadow: '0 20px 40px rgba(0, 0, 0, 0.6)',
+              padding: '20px',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Sparkles size={16} color="var(--primary)" />
+                <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ink)' }}>
+                  Save As Cover Page Template
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickSaveModalOpen(false)}
+                style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleQuickSaveTemplate}>
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--muted)', marginBottom: '4px', textTransform: 'uppercase' }}>
+                  Template Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  placeholder="e.g. Hazardous Area Package Manifest"
+                  value={quickSaveName}
+                  onChange={(e) => setQuickSaveName(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    fontSize: '12px',
+                    borderRadius: 'var(--radius-xs)',
+                    border: '1px solid var(--neutral-1)',
+                    backgroundColor: 'var(--surface-alt)',
+                    color: 'var(--ink)',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '12px' }}>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--muted)', marginBottom: '4px', textTransform: 'uppercase' }}>
+                  Category / Badge
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. QA, Safety, Offshore, Client Pack"
+                  value={quickSaveBadge}
+                  onChange={(e) => setQuickSaveBadge(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    fontSize: '12px',
+                    borderRadius: 'var(--radius-xs)',
+                    border: '1px solid var(--neutral-1)',
+                    backgroundColor: 'var(--surface-alt)',
+                    color: 'var(--ink)',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--muted)', marginBottom: '4px', textTransform: 'uppercase' }}>
+                  Description (Optional)
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Describe the engineering workflow or intended use..."
+                  value={quickSaveDesc}
+                  onChange={(e) => setQuickSaveDesc(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    fontSize: '12px',
+                    borderRadius: 'var(--radius-xs)',
+                    border: '1px solid var(--neutral-1)',
+                    backgroundColor: 'var(--surface-alt)',
+                    color: 'var(--ink)',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    resize: 'vertical',
+                  }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setQuickSaveModalOpen(false)}
+                  style={{
+                    padding: '6px 12px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    borderRadius: '4px',
+                    backgroundColor: 'transparent',
+                    border: '1px solid var(--neutral-1)',
+                    color: 'var(--muted)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  style={{ padding: '6px 16px', fontSize: '12px', fontWeight: 600, borderRadius: '4px' }}
+                >
+                  Save Template
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Studio Toast Feedback */}
+      {studioToast && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: '64px',
+            right: '28px',
+            backgroundColor: '#0F172A',
+            color: '#F8FAFC',
+            border: '1px solid #334155',
+            borderRadius: '8px',
+            padding: '10px 16px',
+            fontSize: '12px',
+            fontWeight: 600,
+            boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            zIndex: 100,
+            animation: 'fadeIn 0.2s ease',
+          }}
+        >
+          <Check size={14} color="#10B981" />
+          <span>{studioToast}</span>
+        </div>
+      )}
     </div>
   );
 };
+
 
 // ─── Reusable Styles ─────────────────────────────────────────────────────────
 const fieldLabelStyle: React.CSSProperties = {

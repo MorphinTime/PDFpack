@@ -13,8 +13,9 @@ export type {
   AuditTableSortBy,
   AuditTableSortOrder,
   AuditTableRowMode,
+  CoverPageTemplate,
 } from './coverPage';
-export { DEFAULT_COVER_PAGE_CONFIG, COMMON_DOCUMENT_TYPES, inferDocumentType } from './coverPage';
+export { DEFAULT_COVER_PAGE_CONFIG, COMMON_DOCUMENT_TYPES, inferDocumentType, BUILTIN_PRESET_TEMPLATES } from './coverPage';
 
 export interface BoundingBox {
   x: number;
