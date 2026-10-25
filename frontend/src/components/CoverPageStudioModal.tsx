@@ -910,7 +910,8 @@ export const CoverPageStudioModal: React.FC = () => {
              ══════════════════════════════════════════════════════════════════ */}
           <div
             style={{
-              width: '560px',
+              width: 'clamp(660px, 46%, 720px)',
+              minWidth: '640px',
               borderRight: '1px solid var(--neutral-1)',
               backgroundColor: 'var(--surface-alt)',
               display: 'flex',
@@ -928,35 +929,37 @@ export const CoverPageStudioModal: React.FC = () => {
                 borderBottom: '1px solid var(--neutral-1)',
                 backgroundColor: 'var(--canvas)',
                 overflowX: 'auto',
-                gap: '4px',
+                gap: '2px',
               }}
             >
               {[
-                { id: 'audit' as const, label: 'Audit Table & Slices', icon: <Table size={13} />, count: auditRows.length },
-                { id: 'header' as const, label: 'Header & Frame', icon: <FileText size={13} /> },
-                { id: 'fields' as const, label: 'Provenance Fields', icon: <Sliders size={13} />, count: coverPageConfig.provenance_fields.filter((f) => f.visible).length },
-                { id: 'signoff' as const, label: 'Sign-off Grid', icon: <PenLine size={13} />, count: coverPageConfig.signoff_boxes.filter((b) => b.visible).length },
-                { id: 'status' as const, label: 'Safety Banner', icon: <ShieldCheck size={13} /> },
+                { id: 'audit' as const, label: 'Audit Table', title: 'Audit Table & Slices', icon: <Table size={13} />, count: auditRows.length },
+                { id: 'header' as const, label: 'Header & Frame', title: 'Header & Frame Settings', icon: <FileText size={13} /> },
+                { id: 'fields' as const, label: 'Document Fields', title: 'Provenance & Metadata Fields', icon: <Sliders size={13} />, count: coverPageConfig.provenance_fields.filter((f) => f.visible).length },
+                { id: 'signoff' as const, label: 'Sign-off Grid', title: 'Sign-off Matrix & Roles', icon: <PenLine size={13} />, count: coverPageConfig.signoff_boxes.filter((b) => b.visible).length },
+                { id: 'status' as const, label: 'Safety Banner', title: 'Verification Seal & Banner', icon: <ShieldCheck size={13} /> },
               ].map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
                     type="button"
+                    title={tab.title}
                     onClick={() => setActiveTab(tab.id)}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px',
-                      padding: '10px 12px',
+                      gap: '5px',
+                      padding: '10px 10px',
                       border: 'none',
                       borderBottom: isActive ? '2px solid var(--primary)' : '2px solid transparent',
                       backgroundColor: 'transparent',
                       color: isActive ? 'var(--primary)' : 'var(--muted)',
-                      fontSize: '11.5px',
+                      fontSize: '11px',
                       fontWeight: isActive ? 700 : 500,
                       cursor: 'pointer',
                       whiteSpace: 'nowrap',
+                      flexShrink: 0,
                       transition: 'all 0.15s ease',
                     }}
                   >
@@ -1823,6 +1826,7 @@ export const CoverPageStudioModal: React.FC = () => {
           <div
             style={{
               flex: 1,
+              minWidth: 0,
               backgroundColor: '#0F172A',
               display: 'flex',
               flexDirection: 'column',
