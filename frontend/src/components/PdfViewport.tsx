@@ -25,9 +25,12 @@ import {
   CheckCircle2,
   Minimize2,
   Highlighter,
+  UploadCloud,
+  Database,
 } from 'lucide-react';
 
 import { MatchTier } from '../types';
+import { BatchUploadProgress } from './BatchUploadProgress';
 
 export const PdfViewport: React.FC = () => {
   const {
@@ -43,6 +46,10 @@ export const PdfViewport: React.FC = () => {
     selectedPages,
     togglePageSelection,
     uploadFile,
+    batchUploadFiles,
+    batchUploadState,
+    vaultDocuments,
+    setVaultModal,
     isUploading,
     uploadError,
     showHighlights,
@@ -54,7 +61,8 @@ export const PdfViewport: React.FC = () => {
   } = useWorkstationStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const singleFileInputRef = useRef<HTMLInputElement>(null);
+  const batchFileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
@@ -193,12 +201,40 @@ export const PdfViewport: React.FC = () => {
     setIsDragOver(false);
   };
 
-  const handleDrop = (e: React.DragEvent) => {
+  const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
     const files = e.dataTransfer.files;
-    if (files.length > 0 && files[0].type === 'application/pdf') {
-      uploadFile(files[0]);
+    if (files && files.length > 0) {
+      const pdfFiles = Array.from(files).filter(
+        (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf'
+      );
+      if (pdfFiles.length === 1) {
+        uploadFile(pdfFiles[0]);
+      } else if (pdfFiles.length > 1) {
+        await batchUploadFiles(pdfFiles);
+      }
+    }
+  };
+
+  const handleSingleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      uploadFile(file);
+      e.target.value = '';
+    }
+  };
+
+  const handleBatchFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      const pdfFiles = Array.from(files).filter(
+        (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf'
+      );
+      e.target.value = '';
+      if (pdfFiles.length > 0) {
+        await batchUploadFiles(pdfFiles);
+      }
     }
   };
 
@@ -206,7 +242,7 @@ export const PdfViewport: React.FC = () => {
     ? getPagePreviewUrl(document.document_id, activePageNumber, 150)
     : '';
 
-  // Empty State: Prompt to upload master PDF
+  // Empty State: Prompt to upload master PDF or Batch Ingest into Vault
   if (!document) {
     return (
       <main
@@ -221,32 +257,83 @@ export const PdfViewport: React.FC = () => {
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '40px',
+          padding: '40px 20px',
           position: 'relative',
-          overflow: 'hidden',
+          overflowY: 'auto',
           fontFamily: 'var(--font-sans)',
         }}
       >
+        {/* Full Viewport Drag & Drop Glassmorphic Overlay */}
+        {isDragOver && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              backgroundColor: 'rgba(255, 255, 255, 0.94)',
+              backdropFilter: 'blur(6px)',
+              border: '2px dashed var(--primary)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '12px',
+              zIndex: 50,
+              pointerEvents: 'none',
+              animation: 'fadeIn 0.15s ease-out',
+            }}
+          >
+            <div
+              style={{
+                width: '64px',
+                height: '64px',
+                borderRadius: '16px',
+                backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                border: '1px solid rgba(229, 50, 45, 0.25)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--primary)',
+                boxShadow: '0 8px 24px rgba(229, 50, 45, 0.15)',
+              }}
+            >
+              <UploadCloud size={32} />
+            </div>
+            <div style={{ textAlign: 'center' }}>
+              <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
+                Drop PDF drawings here
+              </h3>
+              <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '4px', margin: 0 }}>
+                Single PDF loads into Viewport • Multiple PDFs automatically batch ingest into Vault
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Hidden File Inputs */}
         <input
-          ref={fileInputRef}
+          ref={singleFileInputRef}
           type="file"
           accept=".pdf"
           style={{ display: 'none' }}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) {
-              uploadFile(file);
-              e.target.value = '';
-            }
-          }}
+          onChange={handleSingleFileInputChange}
+        />
+        <input
+          ref={batchFileInputRef}
+          type="file"
+          accept=".pdf"
+          multiple
+          style={{ display: 'none' }}
+          onChange={handleBatchFileInputChange}
         />
 
         <div
-          onClick={() => fileInputRef.current?.click()}
           style={{
-            maxWidth: '560px',
+            maxWidth: '780px',
             width: '100%',
-            padding: '44px 36px 36px',
+            padding: '36px 36px 32px',
             borderRadius: 'var(--radius-none)',
             backgroundColor: 'var(--surface-alt)',
             border: isDragOver
@@ -257,9 +344,9 @@ export const PdfViewport: React.FC = () => {
             flexDirection: 'column',
             alignItems: 'center',
             textAlign: 'center',
-            cursor: 'pointer',
             transition: 'all 0.2s ease',
             boxSizing: 'border-box',
+            position: 'relative',
           }}
         >
           {isUploading ? (
@@ -340,22 +427,125 @@ export const PdfViewport: React.FC = () => {
                 Drag and drop your engineering drawing book, P&ID master set, or specification document here, or click to browse.
               </p>
 
-              <button
-                type="button"
-                className="btn-primary"
+              {/* Action Buttons Bar: Select PDF File + Batch Upload PDFs */}
+              <div
                 style={{
-                  height: '42px',
-                  padding: '0 24px',
-                  fontSize: '14px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '12px',
+                  flexWrap: 'wrap',
+                  width: '100%',
                 }}
               >
-                <FileText size={16} />
-                <span>Select PDF File</span>
-              </button>
+                {/* Primary Action: Select Single Master PDF */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    singleFileInputRef.current?.click();
+                  }}
+                  className="btn-primary"
+                  style={{
+                    height: '44px',
+                    padding: '0 24px',
+                    fontSize: '14px',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    boxShadow: '0 2px 8px rgba(229, 50, 45, 0.28)',
+                    borderRadius: 'var(--radius-none)',
+                    cursor: 'pointer',
+                  }}
+                  title="Select single master PDF to open immediately in viewport"
+                >
+                  <FileText size={16} />
+                  <span>Select PDF File</span>
+                </button>
+
+                {/* Batch Action: Batch Upload Multiple PDFs to Vault */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    batchFileInputRef.current?.click();
+                  }}
+                  style={{
+                    height: '44px',
+                    padding: '0 20px',
+                    fontSize: '14px',
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    borderRadius: 'var(--radius-none)',
+                    border: '1.5px solid var(--primary)',
+                    backgroundColor: 'rgba(229, 50, 45, 0.05)',
+                    color: 'var(--primary)',
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 4px rgba(229, 50, 45, 0.1)',
+                    transition: 'all 0.15s ease',
+                  }}
+                  title="Batch ingest multiple PDF drawings into the Vault with parallel transfer"
+                >
+                  <UploadCloud size={17} />
+                  <span>Batch Upload PDFs</span>
+                  <span
+                    style={{
+                      fontSize: '10.5px',
+                      fontWeight: 700,
+                      padding: '2px 7px',
+                      borderRadius: '4px',
+                      backgroundColor: 'rgba(229, 50, 45, 0.12)',
+                      color: 'var(--primary)',
+                      letterSpacing: '0.02em',
+                    }}
+                  >
+                    Multi-file
+                  </span>
+                </button>
+
+                {/* Vault Explorer Trigger (if docs exist) */}
+                {vaultDocuments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setVaultModal(true);
+                    }}
+                    style={{
+                      height: '44px',
+                      padding: '0 18px',
+                      fontSize: '13.5px',
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '7px',
+                      borderRadius: 'var(--radius-none)',
+                      border: '1px solid var(--neutral-1)',
+                      backgroundColor: 'var(--canvas)',
+                      color: 'var(--body)',
+                      cursor: 'pointer',
+                      transition: 'all 0.15s ease',
+                    }}
+                    title="Open Vault Console to inspect and switch between stored documents"
+                  >
+                    <Database size={15} color="var(--primary)" />
+                    <span>Open Vault ({vaultDocuments.length})</span>
+                  </button>
+                )}
+              </div>
 
               <span style={{ fontSize: '12px', color: 'var(--faint)', marginTop: '12px', display: 'block' }}>
                 PDF engineering drawings, P&IDs, or specifications up to 500MB
               </span>
+
+              {/* Batch Upload Telemetry Cockpit & Progress Drawer */}
+              <BatchUploadProgress
+                variant="landing"
+                onAddMore={() => batchFileInputRef.current?.click()}
+              />
 
               {/* Enterprise Security & Privacy Trust Badge */}
               <div
@@ -835,6 +1025,9 @@ export const PdfViewport: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Real-time Ingestion Progress Strip when batch upload is active or completed */}
+      <BatchUploadProgress variant="compact" />
 
       {/* Main High-DPI Canvas Viewport & Coordinate Overlay */}
       <div

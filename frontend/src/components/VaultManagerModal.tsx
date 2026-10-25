@@ -1,12 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Database,
   X,
   Search,
-  Upload,
   Download,
   Trash2,
   CheckCircle2,
@@ -29,10 +28,6 @@ import {
   Info,
   ChevronDown,
   ChevronUp,
-  StopCircle,
-  Clock,
-  UploadCloud,
-  XCircle,
   Sparkles,
   ShieldCheck,
 } from 'lucide-react';
@@ -50,11 +45,7 @@ export const VaultManagerModal: React.FC = () => {
     deleteVaultDocument,
     bulkDeleteVaultDocuments,
     emptyEntireVault,
-    batchUploadFiles,
-    cancelBatchUpload,
-    clearBatchUploadState,
     addAllSheetsToWorkPack,
-    batchUploadState,
     workpackSheets,
     document: activeDoc,
   } = useWorkstationStore();
@@ -70,10 +61,6 @@ export const VaultManagerModal: React.FC = () => {
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
-  const [batchQueueExpanded, setBatchQueueExpanded] = useState(true);
-  const [isDraggingOver, setIsDraggingOver] = useState(false);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Synchronize on modal open
   useEffect(() => {
@@ -269,46 +256,6 @@ export const VaultManagerModal: React.FC = () => {
     }
   };
 
-  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (files && files.length > 0) {
-      const fileList = Array.from(files);
-      e.target.value = '';
-      setBatchQueueExpanded(true);
-      await batchUploadFiles(fileList);
-    }
-  };
-
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!isDraggingOver) setIsDraggingOver(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (e.currentTarget && !e.currentTarget.contains(e.relatedTarget as Node)) {
-      setIsDraggingOver(false);
-    }
-  };
-
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDraggingOver(false);
-
-    if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-      const pdfFiles = Array.from(e.dataTransfer.files).filter(
-        (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf'
-      );
-      if (pdfFiles.length > 0) {
-        setBatchQueueExpanded(true);
-        await batchUploadFiles(pdfFiles);
-      }
-    }
-  };
-
   // Format bytes
   const formatBytes = (bytes: number) => {
     if (!bytes || bytes === 0) return '0 B';
@@ -344,59 +291,7 @@ export const VaultManagerModal: React.FC = () => {
           position: 'relative',
         }}
         onClick={(e) => e.stopPropagation()}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
       >
-        {/* Full-Modal Drag & Drop Glassmorphic Overlay */}
-        {isDraggingOver && (
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(255, 255, 255, 0.94)',
-              backdropFilter: 'blur(5px)',
-              border: '2px dashed var(--primary)',
-              borderRadius: 'var(--radius-sm)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '14px',
-              zIndex: 250,
-              pointerEvents: 'none',
-              animation: 'fadeIn 0.15s ease-out',
-            }}
-          >
-            <div
-              style={{
-                width: '60px',
-                height: '60px',
-                borderRadius: '16px',
-                backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.25)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary)',
-                boxShadow: '0 8px 24px rgba(229, 50, 45, 0.15)',
-              }}
-            >
-              <UploadCloud size={32} />
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <h3 style={{ fontSize: '17px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
-                Drop PDF drawings here to batch ingest into Vault
-              </h3>
-              <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '4px', margin: 0 }}>
-                Multi-chunk parallel transfer, cryptographic SHA-256 verification, and vector extraction start immediately.
-              </p>
-            </div>
-          </div>
-        )}
         {/* ==========================================================================
             1. EXECUTIVE MODAL HEADER
             ========================================================================== */}
@@ -513,564 +408,7 @@ export const VaultManagerModal: React.FC = () => {
 
 
 
-        {/* ==========================================================================
-            2. BATCH INGESTION COCKPIT & LIVE TELEMETRY DRAWER
-            ========================================================================== */}
-        {batchUploadState && (
-          <div
-            style={{
-              backgroundColor: batchUploadState.isActive
-                ? 'var(--surface-alt)'
-                : batchUploadState.failedCount > 0
-                  ? '#FFFBEB'
-                  : '#F0FDF4',
-              borderBottom: '1px solid var(--neutral-1)',
-              display: 'flex',
-              flexDirection: 'column',
-              flexShrink: 0,
-              position: 'relative',
-              boxShadow: '0 2px 10px rgba(0, 0, 0, 0.05)',
-              transition: 'all 0.2s ease',
-            }}
-          >
-            {/* Top Linear Progress Rail */}
-            <div
-              style={{
-                height: '4px',
-                width: '100%',
-                backgroundColor: 'rgba(0, 0, 0, 0.06)',
-                position: 'relative',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  height: '100%',
-                  width: `${batchUploadState.overallPercent}%`,
-                  backgroundColor:
-                    !batchUploadState.isActive && batchUploadState.failedCount > 0
-                      ? '#D97706'
-                      : !batchUploadState.isActive
-                        ? '#059669'
-                        : 'var(--primary)',
-                  backgroundImage: batchUploadState.isActive
-                    ? 'linear-gradient(90deg, #E5322D 0%, #EA580C 50%, #059669 100%)'
-                    : undefined,
-                  transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                }}
-              />
-            </div>
 
-            {/* Cockpit Control & Metric Strip */}
-            <div
-              style={{
-                padding: '10px 24px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '16px',
-              }}
-            >
-              {/* Left: Status Icon & Live Telemetry */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
-                <div
-                  style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '8px',
-                    backgroundColor: batchUploadState.isActive
-                      ? 'rgba(229, 50, 45, 0.08)'
-                      : batchUploadState.failedCount > 0
-                        ? 'rgba(217, 119, 6, 0.12)'
-                        : 'rgba(5, 150, 105, 0.12)',
-                    border: `1px solid ${batchUploadState.isActive
-                        ? 'rgba(229, 50, 45, 0.25)'
-                        : batchUploadState.failedCount > 0
-                          ? 'rgba(217, 119, 6, 0.3)'
-                          : 'rgba(5, 150, 105, 0.3)'
-                      }`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    color: batchUploadState.isActive
-                      ? 'var(--primary)'
-                      : batchUploadState.failedCount > 0
-                        ? '#D97706'
-                        : '#059669',
-                  }}
-                >
-                  {batchUploadState.isActive ? (
-                    <Loader2 size={18} className="spin-slow" />
-                  ) : batchUploadState.failedCount > 0 ? (
-                    <AlertTriangle size={18} />
-                  ) : (
-                    <CheckCircle2 size={18} />
-                  )}
-                </div>
-
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span
-                      style={{
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        color: 'var(--ink)',
-                        letterSpacing: '-0.01em',
-                      }}
-                    >
-                      {batchUploadState.isActive
-                        ? `Batch Ingestion Active (${batchUploadState.current} of ${batchUploadState.total})`
-                        : batchUploadState.failedCount > 0
-                          ? `Batch Finished with Warnings (${batchUploadState.completedCount}/${batchUploadState.total} Succeeded)`
-                          : `Batch Ingestion Complete (${batchUploadState.completedCount} Files Verified)`}
-                    </span>
-
-                    {batchUploadState.isActive ? (
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '1px 8px',
-                          borderRadius: '10px',
-                          backgroundColor: 'rgba(229, 50, 45, 0.1)',
-                          color: 'var(--primary)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                        }}
-                      >
-                        <span
-                          style={{
-                            width: '6px',
-                            height: '6px',
-                            borderRadius: '50%',
-                            backgroundColor: 'var(--primary)',
-                            display: 'inline-block',
-                          }}
-                          className="pulse-fast"
-                        />
-                        STREAMING
-                      </span>
-                    ) : (
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '1px 8px',
-                          borderRadius: '10px',
-                          backgroundColor:
-                            batchUploadState.failedCount > 0 ? '#FEF3C7' : '#DCFCE7',
-                          color:
-                            batchUploadState.failedCount > 0 ? '#92400E' : '#166534',
-                        }}
-                      >
-                        {batchUploadState.failedCount > 0 ? 'PARTIAL COMPLETE' : 'ALL VERIFIED'}
-                      </span>
-                    )}
-                  </div>
-
-                  <div
-                    style={{
-                      fontSize: '11.5px',
-                      color: 'var(--muted)',
-                      marginTop: '2px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    {batchUploadState.isActive ? (
-                      <>
-                        <span
-                          style={{
-                            fontFamily: 'var(--font-mono)',
-                            color: 'var(--ink)',
-                            fontWeight: 600,
-                          }}
-                        >
-                          {batchUploadState.currentFilename}
-                        </span>
-                        <span>•</span>
-                        <span style={{ color: 'var(--primary)', fontWeight: 500 }}>
-                          {batchUploadState.currentStage || 'Processing...'}
-                        </span>
-                        <span>•</span>
-                        <span>
-                          {formatBytes(batchUploadState.uploadedBytes)} of {formatBytes(batchUploadState.totalBytes)}
-                        </span>
-                        {batchUploadState.speedMBps !== undefined && batchUploadState.speedMBps > 0 && (
-                          <>
-                            <span>•</span>
-                            <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--ink)' }}>
-                              {batchUploadState.speedMBps} MB/s
-                            </span>
-                          </>
-                        )}
-                        <span>•</span>
-                        <span style={{ color: '#059669', fontWeight: 600 }}>
-                          {batchUploadState.completedCount} ready
-                        </span>
-                        {batchUploadState.failedCount > 0 && (
-                          <>
-                            <span>•</span>
-                            <span style={{ color: '#DC2626', fontWeight: 600 }}>
-                              {batchUploadState.failedCount} failed
-                            </span>
-                          </>
-                        )}
-                      </>
-                    ) : (
-                      <span>
-                        {batchUploadState.failedCount === 0
-                          ? 'All documents cryptographically verified via SHA-256 and vector-indexed into deterministic vault storage.'
-                          : `${batchUploadState.failedCount} drawing(s) encountered errors during transfer or indexing. Inspect item statuses below.`}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Right: Percent, Toggle Queue, Cancel / Dismiss */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                {/* Monospace Overall Progress Badge */}
-                <div
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    backgroundColor: 'rgba(0, 0, 0, 0.04)',
-                    border: '1px solid var(--neutral-1)',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    fontFamily: 'var(--font-mono)',
-                    color: 'var(--ink)',
-                    letterSpacing: '-0.02em',
-                  }}
-                >
-                  {batchUploadState.overallPercent}%
-                </div>
-
-                {/* Toggle Detailed Queue Drawer */}
-                <button
-                  type="button"
-                  onClick={() => setBatchQueueExpanded(!batchQueueExpanded)}
-                  className="btn-ghost"
-                  style={{
-                    height: '32px',
-                    padding: '0 10px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    color: 'var(--body)',
-                    backgroundColor: batchQueueExpanded ? 'rgba(0,0,0,0.06)' : 'transparent',
-                    borderRadius: '6px',
-                  }}
-                  title={batchQueueExpanded ? 'Collapse queue drawer' : 'Expand queue details'}
-                >
-                  <span>Queue ({batchUploadState.items.length})</span>
-                  {batchQueueExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-
-                {/* Stop / Cancel Batch (if active) */}
-                {batchUploadState.isActive ? (
-                  <button
-                    type="button"
-                    onClick={cancelBatchUpload}
-                    className="btn-ghost"
-                    style={{
-                      height: '32px',
-                      padding: '0 12px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      color: '#DC2626',
-                      borderRadius: '6px',
-                      border: '1px solid #FECACA',
-                      backgroundColor: '#FEF2F2',
-                    }}
-                    title="Stop processing remaining queued files"
-                  >
-                    <StopCircle size={14} />
-                    <span>Cancel Batch</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={clearBatchUploadState}
-                    className="btn-ghost"
-                    style={{
-                      height: '32px',
-                      padding: '0 12px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      color: 'var(--muted)',
-                      borderRadius: '6px',
-                      border: '1px solid var(--neutral-1)',
-                      backgroundColor: 'var(--surface-alt)',
-                    }}
-                    title="Dismiss batch summary"
-                  >
-                    <X size={14} />
-                    <span>Dismiss</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Expandable Queue Items Drawer */}
-            {batchQueueExpanded && (
-              <div
-                style={{
-                  borderTop: '1px solid var(--neutral-1)',
-                  maxHeight: '200px',
-                  overflowY: 'auto',
-                  backgroundColor: 'rgba(0, 0, 0, 0.015)',
-                }}
-              >
-                <div style={{ padding: '4px 0' }}>
-                  {batchUploadState.items.map((item, index) => {
-                    const isActiveItem = item.status === 'uploading' || item.status === 'processing';
-                    return (
-                      <div
-                        key={item.id}
-                        style={{
-                          padding: '8px 24px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '12px',
-                          fontSize: '12px',
-                          borderBottom:
-                            index < batchUploadState.items.length - 1
-                              ? '1px solid rgba(0, 0, 0, 0.04)'
-                              : 'none',
-                          backgroundColor: isActiveItem ? 'rgba(229, 50, 45, 0.04)' : 'transparent',
-                        }}
-                      >
-                        {/* Left: Status Icon & File Info */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-                          <div style={{ flexShrink: 0 }}>
-                            {item.status === 'completed' && (
-                              <CheckCircle2 size={16} color="#059669" />
-                            )}
-                            {item.status === 'uploading' && (
-                              <Loader2 size={16} className="spin-slow" color="#2563EB" />
-                            )}
-                            {item.status === 'processing' && (
-                              <Loader2 size={16} className="spin-slow" color="#D97706" />
-                            )}
-                            {item.status === 'pending' && (
-                              <Clock size={16} color="var(--faint)" />
-                            )}
-                            {item.status === 'error' && (
-                              <AlertTriangle size={16} color="#DC2626" />
-                            )}
-                            {item.status === 'cancelled' && (
-                              <XCircle size={16} color="var(--faint)" />
-                            )}
-                          </div>
-
-                          <div style={{ minWidth: 0, flex: 1 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <span
-                                style={{
-                                  fontWeight: isActiveItem ? 600 : 500,
-                                  color: item.status === 'error' ? '#DC2626' : 'var(--ink)',
-                                  fontFamily: 'var(--font-mono)',
-                                  fontSize: '12px',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {item.name}
-                              </span>
-                              <span
-                                style={{
-                                  fontSize: '11px',
-                                  color: 'var(--muted)',
-                                  fontFamily: 'var(--font-mono)',
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {formatBytes(item.size)}
-                              </span>
-                            </div>
-
-                            <div
-                              style={{
-                                fontSize: '11px',
-                                marginTop: '1px',
-                                color:
-                                  item.status === 'error'
-                                    ? '#DC2626'
-                                    : item.status === 'completed'
-                                      ? '#059669'
-                                      : isActiveItem
-                                        ? 'var(--primary)'
-                                        : 'var(--faint)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                              }}
-                            >
-                              {item.error ? (
-                                <span>Error: {item.error}</span>
-                              ) : item.status === 'completed' ? (
-                                <span>
-                                  {item.totalPages ? `${item.totalPages} page(s) indexed` : 'Indexed & Ready'}
-                                  {item.unindexedPagesCount ? ` • ${item.unindexedPagesCount} warning(s)` : ''}
-                                </span>
-                              ) : (
-                                <span>{item.stage}</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Right: Progress bar or status badge or quick action */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-                          {isActiveItem && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <div
-                                style={{
-                                  width: '110px',
-                                  height: '6px',
-                                  borderRadius: '3px',
-                                  backgroundColor: 'rgba(0, 0, 0, 0.08)',
-                                  overflow: 'hidden',
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    height: '100%',
-                                    width: `${item.progressPercent}%`,
-                                    backgroundColor: 'var(--primary)',
-                                    borderRadius: '3px',
-                                    transition: 'width 0.2s ease',
-                                  }}
-                                />
-                              </div>
-                              <span
-                                style={{
-                                  fontFamily: 'var(--font-mono)',
-                                  fontSize: '11px',
-                                  fontWeight: 600,
-                                  color: 'var(--ink)',
-                                  minWidth: '34px',
-                                  textAlign: 'right',
-                                }}
-                              >
-                                {item.progressPercent}%
-                              </span>
-                            </div>
-                          )}
-
-                          {item.status === 'completed' && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span
-                                style={{
-                                  fontSize: '10.5px',
-                                  fontWeight: 600,
-                                  color: '#059669',
-                                  backgroundColor: '#DCFCE7',
-                                  padding: '1px 7px',
-                                  borderRadius: '4px',
-                                }}
-                              >
-                                READY
-                              </span>
-                              {item.documentId && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (item.documentId) {
-                                      loadDocumentById(item.documentId);
-                                      setVaultModal(false);
-                                    }
-                                  }}
-                                  className="btn-ghost"
-                                  style={{
-                                    height: '24px',
-                                    padding: '0 8px',
-                                    fontSize: '11px',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    color: 'var(--body)',
-                                    borderRadius: '4px',
-                                    backgroundColor: 'rgba(0, 0, 0, 0.04)',
-                                  }}
-                                  title="Open document in workstation"
-                                >
-                                  <Eye size={12} />
-                                  <span>Open</span>
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          {item.status === 'error' && (
-                            <span
-                              style={{
-                                fontSize: '10.5px',
-                                fontWeight: 600,
-                                color: '#DC2626',
-                                backgroundColor: '#FEE2E2',
-                                padding: '1px 7px',
-                                borderRadius: '4px',
-                              }}
-                            >
-                              FAILED
-                            </span>
-                          )}
-
-                          {item.status === 'cancelled' && (
-                            <span
-                              style={{
-                                fontSize: '10.5px',
-                                fontWeight: 500,
-                                color: 'var(--faint)',
-                                backgroundColor: 'rgba(0, 0, 0, 0.04)',
-                                padding: '1px 7px',
-                                borderRadius: '4px',
-                              }}
-                            >
-                              CANCELLED
-                            </span>
-                          )}
-
-                          {item.status === 'pending' && (
-                            <span
-                              style={{
-                                fontSize: '10.5px',
-                                fontWeight: 500,
-                                color: 'var(--faint)',
-                                backgroundColor: 'rgba(0, 0, 0, 0.04)',
-                                padding: '1px 7px',
-                                borderRadius: '4px',
-                              }}
-                            >
-                              QUEUED
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* ==========================================================================
             3. COMMAND & ACTION TOOLBAR (Spacious & Cleanly Segmented)
@@ -1311,48 +649,7 @@ export const VaultManagerModal: React.FC = () => {
 
           {/* Right: Master Upload & Storage Utility */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-            {/* Primary Action: Upload PDFs - 36px Height */}
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={Boolean(batchUploadState?.isActive)}
-              className="btn-primary"
-              style={{
-                height: '36px',
-                padding: '0 16px',
-                fontSize: '12.5px',
-                fontWeight: 600,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                borderRadius: '6px',
-                boxSizing: 'border-box',
-                boxShadow: '0 2px 6px rgba(229, 50, 45, 0.25)',
-                whiteSpace: 'nowrap',
-                opacity: batchUploadState?.isActive ? 0.75 : 1,
-                cursor: batchUploadState?.isActive ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {batchUploadState?.isActive ? (
-                <>
-                  <Loader2 size={14} className="spin-slow" style={{ flexShrink: 0 }} />
-                  <span>Ingesting ({batchUploadState.current}/{batchUploadState.total})...</span>
-                </>
-              ) : (
-                <>
-                  <Upload size={14} style={{ flexShrink: 0 }} />
-                  <span>+ Batch Upload PDFs</span>
-                </>
-              )}
-            </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".pdf"
-              multiple
-              onChange={handleFileInputChange}
-              style={{ display: 'none' }}
-            />
+
 
             {/* Empty Vault Safe Utility Trigger - 36px Height */}
             <button
@@ -1532,7 +829,7 @@ export const VaultManagerModal: React.FC = () => {
               <p style={{ fontSize: '13px', maxWidth: '440px', lineHeight: '1.6', margin: 0, color: 'var(--body)' }}>
                 {searchFilter
                   ? `No drawing masters in the vault match "${searchFilter}". Try adjusting your keywords or clearing the filter.`
-                  : 'Upload single or multi-sheet engineering PDFs. They will be stored with cryptographic SHA-256 validation and vector-indexed for millisecond deterministic CAD search.'}
+                  : 'No master drawings stored in the vault yet. Use "+ Batch Upload PDFs" or "Select PDF File" from the main workstation to ingest drawings with cryptographic SHA-256 validation.'}
               </p>
               {searchFilter ? (
                 <button
@@ -1546,22 +843,11 @@ export const VaultManagerModal: React.FC = () => {
               ) : (
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={Boolean(batchUploadState?.isActive)}
+                  onClick={() => setVaultModal(false)}
                   className="btn-primary"
                   style={{ marginTop: '8px', height: '38px', padding: '0 18px', fontSize: '13px', fontWeight: 600 }}
                 >
-                  {batchUploadState?.isActive ? (
-                    <>
-                      <Loader2 size={14} className="spin-slow" style={{ marginRight: '8px' }} />
-                      Ingesting ({batchUploadState.current}/{batchUploadState.total})...
-                    </>
-                  ) : (
-                    <>
-                      <Upload size={14} style={{ marginRight: '8px' }} />
-                      Upload PDFs into Vault
-                    </>
-                  )}
+                  Return to Workstation to Upload
                 </button>
               )}
             </div>
