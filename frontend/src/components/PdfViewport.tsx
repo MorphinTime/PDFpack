@@ -27,6 +27,8 @@ import {
   Highlighter,
   UploadCloud,
   Database,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 
 import { MatchTier } from '../types';
@@ -50,6 +52,8 @@ export const PdfViewport: React.FC = () => {
     batchUploadState,
     vaultDocuments,
     setVaultModal,
+    setBatchModal,
+    clearBatchUploadState,
     isUploading,
     uploadError,
     showHighlights,
@@ -257,9 +261,9 @@ export const PdfViewport: React.FC = () => {
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          padding: '40px 20px',
+          padding: '24px 20px',
           position: 'relative',
-          overflowY: 'auto',
+          overflow: 'hidden',
           fontFamily: 'var(--font-sans)',
         }}
       >
@@ -331,9 +335,9 @@ export const PdfViewport: React.FC = () => {
 
         <div
           style={{
-            maxWidth: '780px',
+            maxWidth: '680px',
             width: '100%',
-            padding: '36px 36px 32px',
+            padding: '34px 36px 28px',
             borderRadius: 'var(--radius-none)',
             backgroundColor: 'var(--surface-alt)',
             border: isDragOver
@@ -491,19 +495,6 @@ export const PdfViewport: React.FC = () => {
                 >
                   <UploadCloud size={17} />
                   <span>Batch Upload PDFs</span>
-                  <span
-                    style={{
-                      fontSize: '10.5px',
-                      fontWeight: 700,
-                      padding: '2px 7px',
-                      borderRadius: '4px',
-                      backgroundColor: 'rgba(229, 50, 45, 0.12)',
-                      color: 'var(--primary)',
-                      letterSpacing: '0.02em',
-                    }}
-                  >
-                    Multi-file
-                  </span>
                 </button>
 
                 {/* Vault Explorer Trigger (if docs exist) */}
@@ -541,11 +532,107 @@ export const PdfViewport: React.FC = () => {
                 PDF engineering drawings, P&IDs, or specifications up to 500MB
               </span>
 
-              {/* Batch Upload Telemetry Cockpit & Progress Drawer */}
-              <BatchUploadProgress
-                variant="landing"
-                onAddMore={() => batchFileInputRef.current?.click()}
-              />
+              {/* Compact Ingestion Status Capsule: Re-opens Batch Upload Modal */}
+              {batchUploadState && (
+                <div
+                  onClick={() => setBatchModal(true)}
+                  style={{
+                    marginTop: '16px',
+                    padding: '8px 16px',
+                    borderRadius: '6px',
+                    backgroundColor: batchUploadState.isActive
+                      ? 'rgba(229, 50, 45, 0.05)'
+                      : batchUploadState.failedCount > 0
+                        ? '#FFFBEB'
+                        : '#F0FDF4',
+                    border: `1px solid ${batchUploadState.isActive
+                        ? 'rgba(229, 50, 45, 0.25)'
+                        : batchUploadState.failedCount > 0
+                          ? 'rgba(217, 119, 6, 0.3)'
+                          : 'rgba(5, 150, 105, 0.3)'
+                      }`,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    cursor: 'pointer',
+                    width: '100%',
+                    boxSizing: 'border-box',
+                    transition: 'all 0.15s ease',
+                  }}
+                  title="Click to view full batch progress and item queue dialog"
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, overflow: 'hidden' }}>
+                    {batchUploadState.isActive ? (
+                      <Loader2 size={14} className="spin-slow" color="var(--primary)" />
+                    ) : batchUploadState.failedCount > 0 ? (
+                      <AlertTriangle size={14} color="#D97706" />
+                    ) : (
+                      <CheckCircle2 size={14} color="#059669" />
+                    )}
+
+                    <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
+                      {batchUploadState.isActive
+                        ? `Ingesting ${batchUploadState.current} of ${batchUploadState.total} (${batchUploadState.overallPercent}%)`
+                        : batchUploadState.failedCount > 0
+                          ? `Batch Complete (${batchUploadState.completedCount}/${batchUploadState.total} Succeeded)`
+                          : `Batch Complete (${batchUploadState.completedCount} Files Ready)`}
+                    </span>
+
+                    {batchUploadState.isActive && (
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          fontFamily: 'var(--font-mono)',
+                          color: 'var(--muted)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          maxWidth: '220px',
+                        }}
+                      >
+                        • {batchUploadState.currentFilename}
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                    <span
+                      style={{
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        color: 'var(--primary)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                      }}
+                    >
+                      View Progress & Queue →
+                    </span>
+                    {!batchUploadState.isActive && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          clearBatchUploadState();
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: '2px',
+                          cursor: 'pointer',
+                          color: 'var(--muted)',
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                        title="Dismiss"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Enterprise Security & Privacy Trust Badge */}
               <div

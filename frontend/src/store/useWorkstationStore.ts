@@ -114,6 +114,7 @@ interface WorkstationState {
   vaultModalOpen: boolean;
   vaultStats: VaultStats | null;
   batchUploadState: BatchUploadState | null;
+  batchModalOpen: boolean;
   warningDrawerOpen: boolean;
   exportModalOpen: boolean;
   indexingModalOpen: boolean;
@@ -190,6 +191,7 @@ interface WorkstationState {
   setIndexingModal: (open: boolean) => void;
   setAboutModal: (open: boolean) => void;
   setVaultModal: (open: boolean) => void;
+  setBatchModal: (open: boolean) => void;
   setCoverPageModal: (open: boolean) => void;
   refreshVaultStats: () => Promise<void>;
   deleteVaultDocument: (docId: string) => Promise<void>;
@@ -221,6 +223,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   vaultModalOpen: false,
   vaultStats: null,
   batchUploadState: null,
+  batchModalOpen: false,
   warningDrawerOpen: false,
   exportModalOpen: false,
   indexingModalOpen: false,
@@ -985,6 +988,10 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
+  setBatchModal: (open: boolean) => {
+    set({ batchModalOpen: open });
+  },
+
   refreshVaultStats: async () => {
     try {
       const stats = await getVaultStats();
@@ -1067,7 +1074,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
 
   clearBatchUploadState: () => {
-    set({ batchUploadState: null });
+    set({ batchUploadState: null, batchModalOpen: false });
   },
 
   batchUploadFiles: async (files: File[]) => {
@@ -1087,6 +1094,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }));
 
     set({
+      batchModalOpen: true,
       batchUploadState: {
         isActive: true,
         total: files.length,

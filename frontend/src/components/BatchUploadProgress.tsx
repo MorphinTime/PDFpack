@@ -34,6 +34,7 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
     clearBatchUploadState,
     loadDocumentById,
     setVaultModal,
+    setBatchModal,
   } = useWorkstationStore();
 
   const [queueExpanded, setQueueExpanded] = useState(true);
@@ -179,6 +180,28 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
             >
               {batchUploadState.overallPercent}%
             </span>
+
+            <button
+              type="button"
+              onClick={() => setBatchModal(true)}
+              style={{
+                height: '24px',
+                padding: '0 8px',
+                fontSize: '11px',
+                fontWeight: 600,
+                color: 'var(--primary)',
+                backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                border: '1px solid rgba(229, 50, 45, 0.2)',
+                borderRadius: '4px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                cursor: 'pointer',
+              }}
+              title="Open full Batch Ingestion Modal"
+            >
+              <span>View Modal</span>
+            </button>
 
             <button
               type="button"

@@ -14,6 +14,7 @@ import { OrientationConfirmationModal } from '../components/OrientationConfirmat
 import { AboutModal } from '../components/AboutModal';
 import { VaultManagerModal } from '../components/VaultManagerModal';
 import { CoverPageStudioModal } from '../components/CoverPageStudioModal';
+import { BatchUploadModal } from '../components/BatchUploadModal';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 export default function WorkstationPage() {
@@ -159,6 +160,7 @@ export default function WorkstationPage() {
       <AboutModal />
       <VaultManagerModal />
       <CoverPageStudioModal />
+      <BatchUploadModal />
     </div>
   );
 }
