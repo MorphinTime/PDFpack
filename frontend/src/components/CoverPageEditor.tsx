@@ -268,7 +268,7 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
       let idxCounter = 0;
       for (const s of workpackSheets) {
         const docType = s.documentType || inferDocumentType(s.documentName);
-        const groupKey = `${s.documentId}::${docType}`;
+        const groupKey = s.documentId;
         if (!grouped[groupKey]) {
           idxCounter++;
           grouped[groupKey] = {

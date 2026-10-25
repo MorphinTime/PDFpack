@@ -169,6 +169,55 @@ const FRAME_COLOR_OPTIONS: Array<{ name: string; rgb: [number, number, number] |
   { name: 'Forest Emerald', rgb: [0.05, 0.45, 0.25], hex: '#059669' },
 ];
 
+// ─── Stable Audit Document Type Input Component ─────────────────────────────
+const AuditDocTypeInput: React.FC<{
+  value: string;
+  listId: string;
+  onChange: (val: string) => void;
+}> = ({ value, listId, onChange }) => {
+  const [localVal, setLocalVal] = useState(value);
+  const isFocusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isFocusedRef.current) {
+      setLocalVal(value);
+    }
+  }, [value]);
+
+  return (
+    <input
+      type="text"
+      value={localVal}
+      list={listId}
+      onChange={(e) => {
+        const next = e.target.value;
+        setLocalVal(next);
+        onChange(next);
+      }}
+      onFocus={(e) => {
+        isFocusedRef.current = true;
+        e.currentTarget.style.borderColor = 'var(--primary)';
+      }}
+      onBlur={(e) => {
+        isFocusedRef.current = false;
+        e.currentTarget.style.borderColor = 'var(--neutral-1)';
+      }}
+      placeholder="Doc Type..."
+      style={{
+        width: '100%',
+        padding: '4px 8px',
+        fontSize: '11px',
+        fontWeight: 600,
+        borderRadius: 'var(--radius-xs)',
+        border: '1px solid var(--neutral-1)',
+        backgroundColor: 'var(--canvas)',
+        color: 'var(--ink)',
+        outline: 'none',
+      }}
+    />
+  );
+};
+
 export const CoverPageStudioModal: React.FC = () => {
   const {
     coverPageModalOpen,
@@ -250,7 +299,7 @@ export const CoverPageStudioModal: React.FC = () => {
         sheets: [sheet],
       }));
     } else {
-      // Group by (documentId, docType)
+      // Group by documentId (stable key so focus is never lost on typing)
       const grouped: Record<string, {
         idx: number;
         docType: string;
@@ -262,7 +311,7 @@ export const CoverPageStudioModal: React.FC = () => {
       let idxCounter = 0;
       for (const s of workpackSheets) {
         const docType = s.documentType || inferDocumentType(s.documentName);
-        const groupKey = `${s.documentId}::${docType}`;
+        const groupKey = s.documentId;
         if (!grouped[groupKey]) {
           idxCounter++;
           grouped[groupKey] = {
@@ -998,28 +1047,12 @@ export const CoverPageStudioModal: React.FC = () => {
 
                                   {/* Document Type with Auto-suggestions */}
                                   <div>
-                                    <input
-                                      type="text"
+                                    <AuditDocTypeInput
                                       value={row.docType}
-                                      list={`doctype-list-${row.id}`}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
+                                      listId={`doctype-list-${row.id}`}
+                                      onChange={(val) => {
                                         row.sheets.forEach((sh) => updateWorkpackSheet(sh.id, { documentType: val, sliceName: val }));
                                       }}
-                                      placeholder="Doc Type..."
-                                      style={{
-                                        width: '100%',
-                                        padding: '4px 8px',
-                                        fontSize: '11px',
-                                        fontWeight: 600,
-                                        borderRadius: 'var(--radius-xs)',
-                                        border: '1px solid var(--neutral-1)',
-                                        backgroundColor: 'var(--canvas)',
-                                        color: 'var(--ink)',
-                                        outline: 'none',
-                                      }}
-                                      onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
-                                      onBlur={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
                                     />
                                     <datalist id={`doctype-list-${row.id}`}>
                                       {COMMON_DOCUMENT_TYPES.map((dt) => (
