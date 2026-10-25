@@ -200,8 +200,8 @@ class CoverPageSignoffConfig(BaseModel):
 
 class CoverPageHeaderConfig(BaseModel):
     """Configuration for the cover page header block."""
-    title: str = "PDFPACK INDUSTRIAL PROVENANCE & SAFETY AUDIT MANIFEST"
-    subtitle: str = "Deterministic Air-Gapped Work-Pack Export Certificate"
+    title: str = "Enter Cover Page Title Here"
+    subtitle: str = "Enter Cover Page Subtitle Here"
     title_font_size: float = 13.0
     subtitle_font_size: float = 9.0
 

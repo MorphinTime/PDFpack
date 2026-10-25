@@ -63,8 +63,8 @@ const PRESET_TEMPLATES: PresetTemplate[] = [
     config: {
       ...DEFAULT_COVER_PAGE_CONFIG,
       header: {
-        title: 'PDFPACK INDUSTRIAL PROVENANCE & SAFETY AUDIT MANIFEST',
-        subtitle: 'Deterministic Air-Gapped Work-Pack Export Certificate',
+        title: 'Enter Cover Page Title Here',
+        subtitle: 'Enter Cover Page Subtitle Here',
         title_font_size: 13.0,
         subtitle_font_size: 9.0,
       },
@@ -526,7 +526,7 @@ export const CoverPageStudioModal: React.FC = () => {
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <h2 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ink)', margin: 0, letterSpacing: '-0.01em' }}>
-                  Cover Page & Audit Trail Studio
+                  Cover Page Studio
                 </h2>
                 <span
                   style={{
@@ -545,7 +545,7 @@ export const CoverPageStudioModal: React.FC = () => {
                 </span>
               </div>
               <p style={{ fontSize: '11.5px', color: 'var(--muted)', margin: '1px 0 0 0' }}>
-                Real-time interactive WYSIWYG editor with deterministic vector PDF generation.
+                Real-time editor with PDF generation.
               </p>
             </div>
           </div>
@@ -1220,7 +1220,7 @@ export const CoverPageStudioModal: React.FC = () => {
                         Provenance & Traceability Specifications
                       </div>
                       <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
-                        Drag to reorder. Leave values blank to auto-compute from cryptographic and session state.
+                        Drag to reorder. Leave values blank to auto-compute from session state.
                       </div>
                     </div>
                     <button
@@ -1785,7 +1785,7 @@ export const CoverPageStudioModal: React.FC = () => {
                       lineHeight: 1.25,
                     }}
                   >
-                    {coverPageConfig.header.title || 'PDFPACK INDUSTRIAL PROVENANCE & SAFETY AUDIT MANIFEST'}
+                    {coverPageConfig.header.title || 'Enter Cover Page Title Here'}
                   </div>
                   <div
                     style={{
@@ -1795,7 +1795,7 @@ export const CoverPageStudioModal: React.FC = () => {
                       fontWeight: 500,
                     }}
                   >
-                    {coverPageConfig.header.subtitle || 'Deterministic Air-Gapped Work-Pack Export Certificate'}
+                    {coverPageConfig.header.subtitle || 'Enter Cover Page Subtitle Here'}
                   </div>
                 </div>
 

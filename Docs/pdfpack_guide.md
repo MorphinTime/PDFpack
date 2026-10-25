@@ -249,7 +249,7 @@ PDFpack completely decouples the **Workstation Viewer** (ephemeral CAD inspectio
 ### Customizable Industrial Cover Page System (`CoverPageConfig`)
 Exports support end-to-end cover page customization through an extensible configuration schema (`pdfpack_common/models.py` & `frontend/src/types/coverPage.ts`):
 * **Custom Header Block (`CoverPageHeaderConfig`)**:
-  - Configurable `title` (default: `"PDFPACK INDUSTRIAL PROVENANCE & SAFETY AUDIT MANIFEST"`) and `subtitle` (default: `"Deterministic Air-Gapped Work-Pack Export Certificate"`).
+  - Configurable `title` (default: `"Enter Cover Page Title Here"`) and `subtitle` (default: `"Enter Cover Page Subtitle Here"`).
   - Scalable font sizing (`title_font_size`, `subtitle_font_size`).
 * **Origin Audit Table Customization & Row Sorting**:
   - `show_audit_table`: Controls rendering of the multi-document source table.

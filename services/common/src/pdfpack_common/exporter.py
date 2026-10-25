@@ -272,7 +272,7 @@ class LosslessExportEngine:
             fontname="helv",
         )
         pack_title = meta.get("workpack_title") or "Industrial Multi-Document Dossier"
-        subtitle_text = hdr.subtitle if hdr.subtitle != "Deterministic Air-Gapped Work-Pack Export Certificate" else f"Work Pack: {pack_title} — Deterministic Air-Gapped Export Certificate"
+        subtitle_text = hdr.subtitle if hdr.subtitle != "Enter Cover Page Subtitle Here" else f"Work Pack: {pack_title} — Deterministic Air-Gapped Export Certificate"
         page.insert_text(
             pymupdf.Point(margin + 16, margin + 48),
             subtitle_text,

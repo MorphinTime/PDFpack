@@ -74,8 +74,8 @@ export interface CoverPageConfig {
 export const DEFAULT_COVER_PAGE_CONFIG: CoverPageConfig = {
   enabled: true,
   header: {
-    title: 'PDFPACK INDUSTRIAL PROVENANCE & SAFETY AUDIT MANIFEST',
-    subtitle: 'Deterministic Air-Gapped Work-Pack Export Certificate',
+    title: 'Enter Cover Page Title Here',
+    subtitle: 'Enter Cover Page Subtitle Here',
     title_font_size: 13.0,
     subtitle_font_size: 9.0,
   },
