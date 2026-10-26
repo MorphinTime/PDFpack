@@ -195,6 +195,33 @@ export async function downloadWorkPackBlob(
   }
 }
 
+export async function renameExportWorkPack(
+  exportId: string,
+  filename: string
+): Promise<{ export_id: string; filename: string; download_url: string }> {
+  const cleanFilename = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+  const res = await apiFetch(`${API_BASE}/exports/${exportId}/filename`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ filename: cleanFilename }),
+  });
+
+  if (!res.ok) {
+    let errDetail = 'Failed to rename export work pack';
+    try {
+      const errJson = await res.json();
+      if (errJson.detail) errDetail = errJson.detail;
+    } catch {
+      // Non-JSON
+    }
+    throw new Error(errDetail);
+  }
+
+  return await res.json();
+}
+
 export async function getDocument(docId: string): Promise<DocumentMeta> {
   const res = await apiFetch(`${API_BASE}/documents/${docId}`);
   if (!res.ok) {

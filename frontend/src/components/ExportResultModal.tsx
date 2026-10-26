@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   CheckCircle2,
@@ -16,27 +16,72 @@ import {
   Sparkles,
   Clock,
   ShieldAlert,
+  Pencil,
+  RotateCcw,
 } from 'lucide-react';
-import { getExportDownloadUrl, downloadWorkPackBlob } from '../lib/api';
+import { getExportDownloadUrl, downloadWorkPackBlob, renameExportWorkPack } from '../lib/api';
 
 export const ExportResultModal: React.FC = () => {
-  const { exportModalOpen, setExportModal, exportResult, document, selectedPages, workpackSheets } = useWorkstationStore();
+  const {
+    exportModalOpen,
+    setExportModal,
+    exportResult,
+    document,
+    selectedPages,
+    workpackSheets,
+    updateExportFilename,
+  } = useWorkstationStore();
+
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
-  if (!exportModalOpen || !exportResult) return null;
-
-  // Determine production-safe clean filename
+  // Rename state
   const docStem = document?.filename
     ? document.filename.replace(/\.[^/.]+$/, '').replace(/[^\w\-.]/g, '_')
     : workpackSheets.length > 0
       ? 'MultiSource_WorkPack'
       : 'WorkPack';
-  const cleanFilename = exportResult.filename || `${docStem}_${exportResult.output_pages}p.pdf`;
-  const finalFilename = cleanFilename.toLowerCase().endsWith('.pdf') ? cleanFilename : `${cleanFilename}.pdf`;
-  const finalDownloadUrl = getExportDownloadUrl(exportResult.download_url);
+
+  const defaultStem = useMemo(() => {
+    if (!exportResult) return 'WorkPack';
+    const raw = exportResult.filename || `${docStem}_${exportResult.output_pages}p.pdf`;
+    return raw.replace(/\.pdf$/i, '');
+  }, [exportResult?.filename, exportResult?.output_pages, docStem]);
+
+  const [customStem, setCustomStem] = useState<string>(defaultStem);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState<string>(defaultStem);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [isSavingRename, setIsSavingRename] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Sync state whenever active exportResult changes
+  useEffect(() => {
+    setCustomStem(defaultStem);
+    setEditValue(defaultStem);
+    setIsEditing(false);
+    setEditError(null);
+  }, [defaultStem, exportResult?.export_id]);
+
+  // Focus and select input on entering edit mode
+  useEffect(() => {
+    if (isEditing && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [isEditing]);
+
+  if (!exportModalOpen || !exportResult) return null;
+
+  const finalFilename = `${customStem}.pdf`;
+  const finalDownloadUrl = exportResult
+    ? getExportDownloadUrl(
+        `/api/v1/exports/${exportResult.export_id}/download/${encodeURIComponent(finalFilename)}`
+      )
+    : '';
 
   // Copy helper with brief visual confirmation
   const copyToClipboard = async (text: string, fieldName: string) => {
@@ -53,11 +98,81 @@ export const ExportResultModal: React.FC = () => {
     }
   };
 
+  const handleSaveRename = async () => {
+    const raw = editValue.trim();
+    if (!raw) {
+      setEditError('Filename cannot be empty.');
+      return;
+    }
+    // Sanitize illegal path/OS characters: / \ : * ? " < > | and strip duplicate .pdf
+    const sanitized = raw.replace(/\.pdf$/i, '').replace(/[/\\:*?"<>|\x00-\x1F\x7F]/g, '_').trim();
+    if (!sanitized) {
+      setEditError('Please enter a valid filename.');
+      return;
+    }
+
+    const newFilename = `${sanitized}.pdf`;
+    setCustomStem(sanitized);
+    setIsEditing(false);
+    setEditError(null);
+    setSaveSuccess(true);
+    setTimeout(() => setSaveSuccess(false), 2500);
+
+    // Update frontend store immediately
+    updateExportFilename(newFilename);
+
+    // Persist to backend
+    if (exportResult?.export_id) {
+      setIsSavingRename(true);
+      try {
+        await renameExportWorkPack(exportResult.export_id, newFilename);
+      } catch (err) {
+        console.warn('Backend rename persistence failed (non-critical):', err);
+      } finally {
+        setIsSavingRename(false);
+      }
+    }
+  };
+
+  const handleCancelRename = () => {
+    setEditValue(customStem);
+    setIsEditing(false);
+    setEditError(null);
+  };
+
+  const handleResetToOriginal = async () => {
+    const origFilename = `${defaultStem}.pdf`;
+    setCustomStem(defaultStem);
+    setEditValue(defaultStem);
+    setIsEditing(false);
+    setEditError(null);
+    updateExportFilename(origFilename);
+    if (exportResult?.export_id) {
+      try {
+        await renameExportWorkPack(exportResult.export_id, origFilename);
+      } catch (err) {
+        console.warn('Reset persistence failed:', err);
+      }
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSaveRename();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      handleCancelRename();
+    }
+  };
+
   const handleDownload = async () => {
+    if (!exportResult) return;
     setIsDownloading(true);
     setDownloadError(null);
     try {
-      await downloadWorkPackBlob(exportResult.download_url, finalFilename);
+      const downloadPath = `/api/v1/exports/${exportResult.export_id}/download/${encodeURIComponent(finalFilename)}`;
+      await downloadWorkPackBlob(downloadPath, finalFilename);
       setDownloadSuccess(true);
       setTimeout(() => setDownloadSuccess(false), 4000);
     } catch (err: any) {
@@ -134,7 +249,7 @@ export const ExportResultModal: React.FC = () => {
                 Work Pack Ready for Download
               </h3>
               <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '3px', margin: 0 }}>
-                Your selected pages have been extacted and verified with zero quality loss.
+                Your selected pages have been extracted and verified with zero quality loss.
               </p>
             </div>
           </div>
@@ -211,42 +326,274 @@ export const ExportResultModal: React.FC = () => {
                 >
                   Exported PDF Document
                 </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '3px' }}>
-                  <p
-                    className="font-mono"
-                    style={{
-                      fontSize: '14px',
-                      fontWeight: 600,
-                      color: 'var(--ink)',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      margin: 0,
-                    }}
-                    title={finalFilename}
-                  >
-                    {finalFilename}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard(finalFilename, 'filename')}
-                    title="Copy filename"
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      color: copiedField === 'filename' ? '#059669' : 'var(--faint)',
-                      padding: '2px 4px',
-                      borderRadius: 'var(--radius-xs)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontSize: '11px',
-                    }}
-                  >
-                    {copiedField === 'filename' ? <Check size={13} /> : <Copy size={13} />}
-                  </button>
-                </div>
+                {isEditing ? (
+                  <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          border: editError ? '1px solid #DC2626' : '1.5px solid var(--primary)',
+                          borderRadius: 'var(--radius-xs)',
+                          backgroundColor: '#FFFFFF',
+                          boxShadow: '0 0 0 2px rgba(229, 50, 45, 0.12)',
+                          overflow: 'hidden',
+                          maxWidth: '420px',
+                          flex: 1,
+                        }}
+                      >
+                        <input
+                          ref={inputRef}
+                          type="text"
+                          value={editValue}
+                          onChange={(e) => {
+                            setEditValue(e.target.value);
+                            if (editError) setEditError(null);
+                          }}
+                          onKeyDown={handleKeyDown}
+                          placeholder="Enter file name..."
+                          className="font-mono"
+                          style={{
+                            border: 'none',
+                            outline: 'none',
+                            padding: '6px 10px',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            color: 'var(--ink)',
+                            width: '100%',
+                            minWidth: '200px',
+                            background: 'transparent',
+                          }}
+                          aria-label="Rename export file"
+                        />
+                        <span
+                          style={{
+                            padding: '6px 8px',
+                            fontSize: '12px',
+                            fontFamily: 'monospace',
+                            fontWeight: 600,
+                            color: 'var(--muted)',
+                            backgroundColor: 'var(--canvas)',
+                            borderLeft: '1px solid var(--neutral-1)',
+                            userSelect: 'none',
+                          }}
+                        >
+                          .pdf
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <button
+                          type="button"
+                          id="save-rename-btn"
+                          onClick={handleSaveRename}
+                          disabled={isSavingRename}
+                          className="btn-primary"
+                          style={{
+                            height: '32px',
+                            padding: '0 12px',
+                            fontSize: '12px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          {isSavingRename ? <Loader2 size={13} className="spin-slow" /> : <Check size={13} />}
+                          Save
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleCancelRename}
+                          className="btn-secondary"
+                          style={{
+                            height: '32px',
+                            padding: '0 10px',
+                            fontSize: '12px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                        >
+                          <X size={13} />
+                          Cancel
+                        </button>
+
+                        {editValue !== defaultStem && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditValue(defaultStem);
+                              setEditError(null);
+                            }}
+                            className="btn-ghost"
+                            style={{
+                              height: '32px',
+                              padding: '0 8px',
+                              fontSize: '11px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              color: 'var(--muted)',
+                            }}
+                            title="Reset to default generated filename"
+                          >
+                            <RotateCcw size={11} />
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {editError ? (
+                      <span style={{ fontSize: '11px', color: '#DC2626', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <AlertCircle size={12} />
+                        {editError}
+                      </span>
+                    ) : (
+                      <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
+                        Press <strong>Enter</strong> to save, <strong>Esc</strong> to cancel. Invalid characters (/ \ : * ? &quot; &lt; &gt; |) will be sanitized.
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '3px', flexWrap: 'wrap' }}>
+                    <div
+                      onClick={() => {
+                        setIsEditing(true);
+                        setEditValue(customStem);
+                        setEditError(null);
+                      }}
+                      title="Click to rename file"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        cursor: 'pointer',
+                        padding: '2px 6px',
+                        marginLeft: '-6px',
+                        borderRadius: 'var(--radius-xs)',
+                        backgroundColor: 'transparent',
+                        transition: 'background-color 0.15s ease',
+                        maxWidth: '100%',
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--canvas)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                    >
+                      <p
+                        className="font-mono"
+                        style={{
+                          fontSize: '14px',
+                          fontWeight: 600,
+                          color: 'var(--ink)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          margin: 0,
+                        }}
+                        title={finalFilename}
+                      >
+                        {finalFilename}
+                      </p>
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          color: 'var(--primary)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '3px',
+                          padding: '1px 6px',
+                          borderRadius: 'var(--radius-xs)',
+                          backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        <Pencil size={11} />
+                        Rename
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(finalFilename, 'filename')}
+                        title="Copy filename"
+                        style={{
+                          background: 'none',
+                          border: '1px solid var(--neutral-1)',
+                          cursor: 'pointer',
+                          color: copiedField === 'filename' ? '#059669' : 'var(--muted)',
+                          padding: '2px 6px',
+                          borderRadius: 'var(--radius-xs)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          fontSize: '11px',
+                          fontWeight: 500,
+                          backgroundColor: 'var(--surface-alt)',
+                        }}
+                      >
+                        {copiedField === 'filename' ? (
+                          <>
+                            <Check size={12} style={{ color: '#059669' }} />
+                            <span style={{ color: '#059669', fontWeight: 600 }}>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={12} />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+
+                      {customStem !== defaultStem && (
+                        <button
+                          type="button"
+                          onClick={handleResetToOriginal}
+                          title={`Reset to original: ${defaultStem}.pdf`}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            cursor: 'pointer',
+                            color: 'var(--muted)',
+                            padding: '2px 6px',
+                            borderRadius: 'var(--radius-xs)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                            fontSize: '11px',
+                          }}
+                        >
+                          <RotateCcw size={11} />
+                          <span>Reset</span>
+                        </button>
+                      )}
+
+                      {saveSuccess && (
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            color: '#059669',
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                          }}
+                        >
+                          <Check size={12} />
+                          Renamed!
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {document?.filename && (
                   <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
                     Source: {document.filename}

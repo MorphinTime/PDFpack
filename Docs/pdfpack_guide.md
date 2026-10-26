@@ -352,6 +352,17 @@ Exports support end-to-end cover page customization through an extensible config
   - **Safety Officer Override**: Requires `safety_officer` or `admin` role and an 8+ character justification string, permanently embedding a quarantine warning header on all exported sheets.
   - **Quick Mode Exemption**: Documents ingested via `skip_indexing=True` (`Quick Open`) have `indexing_bypassed=True`. Because unindexed state was explicitly intended by the operator for rapid visual markup and sheet splitting, they are automatically exempt from the fail-closed hazard gate, enabling seamless WorkPack compilation without safety officer overrides.
 
+### Work Pack Download & Dynamic Renaming Protocol (`GET /exports/{id}/download` & `PATCH /exports/{id}/filename`)
+* **Dynamic Stream Attachment Header**:
+  - `GET /api/v1/exports/{export_id}/download` or `GET /api/v1/exports/{export_id}/download/{filename:path}` streams the validated lossless work pack PDF directly from disk with RFC 5987 / 6266 headers:
+    `Content-Disposition: attachment; filename="{download_filename}"; filename*=UTF-8''{quoted_filename}`
+  - If a custom filename is passed in the path, the backend immediately streams the file under that requested filename with `.pdf` extension enforcement.
+* **Durable Renaming Endpoint (`PATCH /api/v1/exports/{export_id}/filename`)**:
+  - Updates the active export record in SQLite and repository memory with sanitized filename and updated `download_url`.
+  - Rejects empty filenames (`HTTP 400 Bad Request`) and automatically strips path traversal and invalid filesystem characters (`/ \ : * ? " < > |`).
+* **7-Day Expiration TTL Guard (Finding F-10)**:
+  - Validates `expires_at` timestamp. Returns `HTTP 410 Gone` if the export has exceeded its 7-day retention window, prompting the operator to recompile from master drawing files.
+
 ---
 
 ## 8. Vault Management Console & Interactive Workstation UX
@@ -484,9 +495,18 @@ Exports support end-to-end cover page customization through an extensible config
 ### Export Result Modal (`ExportResultModal.tsx`)
 * Displays lossless work-pack compilation completion state:
   - Output document filename with clean sanitization (`{docStem}_{output_pages}p.pdf`).
-  - Output page count, physical file size, and cryptographic SHA-256 fingerprint.
-  - Primary "Download Work Pack" CTA button streaming the assembled file directly.
-  - 1-click copy for job references, download URLs, and cryptographic fingerprints.
+  - Output page count, embedded vector annotation count (CAD boxes / highlights), and cryptographic SHA-256 fingerprint.
+  - Primary "Download Work Pack (.PDF)" CTA button streaming the assembled file directly.
+  - 1-click copy for job references, download URLs, and cryptographic SHA-256 fingerprints.
+* **Interactive In-Place File Renaming Before Export/Download**:
+  - **Inline Editing in Target File Card**: Operators can click the filename or the `Rename` button (`<Pencil />`) to modify the file name before downloading.
+  - **Extension Safety**: Separates the base stem from a fixed `.pdf` extension badge, guaranteeing the final download is always a valid `.pdf` without double extensions (e.g., typing `submittal.pdf` normalizes cleanly).
+  - **Instant Controls & Hotkeys**:
+    - **Save** (`Enter` or clicking `Save`): Commits the new name, updates local state, updates the Zustand store (`updateExportFilename`), and calls `PATCH /api/v1/exports/{export_id}/filename` for durable backend record synchronization.
+    - **Cancel** (`Esc` or clicking `Cancel`): Discards in-progress edits and restores previous name.
+    - **Reset to Default** (`<RotateCcw />`): Reverts to original system-generated default filename (`{docStem}_{output_pages}p.pdf`).
+  - **Live Validation & Sanitization**: Prohibits empty names and automatically sanitizes OS/filesystem-illegal characters (`/ \ : * ? " < > |`).
+  - **Dynamic Link Synchronization**: Seamlessly updates the direct fallback link (`<a href="..." download="...">`) and the programmatic blob download runner with the custom filename.
 
 ---
 

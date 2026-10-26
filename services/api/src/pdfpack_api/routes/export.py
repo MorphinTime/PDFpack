@@ -13,6 +13,7 @@ from urllib.parse import quote
 from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 
 from pdfpack_common.models import ExportRequest, ExportResponse, MultiDocumentExportRequest
 from pdfpack_common.exporter import LosslessExportEngine
@@ -484,5 +485,51 @@ async def download_work_pack(export_id: UUID, filename: Optional[str] = None):
         filename=download_filename,
         headers=headers,
     )
+
+
+class RenameExportRequest(BaseModel):
+    filename: str
+
+
+@router.patch("/exports/{export_id}/filename")
+async def update_export_filename(
+    export_id: UUID,
+    payload: RenameExportRequest,
+):
+    """Updates the target filename and download URL for an active export work pack."""
+    record = repo.get_export(export_id)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Work pack export record not found.",
+        )
+    raw_name = payload.filename.strip()
+    if not raw_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Filename cannot be empty.",
+        )
+    # Sanitize invalid filesystem characters and path traversal
+    clean_name = re.sub(r'[/\\:*?"<>|\x00-\x1F\x7F]', '_', raw_name).strip()
+    if not clean_name.lower().endswith(".pdf"):
+        clean_name = f"{clean_name}.pdf"
+
+    new_download_url = f"/api/v1/exports/{export_id}/download/{quote(clean_name)}"
+    record["filename"] = clean_name
+    record["download_url"] = new_download_url
+    repo.save_export(record)
+
+    logger.info(
+        "workpack_filename_updated",
+        export_id=str(export_id),
+        new_filename=clean_name,
+        download_url=new_download_url,
+    )
+
+    return {
+        "export_id": str(export_id),
+        "filename": clean_name,
+        "download_url": new_download_url,
+    }
 
 

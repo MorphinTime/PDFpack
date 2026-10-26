@@ -845,8 +845,29 @@ class DurableRepository:
         except Exception as e:
             logger.error("durable_save_export_failed", error=str(e))
 
-    def get_export(self, export_id: UUID) -> Optional[dict]:
-        return self.exports.get(export_id)
+    def get_export(self, export_id: UUID | str) -> Optional[dict]:
+        try:
+            uuid_key = UUID(str(export_id))
+        except Exception:
+            uuid_key = None
+        rec = self.exports.get(export_id) or (self.exports.get(uuid_key) if uuid_key else None)
+        if rec:
+            return rec
+        try:
+            with self._get_connection() as conn:
+                conn.row_factory = sqlite3.Row
+                cursor = conn.cursor()
+                cursor.execute("SELECT * FROM exports WHERE export_id = ?", (str(export_id),))
+                row = cursor.fetchone()
+                if row:
+                    rec = dict(row)
+                    if uuid_key:
+                        self.exports[uuid_key] = rec
+                    self.exports[str(export_id)] = rec
+                    return rec
+        except Exception as e:
+            logger.error("durable_get_export_failed", error=str(e))
+        return None
 
     def record_hit_verification(
         self,

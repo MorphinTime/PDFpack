@@ -210,6 +210,7 @@ interface WorkstationState {
   triggerExport: (overrideOptions?: { reason?: string; authorizedBy?: string }) => Promise<void>;
   setWarningDrawer: (open: boolean) => void;
   setExportModal: (open: boolean) => void;
+  updateExportFilename: (filename: string) => void;
   setIndexingModal: (open: boolean) => void;
   setAboutModal: (open: boolean) => void;
   setVaultModal: (open: boolean) => void;
@@ -1068,6 +1069,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   setWarningDrawer: (open) => set({ warningDrawerOpen: open }),
   setExportModal: (open) => set({ exportModalOpen: open }),
+  updateExportFilename: (filename) => {
+    const cur = get().exportResult;
+    if (!cur) return;
+    const cleanFilename = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
+    const downloadUrl = `/api/v1/exports/${cur.export_id}/download/${encodeURIComponent(cleanFilename)}`;
+    set({
+      exportResult: {
+        ...cur,
+        filename: cleanFilename,
+        download_url: downloadUrl,
+      },
+    });
+  },
   setIndexingModal: (open) => set({ indexingModalOpen: open }),
   setAboutModal: (open) => set({ aboutModalOpen: open }),
   resetDocument: () => {
