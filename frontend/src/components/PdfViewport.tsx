@@ -772,7 +772,7 @@ export const PdfViewport: React.FC = () => {
         fontFamily: 'var(--font-sans)',
       }}
     >
-      {/* Top Controls Toolbar: Viewport Tools (Left) & Search Highlights (Right) */}
+      {/* Top Controls Toolbar: Grouped by Use Case (Interaction, Zoom, Presets, Markup) */}
       <div
         style={{
           width: '100%',
@@ -782,7 +782,7 @@ export const PdfViewport: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '8px',
+          gap: '12px',
           padding: '0 12px',
           boxSizing: 'border-box',
           zIndex: 15,
@@ -791,9 +791,9 @@ export const PdfViewport: React.FC = () => {
           flexShrink: 0,
         }}
       >
-        {/* Left: Viewport & Navigation Tools */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-          {/* Tool Modes: Pointer vs Hand */}
+        {/* Left: Viewport & Navigation Tools Grouped by Use Case */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+          {/* Tool Group 1: Interaction Mode (Pointer vs Pan) */}
           <div
             style={{
               height: '28px',
@@ -813,17 +813,19 @@ export const PdfViewport: React.FC = () => {
               onClick={() => setIsPanMode(false)}
               style={{
                 height: '22px',
-                padding: '0 7px',
+                padding: '0 8px',
                 borderRadius: 'var(--radius-xs)',
                 background: !isPanMode ? 'var(--surface-alt)' : 'transparent',
-                border: !isPanMode ? '1px solid var(--neutral-1)' : 'none',
+                border: !isPanMode ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                boxShadow: !isPanMode ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
                 color: !isPanMode ? 'var(--primary)' : 'var(--muted)',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                transition: 'all 0.15s ease',
               }}
-              title="Pointer Tool"
+              title="Pointer / Selection Tool (V)"
             >
               <MousePointer size={13} />
             </button>
@@ -832,151 +834,217 @@ export const PdfViewport: React.FC = () => {
               onClick={() => setIsPanMode(true)}
               style={{
                 height: '22px',
-                padding: '0 7px',
+                padding: '0 8px',
                 borderRadius: 'var(--radius-xs)',
                 background: isPanMode ? 'var(--surface-alt)' : 'transparent',
-                border: isPanMode ? '1px solid var(--neutral-1)' : 'none',
+                border: isPanMode ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                boxShadow: isPanMode ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
                 color: isPanMode ? 'var(--primary)' : 'var(--muted)',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                transition: 'all 0.15s ease',
               }}
-              title="Pan Hand Tool"
+              title="Pan Hand Tool (H)"
             >
               <Hand size={13} />
             </button>
           </div>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
+          {/* Group Divider */}
+          <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
-          {/* Zoom Out Button */}
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25))}
-            className="btn-ghost"
+          {/* Tool Group 2: Consolidated Zoom Stepper Control */}
+          <div
             style={{
               height: '28px',
-              width: '28px',
-              padding: 0,
-              borderRadius: 'var(--radius-sm)',
               display: 'inline-flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-            title="Zoom Out (Ctrl + Scroll Down)"
-          >
-            <ZoomOut size={13} />
-          </button>
-
-          {/* Zoom Percentage Label */}
-          <span
-            style={{
-              fontSize: '12px',
-              fontWeight: 600,
-              fontFamily: 'var(--font-mono)',
-              color: 'var(--ink)',
-              minWidth: '40px',
-              textAlign: 'center',
-              userSelect: 'none',
-              flexShrink: 0,
-            }}
-            title="Current Zoom Level"
-          >
-            {zoom}%
-          </span>
-
-          {/* Zoom In Button */}
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25))}
-            className="btn-ghost"
-            style={{
-              height: '28px',
-              width: '28px',
-              padding: 0,
+              backgroundColor: 'var(--canvas)',
               borderRadius: 'var(--radius-sm)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              border: '1px solid var(--neutral-1)',
+              overflow: 'hidden',
+              boxSizing: 'border-box',
               flexShrink: 0,
             }}
-            title="Zoom In (Ctrl + Scroll Up)"
           >
-            <ZoomIn size={13} />
-          </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25))}
+              style={{
+                height: '100%',
+                width: '26px',
+                padding: 0,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--body)',
+                cursor: 'pointer',
+                transition: 'background-color 0.15s ease',
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              title="Zoom Out (Ctrl + Scroll Down)"
+            >
+              <ZoomOut size={13} />
+            </button>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
+            <button
+              type="button"
+              onClick={() => setZoom(100)}
+              style={{
+                height: '100%',
+                padding: '0 8px',
+                fontSize: '11px',
+                fontWeight: 600,
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--ink)',
+                borderLeft: '1px solid var(--neutral-1)',
+                borderRight: '1px solid var(--neutral-1)',
+                backgroundColor: '#FFFFFF',
+                borderTop: 'none',
+                borderBottom: 'none',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minWidth: '46px',
+                userSelect: 'none',
+                transition: 'background-color 0.15s ease',
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#FAFAFD')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FFFFFF')}
+              title="Current Zoom Level (Click to reset 100%)"
+            >
+              {zoom}%
+            </button>
 
-          {/* Fit Window Button */}
-          <button
-            type="button"
-            onClick={handleFitPage}
-            className="btn-ghost"
-            style={{
-              height: '28px',
-              padding: '0 8px',
-              borderRadius: 'var(--radius-sm)',
-              fontSize: '12px',
-              fontWeight: 500,
-              gap: '4px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              flexShrink: 0,
-            }}
-            title="Fit Entire Sheet to Window"
-          >
-            <Maximize2 size={13} />
-            <span>Fit Window</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25))}
+              style={{
+                height: '100%',
+                width: '26px',
+                padding: 0,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--body)',
+                cursor: 'pointer',
+                transition: 'background-color 0.15s ease',
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              title="Zoom In (Ctrl + Scroll Up)"
+            >
+              <ZoomIn size={13} />
+            </button>
+          </div>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
+          {/* Group Divider */}
+          <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
-          {/* 1:1 Reset Button */}
-          <button
-            type="button"
-            onClick={() => setZoom(100)}
-            className="btn-ghost"
-            style={{
-              height: '28px',
-              padding: '0 8px',
-              borderRadius: 'var(--radius-sm)',
-              fontSize: '12px',
-              fontWeight: zoom === 100 ? 600 : 500,
-              backgroundColor: zoom === 100 ? '#FDF2F2' : 'transparent',
-              color: zoom === 100 ? 'var(--primary)' : 'var(--ink)',
-              border: zoom === 100 ? '1px solid rgba(229, 50, 45, 0.4)' : '1px solid var(--neutral-1)',
-              flexShrink: 0,
-            }}
-            title="Reset Zoom to 100% (1:1 Native Resolution)"
-          >
-            1:1
-          </button>
+          {/* Tool Group 3: View Presets & Canvas Orientation */}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            {/* Fit Window */}
+            <button
+              type="button"
+              onClick={handleFitPage}
+              style={{
+                height: '28px',
+                padding: '0 9px',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '12px',
+                fontWeight: 500,
+                gap: '5px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'var(--canvas)',
+                border: '1px solid var(--neutral-1)',
+                color: 'var(--ink)',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+                flexShrink: 0,
+              }}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--canvas)')}
+              title="Fit Entire Sheet to Window"
+            >
+              <Maximize2 size={13} />
+              <span>Fit Window</span>
+            </button>
 
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
+            {/* 1:1 Reset Button */}
+            <button
+              type="button"
+              onClick={() => setZoom(100)}
+              style={{
+                height: '28px',
+                padding: '0 8px',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '11px',
+                fontWeight: zoom === 100 ? 600 : 500,
+                fontFamily: 'var(--font-mono)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: zoom === 100 ? '#FEF2F2' : 'var(--canvas)',
+                color: zoom === 100 ? 'var(--primary)' : 'var(--muted)',
+                border: zoom === 100 ? '1px solid rgba(229, 50, 45, 0.35)' : '1px solid var(--neutral-1)',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+                flexShrink: 0,
+              }}
+              onMouseEnter={(e) => {
+                if (zoom !== 100) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+              }}
+              onMouseLeave={(e) => {
+                if (zoom !== 100) e.currentTarget.style.backgroundColor = 'var(--canvas)';
+              }}
+              title="1:1 (Actual Size / 100% Zoom)"
+            >
+              1:1
+            </button>
 
-          {/* Rotation Control */}
-          <button
-            type="button"
-            onClick={rotateClockwise}
-            className="btn-ghost"
-            style={{
-              height: '28px',
-              padding: '0 8px',
-              borderRadius: 'var(--radius-sm)',
-              fontSize: '12px',
-              fontWeight: 500,
-              gap: '4px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              flexShrink: 0,
-            }}
-            title="Rotate Clockwise (90°)"
-          >
-            <RotateCw size={13} />
-            <span>{rotation}°</span>
-          </button>
+            {/* Rotation Control */}
+            <button
+              type="button"
+              onClick={rotateClockwise}
+              style={{
+                height: '28px',
+                padding: '0 8px',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '12px',
+                fontWeight: rotation !== 0 ? 600 : 500,
+                gap: '5px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: rotation !== 0 ? '#FEF2F2' : 'var(--canvas)',
+                border: rotation !== 0 ? '1px solid rgba(229, 50, 45, 0.35)' : '1px solid var(--neutral-1)',
+                color: rotation !== 0 ? 'var(--primary)' : 'var(--ink)',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+                flexShrink: 0,
+              }}
+              onMouseEnter={(e) => {
+                if (rotation === 0) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+              }}
+              onMouseLeave={(e) => {
+                if (rotation === 0) e.currentTarget.style.backgroundColor = 'var(--canvas)';
+              }}
+              title="Rotate Clockwise (90°)"
+            >
+              <RotateCw size={13} />
+              <span>{rotation}°</span>
+            </button>
+          </div>
         </div>
 
         {/* Right: Search Highlights & Export Markup */}
@@ -990,24 +1058,28 @@ export const PdfViewport: React.FC = () => {
               display: 'inline-flex',
               alignItems: 'center',
               gap: '5px',
-              padding: '0 8px',
+              padding: '0 9px',
               borderRadius: 'var(--radius-sm)',
               fontSize: '12px',
               fontWeight: 600,
               cursor: 'pointer',
               transition: 'all 0.15s ease',
-              backgroundColor: showHighlights ? '#FDF2F2' : 'var(--canvas)',
-              border: showHighlights ? '1px solid rgba(229, 50, 45, 0.4)' : '1px solid var(--neutral-1)',
+              backgroundColor: showHighlights ? '#FEF2F2' : 'var(--canvas)',
+              border: showHighlights ? '1px solid rgba(229, 50, 45, 0.35)' : '1px solid var(--neutral-1)',
               color: showHighlights ? 'var(--primary)' : 'var(--muted)',
               flexShrink: 0,
+            }}
+            onMouseEnter={(e) => {
+              if (!showHighlights) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+            }}
+            onMouseLeave={(e) => {
+              if (!showHighlights) e.currentTarget.style.backgroundColor = 'var(--canvas)';
             }}
             title={showHighlights ? "Highlight Boxes Visible: Click to hide (Hotkey: H)" : "Highlight Boxes Hidden: Click to reveal (Hotkey: H)"}
           >
             {showHighlights ? <Eye size={13} /> : <EyeOff size={13} />}
             <span>Highlights</span>
           </button>
-
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
           {/* Export Markup Quick Cycle Tool */}
           <button
@@ -1022,7 +1094,7 @@ export const PdfViewport: React.FC = () => {
               display: 'inline-flex',
               alignItems: 'center',
               gap: '5px',
-              padding: '0 8px',
+              padding: '0 9px',
               borderRadius: 'var(--radius-sm)',
               fontSize: '11px',
               fontWeight: 600,
@@ -1036,24 +1108,30 @@ export const PdfViewport: React.FC = () => {
                     : 'var(--canvas)',
               border:
                 exportMarkupStyle === 'CALLOUT_BOX'
-                  ? '1px solid #F87171'
+                  ? '1px solid rgba(229, 50, 45, 0.35)'
                   : exportMarkupStyle === 'HIGHLIGHT'
-                    ? '1px solid #FBBF24'
+                    ? '1px solid #FCD34D'
                     : '1px solid var(--neutral-1)',
               color:
                 exportMarkupStyle === 'CALLOUT_BOX'
-                  ? '#DC2626'
+                  ? 'var(--primary)'
                   : exportMarkupStyle === 'HIGHLIGHT'
                     ? '#D97706'
                     : 'var(--muted)',
               flexShrink: 0,
             }}
+            onMouseEnter={(e) => {
+              if (exportMarkupStyle === 'NONE') e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+            }}
+            onMouseLeave={(e) => {
+              if (exportMarkupStyle === 'NONE') e.currentTarget.style.backgroundColor = 'var(--canvas)';
+            }}
             title="Click to cycle export markup format: CAD Box → Highlight → Clean (None)"
           >
             {exportMarkupStyle === 'CALLOUT_BOX' ? (
-              <Square size={12} strokeWidth={2.5} />
+              <Square size={12} strokeWidth={2.2} />
             ) : exportMarkupStyle === 'HIGHLIGHT' ? (
-              <Highlighter size={12} strokeWidth={2.5} />
+              <Highlighter size={12} strokeWidth={2.2} />
             ) : (
               <Square size={12} strokeWidth={1.5} color="var(--muted)" />
             )}
