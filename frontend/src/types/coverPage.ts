@@ -55,6 +55,14 @@ export function inferDocumentType(filename: string): string {
   return 'Technical Document';
 }
 
+export interface CoverPageCustomRowConfig {
+  id: string;
+  doc_type: string;
+  document_name: string;
+  pages: string;
+  visible: boolean;
+}
+
 export interface CoverPageConfig {
   enabled: boolean;
   header: CoverPageHeaderConfig;
@@ -68,6 +76,7 @@ export interface CoverPageConfig {
   audit_table_sort_by?: AuditTableSortBy;
   audit_table_sort_order?: AuditTableSortOrder;
   audit_table_row_mode?: AuditTableRowMode;
+  custom_audit_rows?: CoverPageCustomRowConfig[];
 }
 
 // Default config — mirrors current backend values
@@ -99,6 +108,7 @@ export const DEFAULT_COVER_PAGE_CONFIG: CoverPageConfig = {
   audit_table_sort_by: 'idx',
   audit_table_sort_order: 'asc',
   audit_table_row_mode: 'by_document',
+  custom_audit_rows: [],
 };
 
 export interface CoverPageTemplate {

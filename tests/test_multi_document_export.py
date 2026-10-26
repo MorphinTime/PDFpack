@@ -10,6 +10,7 @@ import pymupdf
 from fastapi.testclient import TestClient
 
 from pdfpack_common.exporter import LosslessExportEngine
+from pdfpack_common.models import CoverPageConfig, CoverPageCustomRowConfig
 from pdfpack_api.main import app
 from pdfpack_api.repository import repo
 from pdfpack_api.auth import create_session_token
@@ -232,4 +233,102 @@ def test_audit_table_enhancements_and_slice_names(tmp_path):
     assert pos_elec < pos_pid, "Audit table rows should be sorted by doc_type ascending (MCC before P&ID)"
 
     doc.close()
+
+
+def test_custom_audit_rows_addition_and_customization(tmp_path):
+    """
+    Verifies that user-added custom rows in the Document Summary / Audit table
+    are properly serialized in CoverPageConfig, merged with constituent sheets,
+    sorted correctly, and rendered into the final cover page PDF.
+    Also verifies visibility toggle (hidden row not rendered).
+    """
+    assert DIGITAL_SAMPLE.exists() and A0_SAMPLE.exists()
+    sha1 = LosslessExportEngine.calculate_sha256(DIGITAL_SAMPLE)
+    doc_id_1 = uuid4()
+
+    items = [
+        {
+            "document_id": doc_id_1,
+            "page_number": 1,
+            "source_pdf_path": DIGITAL_SAMPLE,
+            "expected_source_sha256": sha1,
+            "filename": "primary_reactor_spec.pdf",
+            "document_type": "P&ID",
+        },
+    ]
+
+    out_pdf = tmp_path / "custom_audit_rows_pack.pdf"
+
+    from pdfpack_common.models import CoverPageCustomRowConfig
+
+    cover_cfg = CoverPageConfig(
+        enabled=True,
+        show_audit_table=True,
+        audit_table_sort_by="document_name",
+        audit_table_sort_order="asc",
+        custom_audit_rows=[
+            CoverPageCustomRowConfig(
+                id="custom-row-1",
+                doc_type="Specification",
+                document_name="ASME B31.3 Process Piping Standard.pdf",
+                pages="Ref Only",
+                visible=True,
+            ),
+            CoverPageCustomRowConfig(
+                id="custom-row-2",
+                doc_type="Vendor Manual",
+                document_name="Sulzer Feed Pump Maintenance Manual.pdf",
+                pages="[12-16]",
+                visible=True,
+            ),
+            CoverPageCustomRowConfig(
+                id="custom-row-hidden",
+                doc_type="Draft Internal Note",
+                document_name="Hidden Unapproved Draft.pdf",
+                pages="N/A",
+                visible=False,
+            ),
+        ],
+    )
+
+    result = LosslessExportEngine.slice_and_validate_multi_document(
+        items=items,
+        output_pdf_path=out_pdf,
+        workpack_title="Turnaround Dossier Unit 500",
+        insert_manifest_cover=True,
+        cover_page_config=cover_cfg,
+    )
+
+    assert result["status"] == "VALIDATED_AND_READY"
+    assert result["output_pages"] == 2  # 1 cover + 1 content page
+
+    doc = pymupdf.open(str(out_pdf))
+    cover_text = doc[0].get_text()
+
+    # 1. Primary document appears in audit table
+    assert "primary_reactor_spec.pdf" in cover_text
+    assert "P&ID" in cover_text
+
+    # 2. Custom rows appear in audit table
+    assert "ASME B31.3 Process Piping Standard.pdf" in cover_text
+    assert "Sulzer Feed Pump Maintenance Manual.pdf" in cover_text
+    assert "Ref Only" in cover_text
+    assert "[12-16]" in cover_text
+
+    # 3. Hidden custom row must NOT appear
+    assert "Hidden Unapproved Draft.pdf" not in cover_text
+
+    # 4. Sorting by document_name asc:
+    # "ASME..." should appear before "primary_reactor_spec.pdf" which appears before "Sulzer..."
+    pos_asme = cover_text.find("ASME B31.3 Process Piping Standard.pdf")
+    pos_primary = cover_text.find("primary_reactor_spec.pdf")
+    pos_sulzer = cover_text.find("Sulzer Feed Pump Maintenance Manual.pdf")
+
+    assert pos_asme != -1 and pos_primary != -1 and pos_sulzer != -1
+    assert pos_asme < pos_primary < pos_sulzer, (
+        f"Expected sort order ASME ({pos_asme}) < Primary ({pos_primary}) < Sulzer ({pos_sulzer})"
+    )
+
+    doc.close()
+
 

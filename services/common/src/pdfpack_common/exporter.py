@@ -13,7 +13,13 @@ from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 import pymupdf
 
-from pdfpack_common.models import CoverPageConfig, CoverPageHeaderConfig, CoverPageFieldConfig, CoverPageSignoffConfig
+from pdfpack_common.models import (
+    CoverPageConfig,
+    CoverPageHeaderConfig,
+    CoverPageFieldConfig,
+    CoverPageSignoffConfig,
+    CoverPageCustomRowConfig,
+)
 
 
 def infer_document_type(filename: str) -> str:
@@ -214,6 +220,71 @@ class LosslessExportEngine:
             page.insert_text(pymupdf.Point(margin + 180, y + 12), val, fontsize=fsize, color=(0.1, 0.12, 0.18), fontname="helv")
             y += 20
 
+        # Document Summary / Custom Audit Rows (if configured)
+        if cfg.show_audit_table and cfg.custom_audit_rows:
+            visible_custom = [c for c in cfg.custom_audit_rows if getattr(c, "visible", True)]
+            if visible_custom:
+                y += 6
+                page.insert_text(
+                    pymupdf.Point(margin + 16, y + 10),
+                    "INCLUDED DOCUMENTS & PAGES:",
+                    fontsize=8.5,
+                    color=(0.2, 0.25, 0.35),
+                    fontname="helv",
+                )
+                y += 16
+
+                table_header_rect = pymupdf.Rect(margin + 10, y, rect.width - margin - 10, y + 18)
+                page.draw_rect(table_header_rect, color=(0.85, 0.88, 0.92), fill=(0.92, 0.94, 0.97))
+                page.insert_text(pymupdf.Point(margin + 16, y + 12), "Idx", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 45, y + 12), "Document Type", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 180, y + 12), "Source Document Name", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+                page.insert_text(pymupdf.Point(margin + 420, y + 12), "Source Page", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
+                y += 20
+
+                single_sources = [
+                    {
+                        "idx": 1,
+                        "filename": source_filename,
+                        "document_type": infer_document_type(source_filename),
+                        "pages": selected_pages,
+                    }
+                ]
+                for crow in visible_custom:
+                    single_sources.append({
+                        "idx": len(single_sources) + 1,
+                        "filename": getattr(crow, "document_name", "") or "Reference Document",
+                        "document_type": getattr(crow, "doc_type", "") or "Technical Document",
+                        "pages": getattr(crow, "pages", "") or "Ref",
+                        "is_custom": True,
+                    })
+
+                for i, src in enumerate(single_sources[:8]):
+                    row_idx = src.get("idx", i + 1)
+                    doc_type = str(src.get("document_type") or "Technical Document")
+                    if len(doc_type) > 28:
+                        doc_type = doc_type[:26] + "..."
+                    fname = str(src.get("filename", "Unknown"))
+                    if len(fname) > 46:
+                        fname = fname[:43] + "..."
+                    pages_val = src.get("pages", "")
+                    if isinstance(pages_val, list):
+                        pages_str = f"[{', '.join(str(p) for p in pages_val)}]"
+                    else:
+                        pages_str = str(pages_val or "")
+                    if len(pages_str) > 28:
+                        pages_str = pages_str[:26] + "..."
+
+                    bg_color = (0.98, 0.98, 0.99) if i % 2 == 0 else (1.0, 1.0, 1.0)
+                    row_rect = pymupdf.Rect(margin + 10, y - 2, rect.width - margin - 10, y + 14)
+                    page.draw_rect(row_rect, color=(0.9, 0.92, 0.95), fill=bg_color, width=0.5)
+
+                    page.insert_text(pymupdf.Point(margin + 16, y + 10), f"#{row_idx}", fontsize=7.5, color=(0.4, 0.45, 0.5), fontname="helv")
+                    page.insert_text(pymupdf.Point(margin + 45, y + 10), doc_type, fontsize=7.5, color=(0.2, 0.25, 0.35), fontname="helv")
+                    page.insert_text(pymupdf.Point(margin + 180, y + 10), fname, fontsize=7.5, color=(0.1, 0.12, 0.18), fontname="helv")
+                    page.insert_text(pymupdf.Point(margin + 420, y + 10), pages_str, fontsize=7.5, color=(0.15, 0.23, 0.36), fontname="helv")
+                    y += 16
+
         # Sign-off Approval Grid
         if cfg.show_signoff_grid:
             y = max(y + 20, rect.height - margin - 140)
@@ -390,6 +461,24 @@ class LosslessExportEngine:
             page.insert_text(pymupdf.Point(margin + 420, y + 12), "Source Page", fontsize=7.5, color=(0.3, 0.35, 0.45), fontname="helv")
             y += 20
 
+            # Combine source_documents with any user-configured custom audit rows
+            combined_sources = list(source_documents)
+            if cfg.custom_audit_rows:
+                next_idx = max([s.get("idx", 0) for s in combined_sources], default=0) + 1
+                for crow in cfg.custom_audit_rows:
+                    if getattr(crow, "visible", True):
+                        crow_doc_type = getattr(crow, "doc_type", "") or "Technical Document"
+                        crow_name = getattr(crow, "document_name", "") or "Additional Reference Document"
+                        crow_pages = getattr(crow, "pages", "") or "Ref"
+                        combined_sources.append({
+                            "idx": next_idx,
+                            "filename": crow_name,
+                            "document_type": crow_doc_type,
+                            "pages": crow_pages,
+                            "is_custom": True,
+                        })
+                        next_idx += 1
+
             # Row sorting: support sorting by idx, doc_type, document_name, slices
             sort_by = (getattr(cfg, "audit_table_sort_by", None) or "idx").lower()
             sort_order = (getattr(cfg, "audit_table_sort_order", None) or "asc").lower()
@@ -401,13 +490,16 @@ class LosslessExportEngine:
                 elif sort_by in ("document_name", "filename"):
                     return (str(doc_item.get("filename") or "").lower(), doc_item.get("idx", 0))
                 elif sort_by in ("slices", "pages"):
-                    pages = doc_item.get("pages", [])
-                    first_page = pages[0] if pages else 0
-                    return (first_page, str(pages))
+                    pages_val = doc_item.get("pages", "")
+                    if isinstance(pages_val, list):
+                        pages_str_val = f"[{', '.join(str(p) for p in pages_val)}]"
+                    else:
+                        pages_str_val = str(pages_val or "")
+                    return (pages_str_val.lower(), doc_item.get("idx", 0))
                 else:  # "idx"
                     return (doc_item.get("idx", 0), str(doc_item.get("filename") or ""))
 
-            sorted_sources = sorted(source_documents, key=get_sort_key, reverse=is_desc)
+            sorted_sources = sorted(combined_sources, key=get_sort_key, reverse=is_desc)
 
             max_rows = min(len(sorted_sources), 14)
             for i in range(max_rows):
@@ -419,7 +511,11 @@ class LosslessExportEngine:
                 fname = str(src.get("filename", "Unknown"))
                 if len(fname) > 46:
                     fname = fname[:43] + "..."
-                pages_str = str(src.get("pages", []))
+                pages_val = src.get("pages", "")
+                if isinstance(pages_val, list):
+                    pages_str = f"[{', '.join(str(p) for p in pages_val)}]"
+                else:
+                    pages_str = str(pages_val or "")
                 if len(pages_str) > 28:
                     pages_str = pages_str[:26] + "..."
 

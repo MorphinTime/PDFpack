@@ -10,6 +10,7 @@ export type {
   CoverPageFieldConfig,
   CoverPageSignoffConfig,
   CoverPageHeaderConfig,
+  CoverPageCustomRowConfig,
   AuditTableSortBy,
   AuditTableSortOrder,
   AuditTableRowMode,

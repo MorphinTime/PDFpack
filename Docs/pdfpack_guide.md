@@ -280,6 +280,10 @@ Exports support end-to-end cover page customization through an extensible config
   - `audit_table_sort_by`: Sort audit table rows by `'idx'`, `'doc_type'`, `'document_name'`, or `'slices'`.
   - `audit_table_sort_order`: `'asc'` (ascending) or `'desc'` (descending).
   - `audit_table_row_mode`: `'by_document'` (aggregates pages per document) or `'by_slice'` (individual audit entry per page).
+* **Custom Document Summary Rows (`CoverPageCustomRowConfig[]` / `custom_audit_rows`)**:
+  - Allows operators to add custom rows directly to the Document Summary Table (e.g., auxiliary vendor manuals, engineering standards, ASME/NFPA code references, or physical inspection attachments).
+  - Configurable `doc_type` (engineering classification), `document_name` (source title or standard), and `pages` (reference note or page interval, e.g. `'Ref Only'`, `'[1-4]'`, `'All'`).
+  - Granular row visibility toggle (`visible: boolean`) and delete actions directly from the Studio interface.
 * **Constituent Slice Naming & Document Classification**:
   - `slice_name`: Custom descriptive label for each constituent slice/page (e.g., `"Feed Pump Line P&ID"`, `"MCC Switchgear Diagram"`). Configurable from the Cover Page Studio (`CoverPageStudioModal.tsx`) under the Audit Table tab or via API item payload.
   - `document_type`: Engineering classification selectable from standard taxonomies or auto-inferred from master filename.
@@ -436,6 +440,9 @@ Exports support end-to-end cover page customization through an extensible config
 * **Five Dedicated Configuration Tabs**:
   1. **Audit Table (`audit`)**:
      - Toggle audit table visibility (`show_audit_table`).
+     - **Add Custom Rows**: Operators can click `+ Add Row` to add external reference documents, engineering codes, or supplementary specs directly into the Document Summary Table.
+     - Inline editing of document types with auto-suggestions (`COMMON_DOCUMENT_TYPES`), source names, and page references (`pages`).
+     - Row-level visibility toggles (`Eye` / `EyeOff`) and deletion (`Trash2`).
      - Row grouping mode: `by_document` (aggregates pages per document) vs `by_slice` (individual audit entry per page).
      - Audit table sorting criteria: Sort by `idx`, `doc_type`, `document_name`, or `slices` in ascending (`asc`) or descending (`desc`) order.
      - Per-document engineering classification (`document_type`) and constituent slice naming (`slice_name`).

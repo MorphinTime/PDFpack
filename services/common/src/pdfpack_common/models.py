@@ -208,6 +208,18 @@ class CoverPageHeaderConfig(BaseModel):
     subtitle_font_size: float = 9.0
 
 
+class CoverPageCustomRowConfig(BaseModel):
+    """
+    Configuration for a user-added custom row in the Document Summary / Audit table.
+    Enables users to add external reference documents, specifications, or auxiliary sheets.
+    """
+    id: Optional[str] = None
+    doc_type: str = "Technical Document"
+    document_name: str = "Additional Reference Document"
+    pages: str = "Ref"
+    visible: bool = True
+
+
 class CoverPageConfig(BaseModel):
     """
     Full cover page customization configuration.
@@ -226,6 +238,7 @@ class CoverPageConfig(BaseModel):
     audit_table_sort_by: Optional[str] = "idx"  # "idx", "doc_type", "document_name", "slices"
     audit_table_sort_order: Optional[str] = "asc"  # "asc" or "desc"
     audit_table_row_mode: Optional[str] = "by_document"  # "by_document" or "by_slice"
+    custom_audit_rows: Optional[List[CoverPageCustomRowConfig]] = None
 
 
 # ------------------------------------------------------------------------------

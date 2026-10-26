@@ -41,6 +41,7 @@ import {
   CoverPageConfig,
   CoverPageFieldConfig,
   CoverPageSignoffConfig,
+  CoverPageCustomRowConfig,
   DEFAULT_COVER_PAGE_CONFIG,
   AuditTableSortBy,
   AuditTableSortOrder,
@@ -111,6 +112,56 @@ const AuditDocTypeInput: React.FC<{
         backgroundColor: 'var(--canvas)',
         color: 'var(--ink)',
         outline: 'none',
+      }}
+    />
+  );
+};
+
+// ─── Stable Custom Text Input Component ─────────────────────────────────────
+const AuditCustomTextInput: React.FC<{
+  value: string;
+  placeholder?: string;
+  onChange: (val: string) => void;
+  textAlign?: 'left' | 'right';
+}> = ({ value, placeholder, onChange, textAlign = 'left' }) => {
+  const [localVal, setLocalVal] = useState(value);
+  const isFocusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isFocusedRef.current) {
+      setLocalVal(value);
+    }
+  }, [value]);
+
+  return (
+    <input
+      type="text"
+      value={localVal}
+      onChange={(e) => {
+        const next = e.target.value;
+        setLocalVal(next);
+        onChange(next);
+      }}
+      onFocus={(e) => {
+        isFocusedRef.current = true;
+        e.currentTarget.style.borderColor = 'var(--primary)';
+      }}
+      onBlur={(e) => {
+        isFocusedRef.current = false;
+        e.currentTarget.style.borderColor = 'var(--neutral-1)';
+      }}
+      placeholder={placeholder}
+      style={{
+        width: '100%',
+        padding: '4px 8px',
+        fontSize: '11px',
+        fontWeight: 500,
+        borderRadius: 'var(--radius-xs)',
+        border: '1px solid var(--neutral-1)',
+        backgroundColor: 'var(--canvas)',
+        color: 'var(--ink)',
+        outline: 'none',
+        textAlign,
       }}
     />
   );
@@ -248,77 +299,98 @@ export const CoverPageStudioModal: React.FC = () => {
   const primaryDocName = uniqueDocNames[0] || (activeDoc?.filename ?? 'Industrial_Master_Spec.pdf');
   const mockSha256 = activeDoc?.sha256 ?? 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
-  // Computed audit rows based on sort and grouping mode
+  // Computed audit rows based on sort, grouping mode, and custom added rows
   const auditRows = useMemo(() => {
-    if (!workpackSheets || workpackSheets.length === 0) return [];
-
     const sortBy = coverPageConfig.audit_table_sort_by || 'idx';
     const sortOrder = coverPageConfig.audit_table_sort_order || 'asc';
     const rowMode = coverPageConfig.audit_table_row_mode || 'by_document';
 
-    let rows: Array<{
+    let constituentRows: Array<{
       id: string;
       idx: number;
       docType: string;
       filename: string;
       slicesDisplay: string;
-      rawPages: number[];
+      rawPages: number[] | string;
       sheets: typeof workpackSheets;
+      isCustom: boolean;
+      visible: boolean;
     }> = [];
 
-    if (rowMode === 'by_slice') {
-      rows = workpackSheets.map((sheet, i) => ({
-        id: sheet.id,
-        idx: i + 1,
-        docType: sheet.documentType || inferDocumentType(sheet.documentName),
-        filename: sheet.documentName,
-        slicesDisplay: sheet.sliceName ? `P.${sheet.pageNumber} (${sheet.sliceName})` : `[${sheet.pageNumber}]`,
-        rawPages: [sheet.pageNumber],
-        sheets: [sheet],
-      }));
-    } else {
-      // Group by documentId (stable key so focus is never lost on typing)
-      const grouped: Record<string, {
-        idx: number;
-        docType: string;
-        filename: string;
-        pages: number[];
-        sheets: typeof workpackSheets;
-      }> = {};
+    if (workpackSheets && workpackSheets.length > 0) {
+      if (rowMode === 'by_slice') {
+        constituentRows = workpackSheets.map((sheet, i) => ({
+          id: sheet.id,
+          idx: i + 1,
+          docType: sheet.documentType || inferDocumentType(sheet.documentName),
+          filename: sheet.documentName,
+          slicesDisplay: sheet.sliceName ? `P.${sheet.pageNumber} (${sheet.sliceName})` : `[${sheet.pageNumber}]`,
+          rawPages: [sheet.pageNumber],
+          sheets: [sheet],
+          isCustom: false,
+          visible: true,
+        }));
+      } else {
+        // Group by documentId (stable key so focus is never lost on typing)
+        const grouped: Record<string, {
+          idx: number;
+          docType: string;
+          filename: string;
+          pages: number[];
+          sheets: typeof workpackSheets;
+        }> = {};
 
-      let idxCounter = 0;
-      for (const s of workpackSheets) {
-        const docType = s.documentType || inferDocumentType(s.documentName);
-        const groupKey = s.documentId;
-        if (!grouped[groupKey]) {
-          idxCounter++;
-          grouped[groupKey] = {
-            idx: idxCounter,
-            docType,
-            filename: s.documentName,
-            pages: [],
-            sheets: [],
-          };
+        let idxCounter = 0;
+        for (const s of workpackSheets) {
+          const docType = s.documentType || inferDocumentType(s.documentName);
+          const groupKey = s.documentId;
+          if (!grouped[groupKey]) {
+            idxCounter++;
+            grouped[groupKey] = {
+              idx: idxCounter,
+              docType,
+              filename: s.documentName,
+              pages: [],
+              sheets: [],
+            };
+          }
+          if (!grouped[groupKey].pages.includes(s.pageNumber)) {
+            grouped[groupKey].pages.push(s.pageNumber);
+          }
+          grouped[groupKey].sheets.push(s);
         }
-        if (!grouped[groupKey].pages.includes(s.pageNumber)) {
-          grouped[groupKey].pages.push(s.pageNumber);
-        }
-        grouped[groupKey].sheets.push(s);
+
+        constituentRows = Object.entries(grouped).map(([key, g]) => ({
+          id: key,
+          idx: g.idx,
+          docType: g.docType,
+          filename: g.filename,
+          slicesDisplay: `[${g.pages.join(', ')}]`,
+          rawPages: g.pages,
+          sheets: g.sheets,
+          isCustom: false,
+          visible: true,
+        }));
       }
-
-      rows = Object.entries(grouped).map(([key, g]) => ({
-        id: key,
-        idx: g.idx,
-        docType: g.docType,
-        filename: g.filename,
-        slicesDisplay: `[${g.pages.join(', ')}]`,
-        rawPages: g.pages,
-        sheets: g.sheets,
-      }));
     }
 
+    // Custom user-added rows
+    const customRows = (coverPageConfig.custom_audit_rows || []).map((crow, cIdx) => ({
+      id: crow.id,
+      idx: constituentRows.length + cIdx + 1,
+      docType: crow.doc_type || 'Technical Document',
+      filename: crow.document_name || 'Additional Reference Document',
+      slicesDisplay: crow.pages || 'Ref',
+      rawPages: crow.pages || 'Ref',
+      sheets: [] as typeof workpackSheets,
+      isCustom: true,
+      visible: crow.visible !== false,
+    }));
+
+    let allRows = [...constituentRows, ...customRows];
+
     // Sort rows
-    rows.sort((a, b) => {
+    allRows.sort((a, b) => {
       let cmp = 0;
       if (sortBy === 'doc_type') {
         cmp = a.docType.localeCompare(b.docType);
@@ -333,13 +405,18 @@ export const CoverPageStudioModal: React.FC = () => {
       return sortOrder === 'asc' ? cmp : -cmp;
     });
 
-    return rows;
+    return allRows;
   }, [
     workpackSheets,
     coverPageConfig.audit_table_sort_by,
     coverPageConfig.audit_table_sort_order,
     coverPageConfig.audit_table_row_mode,
+    coverPageConfig.custom_audit_rows,
   ]);
+
+  const previewAuditRows = useMemo(() => {
+    return auditRows.filter((r) => r.visible !== false);
+  }, [auditRows]);
 
   // Patch Helpers
   const patchConfig = useCallback((patch: Partial<CoverPageConfig>) => {
@@ -353,6 +430,33 @@ export const CoverPageStudioModal: React.FC = () => {
   const patchField = (idx: number, patch: Partial<CoverPageFieldConfig>) => {
     const next = coverPageConfig.provenance_fields.map((f, i) => (i === idx ? { ...f, ...patch } : f));
     patchConfig({ provenance_fields: next });
+  };
+
+  // Custom Audit Rows Helpers
+  const addCustomAuditRow = () => {
+    const newRow: CoverPageCustomRowConfig = {
+      id: `custom-row-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      doc_type: 'Specification',
+      document_name: 'Supplemental Reference Document.pdf',
+      pages: 'Ref Only',
+      visible: true,
+    };
+    const next = [...(coverPageConfig.custom_audit_rows || []), newRow];
+    patchConfig({ custom_audit_rows: next });
+    showStudioToast('Added new row to Document Summary table');
+  };
+
+  const patchCustomAuditRow = (rowId: string, patch: Partial<CoverPageCustomRowConfig>) => {
+    const next = (coverPageConfig.custom_audit_rows || []).map((r) =>
+      r.id === rowId ? { ...r, ...patch } : r
+    );
+    patchConfig({ custom_audit_rows: next });
+  };
+
+  const removeCustomAuditRow = (rowId: string) => {
+    const next = (coverPageConfig.custom_audit_rows || []).filter((r) => r.id !== rowId);
+    patchConfig({ custom_audit_rows: next });
+    showStudioToast('Removed row from Document Summary table');
   };
 
   const addField = () => {
@@ -1149,12 +1253,41 @@ export const CoverPageStudioModal: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Constituent Sheets Table Editor */}
+                      {/* Document Summary Table Rows Editor */}
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                          <label style={fieldLabelStyle}>
-                            Constituent Sheets & Custom Document Types ({auditRows.length} Rows)
-                          </label>
+                          <div>
+                            <label style={{ ...fieldLabelStyle, marginBottom: 0 }}>
+                              Document Summary Rows & Sheets ({auditRows.length} Total)
+                            </label>
+                            <div style={{ fontSize: '10.5px', color: 'var(--muted)', marginTop: '2px' }}>
+                              Add custom rows for external specifications for compiled sheets.
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={addCustomAuditRow}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '5px 10px',
+                              borderRadius: 'var(--radius-sm)',
+                              backgroundColor: 'var(--primary)',
+                              color: '#FFFFFF',
+                              border: 'none',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              boxShadow: 'var(--shadow-sm)',
+                              transition: 'opacity 0.15s ease',
+                            }}
+                            onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.9')}
+                            onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
+                          >
+                            <Plus size={13} />
+                            <span>Add Row</span>
+                          </button>
                         </div>
 
                         {auditRows.length === 0 ? (
@@ -1166,13 +1299,38 @@ export const CoverPageStudioModal: React.FC = () => {
                               backgroundColor: 'var(--canvas)',
                               border: '1px dashed var(--neutral-1)',
                               color: 'var(--muted)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: '6px',
                             }}
                           >
-                            <Table size={24} color="var(--faint)" style={{ margin: '0 auto 8px' }} />
-                            <div style={{ fontSize: '13px', fontWeight: 600 }}>Work Pack is Empty</div>
-                            <div style={{ fontSize: '11px', marginTop: '4px' }}>
-                              Add sheets to your WorkPack compiler in the main window to populate this table.
+                            <Table size={24} color="var(--faint)" style={{ margin: '0 auto 4px' }} />
+                            <div style={{ fontSize: '13px', fontWeight: 600 }}>Document Summary Table is Empty</div>
+                            <div style={{ fontSize: '11px', color: 'var(--muted)', maxWidth: '320px' }}>
+                              Add constituent sheets to your WorkPack binder or add custom rows for auxiliary engineering specifications.
                             </div>
+                            <button
+                              type="button"
+                              onClick={addCustomAuditRow}
+                              style={{
+                                marginTop: '6px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                padding: '6px 12px',
+                                borderRadius: 'var(--radius-xs)',
+                                backgroundColor: 'var(--primary)',
+                                color: '#FFFFFF',
+                                border: 'none',
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Plus size={12} />
+                              <span>Add Custom Row</span>
+                            </button>
                           </div>
                         ) : (
                           <div
@@ -1187,7 +1345,7 @@ export const CoverPageStudioModal: React.FC = () => {
                             <div
                               style={{
                                 display: 'grid',
-                                gridTemplateColumns: '40px 180px 1fr 100px',
+                                gridTemplateColumns: '36px 170px 1fr 100px 58px',
                                 gap: '8px',
                                 padding: '8px 12px',
                                 backgroundColor: 'var(--canvas)',
@@ -1197,12 +1355,14 @@ export const CoverPageStudioModal: React.FC = () => {
                                 color: 'var(--muted)',
                                 textTransform: 'uppercase',
                                 letterSpacing: '0.04em',
+                                alignItems: 'center',
                               }}
                             >
                               <span>Idx</span>
                               <span>Document Type</span>
-                              <span>Source File</span>
-                              <span style={{ textAlign: 'right' }}>Pages</span>
+                              <span>Source File / Document Name</span>
+                              <span style={{ textAlign: 'right' }}>Pages / Ref</span>
+                              <span style={{ textAlign: 'center' }}>Actions</span>
                             </div>
 
                             {/* Table Rows */}
@@ -1212,12 +1372,14 @@ export const CoverPageStudioModal: React.FC = () => {
                                   key={row.id}
                                   style={{
                                     display: 'grid',
-                                    gridTemplateColumns: '40px 180px 1fr 100px',
+                                    gridTemplateColumns: '36px 170px 1fr 100px 58px',
                                     gap: '8px',
                                     alignItems: 'center',
-                                    padding: '8px 12px',
+                                    padding: '7px 12px',
                                     borderBottom: '1px solid var(--neutral-1)',
-                                    backgroundColor: 'transparent',
+                                    backgroundColor: row.isCustom ? 'rgba(2, 132, 199, 0.02)' : 'transparent',
+                                    opacity: row.visible ? 1 : 0.45,
+                                    transition: 'opacity 0.15s ease',
                                   }}
                                 >
                                   <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--muted)' }}>
@@ -1230,7 +1392,11 @@ export const CoverPageStudioModal: React.FC = () => {
                                       value={row.docType}
                                       listId={`doctype-list-${row.id}`}
                                       onChange={(val) => {
-                                        row.sheets.forEach((sh) => updateWorkpackSheet(sh.id, { documentType: val, sliceName: val }));
+                                        if (row.isCustom) {
+                                          patchCustomAuditRow(row.id, { doc_type: val });
+                                        } else {
+                                          row.sheets.forEach((sh) => updateWorkpackSheet(sh.id, { documentType: val, sliceName: val }));
+                                        }
                                       }}
                                     />
                                     <datalist id={`doctype-list-${row.id}`}>
@@ -1241,34 +1407,109 @@ export const CoverPageStudioModal: React.FC = () => {
                                   </div>
 
                                   {/* Source Document File Name */}
-                                  <div
-                                    style={{
-                                      fontSize: '11px',
-                                      color: 'var(--ink)',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                      fontWeight: 500,
-                                    }}
-                                    title={row.filename}
-                                  >
-                                    {row.filename}
-                                  </div>
+                                  {row.isCustom ? (
+                                    <AuditCustomTextInput
+                                      value={row.filename}
+                                      placeholder="Document or standard name..."
+                                      onChange={(val) => patchCustomAuditRow(row.id, { document_name: val })}
+                                    />
+                                  ) : (
+                                    <div
+                                      style={{
+                                        fontSize: '11px',
+                                        color: 'var(--ink)',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap',
+                                        fontWeight: 500,
+                                      }}
+                                      title={row.filename}
+                                    >
+                                      {row.filename}
+                                    </div>
+                                  )}
 
-                                  {/* Slices Indicator */}
-                                  <div
-                                    style={{
-                                      fontSize: '11px',
-                                      fontWeight: 700,
-                                      color: 'var(--primary)',
-                                      textAlign: 'right',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                    title={row.slicesDisplay}
-                                  >
-                                    {row.slicesDisplay}
+                                  {/* Slices / Pages Indicator */}
+                                  {row.isCustom ? (
+                                    <AuditCustomTextInput
+                                      value={row.slicesDisplay}
+                                      placeholder="Ref, [1], All..."
+                                      textAlign="right"
+                                      onChange={(val) => patchCustomAuditRow(row.id, { pages: val })}
+                                    />
+                                  ) : (
+                                    <div
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: 700,
+                                        color: 'var(--primary)',
+                                        textAlign: 'right',
+                                        overflow: 'hidden',
+                                        textOverflow: 'ellipsis',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                      title={row.slicesDisplay}
+                                    >
+                                      {row.slicesDisplay}
+                                    </div>
+                                  )}
+
+                                  {/* Actions */}
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
+                                    {row.isCustom ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => patchCustomAuditRow(row.id, { visible: !row.visible })}
+                                          style={{
+                                            background: 'transparent',
+                                            border: 'none',
+                                            color: row.visible ? 'var(--primary)' : 'var(--muted)',
+                                            cursor: 'pointer',
+                                            padding: '2px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                          }}
+                                          title={row.visible ? 'Hide row on cover page' : 'Show row on cover page'}
+                                        >
+                                          {row.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => removeCustomAuditRow(row.id)}
+                                          style={{
+                                            background: 'transparent',
+                                            border: 'none',
+                                            color: 'var(--faint)',
+                                            cursor: 'pointer',
+                                            padding: '2px',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                          }}
+                                          onMouseEnter={(e) => (e.currentTarget.style.color = '#EF4444')}
+                                          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--faint)')}
+                                          title="Delete custom row"
+                                        >
+                                          <Trash2 size={13} />
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <span
+                                        style={{
+                                          fontSize: '8.5px',
+                                          fontWeight: 600,
+                                          color: 'var(--muted)',
+                                          backgroundColor: 'var(--canvas)',
+                                          border: '1px solid var(--neutral-1)',
+                                          padding: '1px 5px',
+                                          borderRadius: '3px',
+                                        }}
+                                      >
+                                        Sheet
+                                      </span>
+                                    )}
                                   </div>
                                 </div>
                               ))}
@@ -2062,7 +2303,7 @@ export const CoverPageStudioModal: React.FC = () => {
                       </div>
 
                       {/* Audit Table Rows */}
-                      {auditRows.length === 0 ? (
+                      {previewAuditRows.length === 0 ? (
                         <div
                           style={{
                             padding: `${(12 * zoomLevel) / 100}px`,
@@ -2071,10 +2312,10 @@ export const CoverPageStudioModal: React.FC = () => {
                             color: '#94A3B8',
                           }}
                         >
-                          No sheets compiled in WorkPack binder yet.
+                          No sheets or document entries compiled yet.
                         </div>
                       ) : (
-                        auditRows.slice(0, 14).map((row, rIdx) => (
+                        previewAuditRows.slice(0, 14).map((row, rIdx) => (
                           <div
                             key={row.id}
                             style={{
@@ -2102,7 +2343,7 @@ export const CoverPageStudioModal: React.FC = () => {
                         ))
                       )}
 
-                      {auditRows.length > 14 && (
+                      {previewAuditRows.length > 14 && (
                         <div
                           style={{
                             padding: `${(4 * zoomLevel) / 100}px ${(8 * zoomLevel) / 100}px`,
@@ -2112,7 +2353,7 @@ export const CoverPageStudioModal: React.FC = () => {
                             fontStyle: 'italic',
                           }}
                         >
-                          ... and {auditRows.length - 14} additional source rows in exported container.
+                          ... and {previewAuditRows.length - 14} additional source rows in exported container.
                         </div>
                       )}
                     </div>
