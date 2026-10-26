@@ -23,10 +23,10 @@ PDFpack is an air-gapped, deterministic PDF search and work-pack export system f
    - Single-file upload via `POST /api/v1/documents/upload` or chunked multipart upload via `/upload/init`, `/upload/chunk`, `/upload/complete`.
    - Supports `orientation`, `is_engineering_drawing`, and `skip_indexing` parameters.
 3. **Dual Ingestion Paths (Full Indexing vs Quick Open)**:
-   - **Full Ingestion (`Confirm & Start Indexing`)**: Runs `VALIDATING` → `INVENTORYING` → `EXTRACTING` with native vector extraction and Tiled OCR, making drawing tags and text fully searchable with Evidence Matrix audit coverage.
-   - **Quick Open Mode (`Quick Open (Markups & Split)`)**: Dispatches with `skip_indexing=True`. Runs header validation and sub-second page inventory (< 150ms) to detect page count and geometry, bypassing heavy OCR and text indexing. Unlocks instantaneous viewing, manual markups/redlines, and WorkPack page compilation and export.
+   - **Full Ingestion (`Confirm & Index`)**: Runs `VALIDATING` → `INVENTORYING` → `EXTRACTING` with native vector extraction and Tiled OCR, making drawing tags and text fully searchable with Evidence Matrix audit coverage.
+   - **Quick Open Mode (`Quick Open`)**: Dispatches with `skip_indexing=True`. Runs header validation and sub-second page inventory (< 150ms) to detect page count and geometry, bypassing heavy OCR and text indexing. Unlocks instantaneous viewing, manual markups/redlines, and WorkPack page compilation and export. Search input is disabled in this mode.
    - **Export Exemption**: Documents in Quick Mode are exempt from `UNINDEXED_COVERAGE_HAZARD` blocks during WorkPack compilation since unindexed state was explicitly intended by the operator.
-   - **On-Demand Indexing (`POST /api/v1/documents/{document_id}/index`)**: An operator who opened a document in Quick Mode can trigger background OCR and text extraction at any time without re-uploading the file.
+   - **On-Demand Indexing (`Index Now`)**: An operator who opened a document in Quick Mode sees an interactive amber `Index Now` status pill in the top header. Clicking it triggers background OCR and text extraction (`POST /api/v1/documents/{document_id}/index`) without re-uploading the file, transitioning the status to `Indexed` and unlocking search.
 4. **Pipeline Stages & Progressive Unlock**:
    - `VALIDATING` → `INVENTORYING` → `EXTRACTING` → `READY_FOR_SEARCH`.
    - **Progressive Unlock**: Emits `ready_for_view` via SSE immediately after page inventory (< 1.0s) with known `total_pages`, unlocking immediate workstation navigation while concurrent worker extraction completes in the background.
@@ -341,6 +341,7 @@ Exports support end-to-end cover page customization through an extensible config
 * **Fail-Closed Coverage Gate (OSHA 1910)**:
   - Validates that every referenced source document is fully indexed. If any source file has unindexed sheets (`unindexed_pages.length > 0`), export is blocked by default.
   - **Safety Officer Override**: Requires `safety_officer` or `admin` role and an 8+ character justification string, permanently embedding a quarantine warning header on all exported sheets.
+  - **Quick Mode Exemption**: Documents ingested via `skip_indexing=True` (`Quick Open`) have `indexing_bypassed=True`. Because unindexed state was explicitly intended by the operator for rapid visual markup and sheet splitting, they are automatically exempt from the fail-closed hazard gate, enabling seamless WorkPack compilation without safety officer overrides.
 
 ---
 
@@ -371,6 +372,15 @@ Exports support end-to-end cover page customization through an extensible config
     - **+ Pack**: 1-click batch inclusion of all document pages into the WorkPack.
     - **Purge**: Permanent deletion with WorkPack dependency warnings.
 
+### Visual Orientation Confirmation & Intake Gatekeeper (`OrientationConfirmationModal.tsx`)
+* **Page 1 Instant Preview**:
+  - Renders Page 1 at 72 DPI in < 50ms with zero server OCR overhead (`POST /api/v1/documents/quick-preview`).
+  - Interactive rotation controls (`Left 90°`, `Right 90°`, `Flip 180°`, `Reset`) with CSS visual feedback.
+  - Optional "Engineering Blueprint" dual-scan toggle (`is_engineering_drawing`) for multi-directional text callouts.
+* **Dual Ingestion Paths**:
+  - **`Quick Open`**: Dispatches upload with `skip_indexing=True`. Executes header verification and rapid page inventory (< 150ms) to detect page dimensions and count. Bypasses OCR/native text extraction, unlocking instantaneous viewing, manual redlining, page selection, and lossless WorkPack compilation. Search bar is disabled in this mode.
+  - **`Confirm & Index`**: Dispatches upload with full pipeline execution. Performs native digital extraction and Tiled OCR for 100% audited tag and phrase search with Evidence Matrix verification.
+
 ### Dedicated Multi-File Batch Ingestion Modal & Progress HUD (`BatchUploadModal.tsx` & `BatchUploadProgress.tsx`)
 * **Intake Triggers**:
   - Main Viewport Standby State: "+ Batch Upload PDFs" button and full-viewport drag-and-drop.
@@ -390,7 +400,9 @@ Exports support end-to-end cover page customization through an extensible config
     - `Awaiting PDF`: Standby indicator when no document is open (clicking directly triggers Vault Console).
     - `Uploading: X%`: Live upload progress indicator.
     - `Indexing: X%`: Background vector extraction and OCR worker progress.
-    - `Indexed (100% Audited)` / `⚠️ X Unindexed Warnings`: Instant audit coverage status.
+    - `Index Now`: Displayed when a document was opened via Quick Open without OCR text indexing; clicking it activates background indexing on demand.
+    - `Indexed` / `⚠️ X Unindexed Warnings`: Instant audit coverage status once full indexing completes.
+  - When in Quick Mode (`Index Now`), the center search input and search submit button are cleanly disabled to prevent unindexed queries.
 * Displays active master PDF identity, sheet count, and instant switcher dropdown when multiple vault files exist.
 * "Offload" button frees RAM while preserving vault cache.
 * "Purge" button warns operators if active sheets are in the compiled WorkPack before deleting.
