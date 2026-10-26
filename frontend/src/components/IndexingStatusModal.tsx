@@ -107,7 +107,7 @@ export const IndexingStatusModal: React.FC = () => {
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', letterSpacing: '-0.01em', margin: 0 }}>
-                  Pipeline Ingestion &amp; Indexing Engine
+                  Indexing Engine
                 </h3>
                 <span
                   className="badge-secondary"
@@ -131,12 +131,12 @@ export const IndexingStatusModal: React.FC = () => {
                   {isCompleted
                     ? 'Search Ready'
                     : isBackgroundIndexing
-                    ? 'Active Air-Gapped Extraction'
-                    : uploadStage || 'Idle'}
+                      ? 'Active Air-Gapped Extraction'
+                      : uploadStage || 'Idle'}
                 </span>
               </div>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Real-time concurrent extraction, dual-route vectorization &amp; fail-closed auditing
+                Extracting text and preparing your files for instant search
               </p>
             </div>
           </div>
@@ -273,7 +273,7 @@ export const IndexingStatusModal: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div>
                 <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>
-                  Extraction Pipeline Progress
+                  Extraction Progress
                 </span>
                 <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)', marginTop: '2px' }}>
                   {uploadStage || (isCompleted ? 'INDEXED' : 'PROCESSING')}
@@ -322,9 +322,7 @@ export const IndexingStatusModal: React.FC = () => {
               </span>
               {uploadDetails?.speedMBps ? (
                 <span>Throughput: {uploadDetails.speedMBps} MB/s</span>
-              ) : (
-                <span>Progressive Unlock: Full workstation interactive</span>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -389,7 +387,7 @@ export const IndexingStatusModal: React.FC = () => {
             >
               <div style={{ fontSize: '11px', color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
                 <RefreshCw size={13} />
-                <span>Tiled OCR</span>
+                <span>OCR</span>
               </div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
                 {ocrCount}
@@ -445,22 +443,9 @@ export const IndexingStatusModal: React.FC = () => {
                     color: 'var(--ink)',
                   }}
                 >
-                  Audited Engineering &amp; Safety Standards
+                  Safety Standards
                 </span>
               </div>
-              <span
-                style={{
-                  fontSize: '10px',
-                  color: '#059669',
-                  fontWeight: 600,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
-                <span style={{ width: '5px', height: '5px', borderRadius: '50%', backgroundColor: '#059669' }} />
-                Active Pipeline Enforcement
-              </span>
             </div>
 
             <div
@@ -571,7 +556,7 @@ export const IndexingStatusModal: React.FC = () => {
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--primary)', fontWeight: 500 }}>
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--primary)' }} />
-                  Tiled OCR
+                  OCR
                 </span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#D97706', fontWeight: 500 }}>
                   <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#D97706' }} />
