@@ -725,10 +725,10 @@ export const IndexingStatusModal: React.FC = () => {
                   padding: '0 12px',
                   fontSize: '12px',
                 }}
-                title="Evicts memory and cancels indexing immediately"
+                title="Delete memory and cancels indexing immediately"
               >
                 <LogOut size={13} />
-                <span>Offload &amp; Evict</span>
+                <span>Offload &amp; Delete</span>
               </button>
             )}
           </div>
