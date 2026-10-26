@@ -678,7 +678,7 @@ export const WorkPackManifest: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Bottom Row: Metadata Tags (Document Type, Slices, Hits) */}
+                  {/* Bottom Row: Metadata Tag (Document Type) */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '1px' }}>
                     {sheet.documentType ? (
                       <span
@@ -703,23 +703,6 @@ export const WorkPackManifest: React.FC = () => {
                         }}
                       >
                         Click to view in canvas
-                      </span>
-                    )}
-
-                    {sheet.highlightHits && sheet.highlightHits.length > 0 && (
-                      <span
-                        style={{
-                          fontSize: '9.5px',
-                          fontWeight: 600,
-                          color: '#D97706',
-                          backgroundColor: '#FEF3C7',
-                          border: '1px solid #FCD34D',
-                          padding: '0 5px',
-                          borderRadius: '3px',
-                          lineHeight: '15px',
-                        }}
-                      >
-                        {sheet.highlightHits.length} {sheet.highlightHits.length === 1 ? 'hit' : 'hits'}
                       </span>
                     )}
                   </div>
