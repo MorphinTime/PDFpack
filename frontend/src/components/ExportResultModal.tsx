@@ -292,9 +292,6 @@ export const ExportResultModal: React.FC = () => {
               >
                 {exportResult.output_pages} Pages
               </span>
-              <span style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
-                {exportResult.output_pages === 1 ? '1 sheet selected' : `${exportResult.output_pages} sheets selected`}
-              </span>
             </div>
           </div>
 
