@@ -587,8 +587,8 @@ export const Header: React.FC = () => {
               !document
                 ? 'Select or open a master PDF to search...'
                 : document.indexing_bypassed
-                ? 'Search disabled in Quick Mode (click "Index Now" to enable)'
-                : 'Search words, tags, phrases...'
+                  ? 'Search disabled in Quick Mode (click "Index Now" to enable)'
+                  : 'Search words, tags, phrases...'
             }
             style={{
               background: 'transparent',
@@ -625,10 +625,10 @@ export const Header: React.FC = () => {
               !document
                 ? 'Load a master PDF to enable search'
                 : document.indexing_bypassed
-                ? 'Search is disabled for unindexed documents. Click "Index Now" to enable search.'
-                : !inputVal.trim()
-                ? 'Enter a search term'
-                : 'Search (Enter)'
+                  ? 'Search is disabled for unindexed documents. Click "Index Now" to enable search.'
+                  : !inputVal.trim()
+                    ? 'Enter a search term'
+                    : 'Search (Enter)'
             }
             style={{
               opacity: (!document || document.indexing_bypassed || !inputVal.trim()) ? 0.45 : 1,
