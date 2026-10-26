@@ -121,8 +121,8 @@ class WorkerPipelineProcessor:
                 redis_client,
             )
 
-            # Step 3: Concurrent Page Extraction with bounded concurrency
-            concurrency = min(os.cpu_count() or 4, 8)
+            # Step 3: Concurrent Page Extraction with bounded concurrency (Pillar 2: M1 Performance core alignment)
+            concurrency = int(os.getenv("WORKER_OCR_CONCURRENCY", "3"))
             sem = asyncio.Semaphore(concurrency)
             lock = asyncio.Lock()
             completed_count = 0

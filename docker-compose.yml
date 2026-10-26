@@ -154,6 +154,9 @@ services:
       - REDIS_URL=redis://:${REDIS_PASSWORD:-CHANGE_ME_SECURE_REDIS_PASSWORD_112233}@redis:6379/0
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-pdfpack_admin}:${POSTGRES_PASSWORD:-CHANGE_ME_SECURE_POSTGRES_PASSWORD_998877}@postgres:5432/${POSTGRES_DB:-pdfpack_db}
       - VAULT_DIR=/data/vault
+      - OMP_THREAD_LIMIT=1
+      - OMP_NUM_THREADS=1
+      - WORKER_OCR_CONCURRENCY=${WORKER_OCR_CONCURRENCY:-3}
     volumes:
       - api_vault:/data/vault
     networks:

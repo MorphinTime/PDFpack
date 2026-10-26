@@ -33,4 +33,6 @@ WORKDIR /app
 USER workeruser
 
 ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
+ENV OMP_THREAD_LIMIT=1
+ENV OMP_NUM_THREADS=1
 CMD ["python", "-m", "pdfpack_worker"]
