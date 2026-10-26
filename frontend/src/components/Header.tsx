@@ -199,29 +199,6 @@ export const Header: React.FC = () => {
                 {document.total_pages} pgs
               </span>
 
-              {document.indexing_bypassed && (
-                <span
-                  style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                    backgroundColor: '#FEF9E7',
-                    color: '#B45309',
-                    border: '1px solid rgba(217, 119, 6, 0.3)',
-                    lineHeight: 1,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '3px',
-                    flexShrink: 0,
-                  }}
-                  title="Document was opened in Quick Mode (OCR search indexing was skipped for instant viewing and splitting)"
-                >
-                  <Zap size={10} color="#D97706" style={{ fill: '#FDE68A' }} />
-                  <span>Quick Mode</span>
-                </span>
-              )}
-
               {/* Vault Switcher Toggle (if multiple docs in vault) */}
               {vaultDocuments.length > 1 && (
                 <button
