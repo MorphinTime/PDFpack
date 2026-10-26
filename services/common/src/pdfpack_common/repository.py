@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sqlite3
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Any, Set
 from uuid import UUID, uuid4
@@ -49,6 +50,7 @@ class DurableRepository:
         self.exports: Dict[UUID, dict] = {}
         self.verifications: Dict[UUID, List[dict]] = {}
         self.cancelled_documents: Set[UUID] = set()
+        self.deleted_documents: Set[Any] = set()
 
         if db_path:
             self.db_path = db_path
@@ -334,6 +336,7 @@ class DurableRepository:
         uploaded_by: str = "pdfpack_engineer",
         workstation_id: Optional[str] = None,
     ) -> dict:
+        now_iso = datetime.now(timezone.utc).isoformat()
         doc = {
             "id": doc_id,
             "original_filename": filename,
@@ -347,8 +350,11 @@ class DurableRepository:
             "organization_id": organization_id,
             "uploaded_by": uploaded_by,
             "workstation_id": workstation_id,
+            "created_at": now_iso,
         }
         self.documents[doc_id] = doc
+        self.deleted_documents.discard(doc_id)
+        self.deleted_documents.discard(str(doc_id))
         self.pages[doc_id] = []
         self.regions[doc_id] = []
         self.uncancel_document(doc_id)
@@ -382,35 +388,92 @@ class DurableRepository:
         return doc
 
     def get_document(self, doc_id: UUID) -> Optional[dict]:
-        doc = self.documents.get(doc_id)
-        # Check SQLite if document is in non-terminal state or not yet in memory
-        status_val = doc.get("status") if doc else None
-        if hasattr(status_val, "value"):
-            status_val = status_val.value
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
+        if doc_uuid in self.deleted_documents or str(doc_uuid) in self.deleted_documents:
+            self.documents.pop(doc_uuid, None)
+            self.documents.pop(str(doc_id), None)
+            return None
 
-        if not doc or status_val in ("CREATED", "VALIDATING", "INVENTORYING", "EXTRACTING"):
-            refreshed = self.refresh_document(doc_id)
-            if refreshed:
-                return refreshed
-        return doc
+        # Verify against SQLite to guarantee cross-process deletion consistency across all workers
+        refreshed = self.refresh_document(doc_uuid)
+        if refreshed:
+            return refreshed
+
+        # If not in SQLite, evict from in-memory cache and return None
+        self.documents.pop(doc_uuid, None)
+        self.documents.pop(str(doc_id), None)
+        return None
 
     def list_documents(
         self,
         org_id: Optional[str] = None,
         workstation_id: Optional[str] = None,
     ) -> List[dict]:
-        """Returns all documents, optionally filtered by organization and workstation session, newest first."""
-        docs = []
-        for doc in self.documents.values():
-            if org_id is not None and doc.get("organization_id") != org_id:
-                continue
-            if workstation_id is not None:
-                doc_ws = doc.get("workstation_id")
-                # When workstation_id is supplied, isolate to matching workstation
-                if doc_ws is not None and doc_ws != workstation_id:
-                    continue
-            docs.append(doc)
-        return sorted(docs, key=lambda d: str(d.get("created_at") or d.get("id")), reverse=True)
+        """
+        Returns all documents, strictly isolated by organization and workstation session, newest first.
+        Synchronizes directly with SQLite to eliminate ghost/lingering documents across multi-worker setups.
+        """
+        docs_by_id: Dict[UUID, dict] = {}
+
+        # 1. Pull durable, persisted records directly from SQLite WAL
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                query = "SELECT * FROM documents WHERE 1=1"
+                params: List[Any] = []
+                if org_id is not None:
+                    query += " AND organization_id = ?"
+                    params.append(org_id)
+                if workstation_id is not None:
+                    query += " AND workstation_id = ?"
+                    params.append(workstation_id)
+                query += " ORDER BY created_at DESC"
+                cursor.execute(query, tuple(params))
+                for row in cursor.fetchall():
+                    d_id = UUID(str(row["id"]))
+                    if d_id in self.deleted_documents or str(d_id) in self.deleted_documents:
+                        continue
+                    cached = self.documents.get(d_id)
+                    if cached:
+                        docs_by_id[d_id] = cached
+                    else:
+                        details = json.loads(row["status_details"]) if row["status_details"] else {}
+                        row_keys = row.keys()
+                        status_str = row["status"]
+                        doc_dict = {
+                            "id": d_id,
+                            "original_filename": row["original_filename"],
+                            "storage_path": row["storage_path"],
+                            "sha256_hash": row["sha256_hash"],
+                            "file_size_bytes": row["file_size_bytes"],
+                            "total_pages": row["total_pages"],
+                            "status": DocStatus(status_str) if status_str in DocStatus.__members__.values() else status_str,
+                            "status_details": details,
+                            "unindexed_pages": details.get("unindexed_pages", []),
+                            "organization_id": row["organization_id"] if "organization_id" in row_keys else "org_default",
+                            "uploaded_by": row["uploaded_by"] if "uploaded_by" in row_keys else "pdfpack_engineer",
+                            "workstation_id": row["workstation_id"] if "workstation_id" in row_keys else None,
+                            "created_at": row["created_at"] if "created_at" in row_keys else None,
+                        }
+                        self.documents[d_id] = doc_dict
+                        docs_by_id[d_id] = doc_dict
+        except Exception as e:
+            logger.error("list_documents_sqlite_sync_failed", error=str(e))
+
+        # 2. Evict any documents from memory that are no longer in SQLite for this query scope
+        for d_id, doc in list(self.documents.items()):
+            uuid_id = UUID(str(d_id)) if not isinstance(d_id, UUID) else d_id
+            match_org = org_id is None or doc.get("organization_id") == org_id
+            match_ws = workstation_id is None or doc.get("workstation_id") == workstation_id
+            if match_org and match_ws and uuid_id not in docs_by_id:
+                # Document was deleted from SQLite by another worker process: evict immediately
+                self.documents.pop(d_id, None)
+
+        return sorted(
+            list(docs_by_id.values()),
+            key=lambda d: str(d.get("created_at") or d.get("id")),
+            reverse=True,
+        )
 
     def update_document_status(
         self,
@@ -418,36 +481,47 @@ class DurableRepository:
         status: DocStatus,
         details: Optional[dict] = None,
     ) -> None:
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
         status_val = status.value if hasattr(status, "value") else str(status)
-        if doc_id in self.documents:
-            self.documents[doc_id]["status"] = status
+        doc_entry = self.documents.get(doc_uuid) or self.documents.get(str(doc_uuid))
+        if doc_entry:
+            doc_entry["status"] = status
             if details:
-                self.documents[doc_id]["status_details"].update(details)
+                doc_entry.setdefault("status_details", {}).update(details)
                 if "unindexed_pages" in details:
-                    self.documents[doc_id]["unindexed_pages"] = details["unindexed_pages"]
+                    doc_entry["unindexed_pages"] = details["unindexed_pages"]
 
         try:
-            doc_entry = self.documents.get(doc_id)
             total_pages = doc_entry.get("total_pages", 0) if doc_entry else 0
             details_json = json.dumps(doc_entry.get("status_details", {})) if doc_entry else "{}"
             with self._get_connection() as conn:
-                conn.execute(
+                cursor = conn.cursor()
+                if total_pages == 0:
+                    cursor.execute("SELECT total_pages FROM documents WHERE id = ?", (str(doc_uuid),))
+                    row = cursor.fetchone()
+                    if row and row["total_pages"]:
+                        total_pages = row["total_pages"]
+                        if doc_entry:
+                            doc_entry["total_pages"] = total_pages
+
+                cursor.execute(
                     """
                     UPDATE documents 
                     SET status = ?, status_details = ?, total_pages = ?
                     WHERE id = ?
                     """,
-                    (status_val, details_json, total_pages, str(doc_id)),
+                    (status_val, details_json, total_pages, str(doc_uuid)),
                 )
                 conn.commit()
         except Exception as e:
             logger.error("durable_update_document_status_failed", error=str(e))
 
     def add_page(self, doc_id: UUID, page_record: PageInventoryRecord) -> UUID:
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
         page_id = uuid4()
         record = {
             "id": page_id,
-            "document_id": doc_id,
+            "document_id": doc_uuid,
             "page_number": page_record.page_number,
             "width_points": page_record.width_points,
             "height_points": page_record.height_points,
@@ -457,9 +531,9 @@ class DurableRepository:
             "native_char_count": page_record.native_char_count,
             "warning_details": None,
         }
-        if doc_id not in self.pages:
-            self.pages[doc_id] = []
-        self.pages[doc_id].append(record)
+        if doc_uuid not in self.pages:
+            self.pages[doc_uuid] = []
+        self.pages[doc_uuid].append(record)
 
         route_val = page_record.route.value if hasattr(page_record.route, "value") else str(page_record.route)
         try:
@@ -472,7 +546,7 @@ class DurableRepository:
                     """,
                     (
                         str(page_id),
-                        str(doc_id),
+                        str(doc_uuid),
                         page_record.page_number,
                         page_record.width_points,
                         page_record.height_points,
@@ -496,8 +570,9 @@ class DurableRepository:
         status: PageStatus,
         warning: Optional[str] = None,
     ) -> None:
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
         status_val = status.value if hasattr(status, "value") else str(status)
-        for p in self.pages.get(doc_id, []):
+        for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), []):
             if p["page_number"] == page_number:
                 p["status"] = status
                 p["warning_details"] = warning
@@ -511,21 +586,22 @@ class DurableRepository:
                     SET status = ?, warning_details = ?
                     WHERE document_id = ? AND page_number = ?
                     """,
-                    (status_val, warning, str(doc_id), page_number),
+                    (status_val, warning, str(doc_uuid), page_number),
                 )
                 conn.commit()
         except Exception as e:
             logger.error("durable_update_page_status_failed", error=str(e))
 
     def add_regions(self, doc_id: UUID, new_regions: List[PageTextRegion]) -> None:
-        if doc_id not in self.regions:
-            self.regions[doc_id] = []
-        self.regions[doc_id].extend(new_regions)
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
+        if doc_uuid not in self.regions:
+            self.regions[doc_uuid] = []
+        self.regions[doc_uuid].extend(new_regions)
 
         # Update fast in-memory page and inverted word index caches
-        page_meta_map = {p["id"]: p.get("page_number", 1) for p in self.pages.get(doc_id, [])}
-        p_cache = self.regions_by_page_cache.setdefault(doc_id, {})
-        w_index = self.doc_word_index.setdefault(doc_id, {})
+        page_meta_map = {p["id"]: p.get("page_number", 1) for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), [])}
+        p_cache = self.regions_by_page_cache.setdefault(doc_uuid, {})
+        w_index = self.doc_word_index.setdefault(doc_uuid, {})
 
         for r in new_regions:
             p_num = page_meta_map.get(r.page_id, 1)
@@ -814,24 +890,28 @@ class DurableRepository:
         If purge_vault is True, also unlinks the master PDF and purges database records.
         If purge_vault is False, evicts in-memory cached regions, pages, and objects to reclaim RAM.
         """
-        doc_entry = self.documents.get(doc_id)
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
+        doc_entry = self.documents.get(doc_uuid) or self.documents.get(str(doc_id))
         storage_path = doc_entry.get("storage_path") if doc_entry else None
 
         # 0. Immediately mark document as cancelled to abort all background/worker indexing pipelines
-        self.cancel_document(doc_id)
+        self.cancel_document(doc_uuid)
 
         # 1. Evict from in-memory lookup cache to immediately reclaim RAM
-        evicted_pages = len(self.pages.pop(doc_id, []))
-        evicted_regions = len(self.regions.pop(doc_id, []))
-        self.regions_by_page_cache.pop(doc_id, None)
-        self.doc_word_index.pop(doc_id, None)
-        self.verifications.pop(doc_id, None)
+        evicted_pages = len(self.pages.pop(doc_uuid, []))
+        evicted_regions = len(self.regions.pop(doc_uuid, []))
+        self.regions_by_page_cache.pop(doc_uuid, None)
+        self.doc_word_index.pop(doc_uuid, None)
+        self.verifications.pop(doc_uuid, None)
 
         purged_file = False
         deleted_records = 0
 
         if purge_vault:
-            self.documents.pop(doc_id, None)
+            self.deleted_documents.add(doc_uuid)
+            self.deleted_documents.add(str(doc_id))
+            self.documents.pop(doc_uuid, None)
+            self.documents.pop(str(doc_id), None)
             try:
                 with self._get_connection() as conn:
                     cursor = conn.cursor()

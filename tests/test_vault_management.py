@@ -49,19 +49,16 @@ def test_master_pdf_download_endpoint(auth_headers):
     doc_id = uuid4()
     pdf_bytes = SAMPLE_PDF.read_bytes()
 
-    repo.documents[doc_id] = {
-        "id": doc_id,
-        "original_filename": "engineering_drawing_master.pdf",
-        "storage_path": str(SAMPLE_PDF),
-        "sha256_hash": "test_hash_123",
-        "file_size_bytes": len(pdf_bytes),
-        "total_pages": 3,
-        "status": DocStatus.READY_FOR_SEARCH,
-        "status_details": {},
-        "unindexed_pages": [],
-        "organization_id": "pdfpack_engineering_vault",
-        "uploaded_by": "engineer",
-    }
+    doc = repo.create_document(
+        doc_id=doc_id,
+        filename="engineering_drawing_master.pdf",
+        storage_path=str(SAMPLE_PDF),
+        sha256="test_hash_123",
+        file_size=len(pdf_bytes),
+        organization_id="pdfpack_engineering_vault",
+        uploaded_by="engineer",
+    )
+    repo.update_document_status(doc_id, DocStatus.READY_FOR_SEARCH)
 
     res = client.get(f"/api/v1/documents/{doc_id}/download", headers=auth_headers)
     assert res.status_code == 200
@@ -80,19 +77,16 @@ def test_bulk_delete_and_empty_vault(auth_headers, tmp_path):
     file2.write_bytes(b"%PDF-1.4 test document 2")
 
     for d, fpath in ((doc1, file1), (doc2, file2)):
-        repo.documents[d] = {
-            "id": d,
-            "original_filename": f"sample_{d}.pdf",
-            "storage_path": str(fpath),
-            "sha256_hash": f"hash_{d}",
-            "file_size_bytes": 1024,
-            "total_pages": 1,
-            "status": DocStatus.READY_FOR_SEARCH,
-            "status_details": {},
-            "unindexed_pages": [],
-            "organization_id": "pdfpack_engineering_vault",
-            "uploaded_by": "engineer",
-        }
+        repo.create_document(
+            doc_id=d,
+            filename=f"sample_{d}.pdf",
+            storage_path=str(fpath),
+            sha256=f"hash_{d}",
+            file_size=1024,
+            organization_id="pdfpack_engineering_vault",
+            uploaded_by="engineer",
+        )
+        repo.update_document_status(d, DocStatus.READY_FOR_SEARCH)
 
     # Test Bulk Delete of doc1
     res = client.post(

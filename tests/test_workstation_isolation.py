@@ -257,3 +257,75 @@ def test_cas_storage_ref_counting_on_shared_hash_upload(ws_headers, tmp_path):
     dl_res = client.get(f"/api/v1/documents/{doc_beta}/download", headers=headers_beta)
     assert dl_res.status_code == 200
     assert dl_res.content == shared_bytes
+
+
+def test_delete_and_empty_vault_lifecycle_consistency(ws_headers, tmp_path):
+    """
+    Verifies that deleted documents stay deleted across /documents, /vault/stats,
+    and subsequent requests, with zero resurrection or leakage.
+    """
+    ws_user = "ws_lifecycle_test"
+    headers = ws_headers(ws_user)
+
+    doc1 = uuid4()
+    doc2 = uuid4()
+    f1 = tmp_path / "life1.pdf"
+    f2 = tmp_path / "life2.pdf"
+    f1.write_bytes(b"%PDF-1.4 Lifecycle doc 1")
+    f2.write_bytes(b"%PDF-1.4 Lifecycle doc 2")
+
+    repo.create_document(
+        doc_id=doc1,
+        filename="life1.pdf",
+        storage_path=str(f1),
+        sha256="sha_life1",
+        file_size=len(b"%PDF-1.4 Lifecycle doc 1"),
+        organization_id="pdfpack_engineering_vault",
+        uploaded_by="lifecycle_tester",
+        workstation_id=ws_user,
+    )
+    repo.create_document(
+        doc_id=doc2,
+        filename="life2.pdf",
+        storage_path=str(f2),
+        sha256="sha_life2",
+        file_size=len(b"%PDF-1.4 Lifecycle doc 2"),
+        organization_id="pdfpack_engineering_vault",
+        uploaded_by="lifecycle_tester",
+        workstation_id=ws_user,
+    )
+
+    # Verify both are listed
+    res1 = client.get("/api/v1/documents", headers=headers)
+    assert res1.status_code == 200
+    ids1 = [d["document_id"] for d in res1.json()]
+    assert str(doc1) in ids1
+    assert str(doc2) in ids1
+
+    # Single delete doc1
+    del_res = client.delete(f"/api/v1/documents/{doc1}", headers=headers)
+    assert del_res.status_code == 200
+
+    # Verify doc1 is gone and stays gone
+    res2 = client.get("/api/v1/documents", headers=headers)
+    assert res2.status_code == 200
+    ids2 = [d["document_id"] for d in res2.json()]
+    assert str(doc1) not in ids2
+    assert str(doc2) in ids2
+
+    stats1 = client.get("/api/v1/vault/stats", headers=headers).json()
+    assert stats1["total_documents"] == 1
+
+    # Empty vault
+    empty_res = client.post("/api/v1/vault/empty", json={"confirm": True}, headers=headers)
+    assert empty_res.status_code == 200
+    assert empty_res.json()["purged_count"] == 1
+
+    # Verify 0 documents remaining
+    res3 = client.get("/api/v1/documents", headers=headers)
+    assert res3.status_code == 200
+    assert len(res3.json()) == 0
+
+    stats2 = client.get("/api/v1/vault/stats", headers=headers).json()
+    assert stats2["total_documents"] == 0
+

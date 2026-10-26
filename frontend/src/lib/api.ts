@@ -19,7 +19,7 @@ export function getWorkstationSessionId(): string {
   }
   // Ensure cookie is synced for native browser media/download requests
   if (typeof document !== 'undefined') {
-    const cookieToken = 'pdfpack_workstation_session=';
+    const cookieToken = `pdfpack_workstation_session=${id}`;
     if (!document.cookie.includes(cookieToken)) {
       document.cookie = `pdfpack_workstation_session=${id}; Path=/; SameSite=Lax; Max-Age=31536000`;
     }
@@ -262,6 +262,9 @@ export async function getVaultStats(): Promise<VaultStats> {
 export async function bulkDeleteVaultDocuments(
   documentIds: string[]
 ): Promise<{ status: string; deleted_count: number; deleted_ids: string[] }> {
+  // Instantly terminate client-side SSE/polling pipelines for these documents
+  documentIds.forEach((id) => abortActivePipeline(id));
+
   const res = await apiFetch(`${API_BASE}/vault/bulk-delete`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -275,6 +278,9 @@ export async function bulkDeleteVaultDocuments(
 }
 
 export async function emptyVault(): Promise<{ status: string; purged_count: number }> {
+  // Instantly terminate all client-side pipelines
+  abortActivePipeline();
+
   const res = await apiFetch(`${API_BASE}/vault/empty`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -833,6 +839,9 @@ export async function offloadDocument(
 }
 
 export async function deleteDocument(docId: string): Promise<any> {
+  // Instantly terminate client-side SSE/polling pipeline for this document
+  abortActivePipeline(docId);
+
   const res = await apiFetch(`${API_BASE}/documents/${docId}`, {
     method: 'DELETE',
   });

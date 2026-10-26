@@ -32,7 +32,7 @@ def check_document_access(doc: dict, identity: UserIdentity) -> None:
     # Enforce Workstation Session Isolation
     if identity.workstation_id:
         doc_ws = doc.get("workstation_id")
-        if doc_ws and doc_ws != identity.workstation_id:
+        if doc_ws != identity.workstation_id:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Document not found.",

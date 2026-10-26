@@ -46,11 +46,16 @@ PDFpack is an air-gapped, deterministic PDF search and work-pack export system f
   - Cleans up ephemeral upload chunks and preview caches to prevent workstation memory leaks while keeping the master PDF intact in the CAS vault for future sessions and cross-document WorkPack compilation.
 * **Atomic Single Purge (`DELETE /documents/{id}` or `POST /documents/{id}/offload?purge_vault=true`)**:
   - Halts active worker extraction pipelines (`cancel_pipeline`), unlinks the master PDF from disk, and purges database records from `documents`, `pages`, `text_regions`, `text_regions_fts`, and `hit_verifications`.
+  - Dispatches frontend in-flight abort signals (`abortActivePipeline(id)` and `cancelBatchUpload()`) and marks document cancellation in Redis (`pdfpack:cancelled:{id}`) to immediately kill active worker threads and prevent background tasks from resurrecting deleted records.
   - Enforces safety guards preventing accidental unlinking of permanent test fixtures (`tests/corpus`).
 * **Bulk Document Purge (`POST /api/v1/vault/bulk-delete`)**:
-  - Atomically evicts multiple selected document IDs in a single transaction with strict tenant boundary verification.
+  - Atomically evicts multiple selected document IDs in a single transaction with strict tenant and workstation session boundary verification.
 * **Emergency Vault Reset (`POST /api/v1/vault/empty`)**:
-  - Wipes all documents belonging to the authenticated tenant after mandatory verification (`confirm: true`), automatically clearing active WorkPack sheets.
+  - Wipes all documents belonging to the authenticated tenant and workstation session after mandatory verification (`confirm: true`), automatically clearing active WorkPack sheets.
+* **Multi-Worker Uvicorn Cache Eviction & SQLite WAL Synchronization**:
+  - In production deployments running multiple worker OS processes (`WEB_CONCURRENCY=4`), the SQLite WAL database serves as the authoritative single source of truth.
+  - To eliminate ghost/lingering documents across worker memory pools, `list_documents` queries SQLite directly and actively evicts any lingering in-memory records in `self.documents` that no longer exist in SQLite for that session.
+  - `get_document` performs cross-process verification via `refresh_document(doc_uuid)`, evicting unpersisted or deleted IDs with instant `HTTP 404 Not Found` fail-safe response.
 
 ---
 
@@ -504,9 +509,10 @@ Exports support end-to-end cover page customization through an extensible config
   - The SQLite storage repository embeds `organization_id`, `uploaded_by`, and `workstation_id` across `documents`, `pages`, `text_regions`, and `hit_verifications` tables with automatic schema migrations.
   - Document retrieval, spatial text searches, work-pack slicing, and chunked upload pipelines strictly enforce organizational boundaries (`WHERE id = ? AND organization_id = ?`), preventing horizontal privilege escalation or cross-tenant IDOR access.
 * **Concurrent Multi-User Workstation Session Isolation (SEC-04)**:
-  - While operating under the streamlined single-passcode unlock model, PDFpack assigns each client machine/browser an isolated `workstation_id` (persisted in browser storage and transmitted via `X-Workstation-Session` header and cookies).
-  - Master PDF rosters (`GET /api/v1/documents`), vault telemetry (`GET /api/v1/vault/stats`), document switching, and search queries are strictly isolated to the active workstation session. Concurrent operators never see or access each other's drawings.
+  - While operating under the streamlined single-passcode unlock model, PDFpack assigns each client machine/browser an isolated `workstation_id` (persisted in browser storage and synchronized across `pdfpack_workstation_session` cookies and `X-Workstation-Session` headers).
+  - Master PDF rosters (`GET /api/v1/documents`), vault telemetry (`GET /api/v1/vault/stats`), document switching, and search queries are strictly isolated to the active workstation session. Strict fail-closed isolation rejects unassigned or mismatched documents (`doc_ws != identity.workstation_id`), ensuring concurrent operators never leak or view each other's drawings.
   - Destructive lifecycle actions (`POST /api/v1/vault/bulk-delete` and `POST /api/v1/vault/empty`) operate exclusively within the initiating operator's workstation session, preventing cross-user data loss.
+  - Client state synchronizer (`loadDocumentById`) automatically purges cached document references from `localStorage` and cleanses the URL (`?documentId=`) upon receiving a 404 offload status, preventing dead link hydration loops.
 * **CAS Storage Ref-Counting Protection**:
   - Content-Addressable Storage (CAS) continues to deduplicate identical master PDFs by SHA-256 digest on disk. When an operator deletes or purges a drawing, `repo.offload_document(purge_vault=True)` checks `SELECT COUNT(*) FROM documents WHERE storage_path = ? AND id != ?`. The underlying physical file is preserved if another concurrent operator still references it.
 * **Corpus Protection Guard**:

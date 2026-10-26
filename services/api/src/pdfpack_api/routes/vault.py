@@ -17,6 +17,9 @@ from pdfpack_api.storage import storage_vault
 from pdfpack_api.auth import get_current_identity, UserIdentity
 from pdfpack_api.services.document_service import DocumentService
 from pdfpack_common.tasks import TaskQueue
+import structlog
+
+logger = structlog.get_logger("pdfpack_api.routes.vault")
 
 
 router = APIRouter(prefix="/vault", tags=["Vault Management"])
@@ -106,7 +109,7 @@ async def bulk_delete_documents(
             continue
         # Workstation isolation check
         doc_ws = doc.get("workstation_id")
-        if identity.workstation_id and doc_ws and doc_ws != identity.workstation_id:
+        if identity.workstation_id and doc_ws != identity.workstation_id:
             continue
 
         try:
@@ -115,8 +118,8 @@ async def bulk_delete_documents(
             repo.cancel_document(doc_id)
             repo.offload_document(doc_id, purge_vault=True)
             deleted_ids.append(str(doc_id))
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error("bulk_delete_item_failed", document_id=str(doc_id), error=str(e))
 
     return {
         "status": "SUCCESS",
@@ -157,8 +160,8 @@ async def empty_tenant_vault(
             repo.cancel_document(doc_uuid)
             repo.offload_document(doc_uuid, purge_vault=True)
             purged_count += 1
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error("empty_vault_item_failed", document_id=str(doc_id), error=str(e))
 
     # Sweep temporary and expired chunks
     try:

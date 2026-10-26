@@ -24,14 +24,14 @@ import {
   exportMultiDocumentWorkPack,
   uploadDocument,
   offloadDocument,
-  deleteDocument,
+  deleteDocument as apiDeleteDocument,
   cancelDocument,
   abortActivePipeline,
   getDocument,
   listVaultDocuments,
   getVaultStats,
-  bulkDeleteVaultDocuments,
-  emptyVault,
+  bulkDeleteVaultDocuments as apiBulkDeleteVaultDocuments,
+  emptyVault as apiEmptyVault,
   UploadProgressDetails,
   UploadOptions,
   triggerDocumentIndexing,
@@ -447,6 +447,11 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
       if (typeof window !== 'undefined') {
         localStorage.removeItem('pdfpack_active_doc_id');
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('documentId') === docId) {
+          url.searchParams.delete('documentId');
+          window.history.replaceState({}, '', url.toString());
+        }
       }
     }
   },
@@ -1161,13 +1166,17 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   deleteVaultDocument: async (docId: string) => {
     try {
-      await deleteDocument(docId);
+      abortActivePipeline(docId);
+      await apiDeleteDocument(docId);
       if (get().document?.document_id === docId) {
         get().resetDocument();
       }
       const remaining = get().workpackSheets.filter((s) => s.documentId !== docId);
       persistWorkpackSheets(remaining);
-      set({ workpackSheets: remaining });
+      set((state) => ({
+        workpackSheets: remaining,
+        vaultDocuments: state.vaultDocuments.filter((d) => d.document_id !== docId),
+      }));
       await get().refreshVaultDocuments();
       await get().refreshVaultStats();
     } catch (err) {
@@ -1178,13 +1187,17 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   bulkDeleteVaultDocuments: async (docIds: string[]) => {
     try {
-      await bulkDeleteVaultDocuments(docIds);
+      docIds.forEach((id) => abortActivePipeline(id));
+      await apiBulkDeleteVaultDocuments(docIds);
       if (get().document && docIds.includes(get().document!.document_id)) {
         get().resetDocument();
       }
       const remaining = get().workpackSheets.filter((s) => !docIds.includes(s.documentId));
       persistWorkpackSheets(remaining);
-      set({ workpackSheets: remaining });
+      set((state) => ({
+        workpackSheets: remaining,
+        vaultDocuments: state.vaultDocuments.filter((d) => !docIds.includes(d.document_id)),
+      }));
       await get().refreshVaultDocuments();
       await get().refreshVaultStats();
     } catch (err) {
@@ -1195,7 +1208,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   emptyEntireVault: async () => {
     try {
-      await emptyVault();
+      abortActivePipeline();
+      get().cancelBatchUpload();
+      await apiEmptyVault();
       get().resetDocument();
       persistWorkpackSheets([]);
       set({
@@ -1203,6 +1218,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         selectedPages: [],
         vaultDocuments: [],
       });
+      await get().refreshVaultDocuments();
       await get().refreshVaultStats();
     } catch (err) {
       console.error('Failed to empty vault:', err);
