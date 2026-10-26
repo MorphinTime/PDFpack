@@ -717,7 +717,7 @@ export const Header: React.FC = () => {
               title="100% Deterministic Coverage: Click to view sheet routing matrix"
             >
               <CheckCircle2 size={14} color="#059669" />
-              <span>Indexed (100% Audited)</span>
+              <span>Indexed</span>
             </button>
           )
         ) : (
