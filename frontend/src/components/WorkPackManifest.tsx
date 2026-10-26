@@ -119,7 +119,7 @@ export const WorkPackManifest: React.FC = () => {
   return (
     <aside
       style={{
-        width: '340px',
+        width: '350px',
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
@@ -206,22 +206,93 @@ export const WorkPackManifest: React.FC = () => {
         </div>
       </div>
 
-      {/* Reorder instruction tip when sheets are selected */}
-      {workpackSheets.length > 1 && (
+      {/* WorkPack Sequence & Sort Toolbar */}
+      {workpackSheets.length > 0 && (
         <div
           style={{
-            padding: '6px 14px',
-            backgroundColor: '#FEF9E7',
-            borderBottom: '1px solid rgba(217, 119, 6, 0.2)',
+            padding: '7px 12px',
+            backgroundColor: 'var(--canvas)',
+            borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            justifyContent: 'space-between',
+            gap: '8px',
           }}
         >
-          <ListOrdered size={12} color="#D97706" />
-          <span style={{ fontSize: '10.5px', color: '#92400E', fontWeight: 500 }}>
-            Drag handles to order sheets.
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <ListOrdered size={13} color="var(--muted)" />
+            <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 500 }}>
+              {workpackSheets.length > 1 ? 'Drag handle to sequence' : '1 Sheet selected'}
+            </span>
+          </div>
+
+          {workpackSheets.length > 1 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <button
+                type="button"
+                onClick={() => sortSelectedPages('asc')}
+                style={{
+                  height: '24px',
+                  padding: '0 7px',
+                  fontSize: '10.5px',
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  backgroundColor: 'var(--surface-alt)',
+                  border: '1px solid var(--neutral-1)',
+                  borderRadius: 'var(--radius-xs)',
+                  color: 'var(--ink)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.borderColor = 'var(--primary)';
+                  e.currentTarget.style.color = 'var(--primary)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.borderColor = 'var(--neutral-1)';
+                  e.currentTarget.style.color = 'var(--ink)';
+                }}
+                title="Sort sheets naturally by document name and sheet number (1 → 9)"
+              >
+                <ArrowDownAZ size={12} />
+                <span>Sort 1-9</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => reverseSelectedPages()}
+                style={{
+                  height: '24px',
+                  padding: '0 7px',
+                  fontSize: '10.5px',
+                  fontWeight: 600,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  backgroundColor: 'var(--surface-alt)',
+                  border: '1px solid var(--neutral-1)',
+                  borderRadius: 'var(--radius-xs)',
+                  color: 'var(--ink)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.borderColor = 'var(--primary)';
+                  e.currentTarget.style.color = 'var(--primary)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.borderColor = 'var(--neutral-1)';
+                  e.currentTarget.style.color = 'var(--ink)';
+                }}
+                title="Reverse sequence order of compiled sheets (9 → 1)"
+              >
+                <ArrowUpDown size={12} />
+                <span>Reverse</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -230,32 +301,64 @@ export const WorkPackManifest: React.FC = () => {
         style={{
           flex: 1,
           overflowY: 'auto',
-          padding: '10px 8px',
+          padding: '10px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '8px',
+          gap: '9px',
           backgroundColor: 'var(--canvas)',
         }}
       >
         {workpackSheets.length === 0 ? (
           <div
             style={{
-              padding: '40px 16px',
+              margin: '20px 4px',
+              padding: '36px 16px',
               textAlign: 'center',
-              color: 'var(--muted)',
+              backgroundColor: 'var(--surface-alt)',
+              border: '1.5px dashed var(--neutral-1)',
+              borderRadius: 'var(--radius-sm)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: '10px',
+              gap: '12px',
             }}
           >
-            <Download size={28} color="var(--faint)" />
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-              WorkPack Binder Empty
-            </span>
-            <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
-              Check boxes on page thumbnails or press [Space] to assemble sheets across multiple documents into your work pack.
-            </span>
+            <div
+              style={{
+                width: '46px',
+                height: '46px',
+                borderRadius: '50%',
+                backgroundColor: 'var(--canvas)',
+                border: '1px solid var(--neutral-1)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Layers size={22} color="var(--primary)" />
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--ink)' }}>
+                WorkPack Binder Empty
+              </span>
+              <span style={{ fontSize: '11.5px', color: 'var(--muted)', lineHeight: '1.5', maxWidth: '240px' }}>
+                Check boxes on page thumbnails or press{' '}
+                <kbd
+                  style={{
+                    padding: '2px 6px',
+                    fontSize: '10.5px',
+                    fontWeight: 600,
+                    backgroundColor: 'var(--canvas)',
+                    border: '1px solid var(--neutral-1)',
+                    borderRadius: '3px',
+                    color: 'var(--ink)',
+                  }}
+                >
+                  Space
+                </kbd>{' '}
+                to compile sheets across documents into your work pack.
+              </span>
+            </div>
           </div>
         ) : (
           workpackSheets.map((sheet, idx) => {
@@ -284,149 +387,356 @@ export const WorkPackManifest: React.FC = () => {
                     : `Switch viewport to "${sheet.documentName}" Sheet ${sheet.pageNumber}`
                 }
                 style={{
-                  borderRadius: 'var(--radius-none)',
-                  padding: '8px 10px',
-                  backgroundColor: 'var(--surface-alt)',
+                  position: 'relative',
+                  minHeight: '82px',
+                  borderRadius: 'var(--radius-xs)',
+                  padding: '9px 10px',
+                  backgroundColor: isCurrentActivePage ? '#FFFFFF' : 'var(--surface-alt)',
                   border: isCurrentActivePage
-                    ? '2px solid var(--primary)'
+                    ? '1px solid var(--primary)'
                     : isCurrentActiveDoc
-                      ? '1px solid rgba(229, 50, 45, 0.4)'
+                      ? '1px solid rgba(229, 50, 45, 0.35)'
                       : '1px solid var(--neutral-1)',
-                  boxShadow: isCurrentActivePage ? 'var(--shadow-card)' : 'none',
-                  opacity: isDraggingThis ? 0.35 : 1,
-                  borderTop:
-                    isDropTarget && dropPosition === 'before'
-                      ? '2px solid var(--primary)'
-                      : undefined,
-                  borderBottom:
-                    isDropTarget && dropPosition === 'after'
-                      ? '2px solid var(--primary)'
-                      : undefined,
+                  borderLeft: isCurrentActivePage
+                    ? '3.5px solid var(--primary)'
+                    : isCurrentActiveDoc
+                      ? '3.5px solid rgba(229, 50, 45, 0.45)'
+                      : '1px solid var(--neutral-1)',
+                  boxShadow: isCurrentActivePage
+                    ? '0 2px 10px rgba(229, 50, 45, 0.12)'
+                    : '0 1px 3px rgba(0, 0, 0, 0.04)',
+                  opacity: isDraggingThis ? 0.3 : 1,
+                  transform: isDraggingThis ? 'scale(0.98)' : 'none',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
+                  gap: '10px',
                   cursor: 'pointer',
-                  transition: 'background-color 0.15s ease, border-color 0.15s ease',
+                  transition: 'background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease',
                 }}
               >
-                {/* Left: Drag Handle, Sequence Number, Thumbnail, and Sheet Info */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
+                {/* Visual Drop Line Indicator (zero layout shift) */}
+                {isDropTarget && dropPosition === 'before' && (
                   <div
                     style={{
-                      cursor: 'grab',
-                      color: 'var(--faint)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      flexShrink: 0,
-                    }}
-                    title="Drag to reorder sheet in dossier"
-                  >
-                    <GripVertical size={14} />
-                  </div>
-
-                  <span
-                    style={{
-                      fontSize: '10.5px',
-                      fontWeight: 700,
-                      color: 'var(--muted)',
-                      backgroundColor: 'var(--canvas)',
-                      border: '1px solid var(--neutral-1)',
-                      borderRadius: 'var(--radius-full)',
-                      padding: '2px 6px',
-                      flexShrink: 0,
-                    }}
-                  >
-                    #{idx + 1}
-                  </span>
-
-                  {/* Visual Mini-Thumbnail */}
-                  <div
-                    style={{
-                      width: '28px',
-                      height: '38px',
+                      position: 'absolute',
+                      top: '-5px',
+                      left: 0,
+                      right: 0,
+                      height: '3px',
+                      backgroundColor: 'var(--primary)',
                       borderRadius: '2px',
-                      border: '1px solid var(--neutral-1)',
-                      backgroundColor: 'var(--canvas)',
-                      overflow: 'hidden',
-                      flexShrink: 0,
+                      zIndex: 10,
+                      boxShadow: '0 0 6px rgba(229, 50, 45, 0.6)',
+                      pointerEvents: 'none',
+                    }}
+                  />
+                )}
+                {isDropTarget && dropPosition === 'after' && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: '-5px',
+                      left: 0,
+                      right: 0,
+                      height: '3px',
+                      backgroundColor: 'var(--primary)',
+                      borderRadius: '2px',
+                      zIndex: 10,
+                      boxShadow: '0 0 6px rgba(229, 50, 45, 0.6)',
+                      pointerEvents: 'none',
+                    }}
+                  />
+                )}
+
+                {/* Left Grip Handle */}
+                <div
+                  style={{
+                    cursor: 'grab',
+                    color: 'var(--faint)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '14px',
+                    flexShrink: 0,
+                    opacity: 0.55,
+                    transition: 'opacity 0.15s ease, color 0.15s ease',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.opacity = '1';
+                    e.currentTarget.style.color = 'var(--primary)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.opacity = '0.55';
+                    e.currentTarget.style.color = 'var(--faint)';
+                  }}
+                  title="Drag handle to reorder sheet sequence in work pack"
+                >
+                  <GripVertical size={16} />
+                </div>
+
+                {/* High-Definition Mini Sheet Thumbnail with Fallback and Page Overlay */}
+                <div
+                  style={{
+                    width: '52px',
+                    height: '62px',
+                    borderRadius: '3px',
+                    border: '1px solid var(--neutral-1)',
+                    backgroundColor: '#FFFFFF',
+                    overflow: 'hidden',
+                    flexShrink: 0,
+                    position: 'relative',
+                    boxShadow: '0 1px 4px rgba(0, 0, 0, 0.08)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={thumbUrl}
+                    alt={`Sheet ${sheet.pageNumber}`}
+                    loading="lazy"
+                    style={{
+                      position: 'relative',
+                      zIndex: 2,
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain',
+                      display: 'block',
+                    }}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLElement).style.display = 'none';
+                    }}
+                  />
+
+                  {/* Fallback view when image is hidden/loading (stacked behind img) */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
                       display: 'flex',
+                      flexDirection: 'column',
                       alignItems: 'center',
                       justifyContent: 'center',
+                      gap: '2px',
+                      backgroundColor: 'var(--canvas)',
+                      zIndex: 1,
                     }}
                   >
-                    <img
-                      src={thumbUrl}
-                      alt={`P${sheet.pageNumber}`}
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                      }}
-                      onError={(e) => {
-                        (e.currentTarget as HTMLElement).style.display = 'none';
-                      }}
-                    />
+                    <FileText size={16} color="var(--faint)" />
+                    <span style={{ fontSize: '9px', fontWeight: 600, color: 'var(--faint)' }}>
+                      p.{sheet.pageNumber}
+                    </span>
                   </div>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-                    {/* Source File Name Pill */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
-                          color: isCurrentActiveDoc ? 'var(--primary)' : 'var(--muted)',
-                          backgroundColor: isCurrentActiveDoc ? '#FEF2F2' : 'var(--canvas)',
-                          border: `1px solid ${isCurrentActiveDoc ? '#FCA5A5' : 'var(--neutral-1)'}`,
-                          padding: '1px 5px',
-                          borderRadius: '3px',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          maxWidth: '120px',
-                          lineHeight: 1.2,
-                        }}
-                        title={sheet.documentName}
-                      >
-                        {sheet.documentName}
-                      </span>
-                      {isCurrentActiveDoc && (
-                        <span
-                          style={{
-                            fontSize: '9px',
-                            fontWeight: 700,
-                            color: '#059669',
-                            flexShrink: 0,
-                          }}
-                          title="Currently open in viewer"
-                        >
-                          ● View
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Sheet Number */}
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '3px', gap: '6px' }}>
-                      <span
-                        style={{
-                          fontSize: '11.5px',
-                          fontWeight: 600,
-                          color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        Sheet {sheet.pageNumber}
-                        {sheet.totalDocumentPages ? ` of ${sheet.totalDocumentPages}` : ''}
-                      </span>
-                    </div>
+                  {/* Corner Sheet Index Badge */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: '2px',
+                      right: '2px',
+                      backgroundColor: 'rgba(22, 22, 22, 0.8)',
+                      color: '#FFFFFF',
+                      fontSize: '8.5px',
+                      fontWeight: 700,
+                      padding: '1px 3.5px',
+                      borderRadius: '2px',
+                      lineHeight: 1,
+                      zIndex: 3,
+                      backdropFilter: 'blur(2px)',
+                    }}
+                  >
+                    {sheet.pageNumber}
                   </div>
                 </div>
 
-                {/* Reorder and Delete Controls */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
+                {/* Center: Multilevel Information Hierarchy */}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    minWidth: 0,
+                    flex: 1,
+                    gap: '3px',
+                  }}
+                >
+                  {/* Top Row: Sequence Badge, File Origin Tag, Active View Marker */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'nowrap' }}>
+                    <span
+                      style={{
+                        fontSize: '9.5px',
+                        fontWeight: 700,
+                        fontFamily: 'var(--font-mono)',
+                        color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
+                        backgroundColor: isCurrentActivePage ? '#FEE2E2' : 'var(--canvas)',
+                        border: `1px solid ${isCurrentActivePage ? '#FCA5A5' : 'var(--neutral-1)'}`,
+                        borderRadius: '3px',
+                        padding: '1px 4.5px',
+                        flexShrink: 0,
+                        lineHeight: 1.2,
+                      }}
+                      title={`Position #${idx + 1} in compiled work pack`}
+                    >
+                      #{idx + 1}
+                    </span>
+
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 600,
+                        color: isCurrentActiveDoc ? 'var(--primary)' : 'var(--muted)',
+                        backgroundColor: isCurrentActiveDoc ? '#FEF2F2' : 'var(--canvas)',
+                        border: `1px solid ${isCurrentActiveDoc ? '#FCA5A5' : 'var(--neutral-1)'}`,
+                        padding: '1px 6px',
+                        borderRadius: '3px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        maxWidth: '125px',
+                        lineHeight: 1.2,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '3px',
+                      }}
+                      title={sheet.documentName}
+                    >
+                      <FileText size={9} style={{ flexShrink: 0 }} />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {sheet.documentName}
+                      </span>
+                    </span>
+
+                    {isCurrentActivePage ? (
+                      <span
+                        style={{
+                          fontSize: '9px',
+                          fontWeight: 700,
+                          color: '#059669',
+                          backgroundColor: '#ECFDF5',
+                          border: '1px solid #A7F3D0',
+                          padding: '1px 4px',
+                          borderRadius: '3px',
+                          flexShrink: 0,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '3px',
+                          lineHeight: 1.2,
+                        }}
+                        title="Currently active page in main viewport"
+                      >
+                        <span
+                          style={{
+                            width: '4px',
+                            height: '4px',
+                            borderRadius: '50%',
+                            backgroundColor: '#059669',
+                          }}
+                        />
+                        Active
+                      </span>
+                    ) : isCurrentActiveDoc ? (
+                      <span
+                        style={{
+                          fontSize: '9px',
+                          fontWeight: 600,
+                          color: 'var(--faint)',
+                          flexShrink: 0,
+                        }}
+                        title="Belongs to currently open document"
+                      >
+                        Current
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {/* Middle Row: Primary Sheet Title & Page Details */}
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px', marginTop: '1px' }}>
+                    <span
+                      style={{
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        letterSpacing: '-0.01em',
+                      }}
+                    >
+                      {sheet.sliceName || `Sheet ${sheet.pageNumber}`}
+                    </span>
+
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 500,
+                        color: 'var(--faint)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {sheet.totalDocumentPages ? `(p.${sheet.pageNumber} of ${sheet.totalDocumentPages})` : `(p.${sheet.pageNumber})`}
+                    </span>
+                  </div>
+
+                  {/* Bottom Row: Metadata Tags (Document Type, Slices, Hits) */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginTop: '1px' }}>
+                    {sheet.documentType ? (
+                      <span
+                        style={{
+                          fontSize: '9.5px',
+                          fontWeight: 600,
+                          color: 'var(--muted)',
+                          backgroundColor: 'var(--canvas)',
+                          border: '1px solid var(--neutral-1)',
+                          padding: '0 5px',
+                          borderRadius: '3px',
+                          lineHeight: '15px',
+                        }}
+                      >
+                        {sheet.documentType}
+                      </span>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: '9.5px',
+                          color: 'var(--faint)',
+                        }}
+                      >
+                        Click to view in canvas
+                      </span>
+                    )}
+
+                    {sheet.highlightHits && sheet.highlightHits.length > 0 && (
+                      <span
+                        style={{
+                          fontSize: '9.5px',
+                          fontWeight: 600,
+                          color: '#D97706',
+                          backgroundColor: '#FEF3C7',
+                          border: '1px solid #FCD34D',
+                          padding: '0 5px',
+                          borderRadius: '3px',
+                          lineHeight: '15px',
+                        }}
+                      >
+                        {sheet.highlightHits.length} {sheet.highlightHits.length === 1 ? 'hit' : 'hits'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Action Column: Perfectly Aligned Vertically */}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '3px',
+                    flexShrink: 0,
+                    paddingLeft: '2px',
+                  }}
+                >
                   <button
                     type="button"
                     onClick={(e) => {
@@ -435,18 +745,32 @@ export const WorkPackManifest: React.FC = () => {
                     }}
                     disabled={isFirst}
                     style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: isFirst ? 'var(--faint)' : 'var(--muted)',
-                      cursor: isFirst ? 'default' : 'pointer',
-                      padding: '4px',
+                      width: '24px',
+                      height: '22px',
+                      backgroundColor: 'transparent',
+                      border: '1px solid transparent',
+                      borderRadius: 'var(--radius-xs)',
+                      color: isFirst ? 'var(--neutral-1)' : 'var(--muted)',
+                      cursor: isFirst ? 'not-allowed' : 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      borderRadius: 'var(--radius-xs)',
-                      opacity: isFirst ? 0.3 : 1,
+                      transition: 'all 0.12s ease',
+                      opacity: isFirst ? 0.35 : 1,
                     }}
-                    title={isFirst ? 'Top of sequence' : 'Move sheet up in sequence'}
+                    onMouseEnter={(e) => {
+                      if (!isFirst) {
+                        e.currentTarget.style.backgroundColor = 'var(--canvas)';
+                        e.currentTarget.style.borderColor = 'var(--neutral-1)';
+                        e.currentTarget.style.color = 'var(--ink)';
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = 'transparent';
+                      e.currentTarget.style.borderColor = 'transparent';
+                      e.currentTarget.style.color = isFirst ? 'var(--neutral-1)' : 'var(--muted)';
+                    }}
+                    title={isFirst ? 'First sheet in sequence' : 'Move sheet up in sequence'}
                   >
                     <ChevronUp size={14} />
                   </button>
@@ -459,18 +783,32 @@ export const WorkPackManifest: React.FC = () => {
                     }}
                     disabled={isLast}
                     style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: isLast ? 'var(--faint)' : 'var(--muted)',
-                      cursor: isLast ? 'default' : 'pointer',
-                      padding: '4px',
+                      width: '24px',
+                      height: '22px',
+                      backgroundColor: 'transparent',
+                      border: '1px solid transparent',
+                      borderRadius: 'var(--radius-xs)',
+                      color: isLast ? 'var(--neutral-1)' : 'var(--muted)',
+                      cursor: isLast ? 'not-allowed' : 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      borderRadius: 'var(--radius-xs)',
-                      opacity: isLast ? 0.3 : 1,
+                      transition: 'all 0.12s ease',
+                      opacity: isLast ? 0.35 : 1,
                     }}
-                    title={isLast ? 'End of sequence' : 'Move sheet down in sequence'}
+                    onMouseEnter={(e) => {
+                      if (!isLast) {
+                        e.currentTarget.style.backgroundColor = 'var(--canvas)';
+                        e.currentTarget.style.borderColor = 'var(--neutral-1)';
+                        e.currentTarget.style.color = 'var(--ink)';
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = 'transparent';
+                      e.currentTarget.style.borderColor = 'transparent';
+                      e.currentTarget.style.color = isLast ? 'var(--neutral-1)' : 'var(--muted)';
+                    }}
+                    title={isLast ? 'Last sheet in sequence' : 'Move sheet down in sequence'}
                   >
                     <ChevronDown size={14} />
                   </button>
@@ -482,20 +820,29 @@ export const WorkPackManifest: React.FC = () => {
                       removeWorkpackSheet(sheet.id);
                     }}
                     style={{
-                      background: 'transparent',
-                      border: 'none',
+                      width: '24px',
+                      height: '22px',
+                      backgroundColor: 'transparent',
+                      border: '1px solid transparent',
+                      borderRadius: 'var(--radius-xs)',
                       color: 'var(--faint)',
                       cursor: 'pointer',
-                      padding: '4px',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      borderRadius: 'var(--radius-xs)',
-                      marginLeft: '2px',
+                      transition: 'all 0.12s ease',
                     }}
-                    onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--primary)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--faint)')}
-                    title="Remove sheet from Work Pack"
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = 'rgba(229, 50, 45, 0.08)';
+                      e.currentTarget.style.borderColor = 'rgba(229, 50, 45, 0.2)';
+                      e.currentTarget.style.color = 'var(--primary)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = 'transparent';
+                      e.currentTarget.style.borderColor = 'transparent';
+                      e.currentTarget.style.color = 'var(--faint)';
+                    }}
+                    title="Remove sheet from compiled WorkPack"
                   >
                     <Trash2 size={13} />
                   </button>
