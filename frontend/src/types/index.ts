@@ -35,6 +35,8 @@ export interface SearchHit {
   is_phrase?: boolean;
   requires_verification?: boolean;
   verification_status?: string;
+  color?: string;
+  style?: string;
 }
 
 export interface SearchResponse {
@@ -76,6 +78,19 @@ export interface DocumentMeta {
 
 
 export type MarkupStyle = 'NONE' | 'CALLOUT_BOX' | 'HIGHLIGHT';
+
+export type CanvasToolMode = 'select' | 'pan' | 'box';
+
+export interface ManualAnnotation {
+  id: string;
+  document_id?: string;
+  page_number: number;
+  bbox: BoundingBox;
+  color: string;
+  style: 'BOX' | 'HIGHLIGHT';
+  label?: string;
+  created_at: number;
+}
 
 export interface ExportRequestPayload {
   selected_pages: number[];

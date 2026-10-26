@@ -161,6 +161,8 @@ class SearchHit(BaseModel):
     is_phrase: bool = False
     requires_verification: bool = False
     verification_status: Optional[str] = "UNVERIFIED"
+    color: Optional[str] = None
+    style: Optional[str] = None
 
 
 class SearchResponse(BaseModel):

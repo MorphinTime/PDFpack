@@ -28,9 +28,11 @@ import {
   Database,
   AlertTriangle,
   X,
+  Trash2,
+  Layers,
 } from 'lucide-react';
 
-import { MatchTier } from '../types';
+import { MatchTier, ManualAnnotation } from '../types';
 import { BatchUploadProgress } from './BatchUploadProgress';
 
 export const PdfViewport: React.FC = () => {
@@ -61,9 +63,25 @@ export const PdfViewport: React.FC = () => {
     setExportMarkupStyle,
     excludedHitIndicesForExport,
     toggleHitExclusionForExport,
+    manualAnnotations,
+    selectedAnnotationId,
+    canvasTool,
+    activeAnnotationColor,
+    activeAnnotationStyle,
+    showManualMarkups,
+    setCanvasTool,
+    setSelectedAnnotationId,
+    setActiveAnnotationColor,
+    setActiveAnnotationStyle,
+    toggleManualMarkups,
+    addManualAnnotation,
+    updateManualAnnotation,
+    deleteManualAnnotation,
+    clearManualAnnotations,
   } = useWorkstationStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const singleFileInputRef = useRef<HTMLInputElement>(null);
   const batchFileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -73,6 +91,23 @@ export const PdfViewport: React.FC = () => {
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredGlobalHitIdx, setHoveredGlobalHitIdx] = useState<number | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
+
+  // Drawing state for new manual markup box
+  const [drawingBox, setDrawingBox] = useState<{
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+  } | null>(null);
+
+  // Resize / move state for manual annotation
+  const [resizingState, setResizingState] = useState<{
+    annotationId: string;
+    handle: 'nw' | 'ne' | 'se' | 'sw' | 'move';
+    startMouseX: number;
+    startMouseY: number;
+    initialSvgBbox: { x: number; y: number; width: number; height: number };
+  } | null>(null);
 
   // Active page metadata
   const currentPage = (document?.pages || []).find((p) => p.page_number === activePageNumber) || {
@@ -93,6 +128,14 @@ export const PdfViewport: React.FC = () => {
   const pageHits = (searchResponse?.hits || []).filter((h) => h.page_number === activePageNumber);
   const activeHit = (searchResponse?.hits || [])[activeHitIndex];
   const isSelected = selectedPages.includes(activePageNumber);
+
+  // Find manual user annotations for active sheet
+  const pageManualAnnotations = (manualAnnotations || []).filter(
+    (a) =>
+      a.page_number === activePageNumber &&
+      (!document || !a.document_id || a.document_id === document.document_id)
+  );
+  const selectedAnnotation = pageManualAnnotations.find((a) => a.id === selectedAnnotationId);
 
   // Canvas scale factor based on zoom
   const scale = zoom / 100;
@@ -164,9 +207,77 @@ export const PdfViewport: React.FC = () => {
     return () => container.removeEventListener('wheel', handleWheel);
   }, [setZoom]);
 
-  // Mouse drag panning handlers
+  // Precision coordinate projection from screen client pixels directly to PDF/SVG points
+  const getSvgCoordinates = useCallback(
+    (clientX: number, clientY: number): { x: number; y: number } | null => {
+      if (!svgRef.current) return null;
+      const pt = svgRef.current.createSVGPoint();
+      pt.x = clientX;
+      pt.y = clientY;
+      const ctm = svgRef.current.getScreenCTM();
+      if (!ctm) return null;
+      const transformed = pt.matrixTransform(ctm.inverse());
+      return {
+        x: Math.max(0, Math.min(currentPage.width_points, transformed.x)),
+        y: Math.max(0, Math.min(currentPage.height_points, transformed.y)),
+      };
+    },
+    [currentPage.width_points, currentPage.height_points]
+  );
+
+  // Keyboard shortcut listener for Markup tool & deletion
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return;
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedAnnotationId) {
+          e.preventDefault();
+          deleteManualAnnotation(selectedAnnotationId);
+        }
+      } else if (e.key === 'Escape') {
+        if (selectedAnnotationId) {
+          setSelectedAnnotationId(null);
+        }
+        if (drawingBox) {
+          setDrawingBox(null);
+        }
+        if (resizingState) {
+          setResizingState(null);
+        }
+      } else if (e.key === 'b' || e.key === 'B') {
+        if (!e.metaKey && !e.ctrlKey) {
+          e.preventDefault();
+          setCanvasTool('box');
+          setIsPanMode(false);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    selectedAnnotationId,
+    drawingBox,
+    resizingState,
+    deleteManualAnnotation,
+    setSelectedAnnotationId,
+    setCanvasTool,
+  ]);
+
+  // Mouse drag panning handlers & canvas tool integration
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (isPanMode || e.button === 1) {
+    if (canvasTool === 'box' && e.button === 0) {
+      e.preventDefault();
+      const pt = getSvgCoordinates(e.clientX, e.clientY);
+      if (pt) {
+        setDrawingBox({ startX: pt.x, startY: pt.y, currentX: pt.x, currentY: pt.y });
+        setSelectedAnnotationId(null);
+      }
+      return;
+    }
+
+    if (canvasTool === 'pan' || isPanMode || e.button === 1) {
       e.preventDefault();
       setIsDragging(true);
       if (containerRef.current) {
@@ -177,10 +288,74 @@ export const PdfViewport: React.FC = () => {
           scrollTop: containerRef.current.scrollTop,
         };
       }
+      return;
+    }
+
+    if (canvasTool === 'select' && e.button === 0) {
+      // If clicking directly on empty canvas background, deselect active annotation
+      const target = e.target as HTMLElement;
+      if (target === containerRef.current || target.tagName === 'svg' || target.tagName === 'image') {
+        setSelectedAnnotationId(null);
+      }
     }
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    if (drawingBox) {
+      e.preventDefault();
+      const pt = getSvgCoordinates(e.clientX, e.clientY);
+      if (pt) {
+        setDrawingBox((prev) => (prev ? { ...prev, currentX: pt.x, currentY: pt.y } : null));
+      }
+      return;
+    }
+
+    if (resizingState) {
+      e.preventDefault();
+      const pt = getSvgCoordinates(e.clientX, e.clientY);
+      if (pt) {
+        const dx = pt.x - resizingState.startMouseX;
+        const dy = pt.y - resizingState.startMouseY;
+        const { x: initX, y: initY, width: initW, height: initH } = resizingState.initialSvgBbox;
+
+        let newX = initX;
+        let newY = initY;
+        let newW = initW;
+        let newH = initH;
+
+        if (resizingState.handle === 'move') {
+          newX = Math.max(0, Math.min(currentPage.width_points - initW, initX + dx));
+          newY = Math.max(0, Math.min(currentPage.height_points - initH, initY + dy));
+        } else if (resizingState.handle === 'se') {
+          newW = Math.max(10, Math.min(currentPage.width_points - initX, initW + dx));
+          newH = Math.max(10, Math.min(currentPage.height_points - initY, initH + dy));
+        } else if (resizingState.handle === 'sw') {
+          newX = Math.min(initX + initW - 10, Math.max(0, initX + dx));
+          newW = initX + initW - newX;
+          newH = Math.max(10, Math.min(currentPage.height_points - initY, initH + dy));
+        } else if (resizingState.handle === 'ne') {
+          newY = Math.min(initY + initH - 10, Math.max(0, initY + dy));
+          newH = initY + initH - newY;
+          newW = Math.max(10, Math.min(currentPage.width_points - initX, initW + dx));
+        } else if (resizingState.handle === 'nw') {
+          newX = Math.min(initX + initW - 10, Math.max(0, initX + dx));
+          newW = initX + initW - newX;
+          newY = Math.min(initY + initH - 10, Math.max(0, initY + dy));
+          newH = initY + initH - newY;
+        }
+
+        const pdfBbox = {
+          x: Math.round(newX * 10) / 10,
+          y: Math.round((currentPage.height_points - (newY + newH)) * 10) / 10,
+          width: Math.round(newW * 10) / 10,
+          height: Math.round(newH * 10) / 10,
+        };
+
+        updateManualAnnotation(resizingState.annotationId, { bbox: pdfBbox });
+      }
+      return;
+    }
+
     if (!isDragging || !dragStartRef.current || !containerRef.current) return;
     e.preventDefault();
     const dx = e.clientX - dragStartRef.current.x;
@@ -190,9 +365,122 @@ export const PdfViewport: React.FC = () => {
   };
 
   const handleMouseUp = () => {
+    if (drawingBox) {
+      const minX = Math.min(drawingBox.startX, drawingBox.currentX);
+      const maxX = Math.max(drawingBox.startX, drawingBox.currentX);
+      const minY = Math.min(drawingBox.startY, drawingBox.currentY);
+      const maxY = Math.max(drawingBox.startY, drawingBox.currentY);
+      const w = maxX - minX;
+      const h = maxY - minY;
+
+      if (w >= 8 && h >= 8) {
+        const newAnnot: ManualAnnotation = {
+          id: `annot-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+          document_id: document?.document_id,
+          page_number: activePageNumber,
+          bbox: {
+            x: Math.round(minX * 10) / 10,
+            y: Math.round((currentPage.height_points - (minY + h)) * 10) / 10,
+            width: Math.round(w * 10) / 10,
+            height: Math.round(h * 10) / 10,
+          },
+          color: activeAnnotationColor,
+          style: activeAnnotationStyle,
+          created_at: Date.now(),
+        };
+        addManualAnnotation(newAnnot);
+      }
+      setDrawingBox(null);
+      return;
+    }
+
+    if (resizingState) {
+      setResizingState(null);
+      return;
+    }
+
     setIsDragging(false);
     dragStartRef.current = null;
   };
+
+  // Window-level tracking during dragging & resizing for uninterrupted interaction
+  useEffect(() => {
+    if (!drawingBox && !resizingState && !isDragging) return;
+
+    const onGlobalMouseMove = (e: MouseEvent) => {
+      if (drawingBox) {
+        const pt = getSvgCoordinates(e.clientX, e.clientY);
+        if (pt) {
+          setDrawingBox((prev) => (prev ? { ...prev, currentX: pt.x, currentY: pt.y } : null));
+        }
+      } else if (resizingState) {
+        const pt = getSvgCoordinates(e.clientX, e.clientY);
+        if (pt) {
+          const dx = pt.x - resizingState.startMouseX;
+          const dy = pt.y - resizingState.startMouseY;
+          const { x: initX, y: initY, width: initW, height: initH } = resizingState.initialSvgBbox;
+
+          let newX = initX;
+          let newY = initY;
+          let newW = initW;
+          let newH = initH;
+
+          if (resizingState.handle === 'move') {
+            newX = Math.max(0, Math.min(currentPage.width_points - initW, initX + dx));
+            newY = Math.max(0, Math.min(currentPage.height_points - initH, initY + dy));
+          } else if (resizingState.handle === 'se') {
+            newW = Math.max(10, Math.min(currentPage.width_points - initX, initW + dx));
+            newH = Math.max(10, Math.min(currentPage.height_points - initY, initH + dy));
+          } else if (resizingState.handle === 'sw') {
+            newX = Math.min(initX + initW - 10, Math.max(0, initX + dx));
+            newW = initX + initW - newX;
+            newH = Math.max(10, Math.min(currentPage.height_points - initY, initH + dy));
+          } else if (resizingState.handle === 'ne') {
+            newY = Math.min(initY + initH - 10, Math.max(0, initY + dy));
+            newH = initY + initH - newY;
+            newW = Math.max(10, Math.min(currentPage.width_points - initX, initW + dx));
+          } else if (resizingState.handle === 'nw') {
+            newX = Math.min(initX + initW - 10, Math.max(0, initX + dx));
+            newW = initX + initW - newX;
+            newY = Math.min(initY + initH - 10, Math.max(0, initY + dy));
+            newH = initY + initH - newY;
+          }
+
+          const pdfBbox = {
+            x: Math.round(newX * 10) / 10,
+            y: Math.round((currentPage.height_points - (newY + newH)) * 10) / 10,
+            width: Math.round(newW * 10) / 10,
+            height: Math.round(newH * 10) / 10,
+          };
+          updateManualAnnotation(resizingState.annotationId, { bbox: pdfBbox });
+        }
+      } else if (isDragging && dragStartRef.current && containerRef.current) {
+        const dx = e.clientX - dragStartRef.current.x;
+        const dy = e.clientY - dragStartRef.current.y;
+        containerRef.current.scrollLeft = dragStartRef.current.scrollLeft - dx;
+        containerRef.current.scrollTop = dragStartRef.current.scrollTop - dy;
+      }
+    };
+
+    const onGlobalMouseUp = () => {
+      handleMouseUp();
+    };
+
+    window.addEventListener('mousemove', onGlobalMouseMove);
+    window.addEventListener('mouseup', onGlobalMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onGlobalMouseMove);
+      window.removeEventListener('mouseup', onGlobalMouseUp);
+    };
+  }, [
+    drawingBox,
+    resizingState,
+    isDragging,
+    getSvgCoordinates,
+    currentPage.height_points,
+    currentPage.width_points,
+    updateManualAnnotation,
+  ]);
 
   // Drag-and-drop file upload handlers
   const handleDragOver = (e: React.DragEvent) => {
@@ -793,69 +1081,7 @@ export const PdfViewport: React.FC = () => {
       >
         {/* Left: Viewport & Navigation Tools Grouped by Use Case */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-          {/* Tool Group 1: Interaction Mode (Pointer vs Pan) */}
-          <div
-            style={{
-              height: '28px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              backgroundColor: 'var(--canvas)',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--neutral-1)',
-              padding: '2px',
-              gap: '2px',
-              boxSizing: 'border-box',
-              flexShrink: 0,
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setIsPanMode(false)}
-              style={{
-                height: '22px',
-                padding: '0 8px',
-                borderRadius: 'var(--radius-xs)',
-                background: !isPanMode ? 'var(--surface-alt)' : 'transparent',
-                border: !isPanMode ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                boxShadow: !isPanMode ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
-                color: !isPanMode ? 'var(--primary)' : 'var(--muted)',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.15s ease',
-              }}
-              title="Pointer / Selection Tool (V)"
-            >
-              <MousePointer size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsPanMode(true)}
-              style={{
-                height: '22px',
-                padding: '0 8px',
-                borderRadius: 'var(--radius-xs)',
-                background: isPanMode ? 'var(--surface-alt)' : 'transparent',
-                border: isPanMode ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                boxShadow: isPanMode ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
-                color: isPanMode ? 'var(--primary)' : 'var(--muted)',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.15s ease',
-              }}
-              title="Pan Hand Tool (H)"
-            >
-              <Hand size={13} />
-            </button>
-          </div>
-
-          {/* Group Divider */}
-          <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
-
-          {/* Tool Group 2: Consolidated Zoom Stepper Control */}
+          {/* Tool Group 1: Consolidated Zoom Stepper Control */}
           <div
             style={{
               height: '28px',
@@ -1150,9 +1376,19 @@ export const PdfViewport: React.FC = () => {
       {/* Real-time Ingestion Progress Strip when batch upload is active or completed */}
       <BatchUploadProgress variant="compact" />
 
-      {/* Main High-DPI Canvas Viewport & Coordinate Overlay */}
+      {/* Workspace Body: Center Canvas Viewport & Docked Right Vertical Toolbar */}
       <div
-        ref={containerRef}
+        style={{
+          flex: 1,
+          display: 'flex',
+          flexDirection: 'row',
+          overflow: 'hidden',
+          position: 'relative',
+        }}
+      >
+        {/* Main High-DPI Canvas Viewport & Coordinate Overlay */}
+        <div
+          ref={containerRef}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
@@ -1164,8 +1400,19 @@ export const PdfViewport: React.FC = () => {
           display: 'flex',
           backgroundColor: '#E5E5EB',
           padding: '32px',
-          cursor: isPanMode ? (isDragging ? 'grabbing' : 'grab') : 'default',
-          userSelect: isDragging ? 'none' : 'auto',
+          cursor:
+            canvasTool === 'box'
+              ? 'crosshair'
+              : canvasTool === 'pan' || isPanMode
+                ? isDragging
+                  ? 'grabbing'
+                  : 'grab'
+                : resizingState
+                  ? resizingState.handle === 'move'
+                    ? 'move'
+                    : 'crosshair'
+                  : 'default',
+          userSelect: isDragging || Boolean(drawingBox) || Boolean(resizingState) ? 'none' : 'auto',
         }}
       >
         <div
@@ -1241,6 +1488,7 @@ export const PdfViewport: React.FC = () => {
 
               {/* Real PDF Page Render & Pulsing Highlight Overlay */}
               <svg
+                ref={svgRef}
                 width="100%"
                 height="100%"
                 viewBox={`0 0 ${currentPage.width_points} ${currentPage.height_points}`}
@@ -1391,10 +1639,588 @@ export const PdfViewport: React.FC = () => {
                     </g>
                   );
                 })}
+
+                {/* Pass 3: Manual User Vector Annotations (Independent of Search Hits) */}
+                {showManualMarkups && pageManualAnnotations.map((annot) => {
+                  const svgX = annot.bbox.x;
+                  const svgY = currentPage.height_points - (annot.bbox.y + annot.bbox.height);
+                  const svgW = annot.bbox.width;
+                  const svgH = annot.bbox.height;
+                  const isSelectedAnnot = selectedAnnotationId === annot.id;
+                  const isHighlight = annot.style === 'HIGHLIGHT';
+                  const color = annot.color || '#DC2626';
+
+                  return (
+                    <g
+                      key={annot.id}
+                      style={{ cursor: canvasTool === 'select' ? 'move' : 'pointer' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedAnnotationId(annot.id);
+                      }}
+                      onMouseDown={(e) => {
+                        if (canvasTool === 'select' && e.button === 0) {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          setSelectedAnnotationId(annot.id);
+                          const pt = getSvgCoordinates(e.clientX, e.clientY);
+                          if (pt) {
+                            setResizingState({
+                              annotationId: annot.id,
+                              handle: 'move',
+                              startMouseX: pt.x,
+                              startMouseY: pt.y,
+                              initialSvgBbox: { x: svgX, y: svgY, width: svgW, height: svgH },
+                            });
+                          }
+                        }
+                      }}
+                    >
+                      {/* Outer Outline Box & Shaded Fill */}
+                      <rect
+                        x={svgX}
+                        y={svgY}
+                        width={svgW}
+                        height={svgH}
+                        rx="2"
+                        fill={color}
+                        fillOpacity={isHighlight ? 0.35 : 0.08}
+                        stroke={color}
+                        strokeWidth={isSelectedAnnot ? 2.5 : isHighlight ? 1 : 2}
+                        style={{ mixBlendMode: isHighlight ? 'multiply' : 'normal' }}
+                      />
+
+                      {/* Selected Annotation Ring & Transform Handles */}
+                      {isSelectedAnnot && canvasTool === 'select' && (
+                        <g>
+                          {/* Accent Guide Ring */}
+                          <rect
+                            x={svgX - 2}
+                            y={svgY - 2}
+                            width={svgW + 4}
+                            height={svgH + 4}
+                            rx="3"
+                            fill="none"
+                            stroke="var(--ink)"
+                            strokeWidth="1"
+                            strokeDasharray="3,3"
+                            pointerEvents="none"
+                          />
+
+                          {/* 4 Corner Resize Handles */}
+                          {/* NW */}
+                          <rect
+                            x={svgX - 5}
+                            y={svgY - 5}
+                            width={10}
+                            height={10}
+                            rx="2"
+                            fill="#FFFFFF"
+                            stroke={color}
+                            strokeWidth="2"
+                            style={{ cursor: 'nwse-resize' }}
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              const pt = getSvgCoordinates(e.clientX, e.clientY);
+                              if (pt) {
+                                setResizingState({
+                                  annotationId: annot.id,
+                                  handle: 'nw',
+                                  startMouseX: pt.x,
+                                  startMouseY: pt.y,
+                                  initialSvgBbox: { x: svgX, y: svgY, width: svgW, height: svgH },
+                                });
+                              }
+                            }}
+                          />
+
+                          {/* NE */}
+                          <rect
+                            x={svgX + svgW - 5}
+                            y={svgY - 5}
+                            width={10}
+                            height={10}
+                            rx="2"
+                            fill="#FFFFFF"
+                            stroke={color}
+                            strokeWidth="2"
+                            style={{ cursor: 'nesw-resize' }}
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              const pt = getSvgCoordinates(e.clientX, e.clientY);
+                              if (pt) {
+                                setResizingState({
+                                  annotationId: annot.id,
+                                  handle: 'ne',
+                                  startMouseX: pt.x,
+                                  startMouseY: pt.y,
+                                  initialSvgBbox: { x: svgX, y: svgY, width: svgW, height: svgH },
+                                });
+                              }
+                            }}
+                          />
+
+                          {/* SE */}
+                          <rect
+                            x={svgX + svgW - 5}
+                            y={svgY + svgH - 5}
+                            width={10}
+                            height={10}
+                            rx="2"
+                            fill="#FFFFFF"
+                            stroke={color}
+                            strokeWidth="2"
+                            style={{ cursor: 'nwse-resize' }}
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              const pt = getSvgCoordinates(e.clientX, e.clientY);
+                              if (pt) {
+                                setResizingState({
+                                  annotationId: annot.id,
+                                  handle: 'se',
+                                  startMouseX: pt.x,
+                                  startMouseY: pt.y,
+                                  initialSvgBbox: { x: svgX, y: svgY, width: svgW, height: svgH },
+                                });
+                              }
+                            }}
+                          />
+
+                          {/* SW */}
+                          <rect
+                            x={svgX - 5}
+                            y={svgY + svgH - 5}
+                            width={10}
+                            height={10}
+                            rx="2"
+                            fill="#FFFFFF"
+                            stroke={color}
+                            strokeWidth="2"
+                            style={{ cursor: 'nesw-resize' }}
+                            onMouseDown={(e) => {
+                              e.stopPropagation();
+                              e.preventDefault();
+                              const pt = getSvgCoordinates(e.clientX, e.clientY);
+                              if (pt) {
+                                setResizingState({
+                                  annotationId: annot.id,
+                                  handle: 'sw',
+                                  startMouseX: pt.x,
+                                  startMouseY: pt.y,
+                                  initialSvgBbox: { x: svgX, y: svgY, width: svgW, height: svgH },
+                                });
+                              }
+                            }}
+                          />
+
+                          {/* Floating Context Tag above Selected Annotation */}
+                          <g transform={`translate(${svgX}, ${Math.max(16, svgY - 8)})`}>
+                            <rect
+                              x="0"
+                              y="-16"
+                              width="112"
+                              height="18"
+                              rx="4"
+                              fill="var(--ink)"
+                              stroke={color}
+                              strokeWidth="1"
+                              filter="drop-shadow(0 2px 4px rgba(0,0,0,0.25))"
+                            />
+                            <text
+                              x="8"
+                              y="-4"
+                              fill="#FFFFFF"
+                              fontSize="10"
+                              fontWeight="700"
+                              fontFamily="var(--font-mono)"
+                            >
+                              {isHighlight ? 'HIGHLIGHT' : 'MARKUP BOX'}
+                            </text>
+                            <text
+                              x="94"
+                              y="-4"
+                              fill="#F87171"
+                              fontSize="11"
+                              fontWeight="800"
+                              style={{ cursor: 'pointer' }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                deleteManualAnnotation(annot.id);
+                              }}
+                            >
+                              ✕
+                            </text>
+                          </g>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
+
+                {/* Live Drawing Rubberband Box Preview */}
+                {drawingBox && (() => {
+                  const minX = Math.min(drawingBox.startX, drawingBox.currentX);
+                  const minY = Math.min(drawingBox.startY, drawingBox.currentY);
+                  const w = Math.abs(drawingBox.currentX - drawingBox.startX);
+                  const h = Math.abs(drawingBox.currentY - drawingBox.startY);
+                  return (
+                    <rect
+                      x={minX}
+                      y={minY}
+                      width={w}
+                      height={h}
+                      rx="2"
+                      fill={activeAnnotationColor}
+                      fillOpacity={activeAnnotationStyle === 'HIGHLIGHT' ? 0.35 : 0.12}
+                      stroke={activeAnnotationColor}
+                      strokeWidth="2"
+                      strokeDasharray="4,3"
+                      pointerEvents="none"
+                    />
+                  );
+                })()}
               </svg>
             </div>
           </div>
         </div>
+      </div>
+
+        {/* Right Vertical Controls Toolbar: Docked, 42px width matching top toolbar height */}
+        <aside
+          style={{
+            width: '42px',
+            borderLeft: '1px solid var(--neutral-1)',
+            backgroundColor: 'var(--surface-alt)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '8px 0',
+            boxSizing: 'border-box',
+            zIndex: 15,
+            flexShrink: 0,
+            userSelect: 'none',
+            overflowY: 'auto',
+          }}
+        >
+          {/* Top Section: Mode Selection, Colors, and Style */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', gap: '6px' }}>
+            {/* Tool Group 1: Navigation & Markup Mode (Select, Pan, Markup Box) */}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                backgroundColor: 'var(--canvas)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--neutral-1)',
+                padding: '2px',
+                gap: '2px',
+                boxSizing: 'border-box',
+              }}
+            >
+              {/* Select Tool (V) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCanvasTool('select');
+                  setIsPanMode(false);
+                }}
+                style={{
+                  width: '26px',
+                  height: '26px',
+                  borderRadius: 'var(--radius-xs)',
+                  background: canvasTool === 'select' && !isPanMode ? 'var(--surface-alt)' : 'transparent',
+                  border: canvasTool === 'select' && !isPanMode ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                  boxShadow: canvasTool === 'select' && !isPanMode ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  color: canvasTool === 'select' && !isPanMode ? 'var(--primary)' : 'var(--muted)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 0,
+                  transition: 'all 0.15s ease',
+                }}
+                title="Pointer / Selection Tool (V)"
+              >
+                <MousePointer size={14} />
+              </button>
+
+              {/* Pan Hand Tool (H) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCanvasTool('pan');
+                  setIsPanMode(true);
+                }}
+                style={{
+                  width: '26px',
+                  height: '26px',
+                  borderRadius: 'var(--radius-xs)',
+                  background: canvasTool === 'pan' || isPanMode ? 'var(--surface-alt)' : 'transparent',
+                  border: canvasTool === 'pan' || isPanMode ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                  boxShadow: canvasTool === 'pan' || isPanMode ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  color: canvasTool === 'pan' || isPanMode ? 'var(--primary)' : 'var(--muted)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 0,
+                  transition: 'all 0.15s ease',
+                }}
+                title="Pan Hand Tool (H)"
+              >
+                <Hand size={14} />
+              </button>
+
+              {/* Markup Box Tool (B) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setCanvasTool('box');
+                  setIsPanMode(false);
+                }}
+                style={{
+                  width: '26px',
+                  height: '26px',
+                  borderRadius: 'var(--radius-xs)',
+                  background: canvasTool === 'box' ? '#FEF2F2' : 'transparent',
+                  border: canvasTool === 'box' ? '1px solid rgba(229, 50, 45, 0.35)' : '1px solid transparent',
+                  boxShadow: canvasTool === 'box' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  color: canvasTool === 'box' ? 'var(--primary)' : 'var(--muted)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 0,
+                  transition: 'all 0.15s ease',
+                }}
+                title="Draw Manual CAD Markup Box (B) - Click & drag on drawing"
+              >
+                <Square size={14} />
+              </button>
+            </div>
+
+            {/* Separator */}
+            <div style={{ width: '22px', height: '1px', backgroundColor: 'var(--neutral-1)', margin: '2px 0' }} />
+
+            {/* Tool Group 2: Color Palette Presets */}
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px' }}>
+              {[
+                { color: '#DC2626', title: 'CAD Callout (Safety Red)' },
+                { color: '#F59E0B', title: 'Attention / Review (Amber)' },
+                { color: '#2563EB', title: 'Engineering Note (Cobalt Blue)' },
+                { color: '#10B981', title: 'Verified / As-Built (Emerald Green)' },
+              ].map((preset) => {
+                const isSelected = activeAnnotationColor === preset.color;
+                return (
+                  <button
+                    key={preset.color}
+                    type="button"
+                    onClick={() => setActiveAnnotationColor(preset.color)}
+                    style={{
+                      width: '18px',
+                      height: '18px',
+                      borderRadius: '50%',
+                      backgroundColor: preset.color,
+                      border: isSelected ? '2px solid #FFFFFF' : '1px solid rgba(0,0,0,0.15)',
+                      outline: isSelected ? `2px solid ${preset.color}` : 'none',
+                      cursor: 'pointer',
+                      padding: 0,
+                      transition: 'all 0.15s ease',
+                      transform: isSelected ? 'scale(1.15)' : 'scale(1)',
+                      flexShrink: 0,
+                    }}
+                    title={preset.title}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Separator */}
+            <div style={{ width: '22px', height: '1px', backgroundColor: 'var(--neutral-1)', margin: '2px 0' }} />
+
+            {/* Tool Group 3: Markup Style (Box vs Highlight) */}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                backgroundColor: 'var(--canvas)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--neutral-1)',
+                padding: '2px',
+                gap: '2px',
+                boxSizing: 'border-box',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setActiveAnnotationStyle('BOX')}
+                style={{
+                  width: '26px',
+                  height: '26px',
+                  borderRadius: 'var(--radius-xs)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: activeAnnotationStyle === 'BOX' ? 'var(--surface-alt)' : 'transparent',
+                  border: activeAnnotationStyle === 'BOX' ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                  boxShadow: activeAnnotationStyle === 'BOX' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  color: activeAnnotationStyle === 'BOX' ? 'var(--ink)' : 'var(--muted)',
+                  cursor: 'pointer',
+                  padding: 0,
+                  transition: 'all 0.15s ease',
+                }}
+                title="Box Border style"
+              >
+                <Square size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveAnnotationStyle('HIGHLIGHT')}
+                style={{
+                  width: '26px',
+                  height: '26px',
+                  borderRadius: 'var(--radius-xs)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: activeAnnotationStyle === 'HIGHLIGHT' ? 'var(--surface-alt)' : 'transparent',
+                  border: activeAnnotationStyle === 'HIGHLIGHT' ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                  boxShadow: activeAnnotationStyle === 'HIGHLIGHT' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  color: activeAnnotationStyle === 'HIGHLIGHT' ? '#D97706' : 'var(--muted)',
+                  cursor: 'pointer',
+                  padding: 0,
+                  transition: 'all 0.15s ease',
+                }}
+                title="Translucent Vector Highlight style"
+              >
+                <Highlighter size={13} />
+              </button>
+            </div>
+          </div>
+
+          {/* Bottom Section: Layer Status, Visibility & Deletion */}
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', gap: '6px' }}>
+            {/* Markups Counter Badge */}
+            <div
+              style={{
+                position: 'relative',
+                width: '28px',
+                height: '28px',
+                borderRadius: 'var(--radius-sm)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pageManualAnnotations.length > 0 ? '#FEF2F2' : 'var(--canvas)',
+                border: pageManualAnnotations.length > 0 ? '1px solid rgba(229, 50, 45, 0.35)' : '1px solid var(--neutral-1)',
+                color: pageManualAnnotations.length > 0 ? 'var(--primary)' : 'var(--muted)',
+                cursor: 'default',
+              }}
+              title={`${pageManualAnnotations.length} manual markup(s) on Page ${activePageNumber}`}
+            >
+              <Layers size={14} />
+              {pageManualAnnotations.length > 0 && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '-4px',
+                    right: '-4px',
+                    backgroundColor: 'var(--primary)',
+                    color: '#FFFFFF',
+                    borderRadius: '10px',
+                    fontSize: '9px',
+                    fontWeight: 700,
+                    fontFamily: 'var(--font-mono)',
+                    minWidth: '14px',
+                    height: '14px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '0 2px',
+                    lineHeight: 1,
+                  }}
+                >
+                  {pageManualAnnotations.length}
+                </span>
+              )}
+            </div>
+
+            {/* Visibility Toggle Button */}
+            <button
+              type="button"
+              onClick={toggleManualMarkups}
+              style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: 'var(--radius-sm)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: showManualMarkups ? 'var(--canvas)' : '#FEF2F2',
+                border: showManualMarkups ? '1px solid var(--neutral-1)' : '1px solid rgba(229, 50, 45, 0.35)',
+                color: showManualMarkups ? 'var(--body)' : 'var(--primary)',
+                cursor: 'pointer',
+                padding: 0,
+                transition: 'all 0.15s ease',
+              }}
+              title={showManualMarkups ? 'Manual Markups Visible (Click to hide)' : 'Manual Markups Hidden (Click to show)'}
+            >
+              {showManualMarkups ? <Eye size={14} /> : <EyeOff size={14} />}
+            </button>
+
+            {/* Delete Selected Markup Button or Clear Sheet */}
+            {selectedAnnotation ? (
+              <button
+                type="button"
+                onClick={() => deleteManualAnnotation(selectedAnnotation.id)}
+                style={{
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: 'var(--radius-sm)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: '#FEF2F2',
+                  border: '1px solid rgba(229, 50, 45, 0.35)',
+                  color: 'var(--primary)',
+                  cursor: 'pointer',
+                  padding: 0,
+                  transition: 'all 0.15s ease',
+                }}
+                title="Delete Selected Markup (Delete / Backspace)"
+              >
+                <Trash2 size={14} />
+              </button>
+            ) : pageManualAnnotations.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => clearManualAnnotations(activePageNumber)}
+                style={{
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: 'var(--radius-sm)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: 'var(--canvas)',
+                  border: '1px solid var(--neutral-1)',
+                  color: 'var(--muted)',
+                  cursor: 'pointer',
+                  padding: 0,
+                  transition: 'all 0.15s ease',
+                }}
+                title={`Clear all ${pageManualAnnotations.length} manual markup(s) on Page ${activePageNumber}`}
+              >
+                <Trash2 size={13} />
+              </button>
+            ) : null}
+          </div>
+        </aside>
       </div>
     </main>
   );

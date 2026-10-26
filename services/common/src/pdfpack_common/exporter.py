@@ -38,6 +38,24 @@ def infer_document_type(filename: str) -> str:
     return "Technical Document"
 
 
+def _hex_to_rgb(hex_str: Any, default: Tuple[float, float, float] = (0.88, 0.2, 0.2)) -> Tuple[float, float, float]:
+    """Convert hex color string (e.g. '#2563EB' or '#10B981') to normalized float RGB tuple (0.0 - 1.0)."""
+    if not hex_str or not isinstance(hex_str, str):
+        return default
+    c = hex_str.strip().lstrip("#")
+    if len(c) == 6:
+        try:
+            return (int(c[0:2], 16) / 255.0, int(c[2:4], 16) / 255.0, int(c[4:6], 16) / 255.0)
+        except Exception:
+            return default
+    elif len(c) == 3:
+        try:
+            return (int(c[0] * 2, 16) / 255.0, int(c[1] * 2, 16) / 255.0, int(c[2] * 2, 16) / 255.0)
+        except Exception:
+            return default
+    return default
+
+
 def format_slices_display(pages: List[int], slice_names: Dict[int, str]) -> str:
     """Formats page numbers with custom slice names if provided."""
     parts = []
@@ -590,18 +608,34 @@ class LosslessExportEngine:
                         x0 = bx
                         x1 = bx + bw
 
-                        if markup_style == "HIGHLIGHT":
+                        hit_color_str = h.get("color") if isinstance(h, dict) else getattr(h, "color", None)
+                        hit_style = h.get("style") if isinstance(h, dict) else getattr(h, "style", None)
+
+                        # Determine effective style for this hit
+                        eff_style = hit_style if hit_style in ("HIGHLIGHT", "CALLOUT_BOX", "BOX") else markup_style
+                        if eff_style == "BOX":
+                            eff_style = "CALLOUT_BOX"
+
+                        if eff_style == "HIGHLIGHT":
                             rect = pymupdf.Rect(x0, y0, x1, y1)
+                            hl_rgb = _hex_to_rgb(hit_color_str, default=(1.0, 0.88, 0.2))
+                            # Visible vector highlight
+                            curr_page.draw_rect(rect, color=hl_rgb, fill=hl_rgb, fill_opacity=0.32, width=0)
+                            # Standard PDF interactive annotation
                             annot = curr_page.add_highlight_annot(rect)
-                            annot.set_colors(stroke=(1.0, 0.88, 0.2))  # Translucent Gold/Yellow
+                            annot.set_colors(stroke=hl_rgb)
                             annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
                             annot.update()
                             annotations_count += 1
-                        elif markup_style == "CALLOUT_BOX":
-                            # 2pt outer margin for clear P&ID/CAD boundary framing
+                        else:
+                            # CALLOUT_BOX
                             rect = pymupdf.Rect(x0 - 2, y0 - 2, x1 + 2, y1 + 2)
+                            box_rgb = _hex_to_rgb(hit_color_str, default=(0.88, 0.2, 0.2))
+                            # Visible vector rectangle (guarantees exact color rendering across all viewers)
+                            curr_page.draw_rect(rect, color=box_rgb, width=1.5)
+                            # Standard PDF interactive annotation
                             annot = curr_page.add_rect_annot(rect)
-                            annot.set_colors(stroke=(0.88, 0.2, 0.2))  # Industrial High-Contrast Safety Red
+                            annot.set_colors(stroke=box_rgb)
                             annot.set_border(width=1.5)
                             annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
                             annot.update()
@@ -916,17 +950,34 @@ class LosslessExportEngine:
                             x0 = bx
                             x1 = bx + bw
 
-                            if markup_style == "HIGHLIGHT":
+                            hit_color_str = h.get("color") if isinstance(h, dict) else getattr(h, "color", None)
+                            hit_style = h.get("style") if isinstance(h, dict) else getattr(h, "style", None)
+
+                            # Determine effective style for this hit
+                            eff_style = hit_style if hit_style in ("HIGHLIGHT", "CALLOUT_BOX", "BOX") else markup_style
+                            if eff_style == "BOX":
+                                eff_style = "CALLOUT_BOX"
+
+                            if eff_style == "HIGHLIGHT":
                                 rect = pymupdf.Rect(x0, y0, x1, y1)
+                                hl_rgb = _hex_to_rgb(hit_color_str, default=(1.0, 0.88, 0.2))
+                                # Visible vector highlight
+                                curr_page.draw_rect(rect, color=hl_rgb, fill=hl_rgb, fill_opacity=0.32, width=0)
+                                # Standard PDF interactive annotation
                                 annot = curr_page.add_highlight_annot(rect)
-                                annot.set_colors(stroke=(1.0, 0.88, 0.2))
+                                annot.set_colors(stroke=hl_rgb)
                                 annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
                                 annot.update()
                                 annotations_count += 1
-                            elif markup_style == "CALLOUT_BOX":
+                            else:
+                                # CALLOUT_BOX
                                 rect = pymupdf.Rect(x0 - 2, y0 - 2, x1 + 2, y1 + 2)
+                                box_rgb = _hex_to_rgb(hit_color_str, default=(0.88, 0.2, 0.2))
+                                # Visible vector rectangle (guarantees exact color rendering across all viewers)
+                                curr_page.draw_rect(rect, color=box_rgb, width=1.5)
+                                # Standard PDF interactive annotation
                                 annot = curr_page.add_rect_annot(rect)
-                                annot.set_colors(stroke=(0.88, 0.2, 0.2))
+                                annot.set_colors(stroke=box_rgb)
                                 annot.set_border(width=1.5)
                                 annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
                                 annot.update()

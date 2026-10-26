@@ -14,6 +14,8 @@ import {
   AuditTableSortOrder,
   AuditTableRowMode,
   inferDocumentType,
+  ManualAnnotation,
+  CanvasToolMode,
 } from '../types';
 import {
   EMPTY_SEARCH_RESPONSE,
@@ -140,6 +142,24 @@ interface WorkstationState {
   includeAllHitsForExport: (targetIndices?: number[]) => void;
   excludeAllHitsForExport: (targetIndices?: number[]) => void;
 
+  // Manual Vector Annotations & Canvas Viewport Tooling (Separated from Search Hits)
+  manualAnnotations: ManualAnnotation[];
+  selectedAnnotationId: string | null;
+  canvasTool: CanvasToolMode;
+  activeAnnotationColor: string;
+  activeAnnotationStyle: 'BOX' | 'HIGHLIGHT';
+  showManualMarkups: boolean;
+  setCanvasTool: (tool: CanvasToolMode) => void;
+  setSelectedAnnotationId: (id: string | null) => void;
+  setActiveAnnotationColor: (color: string) => void;
+  setActiveAnnotationStyle: (style: 'BOX' | 'HIGHLIGHT') => void;
+  setShowManualMarkups: (show: boolean) => void;
+  toggleManualMarkups: () => void;
+  addManualAnnotation: (annotation: ManualAnnotation) => void;
+  updateManualAnnotation: (id: string, updates: Partial<ManualAnnotation>) => void;
+  deleteManualAnnotation: (id: string) => void;
+  clearManualAnnotations: (pageNumber?: number) => void;
+
   // Cover Page Customization
   coverPageConfig: CoverPageConfig;
   setCoverPageConfig: (config: CoverPageConfig) => void;
@@ -247,6 +267,67 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   excludedHitIndicesForExport: [],
   setExportMarkupStyle: (style) => set({ exportMarkupStyle: style }),
   setExportMarkupScope: (scope) => set({ exportMarkupScope: scope }),
+
+  // Manual Vector Annotations & Canvas Viewport Tooling State
+  manualAnnotations: [],
+  selectedAnnotationId: null,
+  canvasTool: 'select',
+  activeAnnotationColor: '#DC2626',
+  activeAnnotationStyle: 'BOX',
+  showManualMarkups: true,
+  setCanvasTool: (tool) => set({ canvasTool: tool }),
+  setSelectedAnnotationId: (id) => set({ selectedAnnotationId: id }),
+  setActiveAnnotationColor: (color) =>
+    set((state) => {
+      if (state.selectedAnnotationId) {
+        return {
+          activeAnnotationColor: color,
+          manualAnnotations: state.manualAnnotations.map((a) =>
+            a.id === state.selectedAnnotationId ? { ...a, color } : a
+          ),
+        };
+      }
+      return { activeAnnotationColor: color };
+    }),
+  setActiveAnnotationStyle: (style) =>
+    set((state) => {
+      if (state.selectedAnnotationId) {
+        return {
+          activeAnnotationStyle: style,
+          manualAnnotations: state.manualAnnotations.map((a) =>
+            a.id === state.selectedAnnotationId ? { ...a, style } : a
+          ),
+        };
+      }
+      return { activeAnnotationStyle: style };
+    }),
+  setShowManualMarkups: (show) => set({ showManualMarkups: show }),
+  toggleManualMarkups: () => set((state) => ({ showManualMarkups: !state.showManualMarkups })),
+  addManualAnnotation: (annotation) =>
+    set((state) => ({
+      manualAnnotations: [...state.manualAnnotations, annotation],
+      selectedAnnotationId: annotation.id,
+      canvasTool: 'select',
+    })),
+  updateManualAnnotation: (id, updates) =>
+    set((state) => ({
+      manualAnnotations: state.manualAnnotations.map((a) =>
+        a.id === id ? { ...a, ...updates } : a
+      ),
+    })),
+  deleteManualAnnotation: (id) =>
+    set((state) => ({
+      manualAnnotations: state.manualAnnotations.filter((a) => a.id !== id),
+      selectedAnnotationId: state.selectedAnnotationId === id ? null : state.selectedAnnotationId,
+    })),
+  clearManualAnnotations: (pageNumber?: number) =>
+    set((state) => ({
+      manualAnnotations:
+        pageNumber !== undefined
+          ? state.manualAnnotations.filter((a) => a.page_number !== pageNumber)
+          : [],
+      selectedAnnotationId: null,
+    })),
 
   // Cover Page Customization State
   coverPageConfig: DEFAULT_COVER_PAGE_CONFIG,
@@ -866,6 +947,30 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
           hits = undefined;
         }
       }
+
+      // Merge manual vector annotations if active and showManualMarkups is true
+      if (get().showManualMarkups) {
+        const pageManualHits: SearchHit[] = (get().manualAnnotations || [])
+          .filter(
+            (a) =>
+              a.page_number === sheet.pageNumber &&
+              (!document || !a.document_id || a.document_id === document.document_id)
+          )
+          .map((a) => ({
+            page_number: a.page_number,
+            matched_text: a.label || (a.style === 'HIGHLIGHT' ? 'Manual Highlight' : 'Manual Callout Box'),
+            confidence: 1.0,
+            match_tier: 'EXACT_NATIVE' as const,
+            bbox: a.bbox,
+            context_snippet: a.label || 'Manual User Markup',
+            color: a.color,
+            style: a.style === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX',
+          }));
+        if (pageManualHits.length > 0) {
+          hits = [...(hits || []), ...pageManualHits];
+        }
+      }
+
       return {
         document_id: sheet.documentId,
         page_number: sheet.pageNumber,
@@ -874,6 +979,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         highlight_hits: hits,
       };
     });
+
+    const hasAnyManualHits = exportItems.some((item) => (item.highlight_hits?.length || 0) > 0);
+    const effectiveMarkupStyle =
+      exportMarkupStyle !== 'NONE'
+        ? exportMarkupStyle
+        : hasAnyManualHits
+          ? 'CALLOUT_BOX'
+          : 'NONE';
 
     set({ isExporting: true });
     try {
@@ -885,7 +998,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         override_unindexed_warning: Boolean(overrideOptions?.reason),
         override_reason: overrideOptions?.reason,
         authorized_by: overrideOptions?.authorizedBy,
-        markup_style: exportMarkupStyle,
+        markup_style: effectiveMarkupStyle,
         cover_page_config: coverPageConfig.enabled ? coverPageConfig : null,
       });
       set({

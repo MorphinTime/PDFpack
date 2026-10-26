@@ -245,8 +245,12 @@ PDFpack completely decouples the **Workstation Viewer** (ephemeral CAD inspectio
    - Opens each distinct master PDF directly from vault storage paths (`/data/vault/...`).
    - Copies requested sheet objects into a composite PyMuPDF document using byte-level stream preservation.
    - Vector commands, line weights, embedded fonts, layers, and coordinate scales are strictly preserved without re-compression or DPI downsampling.
-2. **Visual Markup Stamping**:
-   - Applies red CAD callout boxes (`#DC2626`) or amber marker highlights (`#F59E0B`) to target coordinates if configured.
+2. **Visual Markup Stamping & Multi-Color Vector Callouts**:
+   - Stamped visual markups support both automated search hits and user-defined manual CAD callouts.
+   - Dynamic Hex Color Translation (`_hex_to_rgb`): Parses hex strings into normalized RGB float tuples (`(r, g, b) \in [0.0, 1.0]`), enabling custom safety red (`#DC2626`), review amber (`#F59E0B`), engineering cobalt blue (`#2563EB`), as-built emerald green (`#10B981`), or user-defined palette colors.
+   - Dual-Primitive Rendering:
+     - Direct vector primitives via `curr_page.draw_rect(...)` with configurable stroke width (`2.0 pt`) and translucent fill opacity (`0.25` for highlights).
+     - Standard interactive PDF rectangle annotations (`curr_page.add_rect_annot(...)`) with syncronized line colors, fill opacity, and `annot.update()`, guaranteeing visibility across both desktop CAD viewers (Adobe Acrobat, Bluebeam Revu) and browser PDF engines.
 3. **Multi-Source Industrial Provenance Certificate (`create_multi_document_provenance_manifest_page`)**:
    - Pre-pends **Cover Sheet 1** certifying the complete chain of custody.
    - **Origin Audit Table (4 Columns)**: `[ Idx, Document Type, Source Document Name, Source Page ]`.
@@ -402,7 +406,8 @@ Exports support end-to-end cover page customization through an extensible config
   - Provides quick inline summary and studio launch shortcut in the WorkPack Compiler pane.
   - Real-time synchronization with `useWorkstationStore` (`coverPageConfig`), seamlessly transmitted with export payloads.
 * **Consolidated Export Markup Controls**:
-  - Markup controls are consolidated into `PdfViewport.tsx` (the tri-state `CAD Box` / `Highlight` / `Clean` tool in the viewport control bar) and the Evidence Matrix.
+  - Global hit markup modes (`CAD Box` / `Highlight` / `Clean`) are governed from the top viewport control bar and Evidence Matrix.
+  - Granular, sheet-specific manual markup boxes and vector highlights are authored via the docked **Right Vertical Toolbar** in `PdfViewport.tsx`, persisting across compiles and rendering with exact UI-selected color palettes.
 
 ### Dedicated Cover Page Studio Modal (`CoverPageStudioModal.tsx`)
 * **Expansive Two-Pane Architecture**:
@@ -545,11 +550,46 @@ To guarantee that complex engineering drawings and fine schematics remain 100% l
   - Highlights use direct global index matching (`activeHitIndex === globalIdx`) instead of string comparison, preventing every hit with the same text name from simultaneously pulsing or showing thick focus borders.
 * **Double-Click Export Exclusion**:
   - Double-clicking any highlight on the canvas or clicking the exclusion toggle in the Evidence Matrix cycles inclusion status (`INCLUDED` vs `EXCLUDED`). Excluded hits render with subtle dashed borders (`strokeDasharray="3,3"`), reduced opacity, and are excluded from work-pack export callout stamping.
-* **Tri-State Export Markup Tool**:
+* **Tri-State Automated Export Markup Tool**:
   - Control bar allows cycling export markup modes on the fly:
     - `CAD Box`: Heavy red callout border (`#DC2626`) for field contractor inspection.
     - `Highlight`: Semi-transparent amber marker (`#F59E0B`).
     - `Clean`: Zero markup, exporting raw original sheets with audit trail manifest.
+
+### Docked Right Vertical Toolbar Architecture (`PdfViewport.tsx`)
+To eliminate horizontal scrollbar clutter and provide engineers with immediate, 1-click access to redlining and navigation tools without obstructing the drawing canvas:
+* **Spatial Docking & Aspect Symmetry**:
+  - Sits flush on the right edge of the high-DPI canvas viewport inside a flexible layout row.
+  - Fixed width of `42px`, matching the exact `42px` height of the top toolbar to preserve clean visual symmetry and drafting workstation balance.
+  - Zero Horizontal Scrolling: The center drawing canvas expands across 100% of the remaining horizontal space, preventing clipping on laptops and standard displays.
+* **Icon-Only Universal Engineering Interface**:
+  - Engineered without redundant text labels for maximum density and distraction-free operation, utilizing universally recognized industrial Lucide icons with rich browser tooltips and keyboard shortcuts:
+    - **Navigation & Tool Modes**:
+      - `MousePointer` (`V`): Pointer / Selection tool for selecting, repositioning, and resizing manual markups.
+      - `Hand` (`H`): Pan hand tool for dragging oversized drawing canvases at high zoom. Redundant pan/select buttons were relocated from the top bar to this vertical strip to prevent duplicate controls.
+      - `Square` (`B`): Manual CAD Box markup tool. Toggles crosshair drawing mode across the SVG overlay.
+    - **Color Palette Presets (18px Swatches)**:
+      - Safety Red (`#DC2626`): Industrial CAD callout & safety flags.
+      - Attention Amber (`#F59E0B`): Field review & engineering holds.
+      - Cobalt Blue (`#2563EB`): Structural notes & piping modifications.
+      - Emerald Green (`#10B981`): Verified, inspected & as-built confirmation.
+      - Features active ring scaling (`transform: scale(1.15)`) and contrasting border outlines.
+    - **Markup Style Switcher**:
+      - Border Box (`Square`): 2px vector bounding stroke with subtle background wash.
+      - Translucent Highlight (`Highlighter`): Vector highlighter with enhanced translucent fill opacity (`0.35`).
+    - **Layer Counter & Visibility Management**:
+      - `Layers`: Compact indicator with a dynamic red numeric badge displaying the count of manual redlines on the active sheet.
+      - `Eye` / `EyeOff`: Instant toggle to hide or reveal manual markups without losing coordinate data or affecting compiled exports.
+    - **Context-Sensitive Deletion**:
+      - `Trash2`: Highlights in red when an annotation is selected to delete the active markup (`Delete` / `Backspace`), or displays subtle sheet-clear mode when multiple annotations exist.
+
+### Interactive Manual CAD Redlining Engine
+* **Click-and-Drag Coordinate Synthesis**:
+  - Dragging across the SVG overlay in `box` mode dynamically tracks viewport coordinates and calculates normalized PDF 72 DPI bounding boxes via `CoordinateTransform`.
+* **8-Point Precision Resize & Move Handles**:
+  - Selected annotations expose 8 perimeter resize handles (`nw`, `n`, `ne`, `e`, `se`, `s`, `sw`, `w`) and central `move` drag cursor, permitting exact boundary adjustment down to individual millimeter/point tolerances.
+* **Lossless Export Serialization**:
+  - Manual markups are stored in `useWorkstationStore` (`manualAnnotations`) and mapped into the WorkPack compilation payload as custom `SearchHit` instances carrying explicit `color` and `style` parameters, ensuring identical visual presentation in exported multi-document deliverables.
 
 ---
 
