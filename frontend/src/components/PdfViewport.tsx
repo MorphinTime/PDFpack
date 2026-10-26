@@ -10,7 +10,6 @@ import {
   Maximize2,
   CheckSquare,
   Square,
-  Crosshair,
   Upload,
   FileText,
   Loader2,
@@ -980,7 +979,7 @@ export const PdfViewport: React.FC = () => {
           </button>
         </div>
 
-        {/* Right: Search Highlights & Hits */}
+        {/* Right: Search Highlights & Export Markup */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
           {/* Highlight Box Toggle Button */}
           <button
@@ -1067,49 +1066,6 @@ export const PdfViewport: React.FC = () => {
                   : 'Clean'}
             </span>
           </button>
-
-          <div style={{ width: '1px', height: '16px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
-
-          {/* Page Hits Telemetry Badge */}
-          {pageHits.length > 0 ? (
-            <span
-              className="badge-primary"
-              style={{
-                height: '28px',
-                padding: '0 8px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: 'var(--radius-sm)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                boxSizing: 'border-box',
-                flexShrink: 0,
-              }}
-            >
-              <Crosshair size={13} />
-              <span>{pageHits.length} {pageHits.length === 1 ? 'hit' : 'hits'}</span>
-            </span>
-          ) : (
-            <span
-              style={{
-                height: '28px',
-                fontSize: '12px',
-                fontWeight: 500,
-                color: 'var(--muted)',
-                backgroundColor: 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                padding: '0 8px',
-                borderRadius: 'var(--radius-sm)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                boxSizing: 'border-box',
-                flexShrink: 0,
-              }}
-            >
-              0 hits
-            </span>
-          )}
         </div>
       </div>
 
