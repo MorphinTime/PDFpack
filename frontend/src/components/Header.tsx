@@ -7,7 +7,6 @@ import {
   X,
   ShieldAlert,
   CheckCircle2,
-  SlidersHorizontal,
   FileText,
   ArrowRight,
   Loader2,
@@ -29,8 +28,6 @@ export const Header: React.FC = () => {
     searchQuery,
     setSearchQuery,
     clearSearch,
-    exactOnly,
-    toggleExactOnly,
     runSearch,
     setWarningDrawer,
     isUploading,
@@ -89,13 +86,7 @@ export const Header: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!document) return;
-    if (document.indexing_bypassed) {
-      if (window.confirm('This document was loaded in Quick Mode (search indexing was bypassed). Would you like to start background indexing now to enable tag and drawing text search?')) {
-        startIndexingForDocument();
-      }
-      return;
-    }
+    if (!document || document.indexing_bypassed) return;
     if (inputVal.trim()) {
       setSearchQuery(inputVal.trim());
       runSearch();
@@ -571,7 +562,7 @@ export const Header: React.FC = () => {
         </div>
       </div>
 
-      {/* Center Search Console & Tier Filter */}
+      {/* Center Search Console */}
       <form
         onSubmit={handleSubmit}
         style={{
@@ -583,21 +574,21 @@ export const Header: React.FC = () => {
           margin: '0 12px',
         }}
       >
-        <div className={`header-search-box ${!document ? 'header-search-box-disabled' : ''}`}>
-          <Search size={14} color={document ? 'var(--muted)' : 'var(--faint)'} style={{ marginRight: '8px', flexShrink: 0 }} />
+        <div className={`header-search-box ${!document || document.indexing_bypassed ? 'header-search-box-disabled' : ''}`}>
+          <Search size={14} color={document && !document.indexing_bypassed ? 'var(--muted)' : 'var(--faint)'} style={{ marginRight: '8px', flexShrink: 0 }} />
           <input
             ref={inputRef}
             type="text"
             value={inputVal}
-            disabled={!document}
+            disabled={!document || Boolean(document.indexing_bypassed)}
             onChange={(e) => setInputVal(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={
-              document
-                ? document.indexing_bypassed
-                  ? 'Indexing bypassed in Quick Mode (click "Index for Search")...'
-                  : 'Search words, tags, phrases...'
-                : 'Select or open a master PDF to search...'
+              !document
+                ? 'Select or open a master PDF to search...'
+                : document.indexing_bypassed
+                ? 'Search disabled in Quick Mode (click "Index Now" to enable)'
+                : 'Search words, tags, phrases...'
             }
             style={{
               background: 'transparent',
@@ -608,47 +599,12 @@ export const Header: React.FC = () => {
               fontWeight: 500,
               width: '100%',
               fontFamily: 'var(--font-sans)',
+              cursor: document?.indexing_bypassed ? 'not-allowed' : 'text',
             }}
           />
 
-          {/* Quick Mode On-Demand Index Button */}
-          {document?.indexing_bypassed && !isBackgroundIndexing && (
-            <button
-              type="button"
-              onClick={startIndexingForDocument}
-              title="Click to run full OCR & text indexing on this document in the background"
-              style={{
-                height: '24px',
-                padding: '0 8px',
-                fontSize: '11px',
-                fontWeight: 600,
-                borderRadius: 'var(--radius-xs)',
-                backgroundColor: '#FEF9E7',
-                border: '1px solid rgba(217, 119, 6, 0.4)',
-                color: '#B45309',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                cursor: 'pointer',
-                marginRight: '6px',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-                transition: 'all 0.15s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#FDE68A';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = '#FEF9E7';
-              }}
-            >
-              <Zap size={11} color="#D97706" style={{ fill: '#FDE68A' }} />
-              <span>Index for Search</span>
-            </button>
-          )}
-
           {/* Clear Search Action */}
-          {document && Boolean(inputVal || searchQuery) && (
+          {document && !document.indexing_bypassed && Boolean(inputVal || searchQuery) && (
             <button
               type="button"
               onClick={handleClear}
@@ -663,26 +619,26 @@ export const Header: React.FC = () => {
 
           <button
             type="submit"
-            disabled={!document || !inputVal.trim()}
+            disabled={!document || Boolean(document.indexing_bypassed) || !inputVal.trim()}
             className="header-search-btn"
-            title={!document ? 'Load a master PDF to enable search' : !inputVal.trim() ? 'Enter a search term' : 'Search (Enter)'}
+            title={
+              !document
+                ? 'Load a master PDF to enable search'
+                : document.indexing_bypassed
+                ? 'Search is disabled for unindexed documents. Click "Index Now" to enable search.'
+                : !inputVal.trim()
+                ? 'Enter a search term'
+                : 'Search (Enter)'
+            }
+            style={{
+              opacity: (!document || document.indexing_bypassed || !inputVal.trim()) ? 0.45 : 1,
+              cursor: (!document || document.indexing_bypassed || !inputVal.trim()) ? 'not-allowed' : 'pointer',
+            }}
           >
             <span>Search</span>
             <ArrowRight size={12} />
           </button>
         </div>
-
-        {/* Exact Only Mode Toggle */}
-        <button
-          type="button"
-          disabled={!document}
-          onClick={toggleExactOnly}
-          className={`header-btn header-btn-toggle ${exactOnly ? 'header-btn-toggle-active' : ''}`}
-          title="Toggle search precision: Exact OCR / Native vs 5-tier normalized & fuzzy matching"
-        >
-          <SlidersHorizontal size={13} />
-          <span>{exactOnly ? 'Exact Only: ON' : 'All Tiers'}</span>
-        </button>
       </form>
 
       {/* Right Telemetry: Unified Health Badge & Workstation Actions */}
@@ -717,7 +673,36 @@ export const Header: React.FC = () => {
             <span>Indexing: {uploadProgress}%</span>
           </button>
         ) : document ? (
-          hasWarnings ? (
+          document.indexing_bypassed ? (
+            <button
+              type="button"
+              onClick={startIndexingForDocument}
+              className="header-status-pill"
+              style={{
+                backgroundColor: '#FEF9E7',
+                border: '1px solid #FCD34D',
+                color: '#B45309',
+                fontWeight: 600,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                transition: 'all 0.15s ease',
+              }}
+              title="Document was opened in Quick Mode. Click 'Index Now' to run OCR and text extraction for full search."
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#FDE68A';
+                e.currentTarget.style.borderColor = '#F59E0B';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#FEF9E7';
+                e.currentTarget.style.borderColor = '#FCD34D';
+              }}
+            >
+              <Zap size={13} color="#D97706" style={{ fill: '#FDE68A' }} />
+              <span>Index Now</span>
+            </button>
+          ) : hasWarnings ? (
             <button
               type="button"
               onClick={() => setWarningDrawer(true)}
