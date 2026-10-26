@@ -438,7 +438,7 @@ export const OrientationConfirmationModal: React.FC = () => {
             Cancel
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'nowrap' }}>
             <button
               type="button"
               onClick={handleQuickOpen}
@@ -456,6 +456,8 @@ export const OrientationConfirmationModal: React.FC = () => {
                 gap: '7px',
                 boxShadow: 'var(--shadow-sm)',
                 transition: 'all 0.15s ease',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
               }}
               title="Instant Open: Skips OCR and search indexing. Best for rapid visual markup, page splitting, and WorkPack compilation."
               onMouseEnter={(e) => {
@@ -468,7 +470,7 @@ export const OrientationConfirmationModal: React.FC = () => {
               }}
             >
               <Zap size={15} color="#D97706" style={{ fill: '#FDE68A' }} />
-              <span>Quick Open (Markups &amp; Split)</span>
+              <span>Quick Open</span>
             </button>
 
             <button
@@ -479,11 +481,16 @@ export const OrientationConfirmationModal: React.FC = () => {
                 height: '38px',
                 padding: '0 18px',
                 fontSize: '13px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
               }}
               title="Full Ingestion: Runs native text extraction and high-resolution OCR for full tag and phrase search."
             >
               <CheckCircle2 size={16} />
-              <span>Confirm &amp; Start Indexing</span>
+              <span>Confirm &amp; Index</span>
             </button>
           </div>
         </div>
