@@ -90,6 +90,10 @@ async def export_multi_document_work_pack(
     unindexed_hazards = []
     for item in request.items:
         d = docs_by_id[item.document_id]
+        details = d.get("status_details", {}) or {}
+        if details.get("indexing_bypassed") or d.get("indexing_bypassed"):
+            continue
+
         doc_status = d.get("status")
         if hasattr(doc_status, "value"):
             doc_status = doc_status.value
@@ -281,12 +285,15 @@ async def export_work_pack(
     if hasattr(doc_status, "value"):
         doc_status = doc_status.value
 
+    doc_details = doc.get("status_details", {}) or {}
+    is_bypassed = bool(doc_details.get("indexing_bypassed") or doc.get("indexing_bypassed"))
+
     unindexed_list = doc.get("unindexed_pages", []) or []
     unindexed_set = set(unindexed_list)
     selected_set = set(request.selected_pages)
     unindexed_intersection = selected_set.intersection(unindexed_set)
 
-    has_coverage_warning = (doc_status == "COMPLETED_WITH_WARNINGS") or bool(unindexed_intersection)
+    has_coverage_warning = (not is_bypassed) and ((doc_status == "COMPLETED_WITH_WARNINGS") or bool(unindexed_intersection))
 
     if has_coverage_warning and not request.override_unindexed_warning:
         raise HTTPException(

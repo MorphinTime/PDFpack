@@ -436,6 +436,7 @@ export function abortActivePipeline(docId?: string): void {
 export interface UploadOptions {
   orientation?: number; // 0, 90, 180, 270
   isEngineeringDrawing?: boolean;
+  skipIndexing?: boolean;
 }
 
 export async function generateQuickPreview(file: File): Promise<string> {
@@ -451,6 +452,25 @@ export async function generateQuickPreview(file: File): Promise<string> {
   }
   const blob = await res.blob();
   return URL.createObjectURL(blob);
+}
+
+export async function triggerDocumentIndexing(
+  documentId: string,
+  orientation: number = 0,
+  isEngineeringDrawing: boolean = false
+): Promise<{ document_id: string; status: string; sse_stream_url: string }> {
+  const params = new URLSearchParams({
+    orientation: orientation.toString(),
+    is_engineering_drawing: isEngineeringDrawing.toString(),
+  });
+  const res = await apiFetch(`${API_BASE}/documents/${documentId}/index?${params.toString()}`, {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to trigger indexing' }));
+    throw new Error(err.detail || 'Failed to trigger indexing');
+  }
+  return await res.json();
 }
 
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks for high reliability and memory bound
@@ -572,6 +592,7 @@ export async function uploadDocument(
         total_chunks: totalChunks,
         orientation: options?.orientation ?? 0,
         is_engineering_drawing: options?.isEngineeringDrawing ?? false,
+        skip_indexing: options?.skipIndexing ?? false,
       }),
     });
 
@@ -631,6 +652,7 @@ export async function uploadDocument(
       formData.append('file', file);
       formData.append('orientation', (options?.orientation ?? 0).toString());
       formData.append('is_engineering_drawing', (options?.isEngineeringDrawing ?? false).toString());
+      formData.append('skip_indexing', (options?.skipIndexing ?? false).toString());
       xhr.send(formData);
     });
   }

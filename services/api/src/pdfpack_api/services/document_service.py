@@ -57,12 +57,13 @@ class DocumentService:
         pdf_path: Path,
         user_orientation: int = 0,
         is_engineering_drawing: bool = False,
+        skip_indexing: bool = False,
     ) -> None:
         """
         Background pipeline:
         1. Validate PDF header & object tree
         2. Inventory pages & route classification
-        3. Dispatch extraction (Native or Tiled OCR)
+        3. Dispatch extraction (Native or Tiled OCR) unless skip_indexing is True
         4. Fail-closed status evaluation
         5. Emit SSE events
         """
@@ -115,6 +116,52 @@ class DocumentService:
             for inv in inventory:
                 page_id = repo.add_page(document_id, inv)
                 page_id_map[inv.page_number] = page_id
+                if skip_indexing:
+                    repo.update_page_status(document_id, inv.page_number, PageStatus.SKIPPED)
+
+            # Fast Path: If indexing is bypassed (Quick View & Split mode)
+            if skip_indexing:
+                repo.update_document_status(
+                    document_id,
+                    DocStatus.READY_FOR_SEARCH,
+                    details={"indexing_bypassed": True, "unindexed_pages": [], "warnings": []},
+                )
+                logger.info("pipeline_indexing_bypassed_quick_open", document_id=str(document_id), total_pages=total_pages)
+
+                # Emit ready_for_view and complete SSE events immediately
+                await event_bus.publish(
+                    str(document_id),
+                    "ready_for_view",
+                    {
+                        "document_id": str(document_id),
+                        "total_pages": total_pages,
+                        "status": "READY_FOR_SEARCH",
+                        "filename": doc_entry.get("original_filename", "") if doc_entry else "",
+                        "indexing_bypassed": True,
+                    },
+                )
+                await event_bus.publish(
+                    str(document_id),
+                    "progress",
+                    {
+                        "stage": "READY",
+                        "pages_total": total_pages,
+                        "pages_completed": total_pages,
+                        "percent": 100.0,
+                    },
+                )
+                await event_bus.publish(
+                    str(document_id),
+                    "complete",
+                    {
+                        "document_id": str(document_id),
+                        "status": DocStatus.READY_FOR_SEARCH.value,
+                        "search_ready": False,
+                        "indexing_bypassed": True,
+                        "warnings": [],
+                    },
+                )
+                return
 
             repo.update_document_status(document_id, DocStatus.EXTRACTING)
             

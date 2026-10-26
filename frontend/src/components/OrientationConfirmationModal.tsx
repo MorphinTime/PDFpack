@@ -12,6 +12,7 @@ import {
   X,
   FileText,
   Loader2,
+  Zap,
 } from 'lucide-react';
 
 export const OrientationConfirmationModal: React.FC = () => {
@@ -86,7 +87,11 @@ export const OrientationConfirmationModal: React.FC = () => {
   };
 
   const handleConfirm = () => {
-    confirmUploadWithOrientation(rotation, isEngineeringDrawing);
+    confirmUploadWithOrientation(rotation, isEngineeringDrawing, false);
+  };
+
+  const handleQuickOpen = () => {
+    confirmUploadWithOrientation(rotation, isEngineeringDrawing, true);
   };
 
   const getRotationLabel = (deg: number) => {
@@ -414,7 +419,7 @@ export const OrientationConfirmationModal: React.FC = () => {
             borderTop: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'flex-end',
+            justifyContent: 'space-between',
             gap: '10px',
             backgroundColor: 'var(--surface-alt)',
           }}
@@ -433,19 +438,54 @@ export const OrientationConfirmationModal: React.FC = () => {
             Cancel
           </button>
 
-          <button
-            type="button"
-            onClick={handleConfirm}
-            className="btn-primary"
-            style={{
-              height: '38px',
-              padding: '0 20px',
-              fontSize: '13px',
-            }}
-          >
-            <CheckCircle2 size={16} />
-            <span>Confirm &amp; Start Indexing</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button
+              type="button"
+              onClick={handleQuickOpen}
+              className="btn-secondary"
+              style={{
+                height: '38px',
+                padding: '0 16px',
+                fontSize: '13px',
+                fontWeight: 600,
+                color: 'var(--ink)',
+                backgroundColor: 'var(--canvas)',
+                border: '1px solid var(--neutral-1)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                boxShadow: 'var(--shadow-sm)',
+                transition: 'all 0.15s ease',
+              }}
+              title="Instant Open: Skips OCR and search indexing. Best for rapid visual markup, page splitting, and WorkPack compilation."
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#FEF9E7';
+                e.currentTarget.style.borderColor = 'rgba(217, 119, 6, 0.4)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = 'var(--canvas)';
+                e.currentTarget.style.borderColor = 'var(--neutral-1)';
+              }}
+            >
+              <Zap size={15} color="#D97706" style={{ fill: '#FDE68A' }} />
+              <span>Quick Open (Markups &amp; Split)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleConfirm}
+              className="btn-primary"
+              style={{
+                height: '38px',
+                padding: '0 18px',
+                fontSize: '13px',
+              }}
+              title="Full Ingestion: Runs native text extraction and high-resolution OCR for full tag and phrase search."
+            >
+              <CheckCircle2 size={16} />
+              <span>Confirm &amp; Start Indexing</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -40,7 +40,7 @@ def check_document_access(doc: dict, identity: UserIdentity) -> None:
 
 
 from pdfpack_common.tasks import TaskQueue
-from pdfpack_common.models import PageStatus
+from pdfpack_common.models import PageStatus, DocStatus
 
 
 class ChunkedUploadInit(BaseModel):
@@ -55,6 +55,7 @@ class ChunkedUploadComplete(BaseModel):
     total_chunks: int
     orientation: int = 0
     is_engineering_drawing: bool = False
+    skip_indexing: bool = False
 
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
@@ -202,8 +203,8 @@ async def complete_chunked_upload(
             workstation_id=identity.workstation_id,
         )
 
-        # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
-        if TaskQueue.is_worker_fleet_active():
+        # Dispatch to Worker Fleet if available and indexing requested, otherwise execute pipeline
+        if not payload.skip_indexing and TaskQueue.is_worker_fleet_active():
             TaskQueue.publish_task(
                 document_id=doc_id,
                 pdf_path=str(vault_path),
@@ -217,6 +218,7 @@ async def complete_chunked_upload(
                 pdf_path=vault_path,
                 user_orientation=payload.orientation,
                 is_engineering_drawing=payload.is_engineering_drawing,
+                skip_indexing=payload.skip_indexing,
             )
 
         return {
@@ -236,6 +238,7 @@ async def upload_document(
     file: UploadFile = File(...),
     orientation: int = Form(0),
     is_engineering_drawing: bool = Form(False),
+    skip_indexing: bool = Form(False),
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """
@@ -265,8 +268,8 @@ async def upload_document(
             workstation_id=identity.workstation_id,
         )
 
-        # Dispatch to Worker Fleet if available, otherwise fallback to local background execution
-        if TaskQueue.is_worker_fleet_active():
+        # Dispatch to Worker Fleet if available and indexing requested, otherwise execute pipeline
+        if not skip_indexing and TaskQueue.is_worker_fleet_active():
             TaskQueue.publish_task(
                 document_id=doc_id,
                 pdf_path=str(vault_path),
@@ -280,6 +283,7 @@ async def upload_document(
                 pdf_path=vault_path,
                 user_orientation=orientation,
                 is_engineering_drawing=is_engineering_drawing,
+                skip_indexing=skip_indexing,
             )
 
         return {
@@ -402,7 +406,60 @@ async def get_document_status(
         "total_pages": doc["total_pages"],
         "pages": pages,
         "unindexed_pages": doc.get("status_details", {}).get("unindexed_pages", []),
+        "indexing_bypassed": bool(doc.get("status_details", {}).get("indexing_bypassed", False)),
         "details": doc["status_details"],
+    }
+
+
+@router.post("/{document_id}/index", status_code=status.HTTP_202_ACCEPTED)
+async def trigger_document_indexing(
+    document_id: UUID,
+    background_tasks: BackgroundTasks,
+    orientation: int = Query(0),
+    is_engineering_drawing: bool = Query(False),
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Triggers on-demand extraction & OCR indexing for a document that previously bypassed indexing.
+    """
+    doc = repo.get_document(document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    check_document_access(doc, identity)
+
+    pdf_path = Path(doc["storage_path"])
+    if not pdf_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Source PDF missing from vault storage.",
+        )
+
+    # Clear indexing_bypassed flag
+    details = doc.get("status_details", {}) or {}
+    details.pop("indexing_bypassed", None)
+    repo.update_document_status(document_id, DocStatus.VALIDATING, details=details)
+
+    if TaskQueue.is_worker_fleet_active():
+        TaskQueue.publish_task(
+            document_id=document_id,
+            pdf_path=str(pdf_path),
+            orientation=orientation,
+            is_engineering_drawing=is_engineering_drawing,
+        )
+    else:
+        background_tasks.add_task(
+            DocumentService.process_document_pipeline,
+            document_id=document_id,
+            pdf_path=pdf_path,
+            user_orientation=orientation,
+            is_engineering_drawing=is_engineering_drawing,
+            skip_indexing=False,
+        )
+
+    return {
+        "document_id": str(document_id),
+        "status": "VALIDATING",
+        "sse_stream_url": f"/api/v1/documents/{document_id}/events",
     }
 
 

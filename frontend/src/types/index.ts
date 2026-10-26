@@ -74,6 +74,7 @@ export interface DocumentMeta {
   file_size_bytes?: number;
   pages: DocumentPage[];
   unindexed_pages: number[];
+  indexing_bypassed?: boolean;
 }
 
 

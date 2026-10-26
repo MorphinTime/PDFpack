@@ -34,6 +34,7 @@ import {
   emptyVault,
   UploadProgressDetails,
   UploadOptions,
+  triggerDocumentIndexing,
 } from '../lib/api';
 
 let activeDocumentPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -169,7 +170,8 @@ interface WorkstationState {
   pendingUploadFile: File | null;
   isOrientationModalOpen: boolean;
   setPendingUploadFile: (file: File | null) => void;
-  confirmUploadWithOrientation: (orientation: number, isEngineeringDrawing: boolean) => Promise<void>;
+  confirmUploadWithOrientation: (orientation: number, isEngineeringDrawing: boolean, skipIndexing?: boolean) => Promise<void>;
+  startIndexingForDocument: () => Promise<void>;
   cancelPendingUpload: () => void;
 
   // Actions
@@ -520,11 +522,54 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({ pendingUploadFile: file, isOrientationModalOpen: !!file });
   },
 
-  confirmUploadWithOrientation: async (orientation: number, isEngineeringDrawing: boolean) => {
+  confirmUploadWithOrientation: async (orientation: number, isEngineeringDrawing: boolean, skipIndexing: boolean = false) => {
     const file = get().pendingUploadFile;
     if (!file) return;
-    set({ pendingUploadFile: null, isOrientationModalOpen: false });
-    await get().uploadFile(file, { orientation, isEngineeringDrawing });
+    set({ pendingUploadFile: null, isOrientationModalOpen: false, rotation: orientation });
+    await get().uploadFile(file, { orientation, isEngineeringDrawing, skipIndexing });
+  },
+
+  startIndexingForDocument: async () => {
+    const doc = get().document;
+    if (!doc) return;
+    set({
+      isBackgroundIndexing: true,
+      uploadStage: 'INDEXING_IN_BACKGROUND',
+      uploadProgress: 15,
+      uploadError: null,
+    });
+    try {
+      await triggerDocumentIndexing(doc.document_id, get().rotation, false);
+      clearActiveDocumentPoll();
+      activeDocumentPollTimer = setInterval(async () => {
+        try {
+          const updated = await getDocument(doc.document_id);
+          const stillBusy = updated.status === 'EXTRACTING' || updated.status === 'INVENTORYING' || updated.status === 'VALIDATING';
+          const donePages = (updated.pages || []).filter((p: any) => p.status === 'INDEXED').length;
+          const pct = updated.total_pages > 0 ? Math.min(99, Math.round((donePages / updated.total_pages) * 100)) : 50;
+          set({
+            document: updated,
+            uploadProgress: pct,
+            uploadStage: stillBusy ? `INDEXING PAGES (${donePages}/${updated.total_pages})` : 'INDEXED',
+            isBackgroundIndexing: stillBusy,
+          });
+          if (!stillBusy) {
+            clearActiveDocumentPoll();
+            if (get().searchQuery.trim()) {
+              await get().runSearch();
+            }
+          }
+        } catch (_) {
+          clearActiveDocumentPoll();
+        }
+      }, 800);
+    } catch (err: any) {
+      console.error('Failed to trigger indexing:', err);
+      set({
+        isBackgroundIndexing: false,
+        uploadError: err.message || 'Failed to start indexing',
+      });
+    }
   },
 
   cancelPendingUpload: () => {

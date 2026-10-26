@@ -19,11 +19,14 @@ PDFpack is an air-gapped, deterministic PDF search and work-pack export system f
    - `POST /api/v1/documents/quick-preview`: Accepts the raw PDF stream and instantly renders Page 1 at 72 DPI in < 50ms with zero OCR overhead.
    - Frontend displays Page 1 in an interactive glassmorphic modal with instant CSS rotation (`Left 90°`, `Right 90°`, `Flip 180°`, `Reset`) and an optional "Engineering Blueprint" dual-angle toggle (`is_engineering_drawing`).
    - Confirmed orientation $\theta_{\text{user}} \in \{0^\circ, 90^\circ, 180^\circ, 270^\circ\}$ and `is_engineering_drawing` flag are dispatched with the upload payload.
-2. **Direct Stream**: Single-file upload via `POST /api/v1/documents/upload` with `orientation` and `is_engineering_drawing` form fields for standard documents (< 50 MB). Validates `%PDF-` magic header within the first 1024 bytes before disk persistence, rejecting polyglots and invalid payloads with HTTP 400.
-3. **Chunked Multipart Session**: For giant packages (50 MB – 500 MB+):
-   - `POST /upload/init`: Pre-allocates session, registers expected chunks and total bytes.
-   - `POST /upload/chunk`: Uploads numbered binary parts saved to temporary staging.
-   - `POST /upload/complete`: Sequential byte reassembly streaming directly into the CAS vault while computing SHA-256 on the fly, verifying the assembled binary begins with the `%PDF-` header, and committing `orientation` and `is_engineering_drawing` parameters to the task queue.
+2. **Direct Stream & Chunked Multipart Session**:
+   - Single-file upload via `POST /api/v1/documents/upload` or chunked multipart upload via `/upload/init`, `/upload/chunk`, `/upload/complete`.
+   - Supports `orientation`, `is_engineering_drawing`, and `skip_indexing` parameters.
+3. **Dual Ingestion Paths (Full Indexing vs Quick Open)**:
+   - **Full Ingestion (`Confirm & Start Indexing`)**: Runs `VALIDATING` → `INVENTORYING` → `EXTRACTING` with native vector extraction and Tiled OCR, making drawing tags and text fully searchable with Evidence Matrix audit coverage.
+   - **Quick Open Mode (`Quick Open (Markups & Split)`)**: Dispatches with `skip_indexing=True`. Runs header validation and sub-second page inventory (< 150ms) to detect page count and geometry, bypassing heavy OCR and text indexing. Unlocks instantaneous viewing, manual markups/redlines, and WorkPack page compilation and export.
+   - **Export Exemption**: Documents in Quick Mode are exempt from `UNINDEXED_COVERAGE_HAZARD` blocks during WorkPack compilation since unindexed state was explicitly intended by the operator.
+   - **On-Demand Indexing (`POST /api/v1/documents/{document_id}/index`)**: An operator who opened a document in Quick Mode can trigger background OCR and text extraction at any time without re-uploading the file.
 4. **Pipeline Stages & Progressive Unlock**:
    - `VALIDATING` → `INVENTORYING` → `EXTRACTING` → `READY_FOR_SEARCH`.
    - **Progressive Unlock**: Emits `ready_for_view` via SSE immediately after page inventory (< 1.0s) with known `total_pages`, unlocking immediate workstation navigation while concurrent worker extraction completes in the background.

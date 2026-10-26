@@ -19,6 +19,7 @@ import {
   Check,
   FolderOpen,
   Database,
+  Zap,
 } from 'lucide-react';
 import { logoutWorkstation } from '../lib/api';
 
@@ -44,6 +45,7 @@ export const Header: React.FC = () => {
     vaultDocuments,
     loadDocumentById,
     refreshVaultDocuments,
+    startIndexingForDocument,
   } = useWorkstationStore();
 
   const [inputVal, setInputVal] = useState(searchQuery);
@@ -88,6 +90,12 @@ export const Header: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!document) return;
+    if (document.indexing_bypassed) {
+      if (window.confirm('This document was loaded in Quick Mode (search indexing was bypassed). Would you like to start background indexing now to enable tag and drawing text search?')) {
+        startIndexingForDocument();
+      }
+      return;
+    }
     if (inputVal.trim()) {
       setSearchQuery(inputVal.trim());
       runSearch();
@@ -199,6 +207,29 @@ export const Header: React.FC = () => {
               >
                 {document.total_pages} pgs
               </span>
+
+              {document.indexing_bypassed && (
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: '4px',
+                    backgroundColor: '#FEF9E7',
+                    color: '#B45309',
+                    border: '1px solid rgba(217, 119, 6, 0.3)',
+                    lineHeight: 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '3px',
+                    flexShrink: 0,
+                  }}
+                  title="Document was opened in Quick Mode (OCR search indexing was skipped for instant viewing and splitting)"
+                >
+                  <Zap size={10} color="#D97706" style={{ fill: '#FDE68A' }} />
+                  <span>Quick Mode</span>
+                </span>
+              )}
 
               {/* Vault Switcher Toggle (if multiple docs in vault) */}
               {vaultDocuments.length > 1 && (
@@ -563,7 +594,9 @@ export const Header: React.FC = () => {
             onKeyDown={handleKeyDown}
             placeholder={
               document
-                ? 'Search words, tags, phrases...'
+                ? document.indexing_bypassed
+                  ? 'Indexing bypassed in Quick Mode (click "Index for Search")...'
+                  : 'Search words, tags, phrases...'
                 : 'Select or open a master PDF to search...'
             }
             style={{
@@ -577,6 +610,42 @@ export const Header: React.FC = () => {
               fontFamily: 'var(--font-sans)',
             }}
           />
+
+          {/* Quick Mode On-Demand Index Button */}
+          {document?.indexing_bypassed && !isBackgroundIndexing && (
+            <button
+              type="button"
+              onClick={startIndexingForDocument}
+              title="Click to run full OCR & text indexing on this document in the background"
+              style={{
+                height: '24px',
+                padding: '0 8px',
+                fontSize: '11px',
+                fontWeight: 600,
+                borderRadius: 'var(--radius-xs)',
+                backgroundColor: '#FEF9E7',
+                border: '1px solid rgba(217, 119, 6, 0.4)',
+                color: '#B45309',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                cursor: 'pointer',
+                marginRight: '6px',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+                transition: 'all 0.15s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#FDE68A';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#FEF9E7';
+              }}
+            >
+              <Zap size={11} color="#D97706" style={{ fill: '#FDE68A' }} />
+              <span>Index for Search</span>
+            </button>
+          )}
 
           {/* Clear Search Action */}
           {document && Boolean(inputVal || searchQuery) && (
