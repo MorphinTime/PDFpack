@@ -167,6 +167,12 @@ class SearchService:
         # Eliminates overlapping/contained boxes across words, blocks, OCR, and table rows
         hits = cls._fuse_and_deduplicate_hits(hits, query=raw_query)
 
+        # Attach document provenance metadata to every hit
+        doc_filename = doc.get("original_filename") or doc.get("filename") or "document.pdf"
+        for h in hits:
+            h.document_id = document_id
+            h.filename = doc_filename
+
         # Sort hits stably: by page_number ascending, then confidence descending
         hits.sort(key=lambda h: (h.page_number, -h.confidence))
 
@@ -204,6 +210,107 @@ class SearchService:
             zero_result_reason=zero_result_reason,
             pages_scanned=pages_scanned,
             regions_scanned=regions_scanned,
+            documents_scanned=1,
+            total_documents=1,
+        )
+
+    @classmethod
+    def execute_vault_search(
+        cls,
+        documents: List[dict],
+        request: SearchQueryRequest,
+    ) -> SearchResponse:
+        """
+        Executes multi-document search across all indexed drawings in the vault.
+        Strictly enforces tenant isolation and returns cross-document evidence hits.
+        """
+        t_start = time.perf_counter()
+        search_run_id = uuid4()
+        raw_query = request.query.strip()
+        canonical_query = (
+            TagNormalizer.canonicalize_tag(raw_query)
+            if TagNormalizer.classify_query_type(raw_query) == "TAG"
+            else raw_query
+        )
+
+        all_hits: List[SearchHit] = []
+        total_pages_scanned = 0
+        total_regions_scanned = 0
+        all_unindexed_pages: List[int] = []
+        has_partial_warning = False
+        docs_scanned = 0
+        detected_mode = (
+            request.search_type.value
+            if request.search_type != SearchType.AUTO
+            else TagNormalizer.classify_query_type(raw_query)
+        )
+
+        for doc in documents:
+            doc_id = doc.get("id")
+            if not doc_id:
+                continue
+            if isinstance(doc_id, str):
+                try:
+                    doc_id = UUID(doc_id)
+                except ValueError:
+                    continue
+
+            # Check if document has been cancelled or in terminal error state
+            doc_status = doc.get("status")
+            status_val = doc_status.value if hasattr(doc_status, "value") else str(doc_status)
+            if status_val in ("CANCELLED", "ERROR"):
+                continue
+
+            try:
+                res = cls.execute_search(doc_id, request)
+                docs_scanned += 1
+                all_hits.extend(res.hits)
+                total_pages_scanned += (res.pages_scanned or 0)
+                total_regions_scanned += (res.regions_scanned or 0)
+                if res.unindexed_pages:
+                    all_unindexed_pages.extend(res.unindexed_pages)
+                if res.coverage_status != "FULL_COVERAGE":
+                    has_partial_warning = True
+                if res.search_type_applied:
+                    detected_mode = res.search_type_applied
+            except Exception as e:
+                logger.warning("vault_search_doc_failed", doc_id=str(doc_id), error=str(e))
+                continue
+
+        # Sort all hits stably: grouped by filename, then page_number, then confidence desc
+        all_hits.sort(key=lambda h: (h.filename or "", h.page_number, -h.confidence))
+
+        elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+
+        zero_result_reason = None
+        if len(all_hits) == 0:
+            if docs_scanned == 0:
+                zero_result_reason = "NO_INDEXED_CONTENT"
+            elif has_partial_warning:
+                zero_result_reason = "PARTIAL_COVERAGE"
+            else:
+                zero_result_reason = "NO_MATCH"
+
+        coverage_status = (
+            "PARTIAL_WARNING"
+            if (has_partial_warning or all_unindexed_pages)
+            else "FULL_COVERAGE"
+        )
+
+        return SearchResponse(
+            search_run_id=search_run_id,
+            query_normalized=canonical_query,
+            total_hits=len(all_hits),
+            coverage_status=coverage_status,
+            unindexed_pages=all_unindexed_pages,
+            hits=all_hits,
+            search_type_applied=detected_mode,
+            execution_time_ms=round(elapsed_ms, 2),
+            zero_result_reason=zero_result_reason,
+            pages_scanned=total_pages_scanned,
+            regions_scanned=total_regions_scanned,
+            documents_scanned=docs_scanned,
+            total_documents=len(documents),
         )
 
     @classmethod

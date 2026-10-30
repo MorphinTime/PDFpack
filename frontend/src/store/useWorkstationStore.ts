@@ -5,6 +5,7 @@ import {
   ExportResponse,
   MatchTier,
   SearchHit,
+  SearchScope,
   MarkupStyle,
   WorkPackSheetItem,
   VaultStats,
@@ -20,6 +21,7 @@ import {
 import {
   EMPTY_SEARCH_RESPONSE,
   searchDocument,
+  searchVault,
   exportWorkPack,
   exportMultiDocumentWorkPack,
   uploadDocument,
@@ -108,6 +110,7 @@ interface WorkstationState {
   zoom: number; // percentage, e.g. 100, 125
   rotation: number; // 0, 90, 180, 270
   searchQuery: string;
+  searchScope: SearchScope;
   isSearching: boolean;
   lastSearchQuery: string;
   exactOnly: boolean;
@@ -183,14 +186,15 @@ interface WorkstationState {
   setZoom: (zoom: number | ((prev: number) => number)) => void;
   rotateClockwise: () => void;
   setSearchQuery: (query: string) => void;
+  setSearchScope: (scope: SearchScope) => void;
   clearSearch: () => void;
   setIsSearching: (searching: boolean) => void;
   toggleExactOnly: () => void;
   toggleHighlights: () => void;
   setShowHighlights: (show: boolean) => void;
-  runSearch: () => Promise<void>;
+  runSearch: (scopeOverride?: SearchScope) => Promise<void>;
   uploadFile: (file: File, options?: UploadOptions) => Promise<void>;
-  setActiveHit: (index: number) => void;
+  setActiveHit: (index: number) => Promise<void> | void;
   jumpToNextHit: () => void;
   jumpToPrevHit: () => void;
   togglePageSelection: (page: number) => void;
@@ -239,6 +243,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   zoom: 100,
   rotation: 0,
   searchQuery: '',
+  searchScope: 'ACTIVE_DOC',
   isSearching: false,
   lastSearchQuery: '',
   exactOnly: false,
@@ -476,6 +481,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     })),
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
+  setSearchScope: (scope) => {
+    set({ searchScope: scope });
+    if (get().searchQuery.trim()) {
+      get().runSearch(scope);
+    }
+  },
   setIsSearching: (searching) => set({ isSearching: searching }),
 
   clearSearch: () => {
@@ -501,10 +512,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({ showHighlights: show });
   },
 
-
-  runSearch: async () => {
+  runSearch: async (scopeOverride?: SearchScope) => {
     const { document, searchQuery, exactOnly } = get();
-    if (!document || !searchQuery.trim()) {
+    const scope = scopeOverride || get().searchScope;
+    const q = searchQuery.trim();
+
+    if (!q) {
       set({
         searchResponse: EMPTY_SEARCH_RESPONSE,
         activeHitIndex: -1,
@@ -514,20 +527,44 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       return;
     }
 
-    set({ isSearching: true, lastSearchQuery: searchQuery.trim() });
+    if (scope === 'ACTIVE_DOC' && !document) {
+      set({
+        searchResponse: EMPTY_SEARCH_RESPONSE,
+        activeHitIndex: -1,
+        isSearching: false,
+        lastSearchQuery: '',
+      });
+      return;
+    }
+
+    set({ isSearching: true, lastSearchQuery: q });
 
     const modes: MatchTier[] = exactOnly
       ? ['EXACT_NATIVE', 'EXACT_OCR']
       : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
 
     try {
-      const res = await searchDocument(document.document_id, searchQuery, modes, false);
+      const res =
+        scope === 'ALL_VAULT'
+          ? await searchVault(q, modes, false)
+          : await searchDocument(document!.document_id, q, modes, false);
+
+      const targetHitIdx = res.hits.length > 0 ? 0 : -1;
+      let nextActivePage = get().activePageNumber;
+
+      if (res.hits.length > 0) {
+        const firstHit = res.hits[0];
+        if (!firstHit.document_id || firstHit.document_id === document?.document_id) {
+          nextActivePage = firstHit.page_number;
+        }
+      }
+
       set({
         searchResponse: res,
-        activeHitIndex: res.hits.length > 0 ? 0 : -1,
-        activePageNumber: res.hits.length > 0 ? res.hits[0].page_number : get().activePageNumber,
+        activeHitIndex: targetHitIdx,
+        activePageNumber: nextActivePage,
         isSearching: false,
-        lastSearchQuery: searchQuery.trim(),
+        lastSearchQuery: q,
       });
     } catch (err) {
       console.error('Search query failed:', err);
@@ -535,7 +572,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         searchResponse: EMPTY_SEARCH_RESPONSE,
         activeHitIndex: -1,
         isSearching: false,
-        lastSearchQuery: searchQuery.trim(),
+        lastSearchQuery: q,
       });
     }
   },
@@ -725,14 +762,18 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
-  setActiveHit: (index) => {
-    const { searchResponse } = get();
+  setActiveHit: async (index) => {
+    const { searchResponse, document } = get();
     if (index >= 0 && index < searchResponse.hits.length) {
       const hit = searchResponse.hits[index];
-      set({
-        activeHitIndex: index,
-        activePageNumber: hit.page_number,
-      });
+      set({ activeHitIndex: index });
+
+      if (hit.document_id && (!document || hit.document_id !== document.document_id)) {
+        await get().switchDocumentAndPage(hit.document_id, hit.page_number);
+        set({ activeHitIndex: index });
+      } else {
+        set({ activePageNumber: hit.page_number });
+      }
     }
   },
 
@@ -999,10 +1040,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     // Filter hits matching selected pages, scope and exclusions
     const exportItems = workpackSheets.map((sheet) => {
       let hits = sheet.highlightHits;
-      // If this sheet belongs to active document and search is present, use active filtered hits
-      if (document && sheet.documentId === document.document_id && searchResponse?.hits?.length) {
+      // If search hits are present, map corresponding hits to this sheet by document & page
+      if (searchResponse?.hits?.length) {
         if (exportMarkupStyle !== 'NONE') {
-          hits = searchResponse.hits.filter((hit, index) => {
+          const matchingSearchHits = searchResponse.hits.filter((hit, index) => {
+            if (hit.document_id && hit.document_id !== sheet.documentId) return false;
+            if (!hit.document_id && document && sheet.documentId !== document.document_id) return false;
             if (hit.page_number !== sheet.pageNumber) return false;
             if (excludedHitIndicesForExport.includes(index)) return false;
             if (exportMarkupScope === 'VERIFIED_ONLY') {
@@ -1010,6 +1053,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
             }
             return true;
           });
+          if (matchingSearchHits.length > 0 || (document && sheet.documentId === document.document_id)) {
+            hits = matchingSearchHits;
+          }
         } else {
           hits = undefined;
         }

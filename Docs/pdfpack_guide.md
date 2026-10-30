@@ -217,6 +217,30 @@ Every search hit is classified deterministically without probabilistic score dri
 | **Tier 4** | `OCR_CONFUSION` | **0.75** | Match via visual lookalike substitutions (`0`↔`O`/`D`/`Q`, `1`↔`I`/`L`/`T`/`\|`, `8`↔`B`, `5`↔`S`, `2`↔`Z`, `6`↔`G`, `V`↔`U`, `3`↔`E`). |
 | **Tier 5** | `FUZZY_CANDIDATE` | **0.50** | Levenshtein edit distance $\le 1$ on damaged drawing scans or prefix stems. |
 
+### Multi-Document Vault Search Engine (`execute_vault_search` & `POST /api/v1/vault/search`)
+PDFpack empowers operators to search not only the currently open CAD drawing, but across all indexed drawings residing in their air-gapped vault in a single unified execution:
+* **Two-State Scope Toggle (`ACTIVE_DOC` vs `ALL_VAULT`)**:
+  - Integrated directly adjacent to the search button in `Header.tsx` as an interactive segmented pill: `Active PDF` vs `All Vault PDFs`.
+  - Adaptive search input placeholder dynamically switches (e.g. `Search active document tags, words, phrases...` vs `Search all vault PDFs across sheets, tags, phrases...`).
+  - Operates even when no master PDF is currently loaded in the CAD viewport, enabling rapid vault-wide exploratory searches.
+* **Tenant & Workstation Boundary Confinement (SEC-04)**:
+  - Multi-document queries strictly discover documents scoped to the authenticated operator's `organization_id` and `workstation_id`.
+  - Cross-tenant data leakage or unassigned session access is mathematically prevented.
+* **Zero Search Accuracy Degradation Guarantee**:
+  - Vault search executes the identical, deterministic search pipeline (`execute_search`) for each indexed master document.
+  - Preserves universal regex lookarounds (`(?<![A-Za-z0-9])`), punctuation tolerance (`build_universal_regex`), strict ISA-5.1 tag grammar, 5-tier deterministic confidence scores, and IoU/IoMin spatial non-maximum suppression (NMS).
+  - Every resulting hit is enriched with `document_id` and `filename`.
+* **Cross-Document Stable Ordering & Aggregation**:
+  - Hits across all documents are aggregated and stably sorted by `filename`, `page_number`, and `confidence desc`.
+  - Response metadata includes `documents_scanned` and `total_documents` for real-time audit traceability.
+* **Vault-Wide Zero-Result Diagnostics**:
+  - `NO_MATCH`: Content was fully indexed across vault documents, but the term does not exist.
+  - `NO_INDEXED_CONTENT`: Vault documents have not yet completed OCR or vector indexing.
+  - `PARTIAL_COVERAGE`: Highlights specific vault files that contain unindexed sheets, warning operators of potential blind spots.
+* **Cross-Document Seamless Navigation & CAD Centering**:
+  - In `EvidenceMatrix.tsx`, each hit card prominently features a dedicated origin header badge (`<FileText size={12} /> {filename} · Sheet {hit.page_number}`).
+  - When in Vault mode, cards include an interactive action badge (`Switch & Jump to Sheet X`). Clicking any card automatically loads that master document into workstation RAM (`switchDocumentAndPage`), updates `activePageNumber`, and smoothly centers the target bounding box with a pulsing highlight in `PdfViewport.tsx`.
+
 ---
 
 ## 6. Boolean & Spatial Proximity Evaluation (`boolean_eval.py`)

@@ -90,3 +90,20 @@ async def verify_search_hit(
         "status": "RECORDED",
     }
 
+
+@router.post("/vault-search", response_model=SearchResponse)
+@router.post("/search-vault", response_model=SearchResponse)
+async def search_vault_documents_alias(
+    request: SearchQueryRequest,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Executes multi-document search across all indexed drawings in the tenant vault.
+    Strictly enforces tenant and workstation session isolation (SEC-04).
+    """
+    is_admin = identity.role == "admin"
+    org_id = None if is_admin else identity.organization_id
+    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
+    return SearchService.execute_vault_search(documents, request)
+
+

@@ -74,15 +74,19 @@ export default function WorkstationPage() {
         return;
       }
 
-      if (!document) return;
-
       if (e.key === 'j' || e.key === 'J') {
         e.preventDefault();
         jumpToNextHit();
+        return;
       } else if (e.key === 'k' || e.key === 'K') {
         e.preventDefault();
         jumpToPrevHit();
-      } else if (e.code === 'Space') {
+        return;
+      }
+
+      if (!document) return;
+
+      if (e.code === 'Space') {
         e.preventDefault();
         togglePageSelection(activePageNumber);
       } else if (e.key === 'e' || e.key === 'E') {

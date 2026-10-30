@@ -3,12 +3,30 @@
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
-import { Target, Search, FileQuestion, ArrowRight, ChevronUp, ChevronDown, X, Square, CheckSquare, AlertCircle, Clock, ScanSearch, ShieldAlert, Zap } from 'lucide-react';
+import {
+  Target,
+  Search,
+  FileQuestion,
+  ArrowRight,
+  ChevronUp,
+  ChevronDown,
+  X,
+  Square,
+  CheckSquare,
+  AlertCircle,
+  Clock,
+  ScanSearch,
+  ShieldAlert,
+  Zap,
+  FileText,
+  Database,
+} from 'lucide-react';
 
 export const EvidenceMatrix: React.FC = () => {
   const {
     document,
     searchQuery,
+    searchScope,
     searchResponse,
     activeHitIndex,
     setActiveHit,
@@ -22,6 +40,7 @@ export const EvidenceMatrix: React.FC = () => {
     excludeAllHitsForExport,
     isSearching,
     lastSearchQuery,
+    vaultDocuments,
   } = useWorkstationStore();
 
   const [activeTab, setActiveTab] = useState<'ALL' | 'EXACT' | 'LOOKALIKE'>('ALL');
@@ -43,6 +62,42 @@ export const EvidenceMatrix: React.FC = () => {
         titleColor: '#B45309',
         subtitle: 'The regex pattern exceeded the 1.5s evaluation budget.',
         badge: { label: 'TIMEOUT', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+      };
+    }
+
+    if (searchScope === 'ALL_VAULT') {
+      if (reason === 'NO_INDEXED_CONTENT' || vaultDocuments.length === 0) {
+        return {
+          icon: <Database size={28} color="#D97706" />,
+          iconBg: 'rgba(217, 119, 6, 0.08)',
+          iconBorder: 'rgba(217, 119, 6, 0.2)',
+          title: 'No Indexed Vault Content',
+          titleColor: '#B45309',
+          subtitle: 'Your vault contains no indexed documents. Upload drawings and run indexing to search across the vault.',
+          badge: { label: 'EMPTY VAULT', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+        };
+      }
+
+      if (reason === 'PARTIAL_COVERAGE') {
+        return {
+          icon: <ShieldAlert size={28} color="#D97706" />,
+          iconBg: 'rgba(217, 119, 6, 0.08)',
+          iconBorder: 'rgba(217, 119, 6, 0.2)',
+          title: 'No Matches Found in Vault',
+          titleColor: '#92400E',
+          subtitle: `Scanned ${pagesScanned} sheet${pagesScanned !== 1 ? 's' : ''} across vault documents. Some sheets could not be evaluated.`,
+          badge: { label: 'PARTIAL VAULT COVERAGE', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+        };
+      }
+
+      return {
+        icon: <ScanSearch size={28} color="#E5322D" />,
+        iconBg: 'rgba(229, 50, 45, 0.08)',
+        iconBorder: 'rgba(229, 50, 45, 0.2)',
+        title: 'No Matches in Entire Vault',
+        titleColor: '#1E1B4B',
+        subtitle: `Scanned all ${pagesScanned} sheet${pagesScanned !== 1 ? 's' : ''} across ${vaultDocuments.length} vault documents — "${query}" was not found.`,
+        badge: { label: 'ALL VAULT AUDITED', bg: '#F0FDF4', color: '#059669', border: '1px solid rgba(5, 150, 105, 0.3)' },
       };
     }
 
@@ -146,10 +201,14 @@ export const EvidenceMatrix: React.FC = () => {
     (idx) => !excludedHitIndicesForExport.includes(idx)
   ).length;
 
+  const uniqueDocsCount = new Set(
+    searchResponse.hits.map((h) => h.document_id || h.filename).filter(Boolean)
+  ).size;
+
   return (
     <section
       style={{
-        width: '330px',
+        width: '340px',
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
@@ -172,7 +231,7 @@ export const EvidenceMatrix: React.FC = () => {
           backgroundColor: 'var(--surface-alt)',
         }}
       >
-        {/* Top Row: Section Title + Unified Stepper Pill + Clear Button */}
+        {/* Top Row: Section Title + Scope Pill + Stepper Pill + Clear Button */}
         <div
           style={{
             display: 'flex',
@@ -182,18 +241,58 @@ export const EvidenceMatrix: React.FC = () => {
             minHeight: '24px',
           }}
         >
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.05em',
-              color: 'var(--muted)',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            Search Results
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                color: 'var(--muted)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Search Results
+            </span>
+
+            {searchScope === 'ALL_VAULT' ? (
+              <span
+                style={{
+                  fontSize: '9.5px',
+                  fontWeight: 700,
+                  padding: '1px 6px',
+                  borderRadius: '4px',
+                  backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                  color: 'var(--primary)',
+                  border: '1px solid rgba(229, 50, 45, 0.25)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                  letterSpacing: '0.03em',
+                }}
+                title="Vault mode: Searching across all indexed PDF drawings in vault"
+              >
+                <Database size={9} />
+                <span>Vault</span>
+              </span>
+            ) : (
+              <span
+                style={{
+                  fontSize: '9.5px',
+                  fontWeight: 600,
+                  padding: '1px 5px',
+                  borderRadius: '4px',
+                  backgroundColor: 'var(--canvas)',
+                  color: 'var(--muted)',
+                  border: '1px solid var(--neutral-1)',
+                  letterSpacing: '0.03em',
+                }}
+                title="Active document mode"
+              >
+                Active Doc
+              </span>
+            )}
+          </div>
 
           {/* Unified Compact Stepper Pill + Clear Action */}
           {searchResponse.hits.length > 0 && (
@@ -344,6 +443,18 @@ export const EvidenceMatrix: React.FC = () => {
             >
               {searchResponse.total_hits} {searchResponse.total_hits === 1 ? 'Match' : 'Matches'}
             </span>
+            {searchScope === 'ALL_VAULT' && uniqueDocsCount > 1 && (
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: 'var(--muted)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                across {uniqueDocsCount} PDFs
+              </span>
+            )}
             {searchResponse.search_type_applied && (
               <span
                 style={{
@@ -570,7 +681,7 @@ export const EvidenceMatrix: React.FC = () => {
           backgroundColor: 'var(--canvas)',
         }}
       >
-        {!document ? (
+        {!document && searchScope !== 'ALL_VAULT' && searchResponse.hits.length === 0 ? (
           <div
             style={{
               padding: '36px 16px',
@@ -587,7 +698,7 @@ export const EvidenceMatrix: React.FC = () => {
               No Document Active
             </span>
             <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
-              Upload an engineering drawing book to index and search equipment tags.
+              Upload an engineering drawing book or switch search mode to &quot;All Vault PDFs&quot; to search across all drawings.
             </span>
           </div>
         ) : searchResponse.hits.length === 0 ? (
@@ -608,19 +719,21 @@ export const EvidenceMatrix: React.FC = () => {
                   width: '48px',
                   height: '48px',
                   borderRadius: '50%',
-                  background: 'rgba(99, 102, 241, 0.08)',
-                  border: '1px solid rgba(99, 102, 241, 0.2)',
+                  background: searchScope === 'ALL_VAULT' ? 'rgba(229, 50, 45, 0.08)' : 'rgba(99, 102, 241, 0.08)',
+                  border: `1px solid ${searchScope === 'ALL_VAULT' ? 'rgba(229, 50, 45, 0.22)' : 'rgba(99, 102, 241, 0.2)'}`,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Search size={22} color="#6366F1" className="spin-slow" />
+                <Search size={22} color={searchScope === 'ALL_VAULT' ? 'var(--primary)' : '#6366F1'} className="spin-slow" />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>Scanning Sheets…</span>
+                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
+                  {searchScope === 'ALL_VAULT' ? 'Scanning All Vault PDFs…' : 'Scanning Sheets…'}
+                </span>
                 <span style={{ fontSize: '11px', color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>
-                  Sub-5ms multi-strategy engine
+                  {searchScope === 'ALL_VAULT' ? `Multi-document spatial search engine` : 'Sub-5ms multi-strategy engine'}
                 </span>
               </div>
             </div>
@@ -737,10 +850,12 @@ export const EvidenceMatrix: React.FC = () => {
                         style={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '10px',
+                          gap: '8px',
                           fontSize: '10px',
                           color: 'var(--faint)',
                           fontFamily: 'var(--font-mono)',
+                          flexWrap: 'wrap',
+                          justifyContent: 'center',
                         }}
                       >
                         <span
@@ -757,6 +872,22 @@ export const EvidenceMatrix: React.FC = () => {
                           <Clock size={9} />
                           {Math.round(searchResponse.execution_time_ms)}ms
                         </span>
+                        {searchScope === 'ALL_VAULT' && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              backgroundColor: 'var(--surface-alt)',
+                              border: '1px solid var(--neutral-1)',
+                            }}
+                          >
+                            <Database size={9} />
+                            {searchResponse.documents_scanned ?? vaultDocuments.length} docs
+                          </span>
+                        )}
                         {(searchResponse.pages_scanned ?? 0) > 0 && (
                           <span
                             style={{
@@ -853,10 +984,12 @@ export const EvidenceMatrix: React.FC = () => {
             >
               <Search size={28} color="var(--faint)" />
               <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                Ready to Search
+                {searchScope === 'ALL_VAULT' ? 'Ready to Search Entire Vault' : 'Ready to Search Document'}
               </span>
               <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
-                Enter an equipment tag or query string above to search across all sheets.
+                {searchScope === 'ALL_VAULT'
+                  ? `Enter a tag, word, or pattern above to search across all ${vaultDocuments.length} drawings in your vault.`
+                  : 'Enter an equipment tag or query string above to search across all sheets.'}
               </span>
             </div>
           )
@@ -870,27 +1003,82 @@ export const EvidenceMatrix: React.FC = () => {
             const isTarget = activeHitIndex === (globalIndex >= 0 ? globalIndex : idx);
             const badge = getTierBadge(hit.match_tier);
             const isExcluded = globalIndex >= 0 && excludedHitIndicesForExport.includes(globalIndex);
+            const isVaultMode = searchScope === 'ALL_VAULT' || Boolean(hit.filename);
+            const docName = hit.filename || document?.filename || 'Document';
+            const isDifferentDoc = Boolean(hit.document_id && document && hit.document_id !== document.document_id);
 
             return (
               <div
                 key={idx}
                 onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
                 style={{
-                  borderRadius: 'var(--radius-none)',
+                  borderRadius: '6px',
                   padding: '12px 14px',
-                  backgroundColor: 'var(--surface-alt)',
+                  backgroundColor: isTarget ? '#FFFFFF' : 'var(--surface-alt)',
                   border: isTarget
                     ? '2px solid var(--primary)'
                     : '1px solid var(--neutral-1)',
-                  boxShadow: isTarget ? 'var(--shadow-card)' : 'none',
+                  boxShadow: isTarget ? '0 3px 10px rgba(229, 50, 45, 0.12)' : '0 1px 2px rgba(0,0,0,0.02)',
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '8px',
+                  gap: '9px',
                   transition: 'all 0.15s ease',
+                  position: 'relative',
                 }}
               >
-                {/* Card Header */}
+                {/* Vault Mode: Prominent Document Identity & Sheet Badge */}
+                {isVaultMode && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      padding: '5px 8px',
+                      backgroundColor: isTarget ? 'rgba(229, 50, 45, 0.05)' : 'var(--canvas)',
+                      border: `1px solid ${isTarget ? 'rgba(229, 50, 45, 0.22)' : 'var(--neutral-1)'}`,
+                      borderRadius: '4px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
+                      <FileText size={12} color="var(--primary)" style={{ flexShrink: 0 }} />
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          color: 'var(--ink)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          lineHeight: 1.2,
+                        }}
+                        title={docName}
+                      >
+                        {docName}
+                      </span>
+                    </div>
+
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: 'var(--ink)',
+                        backgroundColor: isTarget ? '#FFFFFF' : 'var(--surface-alt)',
+                        padding: '1px 6px',
+                        borderRadius: '3px',
+                        border: '1px solid var(--neutral-1)',
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                        fontFamily: 'var(--font-mono)',
+                      }}
+                    >
+                      Sheet {hit.page_number}
+                    </span>
+                  </div>
+                )}
+
+                {/* Match Tier Badge & Confidence / Sheet Row */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span
                     style={{
@@ -907,38 +1095,57 @@ export const EvidenceMatrix: React.FC = () => {
                     {badge.label}
                   </span>
 
-                  <span
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--muted)',
-                    }}
-                  >
-                    Sheet {hit.page_number}
-                  </span>
+                  {!isVaultMode ? (
+                    <span
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: 'var(--muted)',
+                        fontFamily: 'var(--font-mono)',
+                      }}
+                    >
+                      Sheet {hit.page_number}
+                    </span>
+                  ) : (
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: badge.color,
+                        fontFamily: 'var(--font-mono)',
+                      }}
+                    >
+                      {Math.round(hit.confidence * 100)}% Conf
+                    </span>
+                  )}
                 </div>
 
                 {/* Matched Token & Confidence */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                   <span
                     style={{
-                      fontSize: '15px',
-                      fontWeight: 600,
+                      fontSize: '14.5px',
+                      fontWeight: 700,
                       color: 'var(--ink)',
                       letterSpacing: '-0.01em',
+                      wordBreak: 'break-word',
                     }}
                   >
-                    "{hit.matched_text}"
+                    &ldquo;{hit.matched_text}&rdquo;
                   </span>
-                  <span
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      color: badge.color,
-                    }}
-                  >
-                    {Math.round(hit.confidence * 100)}% Conf
-                  </span>
+                  {!isVaultMode && (
+                    <span
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        color: badge.color,
+                        fontFamily: 'var(--font-mono)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {Math.round(hit.confidence * 100)}% Conf
+                    </span>
+                  )}
                 </div>
 
                 {/* Snippet Context */}
@@ -948,10 +1155,11 @@ export const EvidenceMatrix: React.FC = () => {
                     color: 'var(--body)',
                     backgroundColor: 'var(--canvas)',
                     padding: '8px 10px',
-                    borderRadius: 'var(--radius-xs)',
+                    borderRadius: '4px',
                     border: '1px solid var(--neutral-1)',
                     lineHeight: '1.45',
                     fontFamily: 'var(--font-mono)',
+                    wordBreak: 'break-word',
                   }}
                 >
                   {hit.context_snippet}
@@ -977,11 +1185,12 @@ export const EvidenceMatrix: React.FC = () => {
                       type="button"
                       onClick={async (e) => {
                         e.stopPropagation();
-                        if (document) {
+                        const targetDocId = hit.document_id || document?.document_id;
+                        if (targetDocId) {
                           try {
                             const { verifySearchHit } = await import('../lib/api');
                             await verifySearchHit(
-                              document.document_id,
+                              targetDocId,
                               hit.page_number,
                               hit.matched_text,
                               'ACCEPTED',
@@ -1074,7 +1283,7 @@ export const EvidenceMatrix: React.FC = () => {
                   </div>
                 )}
 
-                {/* Coordinate Metrics Footer */}
+                {/* Coordinate Metrics & Target Jump Footer */}
                 <div
                   style={{
                     display: 'flex',
@@ -1083,14 +1292,28 @@ export const EvidenceMatrix: React.FC = () => {
                     fontSize: '11px',
                     color: 'var(--faint)',
                     fontFamily: 'var(--font-mono)',
+                    paddingTop: '2px',
                   }}
                 >
                   <span>
                     BBox: [{hit.bbox.x.toFixed(1)}, {hit.bbox.y.toFixed(1)}]
                   </span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--primary)', fontWeight: 600 }}>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      color: 'var(--primary)',
+                      fontWeight: 600,
+                      fontSize: '11px',
+                    }}
+                  >
                     <Target size={12} />
-                    Jump to Sheet {hit.page_number}
+                    <span>
+                      {isDifferentDoc
+                        ? `Switch & Jump to Sheet ${hit.page_number}`
+                        : `Jump to Sheet ${hit.page_number}`}
+                    </span>
                   </span>
                 </div>
               </div>

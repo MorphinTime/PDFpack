@@ -39,15 +39,18 @@ export const ThumbnailRail: React.FC = () => {
     container.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
   }, [activePageNumber]);
 
-  // Map hits per page
+  // Map hits per page (filtered to active document in vault mode)
   const hitsByPage = React.useMemo(() => {
     const map = new Map<number, { count: number; tier: string }>();
-    searchResponse.hits.forEach((h) => {
+    (searchResponse?.hits || []).forEach((h) => {
+      if (h.document_id && document && h.document_id !== document.document_id) {
+        return;
+      }
       const existing = map.get(h.page_number) || { count: 0, tier: h.match_tier };
       map.set(h.page_number, { count: existing.count + 1, tier: h.match_tier });
     });
     return map;
-  }, [searchResponse]);
+  }, [searchResponse, document]);
 
   return (
     <aside

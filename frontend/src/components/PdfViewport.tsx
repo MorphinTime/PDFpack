@@ -124,8 +124,13 @@ export const PdfViewport: React.FC = () => {
     setImageError(false);
   }, [activePageNumber, document?.document_id]);
 
-  // Find hits on this active page
-  const pageHits = (searchResponse?.hits || []).filter((h) => h.page_number === activePageNumber);
+  // Find hits on this active page (matching active document in vault search mode)
+  const pageHits = (searchResponse?.hits || []).filter((h) => {
+    if (h.document_id && document && h.document_id !== document.document_id) {
+      return false;
+    }
+    return h.page_number === activePageNumber;
+  });
   const activeHit = (searchResponse?.hits || [])[activeHitIndex];
   const isSelected = selectedPages.includes(activePageNumber);
 
@@ -206,6 +211,43 @@ export const PdfViewport: React.FC = () => {
     container.addEventListener('wheel', handleWheel, { passive: false });
     return () => container.removeEventListener('wheel', handleWheel);
   }, [setZoom]);
+
+  // Auto-center active search hit in viewport when activeHitIndex changes or page loads
+  useEffect(() => {
+    if (activeHitIndex < 0 || !activeHit) return;
+    if (activeHit.page_number !== activePageNumber) return;
+    if (activeHit.document_id && document && activeHit.document_id !== document.document_id) return;
+
+    // Small delay to allow SVG re-render and DOM layout stabilization
+    const timer = setTimeout(() => {
+      const el = window.document.getElementById('active-search-hit');
+      if (el && containerRef.current) {
+        const containerRect = containerRef.current.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+
+        const isVisible =
+          elRect.top >= containerRect.top + 60 &&
+          elRect.bottom <= containerRect.bottom - 60 &&
+          elRect.left >= containerRect.left + 60 &&
+          elRect.right <= containerRect.right - 60;
+
+        if (!isVisible) {
+          const scrollDeltaX =
+            elRect.left + elRect.width / 2 - (containerRect.left + containerRect.width / 2);
+          const scrollDeltaY =
+            elRect.top + elRect.height / 2 - (containerRect.top + containerRect.height / 2);
+
+          containerRef.current.scrollBy({
+            left: scrollDeltaX,
+            top: scrollDeltaY,
+            behavior: 'smooth',
+          });
+        }
+      }
+    }, 80);
+
+    return () => clearTimeout(timer);
+  }, [activeHitIndex, activeHit, activePageNumber, document?.document_id, zoom, rotation]);
 
   // Precision coordinate projection from screen client pixels directly to PDF/SVG points
   const getSvgCoordinates = useCallback(
@@ -1518,6 +1560,7 @@ export const PdfViewport: React.FC = () => {
                   return (
                     <g
                       key={`box-${idx}`}
+                      id={isTargetHit ? 'active-search-hit' : undefined}
                       transform={`translate(${svgX}, ${svgY})`}
                       style={{ cursor: 'pointer' }}
                       onClick={() => {

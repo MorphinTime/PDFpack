@@ -45,6 +45,7 @@ def create_session_token(
     sub: str = "pdfpack_operator",
     role: str = "admin",
     email: Optional[str] = "operator@pdfpack.internal",
+    org: str = "pdfpack_engineering_vault",
     expires_in_seconds: int = 86400 * 7,
 ) -> str:
     """Generates a standard HS256 cryptographically signed session token (JWT)."""
@@ -54,7 +55,7 @@ def create_session_token(
         "sub": sub,
         "role": role,
         "email": email,
-        "org": "pdfpack_engineering_vault",
+        "org": org,
         "iat": now,
         "exp": now + expires_in_seconds,
     }

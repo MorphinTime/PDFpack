@@ -18,6 +18,8 @@ export type {
 } from './coverPage';
 export { DEFAULT_COVER_PAGE_CONFIG, COMMON_DOCUMENT_TYPES, inferDocumentType, BUILTIN_PRESET_TEMPLATES } from './coverPage';
 
+export type SearchScope = 'ACTIVE_DOC' | 'ALL_VAULT';
+
 export interface BoundingBox {
   x: number;
   y: number;
@@ -26,6 +28,8 @@ export interface BoundingBox {
 }
 
 export interface SearchHit {
+  document_id?: string;
+  filename?: string;
   page_number: number;
   match_tier: MatchTier;
   matched_text: string;
@@ -53,6 +57,8 @@ export interface SearchResponse {
   zero_result_reason?: 'NO_MATCH' | 'PARTIAL_COVERAGE' | 'TIMEOUT' | 'NO_INDEXED_CONTENT' | null;
   pages_scanned?: number;
   regions_scanned?: number;
+  documents_scanned?: number;
+  total_documents?: number;
 }
 
 export type PageRoute = 'NATIVE_DIGITAL' | 'SCANNED_RASTER' | 'LARGE_DRAWING' | 'HYBRID_MIXED' | string;

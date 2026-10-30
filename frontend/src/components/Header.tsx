@@ -26,6 +26,8 @@ export const Header: React.FC = () => {
   const {
     document,
     searchQuery,
+    searchScope,
+    setSearchScope,
     setSearchQuery,
     clearSearch,
     runSearch,
@@ -84,9 +86,14 @@ export const Header: React.FC = () => {
     }
   };
 
+  const isSearchDisabled =
+    searchScope === 'ACTIVE_DOC'
+      ? !document || Boolean(document.indexing_bypassed)
+      : vaultDocuments.length === 0;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!document || document.indexing_bypassed) return;
+    if (isSearchDisabled) return;
     if (inputVal.trim()) {
       setSearchQuery(inputVal.trim());
       runSearch();
@@ -547,25 +554,33 @@ export const Header: React.FC = () => {
           alignItems: 'center',
           gap: '8px',
           flex: '1',
-          maxWidth: '540px',
+          maxWidth: '660px',
           margin: '0 12px',
         }}
       >
-        <div className={`header-search-box ${!document || document.indexing_bypassed ? 'header-search-box-disabled' : ''}`}>
-          <Search size={14} color={document && !document.indexing_bypassed ? 'var(--muted)' : 'var(--faint)'} style={{ marginRight: '8px', flexShrink: 0 }} />
+        <div className={`header-search-box ${isSearchDisabled ? 'header-search-box-disabled' : ''}`}>
+          <Search
+            size={14}
+            color={!isSearchDisabled ? 'var(--muted)' : 'var(--faint)'}
+            style={{ marginRight: '8px', flexShrink: 0 }}
+          />
           <input
             ref={inputRef}
             type="text"
             value={inputVal}
-            disabled={!document || Boolean(document.indexing_bypassed)}
+            disabled={isSearchDisabled}
             onChange={(e) => setInputVal(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={
-              !document
-                ? 'Select or open a master PDF to search...'
-                : document.indexing_bypassed
-                  ? 'Search disabled in Quick Mode (click "Index Now" to enable)'
-                  : 'Search words, tags, phrases...'
+              searchScope === 'ALL_VAULT'
+                ? vaultDocuments.length === 0
+                  ? 'Vault is empty. Upload PDFs to enable search...'
+                  : `Search all ${vaultDocuments.length} vault PDFs (words, tags, phrases)...`
+                : !document
+                  ? 'Select or open a master PDF to search...'
+                  : document.indexing_bypassed
+                    ? 'Search disabled in Quick Mode (click "Index Now" to enable)'
+                    : 'Search words, tags, phrases in active PDF...'
             }
             style={{
               background: 'transparent',
@@ -576,12 +591,12 @@ export const Header: React.FC = () => {
               fontWeight: 500,
               width: '100%',
               fontFamily: 'var(--font-sans)',
-              cursor: document?.indexing_bypassed ? 'not-allowed' : 'text',
+              cursor: isSearchDisabled ? 'not-allowed' : 'text',
             }}
           />
 
           {/* Clear Search Action */}
-          {document && !document.indexing_bypassed && Boolean(inputVal || searchQuery) && (
+          {!isSearchDisabled && Boolean(inputVal || searchQuery) && (
             <button
               type="button"
               onClick={handleClear}
@@ -594,22 +609,92 @@ export const Header: React.FC = () => {
             </button>
           )}
 
+          {/* Search Scope Segmented Control: Active PDF vs All Vault PDFs */}
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              backgroundColor: 'var(--surface-alt)',
+              borderRadius: '5px',
+              padding: '2px',
+              border: '1px solid var(--neutral-1)',
+              marginRight: '6px',
+              flexShrink: 0,
+              gap: '2px',
+            }}
+            role="group"
+            aria-label="Search scope selection"
+          >
+            <button
+              type="button"
+              onClick={() => setSearchScope('ACTIVE_DOC')}
+              style={{
+                height: '22px',
+                padding: '0 7px',
+                fontSize: '11px',
+                fontWeight: searchScope === 'ACTIVE_DOC' ? 700 : 500,
+                color: searchScope === 'ACTIVE_DOC' ? 'var(--ink)' : 'var(--muted)',
+                backgroundColor: searchScope === 'ACTIVE_DOC' ? 'var(--canvas)' : 'transparent',
+                border: searchScope === 'ACTIVE_DOC' ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                borderRadius: '4px',
+                boxShadow: searchScope === 'ACTIVE_DOC' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                transition: 'all 0.15s ease',
+                whiteSpace: 'nowrap',
+              }}
+              title="Search tags & words only within the currently open active PDF"
+            >
+              <FileText size={11} color={searchScope === 'ACTIVE_DOC' ? 'var(--primary)' : 'var(--muted)'} />
+              <span>Active PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSearchScope('ALL_VAULT')}
+              style={{
+                height: '22px',
+                padding: '0 7px',
+                fontSize: '11px',
+                fontWeight: searchScope === 'ALL_VAULT' ? 700 : 500,
+                color: searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'var(--muted)',
+                backgroundColor: searchScope === 'ALL_VAULT' ? 'var(--canvas)' : 'transparent',
+                border: searchScope === 'ALL_VAULT' ? '1px solid rgba(229, 50, 45, 0.28)' : '1px solid transparent',
+                borderRadius: '4px',
+                boxShadow: searchScope === 'ALL_VAULT' ? '0 1px 2px rgba(229, 50, 45, 0.08)' : 'none',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                transition: 'all 0.15s ease',
+                whiteSpace: 'nowrap',
+              }}
+              title={`Search across all ${vaultDocuments.length || ''} indexed documents in Vault`}
+            >
+              <Database size={11} color={searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'var(--muted)'} />
+              <span>All Vault PDFs</span>
+            </button>
+          </div>
+
           <button
             type="submit"
-            disabled={!document || Boolean(document.indexing_bypassed) || !inputVal.trim()}
+            disabled={isSearchDisabled || !inputVal.trim()}
             className="header-search-btn"
             title={
-              !document
-                ? 'Load a master PDF to enable search'
-                : document.indexing_bypassed
-                  ? 'Search is disabled for unindexed documents. Click "Index Now" to enable search.'
-                  : !inputVal.trim()
-                    ? 'Enter a search term'
-                    : 'Search (Enter)'
+              isSearchDisabled
+                ? searchScope === 'ALL_VAULT'
+                  ? 'No documents in vault to search'
+                  : 'Load a master PDF to enable search'
+                : !inputVal.trim()
+                  ? 'Enter a search term'
+                  : `Search ${searchScope === 'ALL_VAULT' ? 'all vault PDFs' : 'active PDF'} (Enter)`
             }
             style={{
-              opacity: (!document || document.indexing_bypassed || !inputVal.trim()) ? 0.45 : 1,
-              cursor: (!document || document.indexing_bypassed || !inputVal.trim()) ? 'not-allowed' : 'pointer',
+              opacity: isSearchDisabled || !inputVal.trim() ? 0.45 : 1,
+              cursor: isSearchDisabled || !inputVal.trim() ? 'not-allowed' : 'pointer',
+              flexShrink: 0,
             }}
           >
             <span>Search</span>

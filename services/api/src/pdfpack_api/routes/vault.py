@@ -16,6 +16,8 @@ from pdfpack_api.repository import repo
 from pdfpack_api.storage import storage_vault
 from pdfpack_api.auth import get_current_identity, UserIdentity
 from pdfpack_api.services.document_service import DocumentService
+from pdfpack_api.services.search_service import SearchService
+from pdfpack_common.models import SearchQueryRequest, SearchResponse
 from pdfpack_common.tasks import TaskQueue
 import structlog
 
@@ -85,6 +87,21 @@ async def get_vault_statistics(
         "airgap_mode": getattr(settings, "AIRGAP_STRICT_MODE", True),
         "organization_id": identity.organization_id,
     }
+
+
+@router.post("/search", response_model=SearchResponse)
+async def search_vault_documents(
+    request: SearchQueryRequest,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Executes multi-document search across all indexed drawings in the tenant vault.
+    Strictly enforces tenant and workstation session isolation (SEC-04).
+    """
+    is_admin = identity.role == "admin"
+    org_id = None if is_admin else identity.organization_id
+    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
+    return SearchService.execute_vault_search(documents, request)
 
 
 @router.post("/bulk-delete")

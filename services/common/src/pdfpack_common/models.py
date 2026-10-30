@@ -163,6 +163,8 @@ class SearchHit(BaseModel):
     verification_status: Optional[str] = "UNVERIFIED"
     color: Optional[str] = None
     style: Optional[str] = None
+    document_id: Optional[UUID] = None
+    filename: Optional[str] = None
 
 
 class SearchResponse(BaseModel):
@@ -178,6 +180,8 @@ class SearchResponse(BaseModel):
     zero_result_reason: Optional[str] = None  # e.g. 'NO_MATCH', 'PARTIAL_COVERAGE', 'TIMEOUT'
     pages_scanned: Optional[int] = None       # total pages that were actively evaluated
     regions_scanned: Optional[int] = None     # total text regions evaluated during search
+    documents_scanned: Optional[int] = None   # total documents evaluated during vault search
+    total_documents: Optional[int] = None     # total documents available in vault scope
 
 
 # ------------------------------------------------------------------------------

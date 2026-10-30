@@ -107,6 +107,41 @@ export async function searchDocument(
   return await res.json();
 }
 
+export async function searchVault(
+  query: string,
+  modes: MatchTier[],
+  includeFuzzy: boolean
+): Promise<SearchResponse> {
+  if (!query.trim()) {
+    return {
+      search_run_id: '',
+      query_normalized: '',
+      total_hits: 0,
+      coverage_status: 'FULL_COVERAGE',
+      unindexed_pages: [],
+      hits: [],
+    };
+  }
+
+  const res = await apiFetch(`${API_BASE}/vault/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      query: query.trim(),
+      modes,
+      include_fuzzy: includeFuzzy,
+      case_sensitive: false,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Vault search request failed' }));
+    throw new Error(err.detail || 'Vault search request failed');
+  }
+
+  return await res.json();
+}
+
 export function getExportDownloadUrl(downloadUrl: string): string {
   if (!downloadUrl) return '';
   if (downloadUrl.startsWith('http://') || downloadUrl.startsWith('https://')) {
