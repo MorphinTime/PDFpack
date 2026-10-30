@@ -25,6 +25,7 @@ import {
 export const EvidenceMatrix: React.FC = () => {
   const {
     document,
+    activePageNumber,
     searchQuery,
     searchScope,
     searchResponse,
@@ -1006,6 +1007,18 @@ export const EvidenceMatrix: React.FC = () => {
             const isVaultMode = searchScope === 'ALL_VAULT' || Boolean(hit.filename);
             const docName = hit.filename || document?.filename || 'Document';
             const isDifferentDoc = Boolean(hit.document_id && document && hit.document_id !== document.document_id);
+            const isCurrentSheet = Boolean(
+              document &&
+              (!hit.document_id || hit.document_id === document.document_id) &&
+              hit.page_number === activePageNumber
+            );
+
+            // Filter out synthetic fallback snippets that repeat the matched token and sheet
+            const isSyntheticSnippet =
+              !hit.context_snippet ||
+              /^(MATCH|PHRASE|BUBBLE TAG|FUZZY)\s*\[.*\]\s*(FOUND|RECORDED)\s*ON\s*PAGE/i.test(hit.context_snippet.trim()) ||
+              hit.context_snippet.trim().toLowerCase() === hit.matched_text.trim().toLowerCase();
+            const hasRealContext = !isSyntheticSnippet && hit.context_snippet.trim().length > 0;
 
             return (
               <div
@@ -1013,41 +1026,47 @@ export const EvidenceMatrix: React.FC = () => {
                 onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
                 style={{
                   borderRadius: '6px',
-                  padding: '12px 14px',
+                  padding: '10px 12px',
                   backgroundColor: isTarget ? '#FFFFFF' : 'var(--surface-alt)',
                   border: isTarget
-                    ? '2px solid var(--primary)'
-                    : '1px solid var(--neutral-1)',
-                  boxShadow: isTarget ? '0 3px 10px rgba(229, 50, 45, 0.12)' : '0 1px 2px rgba(0,0,0,0.02)',
+                    ? '1.5px solid var(--primary)'
+                    : isExcluded && exportMarkupStyle !== 'NONE'
+                      ? '1px dashed var(--neutral-2)'
+                      : '1px solid var(--neutral-1)',
+                  opacity: isExcluded && exportMarkupStyle !== 'NONE' && !isTarget ? 0.85 : 1,
+                  boxShadow: isTarget
+                    ? '0 2px 8px rgba(229, 50, 45, 0.12)'
+                    : '0 1px 2px rgba(0,0,0,0.02)',
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '9px',
+                  gap: '8px',
                   transition: 'all 0.15s ease',
                   position: 'relative',
                 }}
               >
-                {/* Vault Mode: Prominent Document Identity & Sheet Badge */}
-                {isVaultMode && (
+                {/* Header Row: Document Identity (Vault Mode) & Sheet Pill */}
+                {isVaultMode ? (
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: '8px',
-                      padding: '5px 8px',
-                      backgroundColor: isTarget ? 'rgba(229, 50, 45, 0.05)' : 'var(--canvas)',
-                      border: `1px solid ${isTarget ? 'rgba(229, 50, 45, 0.22)' : 'var(--neutral-1)'}`,
-                      borderRadius: '4px',
+                      gap: '6px',
+                      minWidth: 0,
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
-                      <FileText size={12} color="var(--primary)" style={{ flexShrink: 0 }} />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, flex: 1 }}>
+                      <FileText
+                        size={12}
+                        color={isTarget ? 'var(--primary)' : 'var(--muted)'}
+                        style={{ flexShrink: 0 }}
+                      />
                       <span
                         style={{
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          color: 'var(--ink)',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          color: isTarget ? 'var(--ink)' : 'var(--muted)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
@@ -1061,15 +1080,39 @@ export const EvidenceMatrix: React.FC = () => {
 
                     <span
                       style={{
-                        fontSize: '11px',
+                        fontSize: '10px',
                         fontWeight: 700,
                         color: 'var(--ink)',
-                        backgroundColor: isTarget ? '#FFFFFF' : 'var(--surface-alt)',
-                        padding: '1px 6px',
+                        backgroundColor: isTarget ? '#FFFFFF' : 'var(--canvas)',
+                        padding: '1.5px 6px',
                         borderRadius: '3px',
                         border: '1px solid var(--neutral-1)',
+                        fontFamily: 'var(--font-mono)',
                         whiteSpace: 'nowrap',
                         flexShrink: 0,
+                      }}
+                    >
+                      Sheet {hit.page_number}
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '6px',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        color: 'var(--muted)',
+                        backgroundColor: 'var(--canvas)',
+                        padding: '1.5px 6px',
+                        borderRadius: '3px',
+                        border: '1px solid var(--neutral-1)',
                         fontFamily: 'var(--font-mono)',
                       }}
                     >
@@ -1078,50 +1121,15 @@ export const EvidenceMatrix: React.FC = () => {
                   </div>
                 )}
 
-                {/* Match Tier Badge & Confidence / Sheet Row */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span
-                    style={{
-                      fontSize: '10px',
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: 'var(--radius-full)',
-                      backgroundColor: badge.bg,
-                      color: badge.color,
-                      border: badge.border,
-                      letterSpacing: '0.02em',
-                    }}
-                  >
-                    {badge.label}
-                  </span>
-
-                  {!isVaultMode ? (
-                    <span
-                      style={{
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: 'var(--muted)',
-                        fontFamily: 'var(--font-mono)',
-                      }}
-                    >
-                      Sheet {hit.page_number}
-                    </span>
-                  ) : (
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: badge.color,
-                        fontFamily: 'var(--font-mono)',
-                      }}
-                    >
-                      {Math.round(hit.confidence * 100)}% Conf
-                    </span>
-                  )}
-                </div>
-
-                {/* Matched Token & Confidence */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                {/* Hero Match Row: Matched Token (Left) + Tier & Confidence Badges (Right) */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                  }}
+                >
                   <span
                     style={{
                       fontSize: '14.5px',
@@ -1129,41 +1137,61 @@ export const EvidenceMatrix: React.FC = () => {
                       color: 'var(--ink)',
                       letterSpacing: '-0.01em',
                       wordBreak: 'break-word',
+                      lineHeight: 1.25,
                     }}
                   >
-                    &ldquo;{hit.matched_text}&rdquo;
+                    {hit.matched_text}
                   </span>
-                  {!isVaultMode && (
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
                     <span
                       style={{
-                        fontSize: '12px',
+                        fontSize: '9px',
+                        fontWeight: 700,
+                        padding: '2px 6px',
+                        borderRadius: '3px',
+                        backgroundColor: badge.bg,
+                        color: badge.color,
+                        border: badge.border,
+                        letterSpacing: '0.03em',
+                        textTransform: 'uppercase',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {badge.label}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '11px',
                         fontWeight: 700,
                         color: badge.color,
                         fontFamily: 'var(--font-mono)',
-                        flexShrink: 0,
+                        whiteSpace: 'nowrap',
                       }}
                     >
-                      {Math.round(hit.confidence * 100)}% Conf
+                      {Math.round(hit.confidence * 100)}%
                     </span>
-                  )}
+                  </div>
                 </div>
 
-                {/* Snippet Context */}
-                <div
-                  style={{
-                    fontSize: '12px',
-                    color: 'var(--body)',
-                    backgroundColor: 'var(--canvas)',
-                    padding: '8px 10px',
-                    borderRadius: '4px',
-                    border: '1px solid var(--neutral-1)',
-                    lineHeight: '1.45',
-                    fontFamily: 'var(--font-mono)',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {hit.context_snippet}
-                </div>
+                {/* Real Surrounding Context (Rendered strictly when actual sentence/table context exists) */}
+                {hasRealContext && (
+                  <div
+                    style={{
+                      fontSize: '11px',
+                      color: 'var(--muted)',
+                      backgroundColor: 'var(--canvas)',
+                      padding: '5px 8px',
+                      borderRadius: '4px',
+                      border: '1px solid var(--neutral-1)',
+                      lineHeight: '1.4',
+                      fontFamily: 'var(--font-sans)',
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {hit.context_snippet}
+                  </div>
+                )}
 
                 {/* Optical Lookalike Disambiguation & Verification Gate */}
                 {hit.requires_verification && (
@@ -1172,13 +1200,13 @@ export const EvidenceMatrix: React.FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      padding: '6px 10px',
+                      padding: '5px 8px',
                       borderRadius: 'var(--radius-xs)',
                       backgroundColor: '#FEF9E7',
                       border: '1px solid rgba(217, 119, 6, 0.35)',
                     }}
                   >
-                    <span style={{ fontSize: '11px', color: '#D97706', fontWeight: 600 }}>
+                    <span style={{ fontSize: '10.5px', color: '#D97706', fontWeight: 600 }}>
                       ⚠️ Optical Guess (Verify)
                     </span>
                     <button
@@ -1220,101 +1248,147 @@ export const EvidenceMatrix: React.FC = () => {
                   </div>
                 )}
 
-                {/* Export Markup Inclusion Toggle */}
+                {/* Export Markup Inclusion Interactive Strip (Generous hit-target & tactile toggle) */}
                 {exportMarkupStyle !== 'NONE' && (
                   <div
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (globalIndex >= 0) {
+                        toggleHitExclusionForExport(globalIndex);
+                      } else {
+                        toggleHitExclusionForExport(idx);
+                      }
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      padding: '4px 8px',
-                      backgroundColor: 'var(--surface)',
-                      borderRadius: '3px',
-                      border: '1px solid var(--neutral-1)',
+                      height: '32px',
+                      padding: '0 10px',
+                      borderRadius: '5px',
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                      transition: 'all 0.15s ease',
+                      backgroundColor: !isExcluded
+                        ? (exportMarkupStyle === 'CALLOUT_BOX' ? '#FEF2F2' : '#FFFBEB')
+                        : 'var(--canvas)',
+                      border: !isExcluded
+                        ? `1px solid ${exportMarkupStyle === 'CALLOUT_BOX' ? '#FCA5A5' : '#FDE68A'}`
+                        : '1px solid var(--neutral-1)',
                     }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.filter = 'brightness(0.97)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.filter = 'none';
+                    }}
+                    title={
+                      isExcluded
+                        ? 'Click to include this match in exported PDF markups'
+                        : 'Click to exclude this match from exported PDF markups'
+                    }
                   >
-                    <span style={{ fontSize: '10.5px', color: 'var(--muted)', fontWeight: 500 }}>
-                      Export {exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (globalIndex >= 0) {
-                          toggleHitExclusionForExport(globalIndex);
-                        } else {
-                          toggleHitExclusionForExport(idx);
-                        }
-                      }}
-                      title={
-                        isExcluded
-                          ? 'Click to include this tag in exported PDF markups'
-                          : 'Click to exclude this tag from exported PDF markups'
-                      }
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      {!isExcluded ? (
+                        <CheckSquare
+                          size={14}
+                          strokeWidth={2.4}
+                          color={exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : '#D97706'}
+                        />
+                      ) : (
+                        <Square size={14} strokeWidth={2} color="var(--muted)" />
+                      )}
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 600,
+                          color: !isExcluded
+                            ? (exportMarkupStyle === 'CALLOUT_BOX' ? '#B91C1C' : '#B45309')
+                            : 'var(--muted)',
+                        }}
+                      >
+                        Export {exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}
+                      </span>
+                    </div>
+
+                    {/* Interactive state pill */}
+                    <span
                       style={{
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '4px',
-                        padding: '2px 6px',
-                        borderRadius: '3px',
-                        fontSize: '10px',
-                        fontWeight: 600,
-                        border: !isExcluded
-                          ? '1px solid #FCA5A5'
-                          : '1px solid var(--neutral-1)',
+                        padding: '2.5px 8px',
+                        borderRadius: '12px',
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        letterSpacing: '0.02em',
                         backgroundColor: !isExcluded
-                          ? '#FEF2F2'
-                          : 'transparent',
-                        color: !isExcluded
-                          ? '#DC2626'
-                          : 'var(--muted)',
-                        cursor: 'pointer',
+                          ? (exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : '#D97706')
+                          : 'var(--surface-alt)',
+                        color: !isExcluded ? '#FFFFFF' : 'var(--muted)',
+                        border: !isExcluded ? 'none' : '1px solid var(--neutral-1)',
+                        boxShadow: !isExcluded ? '0 1px 3px rgba(0,0,0,0.12)' : 'none',
+                        transition: 'all 0.15s ease',
                       }}
                     >
-                      {!isExcluded ? (
-                        <CheckSquare size={11} strokeWidth={2.5} />
-                      ) : (
-                        <Square size={11} strokeWidth={2} />
-                      )}
-                      <span>
-                        {!isExcluded ? 'Included' : 'Excluded'}
-                      </span>
-                    </button>
+                      {!isExcluded ? 'Included' : 'Excluded'}
+                    </span>
                   </div>
                 )}
 
-                {/* Coordinate Metrics & Target Jump Footer */}
+                {/* Footer: Coordinate Metrics (Left) & Single-Line Jump Action (Right) */}
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    fontSize: '11px',
+                    gap: '6px',
+                    fontSize: '10.5px',
                     color: 'var(--faint)',
-                    fontFamily: 'var(--font-mono)',
-                    paddingTop: '2px',
+                    paddingTop: '4px',
+                    borderTop: '1px solid var(--neutral-1)',
+                    marginTop: '1px',
                   }}
                 >
-                  <span>
-                    BBox: [{hit.bbox.x.toFixed(1)}, {hit.bbox.y.toFixed(1)}]
-                  </span>
                   <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
+                  >
+                    pt: {Math.round(hit.bbox.x)}, {Math.round(hit.bbox.y)}
+                  </span>
+
+                  <div
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '4px',
-                      color: 'var(--primary)',
                       fontWeight: 600,
                       fontSize: '11px',
+                      fontFamily: 'var(--font-sans)',
+                      whiteSpace: 'nowrap',
+                      color: isCurrentSheet && isTarget ? 'var(--primary)' : 'var(--primary)',
                     }}
                   >
-                    <Target size={12} />
-                    <span>
-                      {isDifferentDoc
-                        ? `Switch & Jump to Sheet ${hit.page_number}`
-                        : `Jump to Sheet ${hit.page_number}`}
-                    </span>
-                  </span>
+                    {isCurrentSheet && isTarget ? (
+                      <>
+                        <Target size={11} color="var(--primary)" />
+                        <span>Active in Viewport</span>
+                      </>
+                    ) : isDifferentDoc ? (
+                      <>
+                        <span>Switch PDF</span>
+                        <ArrowRight size={11} />
+                      </>
+                    ) : (
+                      <>
+                        <span>Jump to Sheet</span>
+                        <ArrowRight size={11} />
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             );
