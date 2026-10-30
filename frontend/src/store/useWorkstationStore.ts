@@ -59,6 +59,20 @@ function getInitialWorkpackSheets(): WorkPackSheetItem[] {
   }
 }
 
+function getInitialPreviewDpi(): number {
+  if (typeof window === 'undefined') return 150;
+  try {
+    const raw = localStorage.getItem('pdfpack_preview_dpi');
+    if (raw) {
+      const parsed = parseInt(raw, 10);
+      if (parsed >= 36 && parsed <= 300) return parsed;
+    }
+  } catch {
+    return 150;
+  }
+  return 150;
+}
+
 function persistWorkpackSheets(sheets: WorkPackSheetItem[]) {
   if (typeof window !== 'undefined') {
     try {
@@ -109,6 +123,7 @@ interface WorkstationState {
   activePageNumber: number;
   zoom: number; // percentage, e.g. 100, 125
   rotation: number; // 0, 90, 180, 270
+  previewDpi: number; // raster preview DPI, e.g. 72, 100, 150 (default), 200, 300
   searchQuery: string;
   searchScope: SearchScope;
   isSearching: boolean;
@@ -184,6 +199,7 @@ interface WorkstationState {
   refreshVaultDocuments: () => Promise<void>;
   setActivePage: (page: number) => void;
   setZoom: (zoom: number | ((prev: number) => number)) => void;
+  setPreviewDpi: (dpi: number) => void;
   rotateClockwise: () => void;
   setSearchQuery: (query: string) => void;
   setSearchScope: (scope: SearchScope) => void;
@@ -242,6 +258,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   activePageNumber: 1,
   zoom: 100,
   rotation: 0,
+  previewDpi: getInitialPreviewDpi(),
   searchQuery: '',
   searchScope: 'ACTIVE_DOC',
   isSearching: false,
@@ -474,6 +491,16 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const nextZoom = typeof updater === 'function' ? updater(state.zoom) : updater;
       return { zoom: Math.max(25, Math.min(500, Math.round(nextZoom))) };
     }),
+
+  setPreviewDpi: (dpi) => {
+    const safeDpi = Math.max(36, Math.min(300, Math.round(dpi)));
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('pdfpack_preview_dpi', String(safeDpi));
+      } catch {}
+    }
+    set({ previewDpi: safeDpi });
+  },
 
   rotateClockwise: () =>
     set((state) => ({

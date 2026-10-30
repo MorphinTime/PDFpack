@@ -26,6 +26,7 @@ export const FooterStatusBar: React.FC = () => {
   const {
     document,
     activePageNumber,
+    previewDpi,
     isUploading,
     uploadProgress,
     uploadStage,
@@ -127,7 +128,7 @@ export const FooterStatusBar: React.FC = () => {
                 : 'Native Vector'}
             </span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
-            <span style={{ color: '#059669', fontWeight: 600 }}>150 DPI</span>
+            <span style={{ color: '#059669', fontWeight: 600 }}>{previewDpi} DPI</span>
           </div>
         )}
       </div>

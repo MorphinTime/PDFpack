@@ -694,6 +694,15 @@ Reorganized into distinct ergonomic clusters to eliminate toolbar clutter:
   - Interactive Zoom Percentage display (e.g. `100%`, `125%`).
   - Zoom In (`<Plus />`) stepping up to high-DPI inspection levels.
   - Reset / Fit-to-Screen (`<Maximize2 />`) to immediately recalculate optimal scale.
+* **Viewport Preview Resolution Selector**:
+  - Compact dropdown button in the top toolbar with interactive DPI presets:
+    - `72 DPI` (Draft / Fast): $1.0\times$ native PDF point scale; minimal memory consumption and instant rendering.
+    - `100 DPI` (Compact): $1.39\times$ scale for lightweight inspection.
+    - `150 DPI` (Default / Balanced): $2.08\times$ scale; optimal default balance between crisp typography and responsiveness.
+    - `200 DPI` (High Quality): $2.78\times$ scale for high-density Retina displays.
+    - `300 DPI` (Ultra CAD): $4.17\times$ scale for maximum line fidelity on large-format engineering drawings and schematics (safe bounded by backend PyMuPDF generator, $\le 300\text{ DPI}$).
+  - Fully reactive with `useWorkstationStore` and persisted in `localStorage` (`pdfpack_preview_dpi`).
+  - Telemetry seamlessly reflected in `FooterStatusBar.tsx`.
 * **Automated Hit Export Markup Style Selector**:
   - Segmented controls cycling export markup styles:
     - `CAD Box`: Heavy red callout border (`#DC2626`) for field contractor inspection.

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPagePreviewUrl } from '../lib/api';
 import {
@@ -30,15 +31,68 @@ import {
   X,
   Trash2,
   Layers,
+  ChevronDown,
+  Check,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 import { MatchTier, ManualAnnotation } from '../types';
 import { BatchUploadProgress } from './BatchUploadProgress';
 
+interface PreviewResolutionOption {
+  dpi: number;
+  label: string;
+  tier: string;
+  description: string;
+  scaleText: string;
+  isDefault?: boolean;
+}
+
+const PREVIEW_RESOLUTIONS: PreviewResolutionOption[] = [
+  {
+    dpi: 72,
+    label: '72 DPI',
+    tier: 'Draft',
+    description: '1.0× Native PDF point scale. Lightest memory & instant render.',
+    scaleText: '1.0×',
+  },
+  {
+    dpi: 100,
+    label: '100 DPI',
+    tier: 'Compact',
+    description: '1.39× scale. Lightweight preview for rapid multi-sheet paging.',
+    scaleText: '1.4×',
+  },
+  {
+    dpi: 150,
+    label: '150 DPI',
+    tier: 'Default',
+    description: '2.08× scale. Balanced crispness and speed (Default).',
+    scaleText: '2.1×',
+    isDefault: true,
+  },
+  {
+    dpi: 200,
+    label: '200 DPI',
+    tier: 'High Quality',
+    description: '2.78× scale. Enhanced clarity for dense technical schematics.',
+    scaleText: '2.8×',
+  },
+  {
+    dpi: 300,
+    label: '300 DPI',
+    tier: 'Ultra CAD',
+    description: '4.17× scale. Full raster fidelity matching backend indexing sweep.',
+    scaleText: '4.2× CAD',
+  },
+];
+
 export const PdfViewport: React.FC = () => {
   const {
     document,
     activePageNumber,
+    previewDpi,
+    setPreviewDpi,
     zoom,
     setZoom,
     rotation,
@@ -92,6 +146,70 @@ export const PdfViewport: React.FC = () => {
   const [hoveredGlobalHitIdx, setHoveredGlobalHitIdx] = useState<number | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
 
+  const [resolutionDropdownOpen, setResolutionDropdownOpen] = useState(false);
+  const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number } | null>(null);
+  const resolutionButtonRef = useRef<HTMLButtonElement>(null);
+  const resolutionMenuRef = useRef<HTMLDivElement>(null);
+
+  const updateDropdownPosition = useCallback(() => {
+    if (!resolutionButtonRef.current) return;
+    const rect = resolutionButtonRef.current.getBoundingClientRect();
+    const popoverWidth = 280;
+    const gap = 5;
+
+    let left = Math.round(rect.left);
+    if (left + popoverWidth > window.innerWidth - 12) {
+      left = Math.max(12, Math.round(window.innerWidth - popoverWidth - 12));
+    }
+
+    let top = Math.round(rect.bottom + gap);
+    const estimatedHeight = 310;
+    if (top + estimatedHeight > window.innerHeight - 12) {
+      top = Math.max(12, Math.round(rect.top - estimatedHeight - gap));
+    }
+
+    setDropdownCoords({ top, left });
+  }, []);
+
+  // Sync position and close resolution dropdown on click outside, scroll, resize, or Escape key
+  useEffect(() => {
+    if (!resolutionDropdownOpen) return;
+    updateDropdownPosition();
+
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (resolutionButtonRef.current?.contains(target)) {
+        return; // Button handles toggle
+      }
+      if (resolutionMenuRef.current?.contains(target)) {
+        return; // Click inside menu
+      }
+      setResolutionDropdownOpen(false);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setResolutionDropdownOpen(false);
+      }
+    };
+
+    const handleScrollOrResize = () => {
+      updateDropdownPosition();
+    };
+
+    window.document.addEventListener('mousedown', handleClickOutside);
+    window.document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+
+    return () => {
+      window.document.removeEventListener('mousedown', handleClickOutside);
+      window.document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+    };
+  }, [resolutionDropdownOpen, updateDropdownPosition]);
+
   // Drawing state for new manual markup box
   const [drawingBox, setDrawingBox] = useState<{
     startX: number;
@@ -118,11 +236,11 @@ export const PdfViewport: React.FC = () => {
     status: 'INDEXED',
   };
 
-  // Reset image loaded state when active page or document changes
+  // Reset image loaded state when active page, document, or preview resolution changes
   useEffect(() => {
     setImageLoaded(false);
     setImageError(false);
-  }, [activePageNumber, document?.document_id]);
+  }, [activePageNumber, document?.document_id, previewDpi]);
 
   // Find hits on this active page (matching active document in vault search mode)
   const pageHits = (searchResponse?.hits || []).filter((h) => {
@@ -572,7 +690,7 @@ export const PdfViewport: React.FC = () => {
   };
 
   const previewUrl = document
-    ? getPagePreviewUrl(document.document_id, activePageNumber, 150)
+    ? getPagePreviewUrl(document.document_id, activePageNumber, previewDpi)
     : '';
 
   // Empty State: Prompt to upload master PDF or Batch Ingest into Vault
@@ -1115,9 +1233,10 @@ export const PdfViewport: React.FC = () => {
           gap: '12px',
           padding: '0 12px',
           boxSizing: 'border-box',
-          zIndex: 15,
+          position: 'relative',
+          zIndex: 25,
           whiteSpace: 'nowrap',
-          overflowX: 'auto',
+          overflow: 'visible',
           flexShrink: 0,
         }}
       >
@@ -1312,6 +1431,248 @@ export const PdfViewport: React.FC = () => {
               <RotateCw size={13} />
               <span>{rotation}°</span>
             </button>
+          </div>
+
+          {/* Group Divider */}
+          <div style={{ width: '1px', height: '18px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
+
+          {/* Tool Group 4: Preview Resolution Dropdown */}
+          <div style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}>
+            <button
+              ref={resolutionButtonRef}
+              type="button"
+              onClick={() => setResolutionDropdownOpen((v) => !v)}
+              style={{
+                height: '28px',
+                padding: '0 8px',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: '11px',
+                fontWeight: 600,
+                gap: '5px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: resolutionDropdownOpen ? '#FEF2F2' : 'var(--canvas)',
+                border: resolutionDropdownOpen
+                  ? '1px solid rgba(229, 50, 45, 0.45)'
+                  : '1px solid var(--neutral-1)',
+                color: resolutionDropdownOpen ? 'var(--primary)' : 'var(--ink)',
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+                flexShrink: 0,
+              }}
+              onMouseEnter={(e) => {
+                if (!resolutionDropdownOpen) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+              }}
+              onMouseLeave={(e) => {
+                if (!resolutionDropdownOpen) e.currentTarget.style.backgroundColor = 'var(--canvas)';
+              }}
+              title={`Preview Resolution: ${previewDpi} DPI (Click to adjust viewport raster quality)`}
+              aria-expanded={resolutionDropdownOpen}
+              aria-haspopup="listbox"
+            >
+              <SlidersHorizontal size={13} color={resolutionDropdownOpen ? 'var(--primary)' : 'var(--muted)'} />
+              <span style={{ fontFamily: 'var(--font-mono)' }}>{previewDpi} DPI</span>
+              {previewDpi === 150 && (
+                <span
+                  style={{
+                    fontSize: '9px',
+                    fontWeight: 700,
+                    padding: '1px 4px',
+                    borderRadius: '3px',
+                    backgroundColor: 'rgba(5, 150, 105, 0.1)',
+                    color: '#059669',
+                    lineHeight: 1,
+                  }}
+                >
+                  Auto
+                </span>
+              )}
+              <ChevronDown
+                size={11}
+                color="var(--muted)"
+                style={{
+                  transform: resolutionDropdownOpen ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 0.15s ease',
+                }}
+              />
+            </button>
+
+            {/* Resolution Dropdown Popover Portaled to document.body to bypass all container overflow & stacking contexts */}
+            {resolutionDropdownOpen &&
+              dropdownCoords &&
+              typeof window !== 'undefined' &&
+              createPortal(
+                <div
+                  ref={resolutionMenuRef}
+                  role="listbox"
+                  aria-label="Select Preview Resolution"
+                  style={{
+                    position: 'fixed',
+                    top: `${dropdownCoords.top}px`,
+                    left: `${dropdownCoords.left}px`,
+                    width: '280px',
+                    backgroundColor: '#FFFFFF',
+                    border: '1px solid var(--neutral-1)',
+                    borderRadius: 'var(--radius-sm)',
+                    boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16), 0 4px 8px rgba(15, 23, 42, 0.06)',
+                    zIndex: 99999,
+                    overflow: 'hidden',
+                  }}
+                >
+                  {/* Popover Header */}
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      backgroundColor: 'var(--surface-alt)',
+                      borderBottom: '1px solid var(--neutral-1)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: 'var(--muted)',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                      }}
+                    >
+                      Preview Resolution
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        fontFamily: 'var(--font-mono)',
+                        color: 'var(--faint)',
+                      }}
+                    >
+                      Raster DPI
+                    </span>
+                  </div>
+
+                  {/* Option Rows */}
+                  <div style={{ padding: '4px' }}>
+                    {PREVIEW_RESOLUTIONS.map((opt) => {
+                      const isSelected = previewDpi === opt.dpi;
+                      return (
+                        <button
+                          key={opt.dpi}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => {
+                            setPreviewDpi(opt.dpi);
+                            setResolutionDropdownOpen(false);
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '7px 10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            borderRadius: 'var(--radius-xs)',
+                            border: 'none',
+                            backgroundColor: isSelected ? 'rgba(229, 50, 45, 0.08)' : 'transparent',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            transition: 'background-color 0.12s ease',
+                          }}
+                          onMouseEnter={(e) => {
+                            if (!isSelected) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+                          }}
+                          onMouseLeave={(e) => {
+                            if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
+                          }}
+                        >
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span
+                                style={{
+                                  fontFamily: 'var(--font-mono)',
+                                  fontSize: '12px',
+                                  fontWeight: isSelected ? 700 : 600,
+                                  color: isSelected ? 'var(--primary)' : 'var(--ink)',
+                                }}
+                              >
+                                {opt.label}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: '10px',
+                                  fontWeight: 500,
+                                  color: isSelected ? 'var(--primary)' : 'var(--muted)',
+                                }}
+                              >
+                                • {opt.tier}
+                              </span>
+                              {opt.isDefault && (
+                                <span
+                                  style={{
+                                    fontSize: '9px',
+                                    fontWeight: 700,
+                                    padding: '1px 5px',
+                                    borderRadius: '3px',
+                                    backgroundColor: isSelected ? 'var(--primary)' : 'rgba(100, 116, 139, 0.12)',
+                                    color: isSelected ? '#FFFFFF' : 'var(--muted)',
+                                    lineHeight: 1,
+                                  }}
+                                >
+                                  Default
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                color: 'var(--muted)',
+                                lineHeight: '1.25',
+                              }}
+                            >
+                              {opt.description}
+                            </span>
+                          </div>
+
+                          {isSelected && (
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'var(--primary)',
+                                marginLeft: '8px',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Check size={14} strokeWidth={2.5} />
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Popover Footer */}
+                  <div
+                    style={{
+                      padding: '6px 12px',
+                      backgroundColor: '#FAF9FB',
+                      borderTop: '1px solid var(--neutral-1)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      fontSize: '10px',
+                      color: 'var(--muted)',
+                    }}
+                  >
+                    <span>Vector & CAD overlays render losslessly</span>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>Safe: 36–300</span>
+                  </div>
+                </div>,
+                window.document.body
+              )}
           </div>
         </div>
 
