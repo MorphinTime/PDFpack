@@ -847,58 +847,105 @@ export const WorkPackManifest: React.FC = () => {
           gap: '8px',
         }}
       >
-        {/* Dedicated Cover Page Studio Button directly above Export Work Pack */}
-        <button
-          type="button"
-          id="open-cover-page-studio-btn"
-          onClick={() => setCoverPageModal(true)}
-          style={{
-            width: '100%',
-            height: '36px',
-            padding: '0 12px',
-            borderRadius: 'var(--radius-sm)',
-            backgroundColor: 'var(--canvas)',
-            border: '1px solid var(--neutral-1)',
-            color: 'var(--ink)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: '11.5px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-            e.currentTarget.style.borderColor = 'var(--primary)';
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.backgroundColor = 'var(--canvas)';
-            e.currentTarget.style.borderColor = 'var(--neutral-1)';
-          }}
-          title="Open Cover Page & Audit Trail Studio with live side-by-side interactive preview"
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-            <Settings2 size={14} color="var(--primary)" />
-            <span>Customize Cover Page</span>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span
+        {/* Dedicated Cover Page Studio Button & Direct Toggle Switch directly above Export Work Pack */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+          <button
+            type="button"
+            id="open-cover-page-studio-btn"
+            onClick={() => setCoverPageModal(true)}
+            style={{
+              flex: 1,
+              height: '36px',
+              padding: '0 10px',
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'var(--canvas)',
+              border: '1px solid var(--neutral-1)',
+              color: coverPageConfig.enabled ? 'var(--ink)' : 'var(--muted)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: '11.5px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+              e.currentTarget.style.borderColor = 'var(--primary)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'var(--canvas)';
+              e.currentTarget.style.borderColor = 'var(--neutral-1)';
+            }}
+            title="Open Cover Page & Audit Trail Studio with live side-by-side interactive preview"
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
+              <Settings2 size={14} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} />
+              <span>Customize Cover Page</span>
+            </div>
+            <Maximize2 size={12} color="var(--muted)" />
+          </button>
+
+          {/* Quick Cover Page Toggle Switch (without label) */}
+          <button
+            type="button"
+            role="switch"
+            id="toggle-cover-page-btn"
+            aria-checked={coverPageConfig.enabled}
+            aria-label={coverPageConfig.enabled ? 'Disable Cover Page' : 'Enable Cover Page'}
+            title={coverPageConfig.enabled ? 'Cover Page: ON (Click to turn off)' : 'Cover Page: OFF (Click to turn on)'}
+            onClick={() => setCoverPageConfig({ ...coverPageConfig, enabled: !coverPageConfig.enabled })}
+            style={{
+              height: '36px',
+              width: '44px',
+              padding: 0,
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'var(--canvas)',
+              border: `1px solid ${coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.35)' : 'var(--neutral-1)'}`,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              flexShrink: 0,
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+              e.currentTarget.style.borderColor = coverPageConfig.enabled ? '#059669' : 'var(--primary)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'var(--canvas)';
+              e.currentTarget.style.borderColor = coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.35)' : 'var(--neutral-1)';
+            }}
+          >
+            <div
               style={{
-                fontSize: '9.5px',
-                fontWeight: 700,
-                padding: '2px 6px',
-                borderRadius: '10px',
-                backgroundColor: coverPageConfig.enabled ? 'rgba(34, 197, 94, 0.15)' : 'var(--neutral-1)',
-                color: coverPageConfig.enabled ? '#15803d' : 'var(--muted)',
-                border: `1px solid ${coverPageConfig.enabled ? 'rgba(34, 197, 94, 0.3)' : 'transparent'}`,
+                width: '28px',
+                height: '16px',
+                borderRadius: '9999px',
+                backgroundColor: coverPageConfig.enabled ? '#059669' : '#D1D5DB',
+                position: 'relative',
+                transition: 'background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                boxShadow: coverPageConfig.enabled ? 'inset 0 1px 2px rgba(0, 0, 0, 0.12)' : 'inset 0 1px 2px rgba(0, 0, 0, 0.08)',
               }}
             >
-              {coverPageConfig.enabled ? 'ENABLED' : 'OFF'}
-            </span>
-            <Maximize2 size={12} color="var(--muted)" />
-          </div>
-        </button>
+              <div
+                style={{
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '50%',
+                  backgroundColor: '#FFFFFF',
+                  position: 'absolute',
+                  top: '2px',
+                  left: '2px',
+                  transform: coverPageConfig.enabled ? 'translateX(12px)' : 'translateX(0px)',
+                  transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                  boxShadow: '0 1px 2.5px rgba(0, 0, 0, 0.25)',
+                }}
+              />
+            </div>
+          </button>
+        </div>
 
         {/* Primary Export CTA Button: Red per DESIGN.md */}
         <button
