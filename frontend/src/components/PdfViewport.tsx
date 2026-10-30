@@ -1657,18 +1657,20 @@ export const PdfViewport: React.FC = () => {
                   {/* Popover Footer */}
                   <div
                     style={{
-                      padding: '6px 12px',
+                      padding: '7px 12px',
                       backgroundColor: '#FAF9FB',
                       borderTop: '1px solid var(--neutral-1)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      fontSize: '10px',
+                      fontSize: '10.5px',
                       color: 'var(--muted)',
                     }}
                   >
-                    <span>Vector & CAD overlays render losslessly</span>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>Safe: 36–300</span>
+                    <span>Higher = sharper text • Lower = faster</span>
+                    <span style={{ color: '#059669', fontWeight: 600, flexShrink: 0, marginLeft: '6px' }}>
+                      Auto-saved
+                    </span>
                   </div>
                 </div>,
                 window.document.body
