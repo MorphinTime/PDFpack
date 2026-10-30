@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Search,
@@ -90,6 +90,26 @@ export const Header: React.FC = () => {
     searchScope === 'ACTIVE_DOC'
       ? !document || Boolean(document.indexing_bypassed)
       : vaultDocuments.length === 0;
+
+  const searchPlaceholder = useMemo(() => {
+    if (searchScope === 'ALL_VAULT') {
+      if (vaultDocuments.length === 0) {
+        return 'Vault empty. Upload PDFs...';
+      }
+      const count = vaultDocuments.length;
+      return `Search ${count} vault ${count === 1 ? 'PDF' : 'PDFs'}...`;
+    }
+
+    if (!document) {
+      return 'Open a PDF to search...';
+    }
+
+    if (document.indexing_bypassed) {
+      return 'Click Index Now to search';
+    }
+
+    return 'Search active PDF...';
+  }, [searchScope, vaultDocuments.length, document]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -571,17 +591,9 @@ export const Header: React.FC = () => {
             disabled={isSearchDisabled}
             onChange={(e) => setInputVal(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={
-              searchScope === 'ALL_VAULT'
-                ? vaultDocuments.length === 0
-                  ? 'Vault is empty. Upload PDFs to enable search...'
-                  : `Search all ${vaultDocuments.length} vault PDFs (words, tags, phrases)...`
-                : !document
-                  ? 'Select or open a master PDF to search...'
-                  : document.indexing_bypassed
-                    ? 'Search disabled in Quick Mode (click "Index Now" to enable)'
-                    : 'Search words, tags, phrases in active PDF...'
-            }
+            placeholder={searchPlaceholder}
+            title={searchPlaceholder}
+            aria-label={searchPlaceholder}
             style={{
               background: 'transparent',
               border: 'none',
