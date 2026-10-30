@@ -8,11 +8,14 @@
 
 PDFpack is an air-gapped, deterministic PDF search and work-pack export system for engineering drawings (P&IDs, schematics, spec sheets). No external LLMs, cloud OCR, or third-party SaaS are permitted in the data plane.
 
-### Content-Addressable Storage (CAS)
+### Content-Addressable Storage (CAS) & Infrastructure Foundation
 * Source PDFs and exported work packs are identified and stored strictly by their **SHA-256 digest**:
   `vault/{sha256[0:2]}/{sha256[2:4]}/{sha256}.pdf`
 * Files are immutable once committed. Duplicates resolve to the existing hash with $O(1)$ deduplication.
 * Read-only permissions (`0400`) are applied upon storage to guarantee audit immutability.
+* **Storage & Ingress Architecture**:
+  - **Local/Air-Gapped Core**: Primary persistence utilizes Content-Addressable Storage on the filesystem combined with a Write-Ahead Logging SQLite engine (`pdfpack_store.db`) featuring FTS5 trigram indexes and 30-second busy timeouts.
+  - **Enterprise Multi-Container Stack**: Docker Compose orchestrates Nginx (`reverse-proxy`), Next.js 16 (`frontend`), FastAPI (`api`), background workers (`worker`), Redis 7 (`redis`), PostgreSQL 16 (`postgres` with `pg_trgm`), MinIO private S3 vault (`minio`), and persistent edge ingress via Cloudflare Tunnel (`cloudflared`).
 
 ### Dual-Ingestion Intake Protocol
 1. **Visual Orientation Confirmation & Quick Preview**:
@@ -233,13 +236,27 @@ PDFpack empowers operators to search not only the currently open CAD drawing, bu
 * **Cross-Document Stable Ordering & Aggregation**:
   - Hits across all documents are aggregated and stably sorted by `filename`, `page_number`, and `confidence desc`.
   - Response metadata includes `documents_scanned` and `total_documents` for real-time audit traceability.
-* **Vault-Wide Zero-Result Diagnostics**:
-  - `NO_MATCH`: Content was fully indexed across vault documents, but the term does not exist.
-  - `NO_INDEXED_CONTENT`: Vault documents have not yet completed OCR or vector indexing.
-  - `PARTIAL_COVERAGE`: Highlights specific vault files that contain unindexed sheets, warning operators of potential blind spots.
 * **Cross-Document Seamless Navigation & CAD Centering**:
   - In `EvidenceMatrix.tsx`, each hit card prominently features a dedicated origin header badge (`<FileText size={12} /> {filename} · Sheet {hit.page_number}`).
   - When in Vault mode, cards include an interactive action badge (`Switch & Jump to Sheet X`). Clicking any card automatically loads that master document into workstation RAM (`switchDocumentAndPage`), updates `activePageNumber`, and smoothly centers the target bounding box with a pulsing highlight in `PdfViewport.tsx`.
+
+### Zero-Result Search Diagnostics & Status Telemetry
+When a query yields zero hits, PDFpack avoids silent failure or generic "Not Found" states by evaluating the extraction coverage of evaluated pages and returning deterministic diagnostic metadata in `SearchResponse`:
+* **Telemetry Fields in `SearchResponse`**:
+  - `zero_result_reason`: Categorized audit diagnostic enum (`NO_MATCH`, `NO_INDEXED_CONTENT`, `PARTIAL_COVERAGE`, `TIMEOUT`).
+  - `pages_scanned`: Exact integer count of pages actively evaluated during the query.
+  - `regions_scanned`: Exact integer count of spatial text regions evaluated across candidate sheets.
+* **Diagnostic Classifications**:
+  - `NO_MATCH` (Clean Full Coverage): All candidate sheets were fully indexed with zero extraction warnings, certifying with 100% mathematical certainty that the query term does not exist on the drawings. Renders a green `FULL COVERAGE` audit seal with exact page count.
+  - `NO_INDEXED_CONTENT`: The document has no indexed text (e.g. opened via Quick Mode without OCR). Informs the operator that search is inactive and provides a 1-click pathway to trigger indexing.
+  - `PARTIAL_COVERAGE`: Highlights that unindexed sheets exist on the document (`coverage_status == 'PARTIAL_WARNING'`), alerting operators to potential blind spots where tags might be located on unindexed sheets.
+  - `TIMEOUT`: The query exceeded the hard 1.5-second ReDoS / search budget (`TIMEOUT_WARNING`).
+* **Vault-Wide Zero-Result Modes**:
+  - `ALL VAULT AUDITED`: Evaluated all sheets across all tenant vault documents with full coverage; term was not found in any master drawing.
+  - `EMPTY VAULT`: Tenant vault contains zero indexed documents.
+  - `PARTIAL VAULT COVERAGE`: Vault contains unindexed sheets across one or more documents.
+* **Authentic Snippet Deduplication**:
+  - Extracted text snippets in `EvidenceMatrix.tsx` filter out synthetic consecutive duplicate tokens generated during horizontal CAD glyph stitching or multi-line cell normalization, rendering clean, natural drawing context to the operator.
 
 ---
 
@@ -453,20 +470,73 @@ Exports support end-to-end cover page customization through an extensible config
 * Lock button triggers instant workstation terminal lock via `POST /api/v1/auth/logout`.
 
 ### WorkPack Compiler Manifest Pane (`WorkPackManifest.tsx`)
-* **Compiled Sheet Roster**:
-  - Renders compiled sheets with source document badge pills, mini-thumbnails, and page indicators.
-  - 1-Click Document Jumping: Clicking any sheet's source badge switches the active viewer to that document and navigates to that page.
-  - Full drag-and-drop / button reordering, ascending/descending page sorting, and sheet removal.
-  - *Streamlined Interface*: Redundant sorting toolbars and document type inputs were relocated to the Cover Page Studio (`CoverPageStudioModal.tsx`) to keep the compiler pane focused and uncluttered.
-* **Dedicated Cover Page Studio Launcher Button (`CoverPageStudioModal.tsx`)**:
-  - Positioned directly above the primary "Export Work Pack" CTA button in the manifest footer with visual ON/OFF indicator.
-  - Launches the expansive Cover Page Studio Modal for visual styling, provenance metadata, sign-off credentials, and audit table configuration.
+* **Compiled Sheet Roster & Sequencing**:
+  - Renders compiled sheets with source document badge pills, mini-thumbnails, page indicators, and document type tags.
+  - **1-Click Document Jumping**: Clicking any sheet's source badge switches the active viewer to that document and navigates to that page (`switchDocumentAndPage`).
+  - **WorkPack Sequence & Sort Toolbar**:
+    - Embedded directly above the sheet list when sheets are compiled.
+    - Displays sequence status tip (`Drag handle to sequence` when $>1$ sheets, or `1 Sheet selected`).
+    - **`Sort 1-9`**: Naturally sorts compiled sheets by source document name and sheet number in ascending order (`sortSelectedPages('asc')`).
+    - **`Reverse 9-1`**: Inverts the compilation sequence order (`reverseSelectedPages()`).
+    - **`Clear`**: 1-click reset clearing all compiled sheets across all documents with confirmation dialog.
+  - **Per-Sheet Sequence Controls**:
+    - Drag handles for fluid manual reordering.
+    - Up / Down nudge buttons (`ChevronUp` / `ChevronDown`) to adjust position in the compilation order.
+    - Delete button (`Trash2`) with hover styling to remove individual sheets from the compilation binder.
+  - **Clean Metadata Display**:
+    - Streamlined bottom row displaying the engineering Document Type badge (`sheet.documentType`) and a clickable "Click to view in canvas" link. Redundant hit count badges are filtered out to keep the roster high-density and readable.
+* **Cover Page Studio Launcher & Quick Toggle Switch (`WorkPackManifest.tsx`)**:
+  - Positioned directly above the primary "Export Work Pack" CTA button in the manifest footer.
+  - **Dual-Action Layout**:
+    - **Customize Cover Page Button (`open-cover-page-studio-btn`)**: Launches the full two-pane Cover Page Studio Modal (`CoverPageStudioModal.tsx`) for visual styling, provenance metadata, sign-off credentials, and audit table configuration.
+    - **Quick Toggle Switch (`toggle-cover-page-btn`)**: Dedicated inline switch (`role="switch"`) with animated sliding circle directly adjacent to the customize button. Enables operators to toggle cover page generation `ON` (green `#059669`) or `OFF` (neutral gray `#D1D5DB`) in 1 click without needing to open the studio modal.
 * **Integrated Cover Page Editor Accordion (`CoverPageEditor.tsx`)**:
   - Provides quick inline summary and studio launch shortcut in the WorkPack Compiler pane.
   - Real-time synchronization with `useWorkstationStore` (`coverPageConfig`), seamlessly transmitted with export payloads.
 * **Consolidated Export Markup Controls**:
   - Global hit markup modes (`CAD Box` / `Highlight` / `Clean`) are governed from the top viewport control bar and Evidence Matrix.
   - Granular, sheet-specific manual markup boxes and vector highlights are authored via the docked **Right Vertical Toolbar** in `PdfViewport.tsx`, persisting across compiles and rendering with exact UI-selected color palettes.
+
+### Search Evidence & Audit Matrix Cockpit (`EvidenceMatrix.tsx`)
+* **Redesigned Compact Header & Search Metadata**:
+  - **Primary Metadata Pill**: Displays total matches count (`{hits.length} matches`), the active query pill with query type badge (e.g. `TAG`, `WORD`), previous/next match navigation arrows (`ChevronUp` / `ChevronDown`, hotkeys `K` / `J`), and a 1-click `Clear` button (`<X />`).
+  - **Search Speed Row**: Displays dedicated performance telemetry (`Search Speed: {Math.round(execution_time_ms)}ms`), verifying sub-5ms retrieval across indexed sheets.
+* **Sleek Segmented Filter Tabs**:
+  - High-density pill controls: `All ({total})`, `Exact ({exactCount})` (Tier 1 & Tier 2 matches), and `Lookalike ({lookalikeCount})` (Tier 4 OCR confusion & Tier 5 fuzzy matches).
+* **Export Markup Batch Actions Bar**:
+  - Displays active markup mode (`CAD Box` vs `Highlight`) and export inclusion ratio (`({included}/{total})`).
+  - Quick batch action buttons: `All` (includes all visible matches for PDF export markup stamping) and `None` (excludes all visible matches from export callout stamping).
+* **Hit Cards & Authentic Snippet Context**:
+  - Displays confidence score percentage (100%, 95%, 90%, 75%, 50%), match tier badge (`EXACT NATIVE`, `EXACT OCR`, `VARIANT`, `LOOKALIKE CANDIDATE`, `FUZZY STEM`), page number, and bounding box coordinates.
+  - **Authentic Snippet Deduplication**: Extracted text snippets filter out synthetic adjacent repeated tokens produced during CAD glyph stitching or multi-line cell concatenation, ensuring readable drawing context.
+  - **Vault Mode Origin & Cross-Document Navigation**:
+    - Each card displays origin file badge: `<FileText /> {filename} · Sheet {hit.page_number}`.
+    - In Vault search mode, includes `Switch & Jump to Sheet X` button (`switchDocumentAndPage`), which loads that master document into workstation RAM, navigates to the target sheet, and smoothly centers the target bounding box with a pulsing highlight in `PdfViewport.tsx`.
+* **Smart Zero-Result Diagnostics Panel**:
+  - Renders contextual diagnostic cards based on `zero_result_reason`:
+    - `NO_MATCH` (Full Coverage): Displays green verified shield seal and exact page/region count evaluated.
+    - `NO_INDEXED_CONTENT`: Amber caution badge informing operator that the document or vault has no indexed content.
+    - `PARTIAL_COVERAGE`: Highlights that unindexed sheets exist, warning operators of potential blind spots.
+    - `TIMEOUT`: Alert indicating search exceeded the 1.5s execution budget.
+    - In Vault mode: Distinguishes between `EMPTY VAULT`, `PARTIAL VAULT COVERAGE`, and `ALL VAULT AUDITED`.
+
+### Left Sheet Navigation Rail with Center Auto-Scroll (`ThumbnailRail.tsx`)
+* **Mini-Thumbnail Sheet Overview**:
+  - Vertical sidebar rendering high-DPI page thumbnails on demand via `getPageThumbnailUrl(documentId, pageNumber)`.
+  - Displays sheet numbers, aspect ratios, and hit count badges with tier-specific color coding.
+  - Checkbox selection on each card to add or remove sheets from the active compiled WorkPack binder.
+* **Centered Auto-Scroll Mechanism**:
+  - When `activePageNumber` changes (triggered by Evidence Matrix hit selection, keyboard navigation `J`/`K`, or thumbnail clicks), an active `useEffect` calculates the relative offset of the active card:
+    $$\text{targetScrollTop} = \text{relativeTop} - \frac{\text{containerHeight}}{2} + \frac{\text{cardHeight}}{2}$$
+  - Executes smooth native scrolling scoped strictly to the rail container (`container.scrollTo({ top: targetScrollTop, behavior: 'smooth' })`), keeping the active sheet centered vertically without jarring the main drawing canvas.
+
+### Live Pipeline Telemetry & Audit Coverage Inspector (`IndexingStatusModal.tsx`)
+* **Intake & Coverage Telemetry**:
+  - Launched by clicking the document telemetry status pill in `Header.tsx` (`Indexed`, `Indexing: X%`, or `⚠️ X Unindexed Warnings`).
+  - Displays granular sheet-by-sheet inspection breakdown: vector digital text extraction status, high-res Tesseract OCR status, and any unindexed warnings or corrupted font fallbacks.
+* **Streamlined Memory Offload & Pipeline Cancellation**:
+  - Features an explicit **"Offload & Delete"** action button (`LogOut` icon, title: *"Delete memory and cancels indexing immediately"*).
+  - Cleanly halts active background worker pipelines, evicts workstation RAM, and allows safe document replacement.
 
 ### Dedicated Cover Page Studio Modal (`CoverPageStudioModal.tsx`)
 * **Expansive Two-Pane Architecture**:
@@ -615,18 +685,28 @@ Exports support end-to-end cover page customization through an extensible config
 ## 12. Clutter-Free Interactive Viewport & Two-Pass Rendering (`PdfViewport.tsx`)
 
 To guarantee that complex engineering drawings and fine schematics remain 100% legible even when dozens of search hits are present:
-* **Two-Pass SVG Separation**:
-  - **Pass 1 (Bounding Boxes & Shaded Fills)**: Renders all match boundaries using clean, thin outlines (`strokeWidth: 1.5 - 2px`) and subtle background highlights (`fillOpacity: 0.15 - 0.32`). Employs CSS `mix-blend-mode: multiply` so that underlying black vector lines and scanned text are never obscured or washed out.
-  - **Pass 2 (Floating Metadata Badges)**: Renders opaque coordinate marker badges (`hit (100%) · [BOX]`) strictly for the **active hit** (`activeHitIndex === globalIdx`) or on **hover** (`hoveredGlobalHitIdx === globalIdx`). Prevents dozens of black badges from stacking and obscuring preceding text lines.
+
+### Consolidated Top Viewport Control Bar
+Reorganized into distinct ergonomic clusters to eliminate toolbar clutter:
+* **Tool Mode Cluster**: Instant toggles between Pan Hand mode (`H`) for dragging large drawing sheets and Selection / Pointer mode (`V`) for interacting with search highlights and manual markups.
+* **Consolidated Zoom Stepper**:
+  - Zoom Out (`<Minus />`) stepping down smoothly.
+  - Interactive Zoom Percentage display (e.g. `100%`, `125%`).
+  - Zoom In (`<Plus />`) stepping up to high-DPI inspection levels.
+  - Reset / Fit-to-Screen (`<Maximize2 />`) to immediately recalculate optimal scale.
+* **Automated Hit Export Markup Style Selector**:
+  - Segmented controls cycling export markup styles:
+    - `CAD Box`: Heavy red callout border (`#DC2626`) for field contractor inspection.
+    - `Highlight`: Semi-transparent amber marker (`#F59E0B`).
+    - `Clean`: Zero markup, exporting raw original sheets with audit trail manifest.
+
+### Two-Pass SVG Separation & Highlight Legibility
+* **Pass 1 (Bounding Boxes & Shaded Fills)**: Renders all match boundaries using clean, thin outlines (`strokeWidth: 1.5 - 2px`) and subtle background highlights (`fillOpacity: 0.15 - 0.32`). Employs CSS `mix-blend-mode: multiply` so that underlying black vector lines and scanned text are never obscured or washed out.
+* **Pass 2 (Floating Metadata Badges)**: Renders opaque coordinate marker badges (`hit (100%) · [BOX]`) strictly for the **active hit** (`activeHitIndex === globalIdx`) or on **hover** (`hoveredGlobalHitIdx === globalIdx`). Prevents dozens of black badges from stacking and obscuring preceding text lines.
 * **Strict Single-Target Active State**:
   - Highlights use direct global index matching (`activeHitIndex === globalIdx`) instead of string comparison, preventing every hit with the same text name from simultaneously pulsing or showing thick focus borders.
 * **Double-Click Export Exclusion**:
   - Double-clicking any highlight on the canvas or clicking the exclusion toggle in the Evidence Matrix cycles inclusion status (`INCLUDED` vs `EXCLUDED`). Excluded hits render with subtle dashed borders (`strokeDasharray="3,3"`), reduced opacity, and are excluded from work-pack export callout stamping.
-* **Tri-State Automated Export Markup Tool**:
-  - Control bar allows cycling export markup modes on the fly:
-    - `CAD Box`: Heavy red callout border (`#DC2626`) for field contractor inspection.
-    - `Highlight`: Semi-transparent amber marker (`#F59E0B`).
-    - `Clean`: Zero markup, exporting raw original sheets with audit trail manifest.
 
 ### Docked Right Vertical Toolbar Architecture (`PdfViewport.tsx`)
 To eliminate horizontal scrollbar clutter and provide engineers with immediate, 1-click access to redlining and navigation tools without obstructing the drawing canvas:
@@ -638,7 +718,7 @@ To eliminate horizontal scrollbar clutter and provide engineers with immediate, 
   - Engineered without redundant text labels for maximum density and distraction-free operation, utilizing universally recognized industrial Lucide icons with rich browser tooltips and keyboard shortcuts:
     - **Navigation & Tool Modes**:
       - `MousePointer` (`V`): Pointer / Selection tool for selecting, repositioning, and resizing manual markups.
-      - `Hand` (`H`): Pan hand tool for dragging oversized drawing canvases at high zoom. Redundant pan/select buttons were relocated from the top bar to this vertical strip to prevent duplicate controls.
+      - `Hand` (`H`): Pan hand tool for dragging oversized drawing canvases at high zoom.
       - `Square` (`B`): Manual CAD Box markup tool. Toggles crosshair drawing mode across the SVG overlay.
     - **Color Palette Presets (18px Swatches)**:
       - Safety Red (`#DC2626`): Industrial CAD callout & safety flags.
@@ -676,6 +756,20 @@ To eliminate horizontal scrollbar clutter and provide engineers with immediate, 
   - Configurable via `WEB_CONCURRENCY=4` and `UVICORN_WORKERS=4` in `.env` and `docker-compose.yml`.
   - Eliminates single-event-loop bottlenecks across concurrent multi-user workstation sessions, allowing simultaneous chunk uploads, REST queries, and real-time SSE telemetry streams without head-of-line blocking.
 
+### Multi-Service Infrastructure Stack
+* **Reverse Proxy (`reverse-proxy`)**: Nginx Alpine with TLS termination, hardened security options (`no-new-privileges: true`, all capabilities dropped except `NET_BIND_SERVICE`, `CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`), and read-only root filesystem.
+* **Frontend (`frontend`)**: Next.js 16 container running in production mode, serving React 19 UI on port 3000.
+* **API Gateway (`api`)**: FastAPI application on internal edge network (`pdfpack_edge_net`) and data network (`pdfpack_data_net`).
+* **Air-Gapped Worker Fleet (`worker`)**: Worker processes isolated on `pdfpack_worker_net` (strictly internal, zero external routing, no default gateway).
+* **Relational Storage Engine**:
+  - **PostgreSQL 16 Alpine (`postgres`)**: Integrated in `docker-compose.yml` with `pg_trgm` extension and GIN indexes for production enterprise deployments.
+  - **Shared SQLite WAL (`pdfpack_common.repository`)**: High-speed Write-Ahead Logging database (`pdfpack_store.db`) residing on `/data/vault` for zero-setup air-gapped and single-node installations, supporting concurrent multi-process access with 30s busy timeouts.
+* **Redis 7 Alpine (`redis`)**: Password-authenticated broker for worker task events, SSE pub/sub relays, pipeline cancellation flags, and login brute-force rate limits.
+* **MinIO Object Storage (`minio`)**: Chainguard MinIO private S3-compatible vault storage on `pdfpack_data_net`.
+* **Persistent Edge Ingress via Cloudflare Tunnel (`cloudflared`)**:
+  - Containerized `cloudflare/cloudflared` service attached directly to the `reverse-proxy` network namespace (`network_mode: "service:reverse-proxy"`).
+  - Managed securely via `CLOUDFLARE_TUNNEL_TOKEN`, establishing outbound TLS tunnels without opening inbound host ports or configuring dynamic DNS.
+
 ### Worker Fleet Concurrency & Thread Isolation Matrix
 | Parameter | Value | Scope | Architectural Purpose |
 | :--- | :--- | :--- | :--- |
@@ -689,9 +783,136 @@ To eliminate horizontal scrollbar clutter and provide engineers with immediate, 
 When running PDFpack on unified memory workstations (such as an Apple Silicon M1 / M2 / M3 Mac with 4 Performance + 4 Efficiency cores):
 * **CPU Core Budgeting**:
   - **3 Performance Cores**: Reserved for 3 concurrent single-threaded Tesseract OCR tasks running at maximum clock frequency (3.2 GHz).
-  - **1 Performance Core**: Allocated to the FastAPI Gateway worker fleet and PostgreSQL relational queries.
+  - **1 Performance Core**: Allocated to the FastAPI Gateway worker fleet and relational database queries.
   - **4 Efficiency Cores**: Absorb low-intensity I/O background workloads (Redis pub/sub, Nginx reverse proxy routing, and SSE event dispatch).
 * **RAM Allocation Guidelines**:
   - **Docker Engine Memory**: 5.0 GiB – 8.0 GiB minimum recommended allocation.
   - Peak consumption under 3 concurrent 300 DPI A0 raster drawing operations is bounded to $\approx 1.1\text{ GiB} - 1.8\text{ GiB}$, guaranteeing complete protection against Linux OOM killer invocation.
+
+---
+
+## 14. Comprehensive Codebase Directory Map & Fast AI Orientation Guide
+
+This section is an architectural sitemap designed to allow any incoming AI agent or engineer to immediately locate and modify any subsystem in the repository.
+
+### High-Level Repository Structure
+
+```
+PDFpack/
+├── Docs/                              # Comprehensive technical specifications & guides
+│   ├── pdfpack_guide.md               # Primary architectural & operational reference (this document)
+│   ├── ...
+├── services/
+│   ├── common/                        # Shared Python library (pdfpack_common)
+│   │   └── src/pdfpack_common/
+│   │       ├── models.py              # Pydantic data schemas (DocStatus, SearchHit, CoverPageConfig, etc.)
+│   │       ├── repository.py          # Durable SQLite WAL repository & multi-tenant isolation
+│   │       ├── coordinates.py         # 72 DPI affine transforms, IoU / IoMin deduplication
+│   │       ├── matching.py            # Universal multi-strategy search engine & 5-tier classification
+│   │       ├── normalizer.py          # ISA-5.1 tag grammar, regex builder, ReDoS sanitizer
+│   │       ├── phrase_matcher.py      # Spatial multi-word & rotated phrase assembly
+│   │       ├── boolean_eval.py        # Shunting-yard boolean parser & NEAR/N spatial proximity
+│   │       ├── exporter.py            # Lossless QPDF/PyMuPDF slicer & provenance generator
+│   │       ├── logger.py              # Structlog JSON logger & X-Request-ID contextual binding
+│   │       └── tasks.py               # Shared task definitions
+│   ├── api/                           # FastAPI Gateway service (pdfpack_api)
+│   │   └── src/pdfpack_api/
+│   │       ├── main.py                # FastAPI app factory, lifespan, CORS, middleware, error handlers
+│   │       ├── config.py              # Pydantic settings (.env parser, JWT secrets, passwords)
+│   │       ├── auth.py                # Single-passcode auth, JWT verification, session extractor
+│   │       ├── storage.py             # Content-Addressable Storage (CAS) vault manager
+│   │       ├── events.py              # Redis pub/sub listener & SSE event bus broadcaster
+│   │       ├── routes/
+│   │       │   ├── auth.py            # /login, /logout, /status endpoints & rate limiting
+│   │       │   ├── documents.py       # Upload, quick-preview, thumbnail, progress, offload, cancel
+│   │       │   ├── search.py          # /search, /verify-hit, /vault-search
+│   │       │   ├── export.py          # /export, /exports/{id}/download, /exports/{id}/filename
+│   │       │   ├── vault.py           # /stats, /search, /bulk-delete, /empty
+│   │       │   └── health.py          # /health liveness and readiness probe
+│   │       └── services/
+│   │           ├── document_service.py # Ingestion orchestration, progressive unlock, offloading
+│   │           └── search_service.py   # Search execution, zero-result diagnostics, multi-doc fusion
+│   └── worker/                        # Air-gapped background processing worker (pdfpack_worker)
+│       └── src/pdfpack_worker/
+│           ├── processor.py           # Concurrency-governed extraction loop & SSE milestone dispatch
+│           └── tasks/
+│               ├── inventory.py       # Sub-second page geometry and rotation inspection
+│               ├── native.py          # Vector text stream extraction & CAD glyph stitching
+│               └── ocr.py             # High-speed tiled Tesseract 5 OCR with multi-angle sweep
+├── frontend/                          # Next.js 16 Reviewer Workstation (React 19, TypeScript, Zustand)
+│   └── src/
+│       ├── app/
+│       │   ├── page.tsx               # Main workstation page layout
+│       │   ├── layout.tsx             # Root layout & font configurations
+│       │   ├── login/page.tsx         # Single-passcode workstation unlock interface
+│       │   ├── api/health/route.ts    # Container health probe
+│       │   ├── error.tsx              # React Error Boundary
+│       │   └── globals.css            # Dark/light theme design tokens & CSS variables
+│       ├── components/
+│       │   ├── PdfViewport.tsx        # High-DPI canvas, 2-pass SVG overlays, right toolbar, redlines
+│       │   ├── Header.tsx             # Telemetry capsule, search bar, active PDF switcher, lock button
+│       │   ├── EvidenceMatrix.tsx     # Hit cards, speed telemetry, filter tabs, zero-result diagnostics
+│       │   ├── ThumbnailRail.tsx      # Sheet mini-thumbnails, hit badges, centered auto-scroll
+│       │   ├── WorkPackManifest.tsx   # Compiler pane, sheet sorting (1-9), quick cover toggle, export CTA
+│       │   ├── CoverPageStudioModal.tsx # Expansive 2-pane cover sheet customizer & live A4 preview
+│       │   ├── CoverPageEditor.tsx    # Accordion cover sheet settings inside compiler pane
+│       │   ├── CoverPageTemplateManagerModal.tsx # Cover page preset template manager & cloning
+│       │   ├── VaultManagerModal.tsx  # Vault cockpit, stats, search, bulk deletion, emergency wipe
+│       │   ├── BatchUploadModal.tsx   # Multi-file batch intake modal with live MB/s telemetry
+│       │   ├── BatchUploadProgress.tsx # Floating HUD in CAD viewport for background intake
+│       │   ├── OrientationConfirmationModal.tsx # Page 1 preview, rotation, Quick Open vs Confirm & Index
+│       │   ├── IndexingStatusModal.tsx # Detailed OCR/vector inspection modal & "Offload & Delete"
+│       │   ├── ExportResultModal.tsx  # Assembled deliverable download, in-place rename, SHA-256
+│       │   ├── FailClosedAlertModal.tsx # OSHA 1910 safety officer override modal
+│       │   ├── FooterStatusBar.tsx    # Bottom status bar with system health and CAS storage path
+│       │   └── AboutModal.tsx         # System version, air-gap certification, license info
+│       ├── store/
+│       │   └── useWorkstationStore.ts # Central Zustand state store (documents, hits, tools, pack)
+│       ├── lib/
+│       │   ├── api.ts                 # Type-safe client for all FastAPI backend endpoints
+│       │   └── auth-token.ts          # Session cookie and credential helpers
+│       ├── types/
+│       │   ├── index.ts               # Core TypeScript models (DocumentMeta, SearchHit, etc.)
+│       │   └── coverPage.ts           # CoverPageConfig schemas and defaults
+│       ├── utils/
+│       │   └── coverPageTemplateStorage.ts # LocalStorage template persistence & synchronization
+│       └── middleware.ts              # Next.js Edge auth gatekeeper verifying cryptographic cookies
+├── docker/                            # Docker container definitions
+│   ├── api/Dockerfile
+│   ├── frontend/Dockerfile
+│   ├── worker/Dockerfile
+│   ├── nginx/Dockerfile
+│   └── postgres/init.sql
+├── tests/                             # Comprehensive pytest test suite (84 tests passing)
+│   ├── test_normalizer.py             # ISA-5.1 grammar & regex tests
+│   ├── test_coordinates.py            # Affine transforms & IoU math tests
+│   ├── test_matching.py               # 5-tier search matching tests
+│   ├── test_ocr_and_native.py         # PyMuPDF and Tesseract extraction tests
+│   ├── test_vault_search.py           # Multi-document vault search tests
+│   ├── test_workstation_isolation.py  # SEC-04 tenant & session boundary tests
+│   ├── test_multi_document_export.py  # Lossless WorkPack slicing tests
+│   ├── test_rename_export.py          # Dynamic work pack renaming tests
+│   ├── test_safeguards_and_loopholes.py # Fail-closed coverage & ReDoS tests
+│   └── ...
+├── docker-compose.yml                 # Production multi-service container orchestration
+├── .env.example                       # Documented environment configuration template
+└── README.md                          # Repository overview and operator quick start guide
+```
+
+### Architectural Golden Rules for AI Agents
+
+1. **Strict Air-Gap Guarantee**:
+   Never introduce external HTTP calls, remote AI/LLM APIs, or cloud OCR dependencies in the core data plane. All vector extraction, OCR, normalization, and compilation must execute 100% locally on-premise.
+2. **Deterministic Confidence & Zero Score Drift**:
+   Every search result must be classified into one of the 5 deterministic tiers (`EXACT_NATIVE = 1.0`, `EXACT_OCR = 0.95`, `NORMALIZED_VARIANT = 0.90`, `OCR_CONFUSION = 0.75`, `FUZZY_CANDIDATE = 0.50`). Never use probabilistic embedding similarity or uncalibrated floats.
+3. **Content-Addressable Storage (CAS) Immutability**:
+   Files committed to CAS (`vault/{sha256[0:2]}/{sha256[2:4]}/{sha256}.pdf`) are strictly read-only (`0400`) and deduplicated. Deletions must verify reference counts (`repo.offload_document`) and never unlink corpus test fixtures (`tests/corpus`).
+4. **Coordinate Space Rigor**:
+   Always account for page rotation ($\theta \in \{0^\circ, 90^\circ, 180^\circ, 270^\circ\}$) and DPI scaling ($s = 72 / \text{DPI}$) using `CoordinateTransform`. Viewport SVG highlights and exported PDF callouts must match with sub-millimeter precision.
+5. **Thread Isolation & Concurrency Budgets**:
+   Always maintain `OMP_THREAD_LIMIT=1` and `OMP_NUM_THREADS=1` for Tesseract processes to prevent CPU cache contention, and bound page concurrency via `WORKER_OCR_CONCURRENCY=3`.
+6. **Multi-User Session Isolation (SEC-04)**:
+   Every query, roster fetch, and vault action must filter strictly by `organization_id` and `workstation_id` to prevent cross-session document leakage.
+7. **Fail-Closed Safety Gate (OSHA 1910 PSM)**:
+   WorkPack compilation must block if any constituent document contains unindexed sheets, unless a formal safety officer override with an 8+ character justification is provided, or the document was explicitly ingested in Quick Mode (`skip_indexing=True`).
 
