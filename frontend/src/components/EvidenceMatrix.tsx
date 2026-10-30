@@ -455,7 +455,7 @@ export const EvidenceMatrix: React.FC = () => {
               color: 'var(--faint)',
             }}
           >
-            <span>Evidence Audit Trail</span>
+            <span>Search Speed</span>
             <span style={{ fontFamily: 'var(--font-mono)' }}>
               {typeof searchResponse.execution_time_ms === 'number'
                 ? `${Math.round(searchResponse.execution_time_ms)}ms`
