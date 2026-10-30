@@ -174,6 +174,10 @@ class SearchResponse(BaseModel):
     hits: List[SearchHit]
     search_type_applied: str = "TAG"
     execution_time_ms: float = 0.0
+    # Zero-result diagnostic fields (populated only when total_hits == 0)
+    zero_result_reason: Optional[str] = None  # e.g. 'NO_MATCH', 'PARTIAL_COVERAGE', 'TIMEOUT'
+    pages_scanned: Optional[int] = None       # total pages that were actively evaluated
+    regions_scanned: Optional[int] = None     # total text regions evaluated during search
 
 
 # ------------------------------------------------------------------------------

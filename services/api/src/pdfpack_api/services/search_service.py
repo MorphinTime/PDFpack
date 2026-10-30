@@ -177,6 +177,21 @@ class SearchService:
 
         elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
+        # Compute diagnostic metadata for zero-result UX
+        pages_scanned = len(active_regions_by_page)
+        regions_scanned = sum(len(v) for v in active_regions_by_page.values())
+
+        zero_result_reason: Optional[str] = None
+        if len(hits) == 0:
+            if timed_out:
+                zero_result_reason = "TIMEOUT"
+            elif unindexed and not active_regions_by_page:
+                zero_result_reason = "NO_INDEXED_CONTENT"
+            elif coverage_status == "PARTIAL_WARNING":
+                zero_result_reason = "PARTIAL_COVERAGE"
+            else:
+                zero_result_reason = "NO_MATCH"
+
         return SearchResponse(
             search_run_id=search_run_id,
             query_normalized=canonical_query,
@@ -186,6 +201,9 @@ class SearchService:
             hits=hits,
             search_type_applied=detected_mode,
             execution_time_ms=round(elapsed_ms, 2),
+            zero_result_reason=zero_result_reason,
+            pages_scanned=pages_scanned,
+            regions_scanned=regions_scanned,
         )
 
     @classmethod

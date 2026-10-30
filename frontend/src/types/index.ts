@@ -49,6 +49,10 @@ export interface SearchResponse {
   hits: SearchHit[];
   search_type_applied?: string;
   execution_time_ms?: number;
+  // Zero-result diagnostics
+  zero_result_reason?: 'NO_MATCH' | 'PARTIAL_COVERAGE' | 'TIMEOUT' | 'NO_INDEXED_CONTENT' | null;
+  pages_scanned?: number;
+  regions_scanned?: number;
 }
 
 export type PageRoute = 'NATIVE_DIGITAL' | 'SCANNED_RASTER' | 'LARGE_DRAWING' | 'HYBRID_MIXED' | string;

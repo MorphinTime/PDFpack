@@ -108,6 +108,8 @@ interface WorkstationState {
   zoom: number; // percentage, e.g. 100, 125
   rotation: number; // 0, 90, 180, 270
   searchQuery: string;
+  isSearching: boolean;
+  lastSearchQuery: string;
   exactOnly: boolean;
   searchResponse: SearchResponse;
   activeHitIndex: number;
@@ -182,6 +184,7 @@ interface WorkstationState {
   rotateClockwise: () => void;
   setSearchQuery: (query: string) => void;
   clearSearch: () => void;
+  setIsSearching: (searching: boolean) => void;
   toggleExactOnly: () => void;
   toggleHighlights: () => void;
   setShowHighlights: (show: boolean) => void;
@@ -236,6 +239,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   zoom: 100,
   rotation: 0,
   searchQuery: '',
+  isSearching: false,
+  lastSearchQuery: '',
   exactOnly: false,
   showHighlights: true,
   searchResponse: EMPTY_SEARCH_RESPONSE,
@@ -471,12 +476,15 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     })),
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
+  setIsSearching: (searching) => set({ isSearching: searching }),
 
   clearSearch: () => {
     set({
       searchQuery: '',
       searchResponse: EMPTY_SEARCH_RESPONSE,
       activeHitIndex: -1,
+      isSearching: false,
+      lastSearchQuery: '',
     });
   },
 
@@ -500,9 +508,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       set({
         searchResponse: EMPTY_SEARCH_RESPONSE,
         activeHitIndex: -1,
+        isSearching: false,
+        lastSearchQuery: '',
       });
       return;
     }
+
+    set({ isSearching: true, lastSearchQuery: searchQuery.trim() });
 
     const modes: MatchTier[] = exactOnly
       ? ['EXACT_NATIVE', 'EXACT_OCR']
@@ -514,12 +526,16 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         searchResponse: res,
         activeHitIndex: res.hits.length > 0 ? 0 : -1,
         activePageNumber: res.hits.length > 0 ? res.hits[0].page_number : get().activePageNumber,
+        isSearching: false,
+        lastSearchQuery: searchQuery.trim(),
       });
     } catch (err) {
       console.error('Search query failed:', err);
       set({
         searchResponse: EMPTY_SEARCH_RESPONSE,
         activeHitIndex: -1,
+        isSearching: false,
+        lastSearchQuery: searchQuery.trim(),
       });
     }
   },

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
-import { Target, Search, FileQuestion, ArrowRight, ChevronUp, ChevronDown, X, Square, CheckSquare } from 'lucide-react';
+import { Target, Search, FileQuestion, ArrowRight, ChevronUp, ChevronDown, X, Square, CheckSquare, AlertCircle, Clock, ScanSearch, ShieldAlert, Zap } from 'lucide-react';
 
 export const EvidenceMatrix: React.FC = () => {
   const {
@@ -20,9 +20,67 @@ export const EvidenceMatrix: React.FC = () => {
     toggleHitExclusionForExport,
     includeAllHitsForExport,
     excludeAllHitsForExport,
+    isSearching,
+    lastSearchQuery,
   } = useWorkstationStore();
 
   const [activeTab, setActiveTab] = useState<'ALL' | 'EXACT' | 'LOOKALIKE'>('ALL');
+
+  // Smart zero-result diagnostics helper
+  const getZeroResultConfig = () => {
+    const reason = searchResponse.zero_result_reason;
+    const query = lastSearchQuery || searchQuery;
+    const pagesScanned = searchResponse.pages_scanned ?? 0;
+    const unindexedCount = searchResponse.unindexed_pages?.length ?? 0;
+    const execMs = searchResponse.execution_time_ms ?? 0;
+
+    if (reason === 'TIMEOUT') {
+      return {
+        icon: <Clock size={28} color="#D97706" />,
+        iconBg: 'rgba(217, 119, 6, 0.08)',
+        iconBorder: 'rgba(217, 119, 6, 0.2)',
+        title: 'Search Timed Out',
+        titleColor: '#B45309',
+        subtitle: 'The regex pattern exceeded the 1.5s evaluation budget.',
+        badge: { label: 'TIMEOUT', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+      };
+    }
+
+    if (reason === 'NO_INDEXED_CONTENT') {
+      return {
+        icon: <ShieldAlert size={28} color="#D97706" />,
+        iconBg: 'rgba(217, 119, 6, 0.08)',
+        iconBorder: 'rgba(217, 119, 6, 0.2)',
+        title: 'No Indexed Content',
+        titleColor: '#B45309',
+        subtitle: 'This document has no indexed pages. Run indexing to enable search.',
+        badge: { label: 'UNINDEXED', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+      };
+    }
+
+    if (reason === 'PARTIAL_COVERAGE') {
+      return {
+        icon: <ShieldAlert size={28} color="#D97706" />,
+        iconBg: 'rgba(217, 119, 6, 0.08)',
+        iconBorder: 'rgba(217, 119, 6, 0.2)',
+        title: 'No Matches Found',
+        titleColor: '#92400E',
+        subtitle: `Searched ${pagesScanned} indexed sheet${pagesScanned !== 1 ? 's' : ''}. ${unindexedCount} sheet${unindexedCount !== 1 ? 's' : ''} could not be evaluated.`,
+        badge: { label: 'PARTIAL COVERAGE', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+      };
+    }
+
+    // Default: NO_MATCH (clean full coverage, just no hit)
+    return {
+      icon: <ScanSearch size={28} color="#6366F1" />,
+      iconBg: 'rgba(99, 102, 241, 0.08)',
+      iconBorder: 'rgba(99, 102, 241, 0.2)',
+      title: 'No Matches Found',
+      titleColor: '#1E1B4B',
+      subtitle: `Scanned ${pagesScanned} sheet${pagesScanned !== 1 ? 's' : ''} with full 100% coverage — "${query}" was not found.`,
+      badge: { label: 'FULL COVERAGE', bg: '#F0FDF4', color: '#059669', border: '1px solid rgba(5, 150, 105, 0.3)' },
+    };
+  };
 
   const filteredHits = searchResponse.hits.filter((h) => {
     if (activeTab === 'EXACT') {
@@ -358,8 +416,8 @@ export const EvidenceMatrix: React.FC = () => {
               {tab === 'ALL'
                 ? `All (${searchResponse.hits.length})`
                 : tab === 'EXACT'
-                ? `Exact (${exactCount})`
-                : `Lookalike (${lookalikeCount})`}
+                  ? `Exact (${exactCount})`
+                  : `Lookalike (${lookalikeCount})`}
             </button>
           ))}
         </div>
@@ -533,27 +591,275 @@ export const EvidenceMatrix: React.FC = () => {
             </span>
           </div>
         ) : searchResponse.hits.length === 0 ? (
-          <div
-            style={{
-              padding: '36px 16px',
-              textAlign: 'center',
-              color: 'var(--muted)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '10px',
-            }}
-          >
-            <FileQuestion size={28} color="var(--faint)" />
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-              {searchQuery.trim() ? 'No Matches Found' : 'Ready to Search'}
-            </span>
-            <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
-              {searchQuery.trim()
-                ? `No tag occurrences found for "${searchQuery}". Check tag format or toggle "All Tiers".`
-                : 'Enter an equipment tag or query string above to search across all sheets.'}
-            </span>
-          </div>
+          isSearching ? (
+            // Searching in-progress pulse state
+            <div
+              style={{
+                padding: '36px 16px',
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '12px',
+              }}
+            >
+              <div
+                style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '50%',
+                  background: 'rgba(99, 102, 241, 0.08)',
+                  border: '1px solid rgba(99, 102, 241, 0.2)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Search size={22} color="#6366F1" className="spin-slow" />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
+                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>Scanning Sheets…</span>
+                <span style={{ fontSize: '11px', color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>
+                  Sub-5ms multi-strategy engine
+                </span>
+              </div>
+            </div>
+          ) : lastSearchQuery || searchQuery.trim() ? (
+            // Smart zero-result diagnostic panel
+            (() => {
+              const cfg = getZeroResultConfig();
+              return (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0',
+                    flex: 1,
+                  }}
+                >
+                  {/* Zero Result Hero Block */}
+                  <div
+                    style={{
+                      padding: '24px 16px 20px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '12px',
+                      backgroundColor: 'var(--canvas)',
+                    }}
+                  >
+                    {/* Icon */}
+                    <div
+                      style={{
+                        width: '52px',
+                        height: '52px',
+                        borderRadius: '50%',
+                        background: cfg.iconBg,
+                        border: `1px solid ${cfg.iconBorder}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {cfg.icon}
+                    </div>
+
+                    {/* Title + Coverage Badge */}
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 700, color: cfg.titleColor, textAlign: 'center' }}>
+                        {cfg.title}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '10px',
+                          letterSpacing: '0.04em',
+                          textTransform: 'uppercase',
+                          backgroundColor: cfg.badge.bg,
+                          color: cfg.badge.color,
+                          border: cfg.badge.border,
+                        }}
+                      >
+                        {cfg.badge.label}
+                      </span>
+                    </div>
+
+                    {/* Query pill */}
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '4px 10px',
+                        borderRadius: 'var(--radius-xs)',
+                        backgroundColor: 'var(--surface-alt)',
+                        border: '1px solid var(--neutral-1)',
+                        maxWidth: '100%',
+                      }}
+                    >
+                      <Search size={11} color="var(--muted)" style={{ flexShrink: 0 }} />
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          fontFamily: 'var(--font-mono)',
+                          color: 'var(--ink)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          maxWidth: '200px',
+                        }}
+                        title={lastSearchQuery || searchQuery}
+                      >
+                        {lastSearchQuery || searchQuery}
+                      </span>
+                    </div>
+
+                    {/* Subtitle / scope description */}
+                    <p
+                      style={{
+                        fontSize: '11.5px',
+                        color: 'var(--muted)',
+                        lineHeight: '1.5',
+                        textAlign: 'center',
+                        margin: 0,
+                      }}
+                    >
+                      {cfg.subtitle}
+                    </p>
+
+                    {/* Telemetry row */}
+                    {searchResponse.execution_time_ms !== undefined && searchResponse.execution_time_ms > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '10px',
+                          fontSize: '10px',
+                          color: 'var(--faint)',
+                          fontFamily: 'var(--font-mono)',
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            backgroundColor: 'var(--surface-alt)',
+                            border: '1px solid var(--neutral-1)',
+                          }}
+                        >
+                          <Clock size={9} />
+                          {Math.round(searchResponse.execution_time_ms)}ms
+                        </span>
+                        {(searchResponse.pages_scanned ?? 0) > 0 && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              backgroundColor: 'var(--surface-alt)',
+                              border: '1px solid var(--neutral-1)',
+                            }}
+                          >
+                            <Target size={9} />
+                            {searchResponse.pages_scanned} pg
+                          </span>
+                        )}
+                        {(searchResponse.regions_scanned ?? 0) > 0 && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              padding: '2px 6px',
+                              borderRadius: '4px',
+                              backgroundColor: 'var(--surface-alt)',
+                              border: '1px solid var(--neutral-1)',
+                            }}
+                          >
+                            <ScanSearch size={9} />
+                            {(searchResponse.regions_scanned ?? 0).toLocaleString()} rgn
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Clear Search CTA */}
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderTop: '1px solid var(--neutral-1)',
+                      backgroundColor: 'var(--canvas)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={clearSearch}
+                      style={{
+                        width: '100%',
+                        height: '32px',
+                        borderRadius: 'var(--radius-xs)',
+                        border: '1px solid var(--neutral-1)',
+                        backgroundColor: 'var(--surface-alt)',
+                        color: 'var(--muted)',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        transition: 'all 0.15s ease',
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.backgroundColor = 'var(--canvas)';
+                        e.currentTarget.style.color = 'var(--ink)';
+                        e.currentTarget.style.borderColor = '#B8B8C6';
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+                        e.currentTarget.style.color = 'var(--muted)';
+                        e.currentTarget.style.borderColor = 'var(--neutral-1)';
+                      }}
+                    >
+                      <X size={12} strokeWidth={2.2} />
+                      Clear Search &amp; Start Over
+                    </button>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            // Ready to search state (no query entered yet)
+            <div
+              style={{
+                padding: '36px 16px',
+                textAlign: 'center',
+                color: 'var(--muted)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '10px',
+              }}
+            >
+              <Search size={28} color="var(--faint)" />
+              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
+                Ready to Search
+              </span>
+              <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
+                Enter an equipment tag or query string above to search across all sheets.
+              </span>
+            </div>
+          )
         ) : filteredHits.length === 0 ? (
           <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: '13px' }}>
             No hits in the selected tab category.
