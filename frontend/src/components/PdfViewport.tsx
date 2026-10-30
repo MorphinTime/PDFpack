@@ -1667,9 +1667,27 @@ export const PdfViewport: React.FC = () => {
                       color: 'var(--muted)',
                     }}
                   >
-                    <span>Higher = sharper text • Lower = faster</span>
-                    <span style={{ color: '#059669', fontWeight: 600, flexShrink: 0, marginLeft: '6px' }}>
-                      Auto-saved
+                    <span>Preference auto-saved</span>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        color: '#059669',
+                        fontWeight: 600,
+                        fontSize: '10px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '6px',
+                          height: '6px',
+                          borderRadius: '50%',
+                          backgroundColor: '#059669',
+                          display: 'inline-block',
+                        }}
+                      />
+                      Active
                     </span>
                   </div>
                 </div>,
