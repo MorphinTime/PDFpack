@@ -225,3 +225,14 @@ services:
       - vault_data:/data
     networks:
       - pdfpack_data_net
+
+  # ----------------------------------------------------------------------------
+  # Cloudflare Tunnel (Persistent Edge Ingress)
+  # ----------------------------------------------------------------------------
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    network_mode: "service:reverse-proxy"
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - reverse-proxy
