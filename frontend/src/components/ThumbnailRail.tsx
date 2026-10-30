@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useRef, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
 import { AlertTriangle, CheckSquare, Square, FileImage, Layers, FileText } from 'lucide-react';
@@ -14,6 +14,30 @@ export const ThumbnailRail: React.FC = () => {
     selectedPages,
     togglePageSelection,
   } = useWorkstationStore();
+
+  // Ref for the scrollable list container
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  // Map of page number → card DOM element for targeted scroll
+  const pageCardRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+
+  // Auto-scroll the active page card to the vertical centre of the rail
+  // whenever activePageNumber changes (e.g. driven by EvidenceMatrix hit click).
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    const card = pageCardRefs.current.get(activePageNumber);
+    if (!container || !card) return;
+
+    // scrollIntoView with block:'center' handles the centering natively,
+    // but we scope it to the rail container so it never jolts the outer page.
+    const containerRect = container.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+
+    const relativeTop = cardRect.top - containerRect.top + container.scrollTop;
+    const targetScrollTop =
+      relativeTop - container.clientHeight / 2 + card.offsetHeight / 2;
+
+    container.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+  }, [activePageNumber]);
 
   // Map hits per page
   const hitsByPage = React.useMemo(() => {
@@ -98,6 +122,7 @@ export const ThumbnailRail: React.FC = () => {
         </div>
       ) : (
         <div
+          ref={scrollContainerRef}
           style={{
             flex: 1,
             overflowY: 'auto',
@@ -117,6 +142,13 @@ export const ThumbnailRail: React.FC = () => {
             return (
               <div
                 key={pg.page_number}
+                ref={(el) => {
+                  if (el) {
+                    pageCardRefs.current.set(pg.page_number, el);
+                  } else {
+                    pageCardRefs.current.delete(pg.page_number);
+                  }
+                }}
                 onClick={() => setActivePage(pg.page_number)}
                 style={{
                   borderRadius: 'var(--radius-none)',
