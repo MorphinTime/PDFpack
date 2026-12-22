@@ -165,7 +165,6 @@ See [`.env.example`](.env.example) for database, Redis, MinIO, and networking va
 
 - [Design Specification](Docs/DESIGN.md)
 - [Full Guide](Docs/pdfpack_guide.md)
-- [Feature Checklist](Feature%20checklist.md)
 - [Password Reset Guide](Password%20reset%20guide.md)
 - Interactive API docs: `http://localhost:8000/docs` when running
 
