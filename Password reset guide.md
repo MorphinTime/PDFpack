@@ -3,11 +3,11 @@
 | Parameter | Value |
 | :--- | :--- |
 | **URL** | `http://localhost:80` (or `http://localhost:3000`) |
-| **Default Passkey** | `pdfpack2026` |
-| **Configuration File** | [`.env`](file:///Users/janakrathod/AppDev/PDFpack/.env) (`APP_ACCESS_PASSWORD=...`) |
+| **Default Passkey** | Set via `APP_ACCESS_PASSWORD` in `.env` (template default: `12345678`) |
+| **Configuration File** | [`.env`](.env) (`APP_ACCESS_PASSWORD=...`) |
 
 ### How to Change the Password Anytime
-Open [`.env`](file:///Users/janakrathod/AppDev/PDFpack/.env) and change:
+Open [`.env`](.env) and change:
 ```ini
 APP_ACCESS_PASSWORD=YourCustomSecretPassword123!
 ```

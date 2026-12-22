@@ -36,6 +36,9 @@ Requires [Docker](https://docs.docker.com/get-docker/) 24+ and Docker Compose v2
 git clone https://github.com/Rjanak89585/PDFpack.git
 cd PDFpack
 cp .env.example .env
+
+# Required in production mode (ENVIRONMENT=production): replace default JWT_SECRET
+# e.g. openssl rand -hex 32
 docker compose up -d --build
 ```
 
@@ -47,7 +50,9 @@ Open the workstation:
 | **API Docs (OpenAPI)** | http://localhost:8000/docs |
 | **MinIO Console** | http://localhost:9001 |
 
-> **Default passkey:** See `APP_ACCESS_PASSWORD` in `.env` (template default: `12345678`). Change all `CHANGE_ME_*` secrets before staging or production deployment.
+> **Secrets & passkey:** `ENVIRONMENT=production` blocks startup if `JWT_SECRET` is still a placeholder or shorter than 32 characters, or if `APP_ACCESS_PASSWORD` is a known default (`pdfpack2026`, `password`, `admin`) or shorter than 8 characters. Update `JWT_SECRET` and `APP_ACCESS_PASSWORD` (and all `CHANGE_ME_*` passwords) in `.env` before starting.
+>
+> **Optional remote access (Cloudflare Tunnel):** `cloudflared` is disabled by default to keep air-gapped deployments clean. To enable it, set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` and run `docker compose --profile tunnel up -d`.
 
 ## Search & Match Hierarchy
 
@@ -138,7 +143,7 @@ Copy `.env.example` to `.env`. Key settings:
 | :--- | :--- | :--- |
 | `AIRGAP_STRICT_MODE` | `true` | Disables outbound network calls |
 | `REQUIRE_AUTH` | `true` | Enables passkey authentication on UI and API |
-| `APP_ACCESS_PASSWORD` | `12345678` | Workstation login passkey |
+| `APP_ACCESS_PASSWORD` | `12345678` (`.env.example`) | Workstation login passkey (min 8 chars; change before deploying) |
 | `DEFAULT_USER_ROLE` | `admin` | Role issued on login (`admin`, `safety_officer`, `engineer`) |
 | `JWT_SECRET` | `CHANGE_ME_...` | Secret for signing HS256 session tokens |
 | `MAX_FILE_SIZE_BYTES` | `524288000` | Max PDF upload size (500 MB) |

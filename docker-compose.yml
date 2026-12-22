@@ -227,10 +227,12 @@ services:
       - pdfpack_data_net
 
   # ----------------------------------------------------------------------------
-  # Cloudflare Tunnel (Persistent Edge Ingress)
+  # Cloudflare Tunnel (Optional Remote Ingress — enable with --profile tunnel)
   # ----------------------------------------------------------------------------
   cloudflared:
     image: cloudflare/cloudflared:latest
+    profiles:
+      - tunnel
     restart: unless-stopped
     network_mode: "service:reverse-proxy"
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
