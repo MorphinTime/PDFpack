@@ -20,6 +20,8 @@ import {
   Zap,
   FileText,
   Database,
+  PanelRightClose,
+  PanelRightOpen,
 } from 'lucide-react';
 
 export const EvidenceMatrix: React.FC = () => {
@@ -42,6 +44,8 @@ export const EvidenceMatrix: React.FC = () => {
     isSearching,
     lastSearchQuery,
     vaultDocuments,
+    isEvidenceMatrixCollapsed,
+    toggleEvidenceMatrix,
   } = useWorkstationStore();
 
   const [activeTab, setActiveTab] = useState<'ALL' | 'EXACT' | 'LOOKALIKE'>('ALL');
@@ -209,7 +213,9 @@ export const EvidenceMatrix: React.FC = () => {
   return (
     <section
       style={{
-        width: '340px',
+        width: isEvidenceMatrixCollapsed ? '36px' : '340px',
+        minWidth: isEvidenceMatrixCollapsed ? '36px' : '340px',
+        flexShrink: 0,
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
@@ -221,6 +227,71 @@ export const EvidenceMatrix: React.FC = () => {
         fontFamily: 'var(--font-sans)',
       }}
     >
+      {/* Collapsed Vertical Strip */}
+      {isEvidenceMatrixCollapsed && (
+        <button
+          type="button"
+          onClick={toggleEvidenceMatrix}
+          title="Expand Matches panel"
+          aria-label="Expand Matches panel"
+          style={{
+            flex: 1,
+            width: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '12px 0',
+            background: 'transparent',
+            border: 'none',
+            cursor: 'pointer',
+            color: 'var(--muted)',
+          }}
+        >
+          <PanelRightOpen size={15} color="var(--muted)" />
+          <span
+            style={{
+              writingMode: 'vertical-rl',
+              fontSize: '10px',
+              fontWeight: 700,
+              letterSpacing: '0.1em',
+              textTransform: 'uppercase',
+              color: 'var(--ink)',
+            }}
+          >
+            Matches
+          </span>
+          {searchResponse.total_hits > 0 && (
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 700,
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--primary)',
+                backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                border: '1px solid rgba(229, 50, 45, 0.25)',
+                borderRadius: '9999px',
+                padding: '2px 5px',
+                lineHeight: 1.1,
+              }}
+              title={`${searchResponse.total_hits} matches`}
+            >
+              {searchResponse.total_hits}
+            </span>
+          )}
+        </button>
+      )}
+
+      {/* Expanded Pane Content (kept mounted to preserve scroll, tabs & state) */}
+      <div
+        style={{
+          display: isEvidenceMatrixCollapsed ? 'none' : 'flex',
+          flexDirection: 'column',
+          flex: 1,
+          minHeight: 0,
+          overflow: 'hidden',
+        }}
+      >
       {/* Pane Header Cockpit */}
       <div
         style={{
@@ -442,6 +513,39 @@ export const EvidenceMatrix: React.FC = () => {
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={toggleEvidenceMatrix}
+            title="Collapse Matches panel"
+            aria-label="Collapse Matches panel"
+            style={{
+              width: '24px',
+              height: '24px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'transparent',
+              border: '1px solid transparent',
+              borderRadius: 'var(--radius-xs)',
+              color: 'var(--muted)',
+              cursor: 'pointer',
+              padding: 0,
+              flexShrink: 0,
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+              e.currentTarget.style.borderColor = 'var(--neutral-1)';
+              e.currentTarget.style.color = 'var(--ink)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+              e.currentTarget.style.borderColor = 'transparent';
+              e.currentTarget.style.color = 'var(--muted)';
+            }}
+          >
+            <PanelRightClose size={14} />
+          </button>
         </div>
 
         {/* Row 2: Secondary Metadata (Evidence Trail & Latency) */}
@@ -1353,6 +1457,7 @@ export const EvidenceMatrix: React.FC = () => {
             );
           })
         )}
+      </div>
       </div>
     </section>
   );

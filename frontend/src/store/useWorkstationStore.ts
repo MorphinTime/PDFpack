@@ -83,6 +83,24 @@ function persistWorkpackSheets(sheets: WorkPackSheetItem[]) {
   }
 }
 
+const PANE_LAYOUT_STORAGE_KEY = 'pdfpack_pane_layout';
+
+interface PaneLayoutState {
+  isThumbnailRailCollapsed: boolean;
+  isEvidenceMatrixCollapsed: boolean;
+  isWorkPackManifestCollapsed: boolean;
+}
+
+function persistPaneLayout(layout: PaneLayoutState) {
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(PANE_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+    } catch (e) {
+      console.warn('Failed to persist pane layout:', e);
+    }
+  }
+}
+
 export type BatchItemStatus = 'pending' | 'uploading' | 'processing' | 'completed' | 'error' | 'cancelled';
 
 export interface BatchUploadItem {
@@ -143,6 +161,9 @@ interface WorkstationState {
   indexingModalOpen: boolean;
   aboutModalOpen: boolean;
   coverPageModalOpen: boolean;
+  isThumbnailRailCollapsed: boolean;
+  isEvidenceMatrixCollapsed: boolean;
+  isWorkPackManifestCollapsed: boolean;
   exportResult: ExportResponse | null;
   isExporting: boolean;
   isUploading: boolean;
@@ -239,6 +260,11 @@ interface WorkstationState {
   setVaultModal: (open: boolean) => void;
   setBatchModal: (open: boolean) => void;
   setCoverPageModal: (open: boolean) => void;
+  toggleThumbnailRail: () => void;
+  toggleEvidenceMatrix: () => void;
+  toggleWorkPackManifest: () => void;
+  toggleAllSidePanes: () => void;
+  hydratePaneLayout: () => void;
   refreshVaultStats: () => Promise<void>;
   deleteVaultDocument: (docId: string) => Promise<void>;
   bulkDeleteVaultDocuments: (docIds: string[]) => Promise<void>;
@@ -279,6 +305,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   indexingModalOpen: false,
   aboutModalOpen: false,
   coverPageModalOpen: false,
+  isThumbnailRailCollapsed: false,
+  isEvidenceMatrixCollapsed: false,
+  isWorkPackManifestCollapsed: false,
   pendingUploadFile: null,
   isOrientationModalOpen: false,
 
@@ -364,6 +393,66 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   setCoverPageConfig: (config) => set({ coverPageConfig: config }),
   resetCoverPageConfig: () => set({ coverPageConfig: DEFAULT_COVER_PAGE_CONFIG }),
   setCoverPageModal: (open) => set({ coverPageModalOpen: open }),
+  toggleThumbnailRail: () =>
+    set((state) => {
+      const next = {
+        isThumbnailRailCollapsed: !state.isThumbnailRailCollapsed,
+        isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
+        isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+      };
+      persistPaneLayout(next);
+      return next;
+    }),
+  toggleEvidenceMatrix: () =>
+    set((state) => {
+      const next = {
+        isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+        isEvidenceMatrixCollapsed: !state.isEvidenceMatrixCollapsed,
+        isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+      };
+      persistPaneLayout(next);
+      return next;
+    }),
+  toggleWorkPackManifest: () =>
+    set((state) => {
+      const next = {
+        isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+        isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
+        isWorkPackManifestCollapsed: !state.isWorkPackManifestCollapsed,
+      };
+      persistPaneLayout(next);
+      return next;
+    }),
+  toggleAllSidePanes: () =>
+    set((state) => {
+      const allCollapsed =
+        state.isThumbnailRailCollapsed &&
+        state.isEvidenceMatrixCollapsed &&
+        state.isWorkPackManifestCollapsed;
+      const nextValue = !allCollapsed;
+      const next = {
+        isThumbnailRailCollapsed: nextValue,
+        isEvidenceMatrixCollapsed: nextValue,
+        isWorkPackManifestCollapsed: nextValue,
+      };
+      persistPaneLayout(next);
+      return next;
+    }),
+  hydratePaneLayout: () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(PANE_LAYOUT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<PaneLayoutState>;
+      set({
+        isThumbnailRailCollapsed: Boolean(parsed.isThumbnailRailCollapsed),
+        isEvidenceMatrixCollapsed: Boolean(parsed.isEvidenceMatrixCollapsed),
+        isWorkPackManifestCollapsed: Boolean(parsed.isWorkPackManifestCollapsed),
+      });
+    } catch {
+      // Ignore malformed stored preferences
+    }
+  },
   toggleHitExclusionForExport: (hitIndex) =>
     set((state) => {
       const exists = state.excludedHitIndicesForExport.includes(hitIndex);

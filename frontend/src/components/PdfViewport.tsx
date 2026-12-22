@@ -117,6 +117,10 @@ export const PdfViewport: React.FC = () => {
     setExportMarkupStyle,
     excludedHitIndicesForExport,
     toggleHitExclusionForExport,
+    isThumbnailRailCollapsed,
+    isEvidenceMatrixCollapsed,
+    isWorkPackManifestCollapsed,
+    toggleAllSidePanes,
     manualAnnotations,
     selectedAnnotationId,
     canvasTool,
@@ -1207,10 +1211,14 @@ export const PdfViewport: React.FC = () => {
     );
   }
 
+  const allSidePanesCollapsed =
+    isThumbnailRailCollapsed && isEvidenceMatrixCollapsed && isWorkPackManifestCollapsed;
+
   return (
     <main
       style={{
         flex: 1,
+        minWidth: 0,
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
         backgroundColor: '#EBEBEF',
         position: 'relative',
@@ -1237,6 +1245,7 @@ export const PdfViewport: React.FC = () => {
           zIndex: 25,
           whiteSpace: 'nowrap',
           overflow: 'visible',
+          overflowX: 'auto',
           flexShrink: 0,
         }}
       >
@@ -1792,6 +1801,44 @@ export const PdfViewport: React.FC = () => {
                   ? 'Highlight'
                   : 'Clean'}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleAllSidePanes}
+            style={{
+              height: '28px',
+              width: '28px',
+              padding: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 'var(--radius-sm)',
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              backgroundColor: allSidePanesCollapsed ? 'rgba(229, 50, 45, 0.08)' : 'var(--canvas)',
+              border: allSidePanesCollapsed
+                ? '1px solid rgba(229, 50, 45, 0.35)'
+                : '1px solid var(--neutral-1)',
+              color: allSidePanesCollapsed ? 'var(--primary)' : 'var(--muted)',
+              flexShrink: 0,
+            }}
+            onMouseEnter={(e) => {
+              if (!allSidePanesCollapsed) {
+                e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+                e.currentTarget.style.color = 'var(--ink)';
+              }
+            }}
+            onMouseLeave={(e) => {
+              if (!allSidePanesCollapsed) {
+                e.currentTarget.style.backgroundColor = 'var(--canvas)';
+                e.currentTarget.style.color = 'var(--muted)';
+              }
+            }}
+            title={allSidePanesCollapsed ? 'Restore side panes' : 'Focus Mode: collapse all side panes'}
+            aria-label={allSidePanesCollapsed ? 'Restore side panes' : 'Collapse all side panes'}
+          >
+            {allSidePanesCollapsed ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
           </button>
         </div>
       </div>

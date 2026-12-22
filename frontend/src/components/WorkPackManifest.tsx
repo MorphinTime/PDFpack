@@ -20,6 +20,8 @@ import {
   Maximize2,
   ExternalLink,
   Sparkles,
+  PanelRightClose,
+  PanelRightOpen,
 } from 'lucide-react';
 
 
@@ -44,6 +46,8 @@ export const WorkPackManifest: React.FC = () => {
     setCoverPageConfig,
     resetCoverPageConfig,
     setCoverPageModal,
+    isWorkPackManifestCollapsed,
+    toggleWorkPackManifest,
   } = useWorkstationStore();
 
   // Drag and drop state
@@ -119,7 +123,9 @@ export const WorkPackManifest: React.FC = () => {
   return (
     <aside
       style={{
-        width: '350px',
+        width: isWorkPackManifestCollapsed ? '36px' : '350px',
+        minWidth: isWorkPackManifestCollapsed ? '36px' : '350px',
+        flexShrink: 0,
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
@@ -130,6 +136,71 @@ export const WorkPackManifest: React.FC = () => {
         fontFamily: 'var(--font-sans)',
       }}
     >
+      {/* Collapsed Vertical Strip */}
+      {isWorkPackManifestCollapsed && (
+        <button
+          type="button"
+          onClick={toggleWorkPackManifest}
+          title="Expand WorkPack Compiler"
+          aria-label="Expand WorkPack Compiler"
+          style={{
+            flex: 1,
+            width: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '12px 0',
+            background: 'transparent',
+            border: 'none',
+            cursor: 'pointer',
+            color: 'var(--muted)',
+          }}
+        >
+          <PanelRightOpen size={15} color="var(--muted)" />
+          <span
+            style={{
+              writingMode: 'vertical-rl',
+              fontSize: '10px',
+              fontWeight: 700,
+              letterSpacing: '0.1em',
+              textTransform: 'uppercase',
+              color: 'var(--ink)',
+            }}
+          >
+            WorkPack
+          </span>
+          {workpackSheets.length > 0 && (
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 700,
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--primary)',
+                backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                border: '1px solid rgba(229, 50, 45, 0.25)',
+                borderRadius: '9999px',
+                padding: '2px 5px',
+                lineHeight: 1.1,
+              }}
+              title={`${workpackSheets.length} sheets queued`}
+            >
+              {workpackSheets.length}
+            </span>
+          )}
+        </button>
+      )}
+
+      {/* Expanded Pane Content (kept mounted to preserve drag/drop & state) */}
+      <div
+        style={{
+          display: isWorkPackManifestCollapsed ? 'none' : 'flex',
+          flexDirection: 'column',
+          flex: 1,
+          minHeight: 0,
+          overflow: 'hidden',
+        }}
+      >
       {/* Manifest Header */}
       <div
         style={{
@@ -180,29 +251,63 @@ export const WorkPackManifest: React.FC = () => {
             </div>
           </div>
 
-          {workpackSheets.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {workpackSheets.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Clear all sheets from your compiled WorkPack?')) {
+                    clearWorkpack();
+                  }
+                }}
+                className="btn-muted"
+                style={{
+                  height: '28px',
+                  padding: '0 8px',
+                  fontSize: '11px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+                title="Clear all compiled sheets across all documents"
+              >
+                <Trash2 size={12} />
+                <span>Clear</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => {
-                if (window.confirm('Clear all sheets from your compiled WorkPack?')) {
-                  clearWorkpack();
-                }
-              }}
-              className="btn-muted"
+              onClick={toggleWorkPackManifest}
+              title="Collapse WorkPack Compiler"
+              aria-label="Collapse WorkPack Compiler"
               style={{
-                height: '28px',
-                padding: '0 8px',
-                fontSize: '11px',
+                width: '26px',
+                height: '26px',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '4px',
+                justifyContent: 'center',
+                background: 'transparent',
+                border: '1px solid transparent',
+                borderRadius: 'var(--radius-xs)',
+                color: 'var(--muted)',
+                cursor: 'pointer',
+                padding: 0,
+                flexShrink: 0,
               }}
-              title="Clear all compiled sheets across all documents"
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+                e.currentTarget.style.borderColor = 'var(--neutral-1)';
+                e.currentTarget.style.color = 'var(--ink)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = 'transparent';
+                e.currentTarget.style.borderColor = 'transparent';
+                e.currentTarget.style.color = 'var(--muted)';
+              }}
             >
-              <Trash2 size={12} />
-              <span>Clear</span>
+              <PanelRightClose size={14} />
             </button>
-          )}
+          </div>
         </div>
       </div>
 
@@ -972,6 +1077,7 @@ export const WorkPackManifest: React.FC = () => {
             </>
           )}
         </button>
+      </div>
       </div>
     </aside>
   );

@@ -34,7 +34,13 @@ export default function WorkstationPage() {
     setCoverPageModal,
     cancelPendingUpload,
     toggleHighlights,
+    hydratePaneLayout,
   } = useWorkstationStore();
+
+  // Hydrate saved pane collapse state on client mount (avoids SSR mismatch)
+  useEffect(() => {
+    hydratePaneLayout();
+  }, [hydratePaneLayout]);
 
   // Auto-restore document from URL (?documentId=...) or localStorage on mount
   useEffect(() => {

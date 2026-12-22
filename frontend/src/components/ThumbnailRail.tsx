@@ -3,7 +3,16 @@
 import React, { useRef, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
-import { AlertTriangle, CheckSquare, Square, FileImage, Layers, FileText } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckSquare,
+  Square,
+  FileImage,
+  Layers,
+  FileText,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from 'lucide-react';
 
 export const ThumbnailRail: React.FC = () => {
   const {
@@ -13,6 +22,8 @@ export const ThumbnailRail: React.FC = () => {
     searchResponse,
     selectedPages,
     togglePageSelection,
+    isThumbnailRailCollapsed,
+    toggleThumbnailRail,
   } = useWorkstationStore();
 
   // Ref for the scrollable list container
@@ -55,9 +66,11 @@ export const ThumbnailRail: React.FC = () => {
   return (
     <aside
       style={{
-        width: 'var(--left-rail-width)',
+        width: isThumbnailRailCollapsed ? '36px' : 'var(--left-rail-width)',
+        minWidth: isThumbnailRailCollapsed ? '36px' : 'var(--left-rail-width)',
+        flexShrink: 0,
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
-        backgroundColor: 'var(--canvas)',
+        backgroundColor: isThumbnailRailCollapsed ? 'var(--surface-alt)' : 'var(--canvas)',
         borderRight: '1px solid var(--neutral-1)',
         display: 'flex',
         flexDirection: 'column',
@@ -65,14 +78,81 @@ export const ThumbnailRail: React.FC = () => {
         userSelect: 'none',
       }}
     >
+      {/* Collapsed Vertical Strip */}
+      {isThumbnailRailCollapsed && (
+        <button
+          type="button"
+          onClick={toggleThumbnailRail}
+          title="Expand Pages rail"
+          aria-label="Expand Pages rail"
+          style={{
+            flex: 1,
+            width: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '10px',
+            padding: '12px 0',
+            background: 'transparent',
+            border: 'none',
+            cursor: 'pointer',
+            color: 'var(--muted)',
+          }}
+        >
+          <PanelLeftOpen size={15} color="var(--muted)" />
+          <span
+            style={{
+              writingMode: 'vertical-rl',
+              transform: 'rotate(180deg)',
+              fontSize: '10px',
+              fontWeight: 700,
+              letterSpacing: '0.1em',
+              textTransform: 'uppercase',
+              color: 'var(--ink)',
+            }}
+          >
+            Pages
+          </span>
+          {document && selectedPages.length > 0 && (
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 700,
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--primary)',
+                backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                border: '1px solid rgba(229, 50, 45, 0.25)',
+                borderRadius: '9999px',
+                padding: '2px 5px',
+                lineHeight: 1.1,
+              }}
+              title={`${selectedPages.length} selected`}
+            >
+              {selectedPages.length}
+            </span>
+          )}
+        </button>
+      )}
+
+      {/* Expanded Pane Content (kept mounted to preserve scroll & state) */}
+      <div
+        style={{
+          display: isThumbnailRailCollapsed ? 'none' : 'flex',
+          flexDirection: 'column',
+          flex: 1,
+          minHeight: 0,
+          overflow: 'hidden',
+        }}
+      >
       {/* Rail Header */}
       <div
         style={{
-          padding: '12px 16px',
+          padding: '12px 12px 12px 16px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: '6px',
           backgroundColor: 'var(--surface-alt)',
         }}
       >
@@ -84,21 +164,57 @@ export const ThumbnailRail: React.FC = () => {
             letterSpacing: '0.04em',
             color: 'var(--ink)',
             fontFamily: 'var(--font-sans)',
+            whiteSpace: 'nowrap',
           }}
         >
           Pages {document ? `(${document.total_pages})` : ''}
         </span>
-        {document && (
-          <span
-            className="badge-secondary"
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          {document && (
+            <span
+              className="badge-secondary"
+              style={{
+                fontSize: '11px',
+                padding: '2px 8px',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {selectedPages.length} Selected
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={toggleThumbnailRail}
+            title="Collapse Pages rail"
+            aria-label="Collapse Pages rail"
             style={{
-              fontSize: '11px',
-              padding: '2px 8px',
+              width: '24px',
+              height: '24px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'transparent',
+              border: '1px solid transparent',
+              borderRadius: 'var(--radius-xs)',
+              color: 'var(--muted)',
+              cursor: 'pointer',
+              padding: 0,
+              flexShrink: 0,
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+              e.currentTarget.style.borderColor = 'var(--neutral-1)';
+              e.currentTarget.style.color = 'var(--ink)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+              e.currentTarget.style.borderColor = 'transparent';
+              e.currentTarget.style.color = 'var(--muted)';
             }}
           >
-            {selectedPages.length} Selected
-          </span>
-        )}
+            <PanelLeftClose size={14} />
+          </button>
+        </div>
       </div>
 
       {/* Content */}
@@ -290,6 +406,7 @@ export const ThumbnailRail: React.FC = () => {
           })}
         </div>
       )}
+      </div>
     </aside>
   );
 };
