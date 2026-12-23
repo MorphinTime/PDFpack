@@ -232,7 +232,7 @@ export default function LoginPage() {
 
         <footer className={styles.authFooter}>
           <span>Local PDF search and work packs</span>
-          <span className={styles.versionText}>v1.2.1</span>
+          <span className={styles.versionText}>v2.0.0</span>
         </footer>
       </main>
     </div>
