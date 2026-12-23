@@ -316,22 +316,41 @@ export const PdfViewport: React.FC = () => {
     }
   }, [currentPage.height_points, currentPage.width_points, isRotated90or270, setZoom]);
 
-  // Mouse wheel zoom with Ctrl/Cmd or trackpad pinch
+  // Mouse wheel and trackpad zoom (plain scroll, pinch, or Ctrl/Cmd + scroll)
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const handleWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.15 : 0.85;
-        setZoom((z) => Math.max(25, Math.min(500, Math.round(z * factor))));
-      }
+      const isPinchOrMod = e.ctrlKey || e.metaKey;
+      if (e.deltaY === 0) return;
+
+      // Allow pure horizontal trackpad panning when not pinching
+      if (!isPinchOrMod && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+
+      e.preventDefault();
+
+      // Normalize line/page scroll modes to pixel-like deltas
+      let deltaY = e.deltaY;
+      if (e.deltaMode === 1) deltaY *= 24;
+      else if (e.deltaMode === 2) deltaY *= 100;
+
+      const clampedDelta = Math.max(-120, Math.min(120, deltaY));
+      const sensitivity = isPinchOrMod ? 0.01 : 0.0015;
+      const factor = Math.exp(-clampedDelta * sensitivity);
+
+      setZoom((z) => {
+        const scaled = Math.round(z * factor);
+        if (scaled === z && Math.abs(clampedDelta) >= 4) {
+          return Math.max(25, Math.min(500, z + (clampedDelta < 0 ? 1 : -1)));
+        }
+        return Math.max(25, Math.min(500, scaled));
+      });
     };
 
     container.addEventListener('wheel', handleWheel, { passive: false });
     return () => container.removeEventListener('wheel', handleWheel);
-  }, [setZoom]);
+  }, [setZoom, document?.document_id]);
 
   // Auto-center active search hit in viewport when activeHitIndex changes or page loads
   useEffect(() => {
@@ -1205,7 +1224,7 @@ export const PdfViewport: React.FC = () => {
               }}
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-              title="Zoom Out (Ctrl + Scroll Down)"
+              title="Zoom Out (Scroll Down or Pinch)"
             >
               <ZoomOut size={13} />
             </button>
@@ -1258,7 +1277,7 @@ export const PdfViewport: React.FC = () => {
               }}
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
-              title="Zoom In (Ctrl + Scroll Up)"
+              title="Zoom In (Scroll Up or Pinch)"
             >
               <ZoomIn size={13} />
             </button>
