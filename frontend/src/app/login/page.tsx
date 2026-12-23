@@ -139,17 +139,16 @@ export default function LoginPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div
               style={{
-                width: '40px',
-                height: '40px',
+                width: '36px',
+                height: '36px',
                 borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontWeight: 700,
-                fontSize: '18px',
+                fontWeight: 600,
+                fontSize: '16px',
                 color: 'var(--on-primary)',
-                boxShadow: '0 2px 10px rgba(229, 50, 45, 0.25)',
                 flexShrink: 0,
               }}
             >
@@ -158,62 +157,42 @@ export default function LoginPage() {
             <div>
               <div
                 style={{
-                  fontSize: '22px',
-                  fontWeight: 700,
-                  letterSpacing: '-0.02em',
+                  fontSize: '20px',
+                  fontWeight: 600,
                   color: 'var(--ink)',
-                  lineHeight: 1.15,
+                  lineHeight: 1.2,
                 }}
               >
                 PDFpack
               </div>
-              <div style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
-                PDF Search &amp; Work Packs
+              <div style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 400 }}>
+                Local PDF search and work packs
               </div>
             </div>
           </div>
 
           {/* Hero Copy */}
-          <div style={{ maxWidth: '580px' }}>
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '4px 10px',
-                marginBottom: '14px',
-                fontSize: '12px',
-                fontWeight: 600,
-                color: 'var(--primary)',
-                backgroundColor: '#FDF2F2',
-                border: '1px solid rgba(229, 50, 45, 0.2)',
-                borderRadius: 'var(--radius-sm)',
-              }}
-            >
-              <Lock size={12} />
-              <span>Private workspace</span>
-            </div>
-
+          <div style={{ maxWidth: '540px' }}>
             <h1
               style={{
-                fontSize: 'clamp(28px, 3.2vw, 40px)',
-                fontWeight: 700,
+                fontSize: 'clamp(28px, 3vw, 36px)',
+                fontWeight: 500,
                 lineHeight: 1.15,
-                letterSpacing: '-0.025em',
+                letterSpacing: '-0.02em',
                 color: 'var(--ink)',
                 margin: 0,
               }}
             >
-              Find what you need in big PDFs, fast.
+              Find what you need in big PDFs, fast
             </h1>
 
             <p
               style={{
-                marginTop: '14px',
+                marginTop: '12px',
                 fontSize: '15px',
                 lineHeight: 1.6,
                 color: 'var(--muted)',
-                maxWidth: '500px',
+                maxWidth: '480px',
               }}
             >
               Upload drawings or manuals, search every page, and export only the pages you need.
@@ -294,11 +273,11 @@ export default function LoginPage() {
             style={{
               width: '100%',
               maxWidth: '420px',
-              padding: '36px 32px',
-              borderRadius: 'var(--radius-none)',
+              padding: '32px',
+              borderRadius: 'var(--radius-md)',
               backgroundColor: 'var(--surface-alt)',
               border: '1px solid var(--neutral-1)',
-              boxShadow: 'var(--shadow-md)',
+              boxShadow: 'var(--shadow-sm)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
@@ -308,8 +287,7 @@ export default function LoginPage() {
               <h2
                 style={{
                   fontSize: '20px',
-                  fontWeight: 700,
-                  letterSpacing: '-0.015em',
+                  fontWeight: 500,
                   color: 'var(--ink)',
                   margin: 0,
                 }}
@@ -324,7 +302,7 @@ export default function LoginPage() {
                   marginBottom: 0,
                 }}
               >
-                Enter the password to open PDFpack.
+                Enter the password to open PDFpack
               </p>
             </div>
 

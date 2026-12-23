@@ -8,17 +8,16 @@ const kbdStyle: React.CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  padding: '1px 6px',
+  padding: '0 6px',
   minWidth: '20px',
-  height: '18px',
+  height: '20px',
   fontSize: '11px',
   fontFamily: 'var(--font-mono)',
-  fontWeight: 600,
+  fontWeight: 500,
   lineHeight: 1,
   borderRadius: 'var(--radius-xs)',
   backgroundColor: 'var(--canvas)',
   border: '1px solid var(--neutral-1)',
-  boxShadow: '0 1px 0 rgba(0, 0, 0, 0.08)',
   color: 'var(--ink)',
 };
 
@@ -88,12 +87,12 @@ export const FooterStatusBar: React.FC = () => {
             }}
           >
             {isUploading
-              ? `Uploading: ${uploadStage || 'Transmitting'} (${uploadProgress}%)`
+              ? `Uploading: ${uploadStage || 'Sending'} (${uploadProgress}%)`
               : isBackgroundIndexing
                 ? `Indexing: ${uploadStage || 'Processing pages'} (${uploadProgress}%)`
                 : document
-                  ? `Doc: ${document.filename} (${document.total_pages} pgs)`
-                  : 'Workstation Ready'}
+                  ? `${document.filename} (${document.total_pages} pages)`
+                  : 'Ready'}
           </span>
         </button>
 
@@ -128,7 +127,7 @@ export const FooterStatusBar: React.FC = () => {
                 : 'Native Vector'}
             </span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
-            <span style={{ color: '#059669', fontWeight: 600 }}>{previewDpi} DPI</span>
+            <span style={{ color: 'var(--body)', fontWeight: 500 }}>{previewDpi} DPI</span>
           </div>
         )}
       </div>
@@ -139,15 +138,15 @@ export const FooterStatusBar: React.FC = () => {
           <kbd style={kbdStyle}>J</kbd>
           <span style={{ color: 'var(--faint)', fontSize: '11px' }}>/</span>
           <kbd style={kbdStyle}>K</kbd>
-          <span style={{ color: 'var(--muted)', marginLeft: '2px' }}>Jump Hit</span>
+          <span style={{ color: 'var(--muted)', marginLeft: '2px' }}>Next/prev match</span>
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
           <kbd style={kbdStyle}>Space</kbd>
-          <span style={{ color: 'var(--muted)' }}>Select Sheet</span>
+          <span style={{ color: 'var(--muted)' }}>Select page</span>
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
           <kbd style={kbdStyle}>E</kbd>
-          <span style={{ color: 'var(--muted)' }}>Export Pack</span>
+          <span style={{ color: 'var(--muted)' }}>Export pack</span>
         </span>
       </div>
     </footer>

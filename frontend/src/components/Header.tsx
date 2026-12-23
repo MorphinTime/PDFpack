@@ -139,15 +139,13 @@ export const Header: React.FC = () => {
               width: '32px',
               height: '32px',
               borderRadius: 'var(--radius-sm)',
-              background: 'linear-gradient(135deg, #E5322D 0%, #C92622 100%)',
+              backgroundColor: 'var(--primary)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontWeight: 800,
+              fontWeight: 600,
               fontSize: '15px',
               color: '#FFFFFF',
-              boxShadow: '0 2px 8px rgba(229, 50, 45, 0.28)',
-              letterSpacing: '-0.02em',
               flexShrink: 0,
             }}
           >
@@ -156,9 +154,8 @@ export const Header: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span
               style={{
-                fontWeight: 700,
-                fontSize: '15px',
-                letterSpacing: '-0.02em',
+                fontWeight: 600,
+                fontSize: '16px',
                 color: 'var(--ink)',
                 lineHeight: 1,
               }}
@@ -167,20 +164,20 @@ export const Header: React.FC = () => {
             </span>
             <span
               style={{
-                fontSize: '10px',
-                fontWeight: 700,
+                fontSize: '11px',
+                fontWeight: 500,
+                fontFamily: 'var(--font-mono)',
                 padding: '2px 6px',
-                borderRadius: '4px',
+                borderRadius: 'var(--radius-xs)',
                 backgroundColor: 'var(--canvas)',
                 color: 'var(--faint)',
                 border: '1px solid var(--neutral-1)',
-                letterSpacing: '0.04em',
                 lineHeight: 1,
                 display: 'inline-flex',
                 alignItems: 'center',
               }}
             >
-              v1.0
+              v1.0.1
             </span>
           </div>
         </div>
@@ -244,8 +241,8 @@ export const Header: React.FC = () => {
                     alignItems: 'center',
                     gap: '3px',
                     fontSize: '11px',
-                    fontWeight: 600,
-                    transition: 'all 0.15s ease',
+                    fontWeight: 500,
+                    transition: 'background-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.color = 'var(--ink)';
@@ -287,8 +284,8 @@ export const Header: React.FC = () => {
                   alignItems: 'center',
                   gap: '4px',
                   fontSize: '11px',
-                  fontWeight: 600,
-                  transition: 'all 0.15s ease',
+                  fontWeight: 500,
+                  transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.color = 'var(--ink)';
@@ -312,13 +309,13 @@ export const Header: React.FC = () => {
                   const sheetsInPack = workpackSheets.filter((s) => s.documentId === document.document_id).length;
                   const confirmMsg =
                     sheetsInPack > 0
-                      ? `WARNING: "${document.filename}" has ${sheetsInPack} sheet(s) compiled in your WorkPack!\n\nPurging it from the vault will permanently erase the master PDF and remove these sheets from your compiled WorkPack.\n\nDo you want to permanently purge this document?`
-                      : `Permanently delete "${document.filename}" from vault and disk storage?`;
+                      ? `"${document.filename}" has ${sheetsInPack} sheet(s) in your work pack. Deleting it will remove the file from the vault and remove those sheets from your work pack.\n\nDelete this document?`
+                      : `Delete "${document.filename}" from the vault and disk storage?`;
                   if (window.confirm(confirmMsg)) {
                     offloadActiveDocument(true);
                   }
                 }}
-                title="Purge from Vault: Permanently deletes master PDF and all records from disk"
+                title="Delete PDF from vault"
                 style={{
                   background: 'transparent',
                   border: '1px solid transparent',
@@ -330,7 +327,7 @@ export const Header: React.FC = () => {
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  transition: 'all 0.15s ease',
+                  transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.color = 'var(--primary)';
@@ -359,23 +356,23 @@ export const Header: React.FC = () => {
               title="Click to select a document from the vault"
             >
               <FolderOpen size={14} color="var(--primary)" />
-              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)', lineHeight: 1 }}>
+              <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)', lineHeight: 1 }}>
                 Vault ({vaultDocuments.length} PDF{vaultDocuments.length > 1 ? 's' : ''})
               </span>
               {workpackSheets.length > 0 && (
                 <span
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
+                    fontSize: '11px',
+                    fontWeight: 500,
                     padding: '2px 6px',
-                    borderRadius: '4px',
-                    backgroundColor: 'rgba(229, 50, 45, 0.1)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: 'rgba(229, 50, 45, 0.08)',
                     color: 'var(--primary)',
-                    border: '1px solid rgba(229, 50, 45, 0.25)',
+                    border: '1px solid rgba(229, 50, 45, 0.2)',
                     lineHeight: 1,
                   }}
                 >
-                  {workpackSheets.length} sheet{workpackSheets.length > 1 ? 's' : ''} in Pack
+                  {workpackSheets.length} in pack
                 </span>
               )}
               <ChevronDown
@@ -394,15 +391,15 @@ export const Header: React.FC = () => {
               title="No master PDF loaded. Click to open Vault Console to select or upload a document."
             >
               <FileText size={14} color="var(--primary)" />
-              <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', lineHeight: 1 }}>
-                No Master PDF Loaded
+              <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ink)', lineHeight: 1 }}>
+                No PDF open
               </span>
               <span
                 style={{
-                  fontSize: '10px',
-                  fontWeight: 700,
+                  fontSize: '11px',
+                  fontWeight: 500,
                   padding: '2px 6px',
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   backgroundColor: 'rgba(229, 50, 45, 0.08)',
                   color: 'var(--primary)',
                   border: '1px solid rgba(229, 50, 45, 0.2)',
@@ -411,7 +408,7 @@ export const Header: React.FC = () => {
                   alignItems: 'center',
                 }}
               >
-                Open Vault
+                Open vault
               </span>
             </div>
           )}
@@ -442,8 +439,8 @@ export const Header: React.FC = () => {
                   justifyContent: 'space-between',
                 }}
               >
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Vault Documents ({vaultDocuments.length})
+                <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--muted)' }}>
+                  Vault documents ({vaultDocuments.length})
                 </span>
                 <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
                   Click to inspect
@@ -511,15 +508,15 @@ export const Header: React.FC = () => {
                         {docSheetsCount > 0 && (
                           <span
                             style={{
-                              fontSize: '10px',
-                              fontWeight: 700,
+                              fontSize: '11px',
+                              fontWeight: 500,
                               padding: '1px 5px',
-                              borderRadius: '3px',
+                              borderRadius: 'var(--radius-xs)',
                               backgroundColor: 'rgba(229, 50, 45, 0.08)',
                               color: 'var(--primary)',
                               border: '1px solid rgba(229, 50, 45, 0.2)',
                             }}
-                            title={`${docSheetsCount} sheet(s) in active WorkPack`}
+                            title={`${docSheetsCount} sheet(s) in work pack`}
                           >
                             {docSheetsCount} in pack
                           </span>
@@ -559,7 +556,7 @@ export const Header: React.FC = () => {
                 }}
               >
                 <Database size={12} />
-                <span>Open Full Vault Console (V)</span>
+                <span>Open vault (V)</span>
               </div>
             </div>
           )}
@@ -644,20 +641,19 @@ export const Header: React.FC = () => {
                 height: '22px',
                 padding: '0 7px',
                 fontSize: '11px',
-                fontWeight: searchScope === 'ACTIVE_DOC' ? 700 : 500,
+                fontWeight: searchScope === 'ACTIVE_DOC' ? 600 : 400,
                 color: searchScope === 'ACTIVE_DOC' ? 'var(--ink)' : 'var(--muted)',
                 backgroundColor: searchScope === 'ACTIVE_DOC' ? 'var(--canvas)' : 'transparent',
                 border: searchScope === 'ACTIVE_DOC' ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                borderRadius: '4px',
-                boxShadow: searchScope === 'ACTIVE_DOC' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none',
+                borderRadius: 'var(--radius-xs)',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '4px',
-                transition: 'all 0.15s ease',
+                transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                 whiteSpace: 'nowrap',
               }}
-              title="Search tags & words only within the currently open active PDF"
+              title="Search only the open PDF"
             >
               <FileText size={11} color={searchScope === 'ACTIVE_DOC' ? 'var(--primary)' : 'var(--muted)'} />
               <span>Active PDF</span>
@@ -668,25 +664,24 @@ export const Header: React.FC = () => {
               onClick={() => setSearchScope('ALL_VAULT')}
               style={{
                 height: '22px',
-                padding: '0 7px',
+                padding: '0 8px',
                 fontSize: '11px',
-                fontWeight: searchScope === 'ALL_VAULT' ? 700 : 500,
+                fontWeight: searchScope === 'ALL_VAULT' ? 600 : 400,
                 color: searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'var(--muted)',
                 backgroundColor: searchScope === 'ALL_VAULT' ? 'var(--canvas)' : 'transparent',
                 border: searchScope === 'ALL_VAULT' ? '1px solid rgba(229, 50, 45, 0.28)' : '1px solid transparent',
-                borderRadius: '4px',
-                boxShadow: searchScope === 'ALL_VAULT' ? '0 1px 2px rgba(229, 50, 45, 0.08)' : 'none',
+                borderRadius: 'var(--radius-xs)',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '4px',
-                transition: 'all 0.15s ease',
+                transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                 whiteSpace: 'nowrap',
               }}
-              title={`Search across all ${vaultDocuments.length || ''} indexed documents in Vault`}
+              title={`Search all ${vaultDocuments.length || ''} PDFs in the vault`}
             >
               <Database size={11} color={searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'var(--muted)'} />
-              <span>All Vault PDFs</span>
+              <span>All vault</span>
             </button>
           </div>
 
@@ -761,7 +756,7 @@ export const Header: React.FC = () => {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
-                transition: 'all 0.15s ease',
+                transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard)',
               }}
               title="Document was opened in Quick Mode. Click 'Index Now' to run OCR and text extraction for full search."
               onMouseEnter={(e) => {
@@ -789,10 +784,9 @@ export const Header: React.FC = () => {
               title="Click to view fail-closed coverage diagnostics and unindexed sheets"
             >
               <span
-                className="live-beacon"
                 style={{
-                  width: '7px',
-                  height: '7px',
+                  width: '6px',
+                  height: '6px',
                   borderRadius: '50%',
                   backgroundColor: '#D97706',
                   display: 'inline-block',
@@ -837,17 +831,18 @@ export const Header: React.FC = () => {
           type="button"
           onClick={() => setVaultModal(true)}
           className="header-btn header-btn-vault"
-          title="Vault Console: Manage master PDFs, batch upload, master download & bulk lifecycle (Hotkey: V)"
+          title="Open vault (V)"
         >
           <Database size={13} color="var(--primary)" />
-          <span>Vault Console</span>
+          <span>Vault</span>
           {vaultDocuments.length > 0 && (
             <span
               style={{
-                fontSize: '10px',
-                fontWeight: 700,
+                fontSize: '11px',
+                fontWeight: 500,
+                fontFamily: 'var(--font-mono)',
                 padding: '2px 6px',
-                borderRadius: '4px',
+                borderRadius: 'var(--radius-xs)',
                 backgroundColor: 'var(--surface-alt)',
                 color: 'var(--muted)',
                 border: '1px solid var(--neutral-1)',

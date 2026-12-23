@@ -41,9 +41,9 @@ export default function GlobalError({ error, reset }: ErrorProps) {
           width: '100%',
           backgroundColor: 'var(--surface-alt)',
           border: '1px solid var(--neutral-1)',
-          borderRadius: 'var(--radius-none)',
-          padding: '36px 32px',
-          boxShadow: 'var(--shadow-md)',
+          borderRadius: 'var(--radius-md)',
+          padding: '32px',
+          boxShadow: 'var(--shadow-sm)',
         }}
       >
         <div
@@ -51,26 +51,27 @@ export default function GlobalError({ error, reset }: ErrorProps) {
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            width: '56px',
-            height: '56px',
-            borderRadius: 'var(--radius-full)',
+            width: '48px',
+            height: '48px',
+            borderRadius: 'var(--radius-sm)',
             backgroundColor: '#FDF2F2',
+            border: '1px solid rgba(229, 50, 45, 0.2)',
             color: 'var(--primary)',
             marginBottom: '16px',
           }}
         >
-          <AlertTriangle size={28} />
+          <AlertTriangle size={24} />
         </div>
 
         <h1
           style={{
             fontSize: '20px',
-            fontWeight: 600,
+            fontWeight: 500,
             marginBottom: '8px',
             color: 'var(--ink)',
           }}
         >
-          Workstation Encountered An Unexpected Error
+          Something went wrong
         </h1>
 
         <p
@@ -81,7 +82,7 @@ export default function GlobalError({ error, reset }: ErrorProps) {
             lineHeight: 1.5,
           }}
         >
-          The application state caught an unhandled interface exception. Your underlying document and vault data remain intact and safe.
+          The page hit an unexpected error. Your documents and vault data are still safe.
         </p>
 
         {error.message && (
@@ -121,25 +122,25 @@ export default function GlobalError({ error, reset }: ErrorProps) {
             onClick={() => reset()}
             className="btn-primary"
             style={{
-              padding: '10px 20px',
+              padding: '8px 16px',
               fontSize: '14px',
             }}
           >
             <RotateCcw size={16} />
-            Try Again
+            Try again
           </button>
 
           <button
             onClick={() => window.location.reload()}
             className="btn-secondary"
             style={{
-              padding: '10px 20px',
+              padding: '8px 16px',
               fontSize: '14px',
               color: 'var(--body)',
             }}
           >
             <RefreshCw size={16} />
-            Reload Page
+            Reload page
           </button>
         </div>
       </div>

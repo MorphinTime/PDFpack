@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PDFpack | Industrial Engineering Workstation & Deterministic Search",
+  title: "PDFpack | Local PDF search and work pack builder",
   description:
-    "Enterprise Air-Gapped PDF Processing Platform with sub-50ms deterministic tag search, coordinate-mapped SVG overlays, and lossless byte-level work pack slicing.",
+    "Search large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into clean work packs.",
   icons: {
     icon: [
       { url: "/favicon.ico" },

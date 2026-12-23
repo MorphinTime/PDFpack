@@ -28,7 +28,6 @@ import {
   Info,
   ChevronDown,
   ChevronUp,
-  Sparkles,
   ShieldCheck,
 } from 'lucide-react';
 import { getPageThumbnailUrl, downloadMasterPdfBlob } from '../lib/api';
@@ -330,22 +329,21 @@ export const VaultManagerModal: React.FC = () => {
                 <h2
                   id="vault-modal-title"
                   style={{
-                    fontSize: '17px',
-                    fontWeight: 700,
+                    fontSize: '16px',
+                    fontWeight: 600,
                     color: 'var(--ink)',
                     margin: 0,
-                    letterSpacing: '-0.02em',
                   }}
                 >
-                  Vault Console
+                  Vault
                 </h2>
                 <span
-                  title="Your workstation session is isolated. Documents uploaded here are private to your session and cannot be accessed or purged by other concurrent operators."
+                  title="Files uploaded in this session are kept separate from other users."
                   style={{
                     fontSize: '11px',
-                    fontWeight: 600,
+                    fontWeight: 500,
                     padding: '2px 8px',
-                    borderRadius: '12px',
+                    borderRadius: 'var(--radius-xs)',
                     backgroundColor: 'rgba(5, 150, 105, 0.08)',
                     color: '#059669',
                     border: '1px solid rgba(5, 150, 105, 0.25)',
@@ -354,11 +352,11 @@ export const VaultManagerModal: React.FC = () => {
                     gap: '4px',
                   }}
                 >
-                  <ShieldCheck size={12} /> Workstation Isolated
+                  <ShieldCheck size={12} /> Session isolated
                 </span>
               </div>
-              <p style={{ fontSize: '12.5px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                100% private. Files stay on your machine — never uploaded to the cloud or external servers.
+              <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
+                Manage PDFs stored in your local session
               </p>
             </div>
           </div>
@@ -687,14 +685,14 @@ export const VaultManagerModal: React.FC = () => {
           <div
             style={{
               padding: '10px 24px',
-              backgroundColor: '#EFF6FF',
-              borderBottom: '1px solid #BFDBFE',
+              backgroundColor: 'var(--canvas)',
+              borderBottom: '1px solid var(--neutral-1)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '16px',
               flexShrink: 0,
-              animation: 'fadeIn 0.15s ease-out',
+              animation: 'fadeIn 150ms var(--ease-standard)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -704,14 +702,14 @@ export const VaultManagerModal: React.FC = () => {
                   alignItems: 'center',
                   gap: '6px',
                   fontSize: '13px',
-                  fontWeight: 600,
-                  color: '#1E40AF',
+                  fontWeight: 500,
+                  color: 'var(--ink)',
                 }}
               >
-                <CheckSquare size={16} />
+                <CheckSquare size={15} color="var(--primary)" />
                 <span>{selectedIds.length} document{selectedIds.length === 1 ? '' : 's'} selected</span>
               </div>
-              <span style={{ color: '#93C5FD' }}>|</span>
+              <span style={{ color: 'var(--neutral-1)' }}>|</span>
               <button
                 type="button"
                 onClick={handleSelectAll}
@@ -719,14 +717,14 @@ export const VaultManagerModal: React.FC = () => {
                   background: 'none',
                   border: 'none',
                   padding: 0,
-                  color: '#2563EB',
+                  color: 'var(--primary)',
                   fontSize: '12px',
-                  fontWeight: 600,
+                  fontWeight: 500,
                   cursor: 'pointer',
                   textDecoration: 'underline',
                 }}
               >
-                {selectedIds.length === filteredDocuments.length ? 'Deselect All' : `Select All (${filteredDocuments.length})`}
+                {selectedIds.length === filteredDocuments.length ? 'Deselect all' : `Select all (${filteredDocuments.length})`}
               </button>
             </div>
 
@@ -741,16 +739,16 @@ export const VaultManagerModal: React.FC = () => {
                   height: '32px',
                   padding: '0 12px',
                   fontSize: '12px',
-                  fontWeight: 600,
-                  color: '#1E40AF',
-                  backgroundColor: '#DBEAFE',
-                  border: '1px solid #BFDBFE',
-                  borderRadius: '5px',
+                  fontWeight: 500,
+                  color: 'var(--ink)',
+                  backgroundColor: 'var(--surface-alt)',
+                  border: '1px solid var(--neutral-1)',
+                  borderRadius: 'var(--radius-sm)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
                 }}
-                title="Add all sheets from selected documents into active WorkPack"
+                title="Add all pages from selected PDFs to the work pack"
               >
                 {isAddingBulkToPack ? (
                   <Loader2 size={13} className="spin-slow" />

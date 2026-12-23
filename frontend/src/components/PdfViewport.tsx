@@ -718,7 +718,7 @@ export const PdfViewport: React.FC = () => {
           fontFamily: 'var(--font-sans)',
         }}
       >
-        {/* Full Viewport Drag & Drop Glassmorphic Overlay */}
+        {/* Full Viewport Drag & Drop Overlay */}
         {isDragOver && (
           <div
             style={{
@@ -727,8 +727,7 @@ export const PdfViewport: React.FC = () => {
               left: 0,
               right: 0,
               bottom: 0,
-              backgroundColor: 'rgba(255, 255, 255, 0.94)',
-              backdropFilter: 'blur(6px)',
+              backgroundColor: 'rgba(255, 255, 255, 0.96)',
               border: '2px dashed var(--primary)',
               display: 'flex',
               flexDirection: 'column',
@@ -737,31 +736,30 @@ export const PdfViewport: React.FC = () => {
               gap: '12px',
               zIndex: 50,
               pointerEvents: 'none',
-              animation: 'fadeIn 0.15s ease-out',
+              animation: 'fadeIn 150ms var(--ease-standard)',
             }}
           >
             <div
               style={{
-                width: '64px',
-                height: '64px',
-                borderRadius: '16px',
-                backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                width: '56px',
+                height: '56px',
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: '#FDF2F2',
                 border: '1px solid rgba(229, 50, 45, 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: 'var(--primary)',
-                boxShadow: '0 8px 24px rgba(229, 50, 45, 0.15)',
               }}
             >
-              <UploadCloud size={32} />
+              <UploadCloud size={28} />
             </div>
             <div style={{ textAlign: 'center' }}>
-              <h3 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
-                Drop PDF drawings here
+              <h3 style={{ fontSize: '18px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+                Drop PDF files here
               </h3>
               <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '4px', margin: 0 }}>
-                Single PDF loads into Viewport • Multiple PDFs automatically batch ingest into Vault
+                One file opens right away. Multiple files upload to the vault together.
               </p>
             </div>
           </div>
@@ -786,20 +784,20 @@ export const PdfViewport: React.FC = () => {
 
         <div
           style={{
-            maxWidth: '680px',
+            maxWidth: '640px',
             width: '100%',
-            padding: '34px 36px 28px',
-            borderRadius: 'var(--radius-none)',
+            padding: '32px',
+            borderRadius: 'var(--radius-md)',
             backgroundColor: 'var(--surface-alt)',
             border: isDragOver
-              ? '2px dashed var(--primary)'
+              ? '1.5px dashed var(--primary)'
               : '1px solid var(--neutral-1)',
             boxShadow: 'var(--shadow-sm)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             textAlign: 'center',
-            transition: 'all 0.2s ease',
+            transition: 'border-color 160ms var(--ease-standard)',
             boxSizing: 'border-box',
             position: 'relative',
           }}
@@ -832,11 +830,11 @@ export const PdfViewport: React.FC = () => {
               </div>
 
               <div style={{ textAlign: 'center' }}>
-                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--ink)', margin: '0 0 6px 0' }}>
-                  Processing securely in memory...
+                <h3 style={{ fontSize: '18px', fontWeight: 500, color: 'var(--ink)', margin: '0 0 6px 0' }}>
+                  Processing in your session
                 </h3>
                 <p style={{ fontSize: '13px', color: 'var(--muted)', margin: 0, lineHeight: 1.5, maxWidth: '380px' }}>
-                  Your file never touches permanent storage or cloud databases. All parsing occurs strictly within your temporary sandboxed session.
+                  Your PDF stays in your local session and is not sent to any external server.
                 </p>
               </div>
 
@@ -875,11 +873,11 @@ export const PdfViewport: React.FC = () => {
                 <Upload size={28} />
               </div>
 
-              <h2 style={{ fontSize: '22px', fontWeight: 600, color: 'var(--ink)', margin: '0 0 8px 0' }}>
-                Load Master PDF Document
+              <h2 style={{ fontSize: '20px', fontWeight: 500, color: 'var(--ink)', margin: '0 0 8px 0' }}>
+                Open a PDF
               </h2>
-              <p style={{ fontSize: '14px', color: 'var(--muted)', maxWidth: '420px', lineHeight: '1.5', margin: '0 0 24px 0' }}>
-                Drag and drop your document here, or click to Select PDF File.
+              <p style={{ fontSize: '14px', color: 'var(--muted)', maxWidth: '400px', lineHeight: '1.5', margin: '0 0 24px 0' }}>
+                Drop a file here, or pick one PDF or a batch to upload to the vault
               </p>
 
               {/* Action Buttons Bar: Select PDF File + Batch Upload PDFs */}
@@ -902,21 +900,20 @@ export const PdfViewport: React.FC = () => {
                   }}
                   className="btn-primary"
                   style={{
-                    height: '44px',
-                    padding: '0 24px',
+                    height: '40px',
+                    padding: '0 20px',
                     fontSize: '14px',
-                    fontWeight: 600,
+                    fontWeight: 500,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '8px',
-                    boxShadow: '0 2px 8px rgba(229, 50, 45, 0.28)',
-                    borderRadius: 'var(--radius-none)',
+                    borderRadius: 'var(--radius-sm)',
                     cursor: 'pointer',
                   }}
-                  title="Select single master PDF to open immediately in viewport"
+                  title="Select one PDF to open right away"
                 >
                   <FileText size={16} />
-                  <span>Select PDF File</span>
+                  <span>Select PDF</span>
                 </button>
 
                 {/* Batch Action: Batch Upload Multiple PDFs to Vault */}
@@ -927,25 +924,24 @@ export const PdfViewport: React.FC = () => {
                     batchFileInputRef.current?.click();
                   }}
                   style={{
-                    height: '44px',
+                    height: '40px',
                     padding: '0 20px',
                     fontSize: '14px',
-                    fontWeight: 600,
+                    fontWeight: 500,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '8px',
-                    borderRadius: 'var(--radius-none)',
-                    border: '1.5px solid var(--primary)',
-                    backgroundColor: 'rgba(229, 50, 45, 0.05)',
-                    color: 'var(--primary)',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--neutral-1)',
+                    backgroundColor: 'var(--surface-alt)',
+                    color: 'var(--ink)',
                     cursor: 'pointer',
-                    boxShadow: '0 1px 4px rgba(229, 50, 45, 0.1)',
-                    transition: 'all 0.15s ease',
+                    transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard)',
                   }}
-                  title="Batch ingest multiple PDF drawings into the Vault with parallel transfer"
+                  title="Upload multiple PDFs to the vault"
                 >
-                  <UploadCloud size={17} />
-                  <span>Batch Upload PDFs</span>
+                  <UploadCloud size={16} />
+                  <span>Batch upload</span>
                 </button>
 
                 {/* Vault Explorer Trigger (if docs exist) */}
@@ -957,30 +953,30 @@ export const PdfViewport: React.FC = () => {
                       setVaultModal(true);
                     }}
                     style={{
-                      height: '44px',
-                      padding: '0 18px',
-                      fontSize: '13.5px',
-                      fontWeight: 600,
+                      height: '40px',
+                      padding: '0 16px',
+                      fontSize: '14px',
+                      fontWeight: 500,
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '7px',
-                      borderRadius: 'var(--radius-none)',
+                      borderRadius: 'var(--radius-sm)',
                       border: '1px solid var(--neutral-1)',
                       backgroundColor: 'var(--canvas)',
                       color: 'var(--body)',
                       cursor: 'pointer',
-                      transition: 'all 0.15s ease',
+                      transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard)',
                     }}
-                    title="Open Vault Console to inspect and switch between stored documents"
+                    title="Open vault"
                   >
                     <Database size={15} color="var(--primary)" />
-                    <span>Open Vault ({vaultDocuments.length})</span>
+                    <span>Open vault ({vaultDocuments.length})</span>
                   </button>
                 )}
               </div>
 
               <span style={{ fontSize: '12px', color: 'var(--faint)', marginTop: '12px', display: 'block' }}>
-                PDF format • Max file size: 500 MB • Optimized for large files
+                PDF only · Up to 500 MB per file
               </span>
 
               {/* Compact Ingestion Status Capsule: Re-opens Batch Upload Modal */}
@@ -1085,103 +1081,30 @@ export const PdfViewport: React.FC = () => {
                 </div>
               )}
 
-              {/* Enterprise Security & Privacy Trust Badge */}
+              {/* Local Session Privacy Note */}
               <div
                 style={{
-                  marginTop: '28px',
-                  padding: '16px 20px',
-                  borderRadius: 'var(--radius-none)',
+                  marginTop: '24px',
+                  padding: '16px',
+                  borderRadius: 'var(--radius-sm)',
                   backgroundColor: 'var(--canvas)',
                   border: '1px solid var(--neutral-1)',
                   display: 'flex',
-                  flexDirection: 'column',
+                  alignItems: 'flex-start',
                   gap: '12px',
                   width: '100%',
                   boxSizing: 'border-box',
                   textAlign: 'left',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <ShieldCheck size={16} color="var(--primary)" />
-                    <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                      100% Secure & Client-Session Private
-                    </span>
-                  </div>
-                </div>
-
-                <p style={{ margin: 0, fontSize: '13px', color: 'var(--muted)', lineHeight: 1.5 }}>
-                  Your documents are processed securely in your isolated session and are <strong style={{ color: 'var(--ink)' }}>never stored on external servers or retained in any cloud database</strong>. Safe for proprietary drawings and confidential sets.
-                </p>
-
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
-                    gap: '8px',
-                    paddingTop: '12px',
-                    borderTop: '1px solid var(--neutral-1)',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      padding: '6px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'var(--surface-alt)',
-                      border: '1px solid var(--neutral-1)',
-                      fontSize: '11px',
-                      color: 'var(--body)',
-                      fontWeight: 500,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    <Lock size={12} color="var(--primary)" />
-                    <span>No Disk Storage</span>
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      padding: '6px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'var(--surface-alt)',
-                      border: '1px solid var(--neutral-1)',
-                      fontSize: '11px',
-                      color: 'var(--body)',
-                      fontWeight: 500,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    <Cpu size={12} color="var(--primary)" />
-                    <span>Memory Sandbox</span>
-                  </div>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                      padding: '6px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'var(--surface-alt)',
-                      border: '1px solid var(--neutral-1)',
-                      fontSize: '11px',
-                      color: 'var(--body)',
-                      fontWeight: 500,
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    <ShieldCheck size={12} color="var(--primary)" />
-                    <span>Air-Gapped Ready</span>
-                  </div>
+                <ShieldCheck size={16} color="var(--muted)" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)' }}>
+                    Processed locally
+                  </span>
+                  <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)', lineHeight: 1.5 }}>
+                    Files stay in your isolated session and are not uploaded to any cloud database or external service.
+                  </p>
                 </div>
               </div>
 
@@ -1232,7 +1155,8 @@ export const PdfViewport: React.FC = () => {
       <div
         style={{
           width: '100%',
-          height: '42px',
+          height: 'var(--pane-header-height)',
+          minHeight: 'var(--pane-header-height)',
           borderBottom: '1px solid var(--neutral-1)',
           backgroundColor: 'var(--surface-alt)',
           display: 'flex',
@@ -2315,14 +2239,14 @@ export const PdfViewport: React.FC = () => {
                               y="-4"
                               fill="#F87171"
                               fontSize="11"
-                              fontWeight="800"
+                              fontWeight="600"
                               style={{ cursor: 'pointer' }}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 deleteManualAnnotation(annot.id);
                               }}
                             >
-                              ✕
+                              ×
                             </text>
                           </g>
                         </g>
@@ -2501,8 +2425,7 @@ export const PdfViewport: React.FC = () => {
                       outline: isSelected ? `2px solid ${preset.color}` : 'none',
                       cursor: 'pointer',
                       padding: 0,
-                      transition: 'all 0.15s ease',
-                      transform: isSelected ? 'scale(1.15)' : 'scale(1)',
+                      transition: 'border-color 150ms var(--ease-standard), outline-color 150ms var(--ease-standard)',
                       flexShrink: 0,
                     }}
                     title={preset.title}

@@ -155,11 +155,11 @@ export const OrientationConfirmationModal: React.FC = () => {
               <Compass size={20} />
             </div>
             <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
-                Confirm Document Orientation
+              <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+                Check page orientation
               </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '2px 0 0' }}>
-                Ensure Page 1 is upright for high-speed, 100% accurate OCR indexing
+                Rotate page 1 upright before indexing for accurate OCR
               </p>
             </div>
           </div>
@@ -373,10 +373,10 @@ export const OrientationConfirmationModal: React.FC = () => {
               gap: '12px',
               padding: '14px',
               backgroundColor: 'var(--surface-alt)',
-              borderRadius: 'var(--radius-none)',
-              border: isEngineeringDrawing ? '2px solid var(--primary)' : '1px solid var(--neutral-1)',
+              borderRadius: 'var(--radius-sm)',
+              border: isEngineeringDrawing ? '1.5px solid var(--primary)' : '1px solid var(--neutral-1)',
               cursor: 'pointer',
-              transition: 'all 0.15s ease',
+              transition: 'border-color 150ms var(--ease-standard), background-color 150ms var(--ease-standard)',
             }}
           >
             <input
@@ -469,8 +469,8 @@ export const OrientationConfirmationModal: React.FC = () => {
                 e.currentTarget.style.borderColor = 'var(--neutral-1)';
               }}
             >
-              <Zap size={15} color="#D97706" style={{ fill: '#FDE68A' }} />
-              <span>Quick Open</span>
+              <Zap size={15} color="#D97706" />
+              <span>Quick open</span>
             </button>
 
             <button

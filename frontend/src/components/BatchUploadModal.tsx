@@ -78,19 +78,7 @@ export const BatchUploadModal: React.FC = () => {
       aria-modal="true"
       aria-labelledby="batch-modal-title"
       style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.48)',
-        backdropFilter: 'blur(5px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
         zIndex: 200,
-        padding: '20px',
-        animation: 'fadeIn 0.15s ease-out',
       }}
     >
       {/* Hidden File Input for Adding More Files */}
@@ -197,11 +185,11 @@ export const BatchUploadModal: React.FC = () => {
                 {batchUploadState.isActive ? (
                   <span
                     style={{
-                      fontSize: '10.5px',
-                      fontWeight: 600,
+                      fontSize: '11px',
+                      fontWeight: 500,
                       padding: '2px 8px',
-                      borderRadius: '10px',
-                      backgroundColor: 'rgba(229, 50, 45, 0.1)',
+                      borderRadius: 'var(--radius-xs)',
+                      backgroundColor: 'rgba(229, 50, 45, 0.08)',
                       color: 'var(--primary)',
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -216,24 +204,23 @@ export const BatchUploadModal: React.FC = () => {
                         backgroundColor: 'var(--primary)',
                         display: 'inline-block',
                       }}
-                      className="pulse-fast"
                     />
-                    STREAMING
+                    Uploading
                   </span>
                 ) : (
                   <span
                     style={{
-                      fontSize: '10.5px',
-                      fontWeight: 600,
+                      fontSize: '11px',
+                      fontWeight: 500,
                       padding: '2px 8px',
-                      borderRadius: '10px',
+                      borderRadius: 'var(--radius-xs)',
                       backgroundColor:
                         batchUploadState.failedCount > 0 ? '#FEF3C7' : '#DCFCE7',
                       color:
                         batchUploadState.failedCount > 0 ? '#92400E' : '#166534',
                     }}
                   >
-                    {batchUploadState.failedCount > 0 ? 'PARTIAL COMPLETE' : 'ALL VERIFIED'}
+                    {batchUploadState.failedCount > 0 ? 'Finished with errors' : 'Done'}
                   </span>
                 )}
               </div>
@@ -305,10 +292,7 @@ export const BatchUploadModal: React.FC = () => {
                   : !batchUploadState.isActive
                     ? '#059669'
                     : 'var(--primary)',
-              backgroundImage: batchUploadState.isActive
-                ? 'linear-gradient(90deg, #E5322D 0%, #EA580C 50%, #059669 100%)'
-                : undefined,
-              transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+              transition: 'width 240ms var(--ease-standard)',
             }}
           />
         </div>
@@ -639,10 +623,10 @@ export const BatchUploadModal: React.FC = () => {
             flexShrink: 0,
           }}
         >
-          {/* Left: Security notice */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: 'var(--muted)' }}>
-            <ShieldCheck size={14} color="#059669" />
-            <span>Files processed in local session • Zero external cloud retention</span>
+          {/* Left: Local processing note */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--muted)' }}>
+            <ShieldCheck size={14} color="var(--muted)" />
+            <span>Processed in your local session</span>
           </div>
 
           {/* Right: Actions */}
