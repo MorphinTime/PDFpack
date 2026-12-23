@@ -494,7 +494,7 @@ export default function LoginPage() {
           >
             <span>PDFpack</span>
             <span>•</span>
-            <span>v1.1.0</span>
+            <span>v1.1.1</span>
           </div>
         </section>
       </div>
