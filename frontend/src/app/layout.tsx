@@ -2,9 +2,33 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PDFpack | Local PDF search and work pack builder",
+  metadataBase: new URL("https://pdfpack.online"),
+  title: "PDFpack | Local PDF text search and work pack builder",
   description:
-    "Search large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into clean work packs.",
+    "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into clean work packs.",
+  openGraph: {
+    title: "PDFpack | Local PDF text search and work pack builder",
+    description:
+      "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into clean work packs.",
+    url: "/",
+    siteName: "PDFpack",
+    type: "website",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "PDFpack workstation searching a scanned engineering drawing",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "PDFpack | Local PDF text search and work pack builder",
+    description:
+      "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into clean work packs.",
+    images: ["/og-image.png"],
+  },
   icons: {
     icon: [
       { url: "/favicon.ico" },

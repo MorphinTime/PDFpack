@@ -85,7 +85,7 @@ export default function LoginPage() {
             Find what you need in big PDFs.
           </h1>
           <p className={styles.visualSubline}>
-            Search from drawings, manuals, and P&amp;IDs locally.
+            Search text from drawings, manuals, and P&amp;IDs locally.
           </p>
         </div>
       </section>
