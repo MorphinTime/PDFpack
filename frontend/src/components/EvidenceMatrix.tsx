@@ -156,35 +156,35 @@ export const EvidenceMatrix: React.FC = () => {
     switch (tier) {
       case 'EXACT_NATIVE':
         return {
-          label: 'EXACT NATIVE',
+          label: 'Native',
           bg: '#F0FDF4',
           color: '#059669',
           border: '1px solid rgba(5, 150, 105, 0.3)',
         };
       case 'EXACT_OCR':
         return {
-          label: 'EXACT OCR',
+          label: 'OCR',
           bg: '#F0F9FF',
           color: '#0284C7',
           border: '1px solid rgba(2, 132, 199, 0.3)',
         };
       case 'NORMALIZED_VARIANT':
         return {
-          label: 'VARIANT',
+          label: 'Variant',
           bg: '#FEF9E7',
           color: '#D97706',
           border: '1px solid rgba(217, 119, 6, 0.3)',
         };
       case 'OCR_CONFUSION':
         return {
-          label: 'LOOKALIKE CANDIDATE',
+          label: 'Lookalike',
           bg: '#F5F3FF',
           color: '#7C3AED',
           border: '1px solid rgba(124, 58, 237, 0.3)',
         };
       case 'FUZZY_CANDIDATE':
         return {
-          label: 'FUZZY STEM',
+          label: 'Fuzzy',
           bg: '#FFF7ED',
           color: '#EA580C',
           border: '1px solid rgba(234, 88, 12, 0.3)',
@@ -1119,74 +1119,214 @@ export const EvidenceMatrix: React.FC = () => {
               hit.context_snippet.trim().toLowerCase() === hit.matched_text.trim().toLowerCase();
             const hasRealContext = !isSyntheticSnippet && hit.context_snippet.trim().length > 0;
 
+            const isExcludedForExport = isExcluded && exportMarkupStyle !== 'NONE';
+            const exportLabel = exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight';
+
             return (
               <div
                 key={idx}
                 onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
                 style={{
                   borderRadius: '6px',
-                  padding: '10px 12px',
-                  backgroundColor: isTarget ? '#FFFFFF' : 'var(--surface-alt)',
+                  padding: '8px 10px 8px 12px',
+                  backgroundColor: isTarget ? '#FFFFFF' : '#FAFAFC',
                   border: isTarget
-                    ? '1.5px solid var(--primary)'
-                    : isExcluded && exportMarkupStyle !== 'NONE'
-                      ? '1px dashed var(--neutral-2)'
+                    ? '1px solid rgba(229, 50, 45, 0.35)'
+                    : isExcludedForExport
+                      ? '1px dashed var(--neutral-1)'
                       : '1px solid var(--neutral-1)',
-                  opacity: isExcluded && exportMarkupStyle !== 'NONE' && !isTarget ? 0.85 : 1,
                   boxShadow: isTarget
-                    ? '0 2px 8px rgba(229, 50, 45, 0.12)'
-                    : '0 1px 2px rgba(0,0,0,0.02)',
+                    ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
+                    : 'none',
+                  opacity: isExcludedForExport && !isTarget ? 0.6 : 1,
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '8px',
-                  transition: 'all 0.15s ease',
+                  gap: '4px',
+                  transition: 'background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease',
                   position: 'relative',
                 }}
+                onMouseEnter={(e) => {
+                  if (!isTarget) {
+                    e.currentTarget.style.backgroundColor = '#FFFFFF';
+                    e.currentTarget.style.borderColor = '#C4C4D0';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (!isTarget) {
+                    e.currentTarget.style.backgroundColor = '#FAFAFC';
+                    e.currentTarget.style.borderColor = 'var(--neutral-1)';
+                  }
+                }}
+                title={`${docName} · Sheet ${hit.page_number}`}
               >
-                {/* Header Row: Document Identity (Vault Mode) & Sheet Pill */}
-                {isVaultMode ? (
+                {/* Row 1: Matched Text + Tier Indicator + Export Toggle */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    minWidth: 0,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: '13.5px',
+                      fontWeight: 600,
+                      color: isExcludedForExport ? 'var(--muted)' : 'var(--ink)',
+                      textDecoration: isExcludedForExport ? 'line-through' : 'none',
+                      letterSpacing: '-0.01em',
+                      lineHeight: 1.25,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      minWidth: 0,
+                    }}
+                    title={hit.matched_text}
+                  >
+                    {hit.matched_text}
+                  </span>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                    {/* Quiet tier dot + label + confidence */}
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '10.5px',
+                        fontWeight: 500,
+                        lineHeight: 1.2,
+                        color: 'var(--muted)',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={`${badge.label} match (${Math.round(hit.confidence * 100)}%)`}
+                    >
+                      <span
+                        style={{
+                          width: '6px',
+                          height: '6px',
+                          borderRadius: '50%',
+                          backgroundColor: badge.color,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span>{badge.label}</span>
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '10.5px',
+                          fontWeight: 600,
+                          color: badge.color,
+                        }}
+                      >
+                        {Math.round(hit.confidence * 100)}%
+                      </span>
+                    </span>
+
+                    {/* Compact export include/exclude toggle */}
+                    {exportMarkupStyle !== 'NONE' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (globalIndex >= 0) {
+                            toggleHitExclusionForExport(globalIndex);
+                          } else {
+                            toggleHitExclusionForExport(idx);
+                          }
+                        }}
+                        aria-label={
+                          isExcluded
+                            ? `Include in ${exportLabel} export`
+                            : `Exclude from ${exportLabel} export`
+                        }
+                        aria-pressed={!isExcluded}
+                        title={
+                          isExcluded
+                            ? `Excluded from ${exportLabel} export — click to include`
+                            : `Included in ${exportLabel} export — click to exclude`
+                        }
+                        style={{
+                          width: '20px',
+                          height: '20px',
+                          padding: 0,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          borderRadius: '4px',
+                          border: 'none',
+                          backgroundColor: !isExcluded
+                            ? (exportMarkupStyle === 'CALLOUT_BOX' ? 'rgba(229, 50, 45, 0.08)' : 'rgba(217, 119, 6, 0.1)')
+                            : 'transparent',
+                          color: !isExcluded
+                            ? (exportMarkupStyle === 'CALLOUT_BOX' ? 'var(--primary)' : '#D97706')
+                            : 'var(--faint)',
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                          transition: 'background-color 0.12s ease, color 0.12s ease',
+                        }}
+                      >
+                        {!isExcluded ? (
+                          <CheckSquare size={14} strokeWidth={2.2} />
+                        ) : (
+                          <Square size={14} strokeWidth={1.8} />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Row 2: Source File, Sheet & Quiet Coordinates */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    fontSize: '11px',
+                    lineHeight: 1.25,
+                    color: 'var(--muted)',
+                    minWidth: 0,
+                  }}
+                >
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '6px',
+                      gap: '5px',
                       minWidth: 0,
+                      flex: 1,
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, flex: 1 }}>
-                      <FileText
-                        size={12}
-                        color={isTarget ? 'var(--primary)' : 'var(--muted)'}
-                        style={{ flexShrink: 0 }}
-                      />
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          color: isTarget ? 'var(--ink)' : 'var(--muted)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          lineHeight: 1.2,
-                        }}
-                        title={docName}
-                      >
-                        {docName}
-                      </span>
-                    </div>
-
+                    {isVaultMode && (
+                      <>
+                        <FileText
+                          size={11}
+                          color={isTarget ? 'var(--ink)' : 'var(--faint)'}
+                          style={{ flexShrink: 0 }}
+                        />
+                        <span
+                          style={{
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            minWidth: 0,
+                          }}
+                          title={docName}
+                        >
+                          {docName}
+                        </span>
+                        <span style={{ color: 'var(--faint)', flexShrink: 0 }}>·</span>
+                      </>
+                    )}
                     <span
                       style={{
-                        fontSize: '10px',
-                        fontWeight: 700,
-                        color: 'var(--ink)',
-                        backgroundColor: isTarget ? '#FFFFFF' : 'var(--canvas)',
-                        padding: '1.5px 6px',
-                        borderRadius: '3px',
-                        border: '1px solid var(--neutral-1)',
                         fontFamily: 'var(--font-mono)',
+                        fontSize: '10.5px',
+                        fontWeight: 500,
+                        color: isTarget ? 'var(--ink)' : 'var(--muted)',
                         whiteSpace: 'nowrap',
                         flexShrink: 0,
                       }}
@@ -1194,97 +1334,46 @@ export const EvidenceMatrix: React.FC = () => {
                       Sheet {hit.page_number}
                     </span>
                   </div>
-                ) : (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '6px',
-                    }}
-                  >
+
+                  {(isDifferentDoc || !isCurrentSheet) && (
                     <span
                       style={{
+                        fontFamily: 'var(--font-mono)',
                         fontSize: '10px',
-                        fontWeight: 700,
-                        color: 'var(--muted)',
-                        backgroundColor: 'var(--canvas)',
-                        padding: '1.5px 6px',
-                        borderRadius: '3px',
-                        border: '1px solid var(--neutral-1)',
-                        fontFamily: 'var(--font-mono)',
-                      }}
-                    >
-                      Sheet {hit.page_number}
-                    </span>
-                  </div>
-                )}
-
-                {/* Hero Match Row: Matched Token (Left) + Tier & Confidence Badges (Right) */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: '14.5px',
-                      fontWeight: 700,
-                      color: 'var(--ink)',
-                      letterSpacing: '-0.01em',
-                      wordBreak: 'break-word',
-                      lineHeight: 1.25,
-                    }}
-                  >
-                    {hit.matched_text}
-                  </span>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-                    <span
-                      style={{
-                        fontSize: '9px',
-                        fontWeight: 700,
-                        padding: '2px 6px',
-                        borderRadius: '3px',
-                        backgroundColor: badge.bg,
-                        color: badge.color,
-                        border: badge.border,
-                        letterSpacing: '0.03em',
-                        textTransform: 'uppercase',
+                        color: 'var(--faint)',
                         whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '3px',
                       }}
                     >
-                      {badge.label}
+                      {isDifferentDoc ? (
+                        <>
+                          <span>Open PDF</span>
+                          <ArrowRight size={10} />
+                        </>
+                      ) : (
+                        <>
+                          <span>Go to p.{hit.page_number}</span>
+                          <ArrowRight size={10} />
+                        </>
+                      )}
                     </span>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: badge.color,
-                        fontFamily: 'var(--font-mono)',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {Math.round(hit.confidence * 100)}%
-                    </span>
-                  </div>
+                  )}
                 </div>
 
-                {/* Real Surrounding Context (Rendered strictly when actual sentence/table context exists) */}
+                {/* Real Surrounding Context (only when actual sentence/table text exists) */}
                 {hasRealContext && (
                   <div
                     style={{
                       fontSize: '11px',
                       color: 'var(--muted)',
-                      backgroundColor: 'var(--canvas)',
-                      padding: '5px 8px',
-                      borderRadius: '4px',
-                      border: '1px solid var(--neutral-1)',
-                      lineHeight: '1.4',
+                      lineHeight: '1.35',
                       fontFamily: 'var(--font-sans)',
+                      marginTop: '2px',
+                      paddingTop: '4px',
+                      borderTop: '1px solid var(--neutral-1)',
                       wordBreak: 'break-word',
                     }}
                   >
@@ -1299,7 +1388,8 @@ export const EvidenceMatrix: React.FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      padding: '5px 8px',
+                      padding: '4px 8px',
+                      marginTop: '2px',
                       borderRadius: 'var(--radius-xs)',
                       backgroundColor: '#FEF9E7',
                       border: '1px solid rgba(217, 119, 6, 0.35)',
@@ -1347,149 +1437,6 @@ export const EvidenceMatrix: React.FC = () => {
                     </button>
                   </div>
                 )}
-
-                {/* Export Markup Inclusion Interactive Strip (Generous hit-target & tactile toggle) */}
-                {exportMarkupStyle !== 'NONE' && (
-                  <div
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (globalIndex >= 0) {
-                        toggleHitExclusionForExport(globalIndex);
-                      } else {
-                        toggleHitExclusionForExport(idx);
-                      }
-                    }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      height: '32px',
-                      padding: '0 10px',
-                      borderRadius: '5px',
-                      cursor: 'pointer',
-                      userSelect: 'none',
-                      transition: 'all 0.15s ease',
-                      backgroundColor: !isExcluded
-                        ? (exportMarkupStyle === 'CALLOUT_BOX' ? '#FEF2F2' : '#FFFBEB')
-                        : 'var(--canvas)',
-                      border: !isExcluded
-                        ? `1px solid ${exportMarkupStyle === 'CALLOUT_BOX' ? '#FCA5A5' : '#FDE68A'}`
-                        : '1px solid var(--neutral-1)',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.filter = 'brightness(0.97)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.filter = 'none';
-                    }}
-                    title={
-                      isExcluded
-                        ? 'Click to include this match in exported PDF markups'
-                        : 'Click to exclude this match from exported PDF markups'
-                    }
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-                      {!isExcluded ? (
-                        <CheckSquare
-                          size={14}
-                          strokeWidth={2.4}
-                          color={exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : '#D97706'}
-                        />
-                      ) : (
-                        <Square size={14} strokeWidth={2} color="var(--muted)" />
-                      )}
-                      <span
-                        style={{
-                          fontSize: '11.5px',
-                          fontWeight: 600,
-                          color: !isExcluded
-                            ? (exportMarkupStyle === 'CALLOUT_BOX' ? '#B91C1C' : '#B45309')
-                            : 'var(--muted)',
-                        }}
-                      >
-                        Export {exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}
-                      </span>
-                    </div>
-
-                    {/* Interactive state pill */}
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '2.5px 8px',
-                        borderRadius: '12px',
-                        fontSize: '10.5px',
-                        fontWeight: 700,
-                        letterSpacing: '0.02em',
-                        backgroundColor: !isExcluded
-                          ? (exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : '#D97706')
-                          : 'var(--surface-alt)',
-                        color: !isExcluded ? '#FFFFFF' : 'var(--muted)',
-                        border: !isExcluded ? 'none' : '1px solid var(--neutral-1)',
-                        boxShadow: !isExcluded ? '0 1px 3px rgba(0,0,0,0.12)' : 'none',
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      {!isExcluded ? 'Included' : 'Excluded'}
-                    </span>
-                  </div>
-                )}
-
-                {/* Footer: Coordinate Metrics (Left) & Single-Line Jump Action (Right) */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '6px',
-                    fontSize: '10.5px',
-                    color: 'var(--faint)',
-                    paddingTop: '4px',
-                    borderTop: '1px solid var(--neutral-1)',
-                    marginTop: '1px',
-                  }}
-                >
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-mono)',
-                      whiteSpace: 'nowrap',
-                      flexShrink: 0,
-                    }}
-                  >
-                    pt: {Math.round(hit.bbox.x)}, {Math.round(hit.bbox.y)}
-                  </span>
-
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontWeight: 600,
-                      fontSize: '11px',
-                      fontFamily: 'var(--font-sans)',
-                      whiteSpace: 'nowrap',
-                      color: isCurrentSheet && isTarget ? 'var(--primary)' : 'var(--primary)',
-                    }}
-                  >
-                    {isCurrentSheet && isTarget ? (
-                      <>
-                        <Target size={11} color="var(--primary)" />
-                        <span>Active in Viewport</span>
-                      </>
-                    ) : isDifferentDoc ? (
-                      <>
-                        <span>Switch PDF</span>
-                        <ArrowRight size={11} />
-                      </>
-                    ) : (
-                      <>
-                        <span>Jump to Sheet</span>
-                        <ArrowRight size={11} />
-                      </>
-                    )}
-                  </div>
-                </div>
               </div>
             );
           })
