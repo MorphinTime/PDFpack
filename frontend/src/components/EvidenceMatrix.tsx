@@ -96,49 +96,49 @@ export const EvidenceMatrix: React.FC = () => {
       }
 
       return {
-        icon: <ScanSearch size={28} color="#E5322D" />,
-        iconBg: 'rgba(229, 50, 45, 0.08)',
+        icon: <ScanSearch size={24} color="var(--primary)" />,
+        iconBg: '#FDF2F2',
         iconBorder: 'rgba(229, 50, 45, 0.2)',
-        title: 'No Matches in Entire Vault',
-        titleColor: '#1E1B4B',
-        subtitle: `Scanned all ${pagesScanned} sheet${pagesScanned !== 1 ? 's' : ''} across ${vaultDocuments.length} vault documents — "${query}" was not found.`,
-        badge: { label: 'ALL VAULT AUDITED', bg: '#F0FDF4', color: '#059669', border: '1px solid rgba(5, 150, 105, 0.3)' },
+        title: 'No matches in vault',
+        titleColor: 'var(--ink)',
+        subtitle: `Checked ${pagesScanned} page${pagesScanned !== 1 ? 's' : ''} across ${vaultDocuments.length} PDFs. "${query}" was not found.`,
+        badge: { label: 'All vault checked', bg: '#F0FDF4', color: '#059669', border: '1px solid rgba(5, 150, 105, 0.25)' },
       };
     }
 
     if (reason === 'NO_INDEXED_CONTENT') {
       return {
-        icon: <ShieldAlert size={28} color="#D97706" />,
+        icon: <ShieldAlert size={24} color="#D97706" />,
         iconBg: 'rgba(217, 119, 6, 0.08)',
         iconBorder: 'rgba(217, 119, 6, 0.2)',
-        title: 'No Indexed Content',
+        title: 'No indexed text',
         titleColor: '#B45309',
-        subtitle: 'This document has no indexed pages. Run indexing to enable search.',
-        badge: { label: 'UNINDEXED', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+        subtitle: 'Index this PDF first to search its pages',
+        badge: { label: 'Not indexed', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
       };
     }
 
     if (reason === 'PARTIAL_COVERAGE') {
       return {
-        icon: <ShieldAlert size={28} color="#D97706" />,
+        icon: <ShieldAlert size={24} color="#D97706" />,
         iconBg: 'rgba(217, 119, 6, 0.08)',
         iconBorder: 'rgba(217, 119, 6, 0.2)',
-        title: 'No Matches Found',
+        title: 'No matches found',
         titleColor: '#92400E',
-        subtitle: `Searched ${pagesScanned} indexed sheet${pagesScanned !== 1 ? 's' : ''}. ${unindexedCount} sheet${unindexedCount !== 1 ? 's' : ''} could not be evaluated.`,
-        badge: { label: 'PARTIAL COVERAGE', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+        subtitle: `Checked ${pagesScanned} indexed page${pagesScanned !== 1 ? 's' : ''}. ${unindexedCount} could not be read.`,
+        badge: { label: 'Partial coverage', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
       };
     }
 
     // Default: NO_MATCH (clean full coverage, just no hit)
     return {
-      icon: <ScanSearch size={28} color="#6366F1" />,
-      iconBg: 'rgba(99, 102, 241, 0.08)',
-      iconBorder: 'rgba(99, 102, 241, 0.2)',
-      title: 'No Matches Found',
-      titleColor: '#1E1B4B',
-      subtitle: `Scanned ${pagesScanned} sheet${pagesScanned !== 1 ? 's' : ''} with full 100% coverage — "${query}" was not found.`,
-      badge: { label: 'FULL COVERAGE', bg: '#F0FDF4', color: '#059669', border: '1px solid rgba(5, 150, 105, 0.3)' },
+      icon: <ScanSearch size={24} color="var(--muted)" />,
+      iconBg: 'var(--canvas)',
+      iconBorder: 'var(--neutral-1)',
+      title: 'No matches found',
+      titleColor: 'var(--ink)',
+      subtitle: `Checked ${pagesScanned} page${pagesScanned !== 1 ? 's' : ''}. "${query}" was not found.`,
+      badge: { label: 'Full coverage', bg: '#F0FDF4', color: '#059669', border: '1px solid rgba(5, 150, 105, 0.25)' },
     };
   };
 
@@ -252,10 +252,8 @@ export const EvidenceMatrix: React.FC = () => {
           <span
             style={{
               writingMode: 'vertical-rl',
-              fontSize: '10px',
-              fontWeight: 700,
-              letterSpacing: '0.1em',
-              textTransform: 'uppercase',
+              fontSize: '11px',
+              fontWeight: 500,
               color: 'var(--ink)',
             }}
           >
@@ -264,14 +262,14 @@ export const EvidenceMatrix: React.FC = () => {
           {searchResponse.total_hits > 0 && (
             <span
               style={{
-                fontSize: '10px',
-                fontWeight: 700,
+                fontSize: '11px',
+                fontWeight: 500,
                 fontFamily: 'var(--font-mono)',
                 color: 'var(--primary)',
                 backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.25)',
-                borderRadius: '9999px',
-                padding: '2px 5px',
+                border: '1px solid rgba(229, 50, 45, 0.2)',
+                borderRadius: 'var(--radius-xs)',
+                padding: '2px 4px',
                 lineHeight: 1.1,
               }}
               title={`${searchResponse.total_hits} matches`}
@@ -316,49 +314,48 @@ export const EvidenceMatrix: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flexWrap: 'nowrap' }}>
             <span
               style={{
-                fontSize: '13.5px',
-                fontWeight: 700,
+                fontSize: '13px',
+                fontWeight: 500,
                 color: 'var(--ink)',
-                letterSpacing: '-0.01em',
                 whiteSpace: 'nowrap',
               }}
             >
-              {searchResponse.total_hits} {searchResponse.total_hits === 1 ? 'Match' : 'Matches'}
+              {searchResponse.total_hits} {searchResponse.total_hits === 1 ? 'match' : 'matches'}
             </span>
 
             {searchScope === 'ALL_VAULT' ? (
               <span
                 style={{
-                  fontSize: '9.5px',
-                  fontWeight: 700,
-                  padding: '1.5px 6px',
-                  borderRadius: '10px',
+                  fontSize: '11px',
+                  fontWeight: 500,
+                  padding: '2px 6px',
+                  borderRadius: 'var(--radius-xs)',
                   backgroundColor: 'rgba(229, 50, 45, 0.08)',
                   color: 'var(--primary)',
-                  border: '1px solid rgba(229, 50, 45, 0.22)',
+                  border: '1px solid rgba(229, 50, 45, 0.2)',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '3px',
                   whiteSpace: 'nowrap',
                 }}
-                title={`Multi-document vault search across ${uniqueDocsCount} PDFs`}
+                title={`Vault search across ${uniqueDocsCount} PDFs`}
               >
-                <Database size={9} />
+                <Database size={10} />
                 <span>{uniqueDocsCount > 1 ? `${uniqueDocsCount} PDFs` : 'Vault'}</span>
               </span>
             ) : (
               <span
                 style={{
-                  fontSize: '9.5px',
-                  fontWeight: 600,
-                  padding: '1.5px 5px',
-                  borderRadius: '10px',
+                  fontSize: '11px',
+                  fontWeight: 400,
+                  padding: '2px 6px',
+                  borderRadius: 'var(--radius-xs)',
                   backgroundColor: 'var(--canvas)',
                   color: 'var(--muted)',
                   border: '1px solid var(--neutral-1)',
                   whiteSpace: 'nowrap',
                 }}
-                title="Single document search mode"
+                title="Active PDF search"
               >
                 Active PDF
               </span>
@@ -367,15 +364,13 @@ export const EvidenceMatrix: React.FC = () => {
             {searchResponse.search_type_applied && !['WORD', 'AUTO'].includes(searchResponse.search_type_applied) && (
               <span
                 style={{
-                  fontSize: '9px',
-                  fontWeight: 600,
-                  padding: '1px 4px',
-                  borderRadius: '3px',
+                  fontSize: '11px',
+                  fontWeight: 500,
+                  padding: '1px 5px',
+                  borderRadius: 'var(--radius-xs)',
                   backgroundColor: 'var(--surface)',
                   border: '1px solid var(--neutral-1)',
                   color: 'var(--muted)',
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
                   whiteSpace: 'nowrap',
                 }}
               >
@@ -778,28 +773,28 @@ export const EvidenceMatrix: React.FC = () => {
                 gap: '12px',
               }}
             >
-              <div
-                style={{
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '50%',
-                  background: searchScope === 'ALL_VAULT' ? 'rgba(229, 50, 45, 0.08)' : 'rgba(99, 102, 241, 0.08)',
-                  border: `1px solid ${searchScope === 'ALL_VAULT' ? 'rgba(229, 50, 45, 0.22)' : 'rgba(99, 102, 241, 0.2)'}`,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Search size={22} color={searchScope === 'ALL_VAULT' ? 'var(--primary)' : '#6366F1'} className="spin-slow" />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                  {searchScope === 'ALL_VAULT' ? 'Scanning All Vault PDFs…' : 'Scanning Sheets…'}
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--muted)', fontFamily: 'var(--font-mono)' }}>
-                  {searchScope === 'ALL_VAULT' ? `Multi-document spatial search engine` : 'Sub-5ms multi-strategy engine'}
-                </span>
-              </div>
+                <div
+                  style={{
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--surface-alt)',
+                    border: '1px solid var(--neutral-1)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Search size={20} color="var(--primary)" className="spin-slow" />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
+                  <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)' }}>
+                    {searchScope === 'ALL_VAULT' ? 'Searching vault' : 'Searching pages'}
+                  </span>
+                  <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                    {searchScope === 'ALL_VAULT' ? 'Checking all vault PDFs' : 'Checking indexed text'}
+                  </span>
+                </div>
             </div>
           ) : lastSearchQuery || searchQuery.trim() ? (
             // Smart zero-result diagnostic panel
@@ -1269,8 +1264,9 @@ export const EvidenceMatrix: React.FC = () => {
                       border: '1px solid rgba(217, 119, 6, 0.35)',
                     }}
                   >
-                    <span style={{ fontSize: '10.5px', color: '#D97706', fontWeight: 600 }}>
-                      ⚠️ Optical Guess (Verify)
+                    <span style={{ fontSize: '11px', color: '#B45309', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <AlertCircle size={12} color="#D97706" />
+                      <span>Verify OCR match</span>
                     </span>
                     <button
                       type="button"
@@ -1298,15 +1294,15 @@ export const EvidenceMatrix: React.FC = () => {
                       style={{
                         padding: '2px 8px',
                         borderRadius: 'var(--radius-xs)',
-                        fontSize: '10px',
-                        fontWeight: 700,
+                        fontSize: '11px',
+                        fontWeight: 500,
                         backgroundColor: '#059669',
                         color: '#ffffff',
                         border: 'none',
                         cursor: 'pointer',
                       }}
                     >
-                      {hit.verification_status === 'ACCEPTED' ? '✓ Verified' : 'Verify'}
+                      {hit.verification_status === 'ACCEPTED' ? 'Verified' : 'Verify'}
                     </button>
                   </div>
                 )}

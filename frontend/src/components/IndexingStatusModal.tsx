@@ -106,15 +106,15 @@ export const IndexingStatusModal: React.FC = () => {
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', letterSpacing: '-0.01em', margin: 0 }}>
-                  Indexing Engine
+                <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+                  Indexing status
                 </h3>
                 <span
                   className="badge-secondary"
                   style={{
                     fontSize: '11px',
-                    fontWeight: 600,
-                    padding: '2px 10px',
+                    fontWeight: 500,
+                    padding: '2px 8px',
                     backgroundColor: isCompleted ? '#F0FDF4' : isBackgroundIndexing ? '#FEF9E7' : 'var(--canvas)',
                     color: isCompleted ? '#059669' : isBackgroundIndexing ? '#D97706' : 'var(--muted)',
                     borderColor: isCompleted ? 'rgba(5, 150, 105, 0.3)' : isBackgroundIndexing ? 'rgba(217, 119, 6, 0.3)' : 'var(--neutral-1)',
@@ -129,9 +129,9 @@ export const IndexingStatusModal: React.FC = () => {
                     }}
                   />
                   {isCompleted
-                    ? 'Search Ready'
+                    ? 'Ready to search'
                     : isBackgroundIndexing
-                      ? 'Active Air-Gapped Extraction'
+                      ? 'Indexing'
                       : uploadStage || 'Idle'}
                 </span>
               </div>
@@ -272,8 +272,8 @@ export const IndexingStatusModal: React.FC = () => {
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>
-                  Extraction Progress
+                <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
+                  Extraction progress
                 </span>
                 <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)', marginTop: '2px' }}>
                   {uploadStage || (isCompleted ? 'INDEXED' : 'PROCESSING')}
@@ -436,14 +436,12 @@ export const IndexingStatusModal: React.FC = () => {
                 <ShieldCheck size={14} color="var(--primary)" />
                 <span
                   style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
+                    fontSize: '12px',
+                    fontWeight: 500,
                     color: 'var(--ink)',
                   }}
                 >
-                  Safety Standards
+                  Safety standards
                 </span>
               </div>
             </div>
@@ -630,7 +628,7 @@ export const IndexingStatusModal: React.FC = () => {
                         fontFamily: 'var(--font-mono)',
                         fontWeight: 600,
                         cursor: 'pointer',
-                        transition: 'all 0.15s ease',
+                        transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '4px',

@@ -273,7 +273,7 @@ export const CoverPageStudioModal: React.FC = () => {
     setQuickSaveName('');
     setQuickSaveDesc('');
     setQuickSaveBadge('Custom');
-    showStudioToast(`Template "${created.name}" saved!`);
+    showStudioToast(`Saved template "${created.name}"`);
   };
 
   // Close on ESC
@@ -553,10 +553,9 @@ export const CoverPageStudioModal: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(10, 15, 29, 0.78)',
-        backdropFilter: 'blur(10px)',
+        backgroundColor: 'rgba(22, 22, 22, 0.56)',
         padding: '16px',
-        animation: 'fadeIn 0.2s ease-out',
+        animation: 'fadeIn 160ms var(--ease-standard)',
         fontFamily: 'var(--font-sans)',
       }}
     >
@@ -607,27 +606,25 @@ export const CoverPageStudioModal: React.FC = () => {
 
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ink)', margin: 0, letterSpacing: '-0.01em' }}>
+                <h2 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
                   Cover Page Studio
                 </h2>
                 <span
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
+                    fontSize: '11px',
+                    fontWeight: 500,
                     padding: '2px 8px',
-                    borderRadius: '12px',
-                    backgroundColor: coverPageConfig.enabled ? 'rgba(34, 197, 94, 0.15)' : 'var(--neutral-1)',
-                    color: coverPageConfig.enabled ? '#15803d' : 'var(--muted)',
-                    border: `1px solid ${coverPageConfig.enabled ? 'rgba(34, 197, 94, 0.3)' : 'transparent'}`,
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.1)' : 'var(--neutral-1)',
+                    color: coverPageConfig.enabled ? '#047857' : 'var(--muted)',
+                    border: `1px solid ${coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.25)' : 'transparent'}`,
                   }}
                 >
-                  {coverPageConfig.enabled ? '● Cover Page Enabled' : '○ Cover Page Disabled'}
+                  {coverPageConfig.enabled ? 'Enabled' : 'Disabled'}
                 </span>
               </div>
-              <p style={{ fontSize: '11.5px', color: 'var(--muted)', margin: '1px 0 0 0' }}>
-                Real-time editor with PDF generation.
+              <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '1px 0 0 0' }}>
+                Edit your cover sheet with a live preview
               </p>
             </div>
           </div>
@@ -684,17 +681,19 @@ export const CoverPageStudioModal: React.FC = () => {
                 onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
                 title="Select preset or manage custom cover page templates"
               >
-                <Sparkles size={14} color="var(--primary)" />
+                <Layers size={14} color="var(--muted)" />
                 <span>Templates</span>
                 {templatesList.length > 0 && (
                   <span
                     style={{
-                      fontSize: '9.5px',
-                      fontWeight: 700,
-                      backgroundColor: 'rgba(8, 145, 178, 0.15)',
-                      color: '#0891B2',
+                      fontSize: '11px',
+                      fontWeight: 500,
+                      fontFamily: 'var(--font-mono)',
+                      backgroundColor: 'var(--canvas)',
+                      color: 'var(--muted)',
                       padding: '1px 5px',
-                      borderRadius: '8px',
+                      borderRadius: 'var(--radius-xs)',
+                      border: '1px solid var(--neutral-1)',
                     }}
                   >
                     {templatesList.length}
@@ -735,14 +734,12 @@ export const CoverPageStudioModal: React.FC = () => {
                   >
                     <span
                       style={{
-                        fontSize: '10.5px',
-                        fontWeight: 700,
+                        fontSize: '11px',
+                        fontWeight: 500,
                         color: 'var(--muted)',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em',
                       }}
                     >
-                      Cover Page Templates
+                      Cover page templates
                     </span>
                     <button
                       type="button"

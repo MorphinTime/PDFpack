@@ -19,7 +19,6 @@ import {
   Settings2,
   Maximize2,
   ExternalLink,
-  Sparkles,
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react';
@@ -161,26 +160,24 @@ export const WorkPackManifest: React.FC = () => {
           <span
             style={{
               writingMode: 'vertical-rl',
-              fontSize: '10px',
-              fontWeight: 700,
-              letterSpacing: '0.1em',
-              textTransform: 'uppercase',
+              fontSize: '11px',
+              fontWeight: 500,
               color: 'var(--ink)',
             }}
           >
-            WorkPack
+            Work pack
           </span>
           {workpackSheets.length > 0 && (
             <span
               style={{
-                fontSize: '10px',
-                fontWeight: 700,
+                fontSize: '11px',
+                fontWeight: 500,
                 fontFamily: 'var(--font-mono)',
                 color: 'var(--primary)',
                 backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.25)',
-                borderRadius: '9999px',
-                padding: '2px 5px',
+                border: '1px solid rgba(229, 50, 45, 0.2)',
+                borderRadius: 'var(--radius-xs)',
+                padding: '2px 4px',
                 lineHeight: 1.1,
               }}
               title={`${workpackSheets.length} sheets queued`}
@@ -218,14 +215,12 @@ export const WorkPackManifest: React.FC = () => {
               <Layers size={13} color="var(--primary)" />
               <span
                 style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.04em',
+                  fontSize: '12px',
+                  fontWeight: 500,
                   color: 'var(--muted)',
                 }}
               >
-                WorkPack Compiler
+                Work pack
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
@@ -531,7 +526,6 @@ export const WorkPackManifest: React.FC = () => {
                       backgroundColor: 'var(--primary)',
                       borderRadius: '2px',
                       zIndex: 10,
-                      boxShadow: '0 0 6px rgba(229, 50, 45, 0.6)',
                       pointerEvents: 'none',
                     }}
                   />
@@ -547,7 +541,6 @@ export const WorkPackManifest: React.FC = () => {
                       backgroundColor: 'var(--primary)',
                       borderRadius: '2px',
                       zIndex: 10,
-                      boxShadow: '0 0 6px rgba(229, 50, 45, 0.6)',
                       pointerEvents: 'none',
                     }}
                   />
@@ -640,15 +633,15 @@ export const WorkPackManifest: React.FC = () => {
                       position: 'absolute',
                       bottom: '2px',
                       right: '2px',
-                      backgroundColor: 'rgba(22, 22, 22, 0.8)',
+                      backgroundColor: 'rgba(22, 22, 22, 0.84)',
                       color: '#FFFFFF',
-                      fontSize: '8.5px',
-                      fontWeight: 700,
-                      padding: '1px 3.5px',
+                      fontSize: '10px',
+                      fontWeight: 500,
+                      fontFamily: 'var(--font-mono)',
+                      padding: '1px 4px',
                       borderRadius: '2px',
-                      lineHeight: 1,
+                      lineHeight: 1.1,
                       zIndex: 3,
-                      backdropFilter: 'blur(2px)',
                     }}
                   >
                     {sheet.pageNumber}

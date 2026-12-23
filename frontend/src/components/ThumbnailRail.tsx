@@ -104,10 +104,8 @@ export const ThumbnailRail: React.FC = () => {
             style={{
               writingMode: 'vertical-rl',
               transform: 'rotate(180deg)',
-              fontSize: '10px',
-              fontWeight: 700,
-              letterSpacing: '0.1em',
-              textTransform: 'uppercase',
+              fontSize: '11px',
+              fontWeight: 500,
               color: 'var(--ink)',
             }}
           >
@@ -116,14 +114,14 @@ export const ThumbnailRail: React.FC = () => {
           {document && selectedPages.length > 0 && (
             <span
               style={{
-                fontSize: '10px',
-                fontWeight: 700,
+                fontSize: '11px',
+                fontWeight: 500,
                 fontFamily: 'var(--font-mono)',
                 color: 'var(--primary)',
                 backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.25)',
-                borderRadius: '9999px',
-                padding: '2px 5px',
+                border: '1px solid rgba(229, 50, 45, 0.2)',
+                borderRadius: 'var(--radius-xs)',
+                padding: '2px 4px',
                 lineHeight: 1.1,
               }}
               title={`${selectedPages.length} selected`}
@@ -159,9 +157,7 @@ export const ThumbnailRail: React.FC = () => {
         <span
           style={{
             fontSize: '12px',
-            fontWeight: 600,
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
+            fontWeight: 500,
             color: 'var(--ink)',
             fontFamily: 'var(--font-sans)',
             whiteSpace: 'nowrap',
@@ -169,17 +165,17 @@ export const ThumbnailRail: React.FC = () => {
         >
           Pages {document ? `(${document.total_pages})` : ''}
         </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           {document && (
             <span
-              className="badge-secondary"
               style={{
                 fontSize: '11px',
-                padding: '2px 8px',
+                fontFamily: 'var(--font-mono)',
+                color: 'var(--muted)',
                 whiteSpace: 'nowrap',
               }}
             >
-              {selectedPages.length} Selected
+              {selectedPages.length} selected
             </span>
           )}
           <button
@@ -231,12 +227,12 @@ export const ThumbnailRail: React.FC = () => {
             color: 'var(--muted)',
           }}
         >
-          <FileText size={32} style={{ marginBottom: '12px', color: 'var(--faint)' }} />
-          <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>
-            No Document Loaded
+          <FileText size={28} style={{ marginBottom: '12px', color: 'var(--faint)' }} />
+          <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--ink)' }}>
+            No document open
           </span>
           <span style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px', lineHeight: '1.4' }}>
-            Upload an engineering drawing book to view sheets.
+            Upload a PDF to browse its pages
           </span>
         </div>
       ) : (
@@ -270,17 +266,17 @@ export const ThumbnailRail: React.FC = () => {
                 }}
                 onClick={() => setActivePage(pg.page_number)}
                 style={{
-                  borderRadius: 'var(--radius-none)',
-                  padding: '10px',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '8px',
                   backgroundColor: 'var(--surface-alt)',
                   border: isActive
-                    ? '2px solid var(--primary)'
+                    ? '1.5px solid var(--primary)'
                     : hasWarning
                     ? '1px solid rgba(217, 119, 6, 0.5)'
                     : '1px solid var(--neutral-1)',
                   boxShadow: isActive ? 'var(--shadow-card)' : 'none',
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
+                  transition: 'border-color 150ms var(--ease-standard), box-shadow 150ms var(--ease-standard)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '8px',
@@ -323,16 +319,17 @@ export const ThumbnailRail: React.FC = () => {
                   {hitInfo && (
                     <span
                       style={{
-                        fontSize: '10px',
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: 'var(--radius-full)',
+                        fontSize: '11px',
+                        fontWeight: 500,
+                        fontFamily: 'var(--font-mono)',
+                        padding: '2px 6px',
+                        borderRadius: 'var(--radius-xs)',
                         backgroundColor: '#FDF2F2',
                         color: 'var(--primary)',
-                        border: '1px solid rgba(229, 50, 45, 0.3)',
+                        border: '1px solid rgba(229, 50, 45, 0.25)',
                       }}
                     >
-                      ★ {hitInfo.count} hit{hitInfo.count > 1 ? 's' : ''}
+                      {hitInfo.count} {hitInfo.count === 1 ? 'hit' : 'hits'}
                     </span>
                   )}
 
@@ -397,7 +394,7 @@ export const ThumbnailRail: React.FC = () => {
                     )}
                   </span>
 
-                  <span style={{ fontSize: '10px', color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>
+                  <span style={{ fontSize: '11px', color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>
                     {Math.round(pg.width_points)}×{Math.round(pg.height_points)} pt
                   </span>
                 </div>

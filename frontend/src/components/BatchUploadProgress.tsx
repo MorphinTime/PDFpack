@@ -77,7 +77,7 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
           position: 'relative',
           zIndex: 20,
           boxShadow: '0 2px 10px rgba(0, 0, 0, 0.06)',
-          transition: 'all 0.2s ease',
+          transition: 'background-color 160ms var(--ease-standard)',
           fontFamily: 'var(--font-sans)',
         }}
       >
@@ -101,10 +101,7 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                   : !batchUploadState.isActive
                     ? '#059669'
                     : 'var(--primary)',
-              backgroundImage: batchUploadState.isActive
-                ? 'linear-gradient(90deg, #E5322D 0%, #EA580C 50%, #059669 100%)'
-                : undefined,
-              transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+              transition: 'width 240ms var(--ease-standard)',
             }}
           />
         </div>
@@ -416,10 +413,7 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                 : !batchUploadState.isActive
                   ? '#059669'
                   : 'var(--primary)',
-            backgroundImage: batchUploadState.isActive
-              ? 'linear-gradient(90deg, #E5322D 0%, #EA580C 50%, #059669 100%)'
-              : undefined,
-            transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+            transition: 'width 240ms var(--ease-standard)',
           }}
         />
       </div>
@@ -494,10 +488,10 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 600,
+                    fontWeight: 500,
                     padding: '2px 8px',
-                    borderRadius: '10px',
-                    backgroundColor: 'rgba(229, 50, 45, 0.1)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: 'rgba(229, 50, 45, 0.08)',
                     color: 'var(--primary)',
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -512,24 +506,23 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                       backgroundColor: 'var(--primary)',
                       display: 'inline-block',
                     }}
-                    className="pulse-fast"
                   />
-                  STREAMING
+                  Uploading
                 </span>
               ) : (
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 600,
+                    fontWeight: 500,
                     padding: '2px 8px',
-                    borderRadius: '10px',
+                    borderRadius: 'var(--radius-xs)',
                     backgroundColor:
                       batchUploadState.failedCount > 0 ? '#FEF3C7' : '#DCFCE7',
                     color:
                       batchUploadState.failedCount > 0 ? '#92400E' : '#166534',
                   }}
                 >
-                  {batchUploadState.failedCount > 0 ? 'PARTIAL COMPLETE' : 'ALL VERIFIED'}
+                  {batchUploadState.failedCount > 0 ? 'Finished with errors' : 'Done'}
                 </span>
               )}
             </div>

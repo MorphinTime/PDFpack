@@ -84,11 +84,11 @@ export const FailClosedAlertModal: React.FC = () => {
               <ShieldAlert size={20} />
             </div>
             <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
-                Fail-Closed Policy: Coverage Diagnostic &amp; Safety Gate
+              <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+                Unindexed pages found
               </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Document Status: {document.status} | Unindexed Sheets: {unindexed.length}
+                Status: {document.status} · {unindexed.length} page{unindexed.length === 1 ? '' : 's'} not indexed
               </p>
             </div>
           </div>
@@ -114,22 +114,22 @@ export const FailClosedAlertModal: React.FC = () => {
         <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', backgroundColor: 'var(--canvas)' }}>
           <div
             style={{
-              padding: '14px 16px',
+              padding: '12px 16px',
               backgroundColor: '#FEF9E7',
-              borderRadius: 'var(--radius-none)',
+              borderRadius: 'var(--radius-sm)',
               border: '1px solid rgba(217, 119, 6, 0.3)',
               fontSize: '13px',
               color: '#78350F',
               lineHeight: '1.5',
             }}
           >
-            <strong style={{ color: '#B45309' }}>Industrial Integrity Axiom:</strong> In accordance with strict OSHA 1910 PSM protocols, work-pack export is blocked by default when unindexed sheets exist to prevent incomplete field isolation packages.
+            Export is paused when unindexed pages exist so you do not ship an incomplete pack by mistake. Review the pages below, or record an override to export anyway.
           </div>
 
           {/* Unindexed Pages List */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <span style={{ fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--muted)' }}>
-              Unindexed Sheets ({unindexed.length})
+            <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--muted)' }}>
+              Unindexed pages ({unindexed.length})
             </span>
 
             {unindexed.length === 0 ? (
@@ -213,12 +213,12 @@ export const FailClosedAlertModal: React.FC = () => {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Lock size={16} color="var(--primary)" />
-                <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--primary)' }}>
-                  Safety Officer Dual-Authorization Protocol
+                <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--primary)' }}>
+                  Override and export
                 </span>
               </div>
-              <p style={{ fontSize: '12px', color: 'var(--body)', lineHeight: '1.45' }}>
-                To override the export block and generate this work-pack with a permanent red safety banner and audit certificate, provide formal justification:
+              <p style={{ fontSize: '12px', color: 'var(--body)', lineHeight: '1.5', margin: 0 }}>
+                Add a short reason below to export with a warning banner stamped on unindexed pages.
               </p>
 
               <div>
@@ -278,12 +278,12 @@ export const FailClosedAlertModal: React.FC = () => {
                 className="btn-primary"
                 style={{
                   alignSelf: 'flex-start',
-                  height: '38px',
+                  height: '36px',
                   padding: '0 16px',
                   fontSize: '13px',
                 }}
               >
-                {isExporting ? 'Exporting with Watermark...' : 'Authorize Quarantine Release & Export Work-Pack'}
+                {isExporting ? 'Exporting...' : 'Export with warning banner'}
               </button>
             </div>
           )}

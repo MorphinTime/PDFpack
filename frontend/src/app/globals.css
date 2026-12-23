@@ -33,7 +33,7 @@
   --bg-canvas-rail: #F5F5FA;
 
   /* Typography */
-  --font-sans: 'Graphik', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --text-primary: var(--ink);
@@ -41,24 +41,25 @@
   --text-tertiary: var(--muted);
   --text-muted: var(--faint);
 
-  /* Borders & Dividers (thin: 1px per DESIGN.md) */
+  /* Borders & Dividers */
   --border-hairline: var(--neutral-1);
   --border-subtle: #D6D6DF;
   --border-focus: var(--primary);
   --border-active: var(--primary);
 
-  /* Shadows (Single-tier shadow philosophy from DESIGN.md) */
-  --shadow-sm: rgba(22, 22, 22, 0.1) 0px 5px 30px 0px;
-  --shadow-md: rgba(22, 22, 22, 0.1) 0px 5px 45px 0px;
-  --shadow-card: rgba(22, 22, 22, 0.08) 0px 4px 20px 0px;
-  --shadow-hover: rgba(0, 0, 0, 0.14) 0px 1px 26px 0px;
+  /* Shadows (subtle neutral light-theme depth) */
+  --shadow-sm: 0 1px 2px rgba(22, 22, 22, 0.05);
+  --shadow-md: 0 8px 24px rgba(22, 22, 22, 0.08);
+  --shadow-card: 0 1px 3px rgba(22, 22, 22, 0.06);
+  --shadow-hover: 0 4px 12px rgba(22, 22, 22, 0.08);
 
-  /* Border Radii */
-  --radius-none: 0px;          /* Sharp corners for cards and containers */
+  /* Border Radii (consistent nested scale) */
+  --radius-none: 0px;
   --radius-xs: 4px;
-  --radius-sm: 8px;           /* Soft rounded buttons, inputs, dropdowns */
-  --radius-md: 24px;
-  --radius-full: 9999px;      /* Pill-shaped badges and toggles */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
 
   /* Spacing Scale */
   --space-xxs: 4px;
@@ -88,11 +89,14 @@
   --status-danger: #E5322D;
   --status-success: #059669;
 
-  /* Layout Constants */
-  --header-height: 58px;
-  --footer-height: 34px;
+  /* Layout Constants (4px grid) */
+  --header-height: 56px;
+  --footer-height: 36px;
   --left-rail-width: 240px;
   --right-panel-width: 360px;
+
+  /* Motion */
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* ==========================================================================
@@ -201,27 +205,25 @@ body {
 .text-body-lg-uppercase {
   font-family: var(--font-sans);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.25;
   letter-spacing: 0px;
-  text-transform: uppercase;
 }
 
 .text-body-md {
   font-family: var(--font-sans);
   font-size: 13px;
   font-weight: 400;
-  line-height: 1.38;
-  letter-spacing: 0.3px;
+  line-height: 1.4;
+  letter-spacing: 0px;
 }
 
 .text-nav {
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 500;
-  line-height: 1.29;
+  line-height: 1.3;
   letter-spacing: 0px;
-  text-transform: uppercase;
 }
 
 .text-caption-xs {
@@ -436,15 +438,15 @@ body {
 
 .design-card {
   background-color: var(--surface-alt);
-  border-radius: var(--radius-none);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
   border: 1px solid var(--neutral-1);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 160ms var(--ease-standard), box-shadow 160ms var(--ease-standard);
 }
 
 .design-card-hover:hover {
-  transform: scale(1.015);
-  box-shadow: var(--shadow-md);
+  border-color: #B8B8C6;
+  box-shadow: var(--shadow-hover);
 }
 
 /* ==========================================================================
@@ -454,26 +456,24 @@ body {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background-color: rgba(22, 22, 22, 0.45);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background-color: rgba(22, 22, 22, 0.48);
   z-index: 1041;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  animation: fadeIn 0.15s ease-out;
+  animation: fadeIn 160ms var(--ease-standard);
 }
 
 .modal-surface {
   background-color: var(--surface-alt);
   border: 1px solid var(--neutral-1);
   box-shadow: var(--shadow-md);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: popIn 200ms var(--ease-standard);
 }
 
 /* Animations */
@@ -485,38 +485,11 @@ body {
 @keyframes popIn {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes pulse-box {
-  0% {
-    box-shadow: 0 0 0 0 rgba(229, 50, 45, 0.5);
-  }
-  70% {
-    box-shadow: 0 0 0 8px rgba(229, 50, 45, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(229, 50, 45, 0);
-  }
-}
-
-@keyframes live-ping {
-  0% {
-    transform: scale(0.95);
-    opacity: 0.8;
-  }
-  50% {
-    transform: scale(1.15);
-    opacity: 1;
-  }
-  100% {
-    transform: scale(0.95);
-    opacity: 0.8;
+    transform: translateY(0);
   }
 }
 
@@ -526,15 +499,16 @@ body {
 }
 
 .spin-slow {
-  animation: spin-slow 1.5s linear infinite;
+  animation: spin-slow 1.2s linear infinite;
 }
 
+/* Static focus highlight classes (no idle looping motion) */
 .pulsing-box {
-  animation: pulse-box 2s infinite;
+  outline: none;
 }
 
 .live-beacon {
-  animation: live-ping 1.8s infinite ease-in-out;
+  opacity: 1;
 }
 
 /* ==========================================================================
@@ -570,7 +544,7 @@ body {
   color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
   line-height: 1;
   text-decoration: none;
   box-sizing: border-box;
@@ -652,7 +626,7 @@ body {
   display: flex;
   align-items: center;
   flex: 1;
-  transition: all 0.15s ease;
+  transition: background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard);
   box-sizing: border-box;
 }
 
@@ -663,7 +637,6 @@ body {
 .header-search-box:focus-within:not(.header-search-box-disabled) {
   background-color: var(--surface-alt);
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px rgba(229, 50, 45, 0.12);
 }
 
 .header-search-box-disabled {
@@ -694,7 +667,7 @@ body {
   cursor: pointer;
   margin-right: 4px;
   flex-shrink: 0;
-  transition: all 0.15s ease;
+  transition: background-color 150ms var(--ease-standard), color 150ms var(--ease-standard), transform 120ms var(--ease-standard);
 }
 
 .header-search-clear-btn:hover {
@@ -704,30 +677,30 @@ body {
 
 .header-search-clear-btn:active {
   background-color: var(--bg-surface-active);
-  transform: scale(0.92);
+  transform: scale(0.97);
 }
 
 .header-search-btn {
   height: 26px;
   padding: 0 10px;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   border: 1px solid transparent;
   font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  transition: all 0.15s ease;
+  transition: background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
   box-sizing: border-box;
 }
 
 .header-search-btn:disabled {
-  background-color: #ECECF2;
-  border-color: #DCDCDE;
-  color: #9898A2;
+  background-color: var(--bg-surface-hover);
+  border-color: var(--neutral-1);
+  color: var(--faint);
   cursor: not-allowed;
   box-shadow: none;
 }
@@ -737,7 +710,6 @@ body {
   border-color: var(--primary);
   color: #FFFFFF;
   cursor: pointer;
-  box-shadow: 0 1px 4px rgba(229, 50, 45, 0.25);
 }
 
 .header-search-btn:not(:disabled):hover {
@@ -773,7 +745,7 @@ body {
   gap: 8px;
   color: var(--muted);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
   box-sizing: border-box;
 }
 
@@ -796,7 +768,7 @@ body {
   gap: 7px;
   white-space: nowrap;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
   line-height: 1;
   box-sizing: border-box;
 }

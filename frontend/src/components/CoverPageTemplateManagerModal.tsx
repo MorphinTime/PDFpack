@@ -153,7 +153,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     setSaveDescription('');
     setSaveBadge('Custom');
     reloadTemplates();
-    showToast(`Template "${created.name}" saved to your library!`);
+    showToast(`Saved template "${created.name}"`);
   };
 
   const handleEditSubmit = (e: React.FormEvent) => {
@@ -177,7 +177,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     updateCustomTemplateConfig(overwriteTarget.id, currentConfig);
     setOverwriteTarget(null);
     reloadTemplates();
-    showToast(`Template "${overwriteTarget.name}" updated with current settings!`);
+    showToast(`Updated template "${overwriteTarget.name}"`);
   };
 
   const handleConfirmDelete = () => {
@@ -208,8 +208,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(5, 10, 20, 0.75)',
-        backdropFilter: 'blur(6px)',
+        backgroundColor: 'rgba(22, 22, 22, 0.56)',
         zIndex: 120,
         display: 'flex',
         alignItems: 'center',
@@ -252,36 +251,39 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               style={{
                 width: '36px',
                 height: '36px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(8, 145, 178, 0.15)',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--canvas)',
+                border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#0891B2',
+                color: 'var(--ink)',
               }}
             >
-              <Sparkles size={18} />
+              <Layers size={18} />
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--ink)' }}>
-                  Cover Page Template Manager
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--ink)' }}>
+                  Cover page templates
                 </h3>
                 <span
                   style={{
-                    fontSize: '10.5px',
-                    fontWeight: 700,
-                    padding: '1px 7px',
-                    borderRadius: '10px',
-                    backgroundColor: 'var(--neutral-1)',
+                    fontSize: '11px',
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
+                    padding: '1px 6px',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: 'var(--canvas)',
+                    border: '1px solid var(--neutral-1)',
                     color: 'var(--muted)',
                   }}
                 >
-                  {templates.length} Available
+                  {templates.length}
                 </span>
               </div>
-              <p style={{ margin: '2px 0 0', fontSize: '11.5px', color: 'var(--muted)' }}>
-                Choose a ready-to-use layout, customize styles, or save your own templates.
+              <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--muted)' }}>
+                Pick a built-in layout or save your own template
               </p>
             </div>
           </div>
@@ -567,13 +569,13 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                         <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
                           <span
                             style={{
-                              fontSize: '9.5px',
-                              fontWeight: 700,
+                              fontSize: '11px',
+                              fontWeight: 500,
                               padding: '2px 6px',
-                              borderRadius: '4px',
-                              backgroundColor: 'rgba(5, 145, 178, 0.12)',
-                              color: '#0891B2',
-                              border: '1px solid rgba(5, 145, 178, 0.25)',
+                              borderRadius: 'var(--radius-xs)',
+                              backgroundColor: 'var(--surface-alt)',
+                              color: 'var(--muted)',
+                              border: '1px solid var(--neutral-1)',
                             }}
                           >
                             {template.badge || 'Standard'}

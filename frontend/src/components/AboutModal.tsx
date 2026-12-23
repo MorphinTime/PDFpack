@@ -84,33 +84,32 @@ export const AboutModal: React.FC = () => {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontWeight: 700,
+                fontWeight: 600,
                 fontSize: '16px',
                 color: 'var(--on-primary)',
-                boxShadow: '0 2px 8px rgba(229, 50, 45, 0.25)',
               }}
             >
               P
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--ink)', letterSpacing: '-0.01em', margin: 0 }}>
-                  PDFpack Workstation
+                <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+                  PDFpack
                 </h3>
                 <span
                   className="badge-secondary"
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 600,
+                    fontSize: '11px',
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
                     padding: '2px 8px',
-                    textTransform: 'uppercase',
                   }}
                 >
-                  v1.0.0-PROD
+                  v1.0.1
                 </span>
               </div>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Enterprise Technical Drawing &amp; WorkPack Compiler
+                Local PDF search and work pack builder
               </p>
             </div>
           </div>
@@ -138,14 +137,13 @@ export const AboutModal: React.FC = () => {
           {/* Engineering Authority Card */}
           <div
             style={{
-              padding: '16px 18px',
-              borderRadius: 'var(--radius-none)',
+              padding: '16px',
+              borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--surface-alt)',
               border: '1px solid var(--neutral-1)',
               display: 'flex',
               flexDirection: 'column',
               gap: '12px',
-              boxShadow: 'var(--shadow-sm)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -179,7 +177,7 @@ export const AboutModal: React.FC = () => {
             </div>
 
             <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: '1.5', margin: 0 }}>
-              A precision tool for inspecting technical drawings, extracting specific pages, and compiling audit-ready PDF WorkPacks.
+              Built for searching large technical drawings and scanned PDFs locally, checking exact match locations, and exporting selected pages as clean work packs.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px' }}>
@@ -449,7 +447,7 @@ export const AboutModal: React.FC = () => {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <span style={{ fontSize: '12px', color: 'var(--faint)' }}>
-              © 2026 PDFpack. All rights reserved.
+              PDFpack v1.0.1
             </span>
 
             <button

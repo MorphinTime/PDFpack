@@ -95,7 +95,7 @@ const SectionHeader: React.FC<{
     onMouseLeave={(e) => (e.currentTarget.style.background = open ? 'var(--surface-alt)' : 'transparent')}
   >
     <span style={{ color: 'var(--primary)', opacity: 0.85 }}>{icon}</span>
-    <span style={{ flex: 1, textAlign: 'left', fontSize: '11px', fontWeight: 600, color: 'var(--ink)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+    <span style={{ flex: 1, textAlign: 'left', fontSize: '12px', fontWeight: 500, color: 'var(--ink)' }}>
       {title}
     </span>
     {badge && (
@@ -433,8 +433,8 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                   {/* Row Sorting Controls */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                        Row Sorting:
+                      <span style={{ fontSize: '11px', fontWeight: 500, color: 'var(--muted)' }}>
+                        Row sorting
                       </span>
                       <button
                         type="button"
@@ -488,7 +488,7 @@ export const CoverPageEditor: React.FC<CoverPageEditorProps> = ({ config, onChan
                               border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--neutral-1)'}`,
                               cursor: 'pointer',
                               textAlign: 'center',
-                              transition: 'all 0.15s ease',
+                              transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                             }}
                           >
                             {item.label}

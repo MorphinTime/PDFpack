@@ -13,7 +13,6 @@ import {
   Check,
   ExternalLink,
   Layers,
-  Sparkles,
   Clock,
   ShieldAlert,
   Pencil,
@@ -581,14 +580,14 @@ export const ExportResultModal: React.FC = () => {
                           style={{
                             fontSize: '11px',
                             color: '#059669',
-                            fontWeight: 600,
+                            fontWeight: 500,
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '3px',
                           }}
                         >
                           <Check size={12} />
-                          Renamed!
+                          Renamed
                         </span>
                       )}
                     </div>
@@ -604,15 +603,19 @@ export const ExportResultModal: React.FC = () => {
                     <span
                       style={{
                         fontSize: '11px',
-                        fontWeight: 600,
+                        fontWeight: 500,
                         padding: '2px 8px',
-                        borderRadius: '10px',
+                        borderRadius: 'var(--radius-xs)',
                         backgroundColor: exportResult.markup_style_applied === 'CALLOUT_BOX' ? '#FEF2F2' : '#FFFBEB',
                         color: exportResult.markup_style_applied === 'CALLOUT_BOX' ? '#DC2626' : '#D97706',
                         border: `1px solid ${exportResult.markup_style_applied === 'CALLOUT_BOX' ? '#FCA5A5' : '#FDE68A'}`,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
                       }}
                     >
-                      ✓ {exportResult.annotations_count || 0} {exportResult.markup_style_applied === 'CALLOUT_BOX' ? 'CAD Callout Boxes' : 'Highlights'} Embedded
+                      <Check size={12} />
+                      {exportResult.annotations_count || 0} {exportResult.markup_style_applied === 'CALLOUT_BOX' ? 'callout boxes' : 'highlights'} embedded
                     </span>
                   </div>
                 )}
@@ -677,27 +680,13 @@ export const ExportResultModal: React.FC = () => {
                 gap: '12px',
               }}
             >
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: '#F0F9FF',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#0284C7',
-                  flexShrink: 0,
-                }}
-              >
-                <Layers size={18} />
-              </div>
+              <Layers size={16} color="var(--muted)" style={{ flexShrink: 0 }} />
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                  Compiled Sheets
+                <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 400 }}>
+                  Pages included
                 </span>
-                <p style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: '2px 0 0 0' }}>
-                  {workpackSheets.length > 0 ? workpackSheets.length : selectedPages.length} Sheets Included
+                <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--ink)', margin: '2px 0 0 0', fontVariantNumeric: 'tabular-nums' }}>
+                  {workpackSheets.length > 0 ? workpackSheets.length : selectedPages.length}
                 </p>
               </div>
             </div>
@@ -713,27 +702,13 @@ export const ExportResultModal: React.FC = () => {
                 gap: '12px',
               }}
             >
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: '#F0FDF4',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#059669',
-                  flexShrink: 0,
-                }}
-              >
-                <Sparkles size={18} />
-              </div>
+              <CheckCircle2 size={16} color="#059669" style={{ flexShrink: 0 }} />
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                  Vector Quality
+                <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 400 }}>
+                  Quality
                 </span>
-                <p style={{ fontSize: '15px', fontWeight: 600, color: '#059669', margin: '2px 0 0 0' }}>
-                  100% Lossless
+                <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--ink)', margin: '2px 0 0 0' }}>
+                  Lossless
                 </p>
               </div>
             </div>
@@ -749,27 +724,13 @@ export const ExportResultModal: React.FC = () => {
                 gap: '12px',
               }}
             >
-              <div
-                style={{
-                  width: '36px',
-                  height: '36px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: '#FFFBEB',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#D97706',
-                  flexShrink: 0,
-                }}
-              >
-                <Clock size={18} />
-              </div>
+              <Clock size={16} color="var(--muted)" style={{ flexShrink: 0 }} />
               <div>
-                <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                  Storage Window
+                <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 400 }}>
+                  Link expires
                 </span>
-                <p style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: '2px 0 0 0' }}>
-                  Available 7 Days
+                <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--ink)', margin: '2px 0 0 0' }}>
+                  7 days
                 </p>
               </div>
             </div>
@@ -906,12 +867,12 @@ export const ExportResultModal: React.FC = () => {
               {copiedField === 'sha256' ? (
                 <>
                   <Check size={13} style={{ color: '#059669' }} />
-                  <span style={{ color: '#059669', fontWeight: 600 }}>Copied!</span>
+                  <span style={{ color: '#059669', fontWeight: 500 }}>Copied</span>
                 </>
               ) : (
                 <>
                   <Copy size={13} />
-                  <span>Copy Hash</span>
+                  <span>Copy hash</span>
                 </>
               )}
             </button>
@@ -1010,12 +971,12 @@ export const ExportResultModal: React.FC = () => {
               ) : downloadSuccess ? (
                 <>
                   <CheckCircle2 size={15} />
-                  <span>Downloaded!</span>
+                  <span>Downloaded</span>
                 </>
               ) : (
                 <>
                   <Download size={15} />
-                  <span>Download Work Pack (.PDF)</span>
+                  <span>Download PDF</span>
                 </>
               )}
             </button>
