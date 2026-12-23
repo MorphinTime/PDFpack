@@ -17,7 +17,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install -e services/common -e services/api pytest httpx
+          pip install -e services/common -e services/worker -e services/api pytest httpx
       - name: Run pytest
         run: pytest tests/test_security_audit_remediation.py tests/test_security_hardening.py tests/test_workstation_isolation.py
 
