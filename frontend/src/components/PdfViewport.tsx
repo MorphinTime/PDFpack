@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPagePreviewUrl } from '../lib/api';
@@ -139,7 +139,14 @@ export const PdfViewport: React.FC = () => {
   } = useWorkstationStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const canvasOuterRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const pendingZoomAnchorRef = useRef<{
+    pointerX: number;
+    pointerY: number;
+    fracX: number;
+    fracY: number;
+  } | null>(null);
   const singleFileInputRef = useRef<HTMLInputElement>(null);
   const batchFileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -339,6 +346,19 @@ export const PdfViewport: React.FC = () => {
       const sensitivity = isPinchOrMod ? 0.01 : 0.0015;
       const factor = Math.exp(-clampedDelta * sensitivity);
 
+      // Capture cursor anchor relative to the rendered sheet before zooming
+      const canvasOuter = canvasOuterRef.current;
+      if (canvasOuter) {
+        const containerRect = container.getBoundingClientRect();
+        const canvasRect = canvasOuter.getBoundingClientRect();
+        pendingZoomAnchorRef.current = {
+          pointerX: e.clientX - containerRect.left,
+          pointerY: e.clientY - containerRect.top,
+          fracX: canvasRect.width > 0 ? (e.clientX - canvasRect.left) / canvasRect.width : 0.5,
+          fracY: canvasRect.height > 0 ? (e.clientY - canvasRect.top) / canvasRect.height : 0.5,
+        };
+      }
+
       setZoom((z) => {
         const scaled = Math.round(z * factor);
         if (scaled === z && Math.abs(clampedDelta) >= 4) {
@@ -351,6 +371,25 @@ export const PdfViewport: React.FC = () => {
     container.addEventListener('wheel', handleWheel, { passive: false });
     return () => container.removeEventListener('wheel', handleWheel);
   }, [setZoom, document?.document_id]);
+
+  // Keep the zoomed point anchored directly under the pointer
+  useLayoutEffect(() => {
+    const anchor = pendingZoomAnchorRef.current;
+    const container = containerRef.current;
+    const canvasOuter = canvasOuterRef.current;
+    if (!anchor || !container || !canvasOuter) return;
+
+    pendingZoomAnchorRef.current = null;
+
+    const containerRect = container.getBoundingClientRect();
+    const canvasRect = canvasOuter.getBoundingClientRect();
+
+    const canvasOffsetLeft = canvasRect.left - containerRect.left + container.scrollLeft;
+    const canvasOffsetTop = canvasRect.top - containerRect.top + container.scrollTop;
+
+    container.scrollLeft = canvasOffsetLeft + anchor.fracX * canvasRect.width - anchor.pointerX;
+    container.scrollTop = canvasOffsetTop + anchor.fracY * canvasRect.height - anchor.pointerY;
+  }, [zoom]);
 
   // Auto-center active search hit in viewport when activeHitIndex changes or page loads
   useEffect(() => {
@@ -1838,12 +1877,12 @@ export const PdfViewport: React.FC = () => {
         >
           {/* Outer Visual Boundary */}
           <div
+            ref={canvasOuterRef}
             style={{
               width: `${visualWidth}px`,
               height: `${visualHeight}px`,
               position: 'relative',
               flexShrink: 0,
-              transition: 'width 0.15s ease, height 0.15s ease',
             }}
           >
             {/* Inner Transformed Page Container */}
@@ -1860,7 +1899,7 @@ export const PdfViewport: React.FC = () => {
                 top: '50%',
                 transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
                 transformOrigin: 'center center',
-                transition: 'transform 0.2s ease, width 0.1s ease, height 0.1s ease',
+                transition: 'transform 0.2s ease',
                 overflow: 'hidden',
               }}
             >
