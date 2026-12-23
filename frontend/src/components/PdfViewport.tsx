@@ -145,7 +145,6 @@ export const PdfViewport: React.FC = () => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
-  const [isPanMode, setIsPanMode] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredGlobalHitIdx, setHoveredGlobalHitIdx] = useState<number | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
@@ -413,7 +412,6 @@ export const PdfViewport: React.FC = () => {
         if (!e.metaKey && !e.ctrlKey) {
           e.preventDefault();
           setCanvasTool('box');
-          setIsPanMode(false);
         }
       }
     };
@@ -441,7 +439,7 @@ export const PdfViewport: React.FC = () => {
       return;
     }
 
-    if (canvasTool === 'pan' || isPanMode || e.button === 1) {
+    if (canvasTool === 'pan' || e.button === 1) {
       e.preventDefault();
       setIsDragging(true);
       if (containerRef.current) {
@@ -1797,7 +1795,7 @@ export const PdfViewport: React.FC = () => {
           cursor:
             canvasTool === 'box'
               ? 'crosshair'
-              : canvasTool === 'pan' || isPanMode
+              : canvasTool === 'pan'
                 ? isDragging
                   ? 'grabbing'
                   : 'grab'
@@ -2322,16 +2320,15 @@ export const PdfViewport: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setCanvasTool('select');
-                  setIsPanMode(false);
                 }}
                 style={{
                   width: '26px',
                   height: '26px',
                   borderRadius: 'var(--radius-xs)',
-                  background: canvasTool === 'select' && !isPanMode ? 'var(--surface-alt)' : 'transparent',
-                  border: canvasTool === 'select' && !isPanMode ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                  boxShadow: canvasTool === 'select' && !isPanMode ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
-                  color: canvasTool === 'select' && !isPanMode ? 'var(--primary)' : 'var(--muted)',
+                  background: canvasTool === 'select' ? 'var(--surface-alt)' : 'transparent',
+                  border: canvasTool === 'select' ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                  boxShadow: canvasTool === 'select' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  color: canvasTool === 'select' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -2349,16 +2346,15 @@ export const PdfViewport: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setCanvasTool('pan');
-                  setIsPanMode(true);
                 }}
                 style={{
                   width: '26px',
                   height: '26px',
                   borderRadius: 'var(--radius-xs)',
-                  background: canvasTool === 'pan' || isPanMode ? 'var(--surface-alt)' : 'transparent',
-                  border: canvasTool === 'pan' || isPanMode ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                  boxShadow: canvasTool === 'pan' || isPanMode ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
-                  color: canvasTool === 'pan' || isPanMode ? 'var(--primary)' : 'var(--muted)',
+                  background: canvasTool === 'pan' ? 'var(--surface-alt)' : 'transparent',
+                  border: canvasTool === 'pan' ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                  boxShadow: canvasTool === 'pan' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  color: canvasTool === 'pan' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
@@ -2376,7 +2372,6 @@ export const PdfViewport: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setCanvasTool('box');
-                  setIsPanMode(false);
                 }}
                 style={{
                   width: '26px',
