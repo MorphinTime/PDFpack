@@ -15,9 +15,10 @@ import { AboutModal } from '../components/AboutModal';
 import { VaultManagerModal } from '../components/VaultManagerModal';
 import { CoverPageStudioModal } from '../components/CoverPageStudioModal';
 import { BatchUploadModal } from '../components/BatchUploadModal';
+import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
-export default function WorkstationPage() {
+function WorkstationContent() {
   const {
     document,
     loadDocumentById,
@@ -172,6 +173,14 @@ export default function WorkstationPage() {
       <CoverPageStudioModal />
       <BatchUploadModal />
     </div>
+  );
+}
+
+export default function WorkstationPage() {
+  return (
+    <DesktopOnlyGate>
+      <WorkstationContent />
+    </DesktopOnlyGate>
   );
 }
 

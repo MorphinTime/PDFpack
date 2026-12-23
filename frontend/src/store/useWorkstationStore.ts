@@ -330,7 +330,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   // Manual Vector Annotations & Canvas Viewport Tooling State
   manualAnnotations: [],
   selectedAnnotationId: null,
-  canvasTool: 'select',
+  canvasTool: 'pan',
   activeAnnotationColor: '#DC2626',
   activeAnnotationStyle: 'BOX',
   showManualMarkups: true,
