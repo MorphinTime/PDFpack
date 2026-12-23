@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import packageJson from '../../package.json';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Search,
@@ -177,7 +178,7 @@ export const Header: React.FC = () => {
                 alignItems: 'center',
               }}
             >
-              v1.0.1
+              v{packageJson.version}
             </span>
           </div>
         </div>

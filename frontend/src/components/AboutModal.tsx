@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import packageJson from '../../package.json';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   X,
@@ -105,7 +106,7 @@ export const AboutModal: React.FC = () => {
                     padding: '2px 8px',
                   }}
                 >
-                  v1.0.1
+                  v{packageJson.version}
                 </span>
               </div>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
@@ -447,7 +448,7 @@ export const AboutModal: React.FC = () => {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <span style={{ fontSize: '12px', color: 'var(--faint)' }}>
-              PDFpack v1.0.1
+              PDFpack v{packageJson.version}
             </span>
 
             <button

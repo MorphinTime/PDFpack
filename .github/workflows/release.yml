@@ -73,7 +73,6 @@ jobs:
               ("services/common/pyproject.toml", r'^version = "[^"]+"', f'version = "{new_ver}"', re.MULTILINE),
               ("services/worker/pyproject.toml", r'^version = "[^"]+"', f'version = "{new_ver}"', re.MULTILINE),
               ("services/api/src/pdfpack_api/main.py", r'version="[^"]+"', f'version="{new_ver}"', 0),
-              ("frontend/src/app/login/page.tsx", r'(<span[^>]*>)v\d+\.\d+\.\d+(</span>)', rf'\g<1>v{new_ver}\g<2>', 0),
           ]
           for path_str, pattern, repl, flags in replacements:
               p = Path(path_str)
@@ -103,7 +102,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add services/api/pyproject.toml services/common/pyproject.toml services/worker/pyproject.toml services/api/src/pdfpack_api/main.py frontend/package.json frontend/src/app/login/page.tsx
+          git add services/api/pyproject.toml services/common/pyproject.toml services/worker/pyproject.toml services/api/src/pdfpack_api/main.py frontend/package.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(release): ${{ steps.version.outputs.new_tag }} [skip ci]"
             git push origin HEAD:main

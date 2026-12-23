@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { loginWithPassword } from '../../lib/api';
+import packageJson from '../../../package.json';
 import styles from './login.module.css';
 
 function sanitizeReturnUrl(from: string | null): string {
@@ -232,7 +233,7 @@ export default function LoginPage() {
 
         <footer className={styles.authFooter}>
           <span>Local PDF search and work packs</span>
-          <span className={styles.versionText}>v2.0.0</span>
+          <span className={styles.versionText}>v{packageJson.version}</span>
         </footer>
       </main>
     </div>
