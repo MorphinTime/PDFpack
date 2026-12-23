@@ -648,18 +648,32 @@ export const WorkPackManifest: React.FC = () => {
                     gap: '3px',
                   }}
                 >
-                  {/* Row 1: Primary Sheet Title & Page Count */}
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px', minWidth: 0 }}>
+                  {/* Row 1: Primary Order Number & Secondary Sheet Reference */}
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0 }}>
                     <span
                       style={{
-                        fontSize: '13px',
-                        fontWeight: 600,
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: '13.5px',
+                        fontWeight: 700,
                         lineHeight: 1.2,
-                        color: 'var(--ink)',
+                        color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                      }}
+                      title={`Order #${idx + 1} in work pack`}
+                    >
+                      #{idx + 1}
+                    </span>
+
+                    <span
+                      style={{
+                        fontSize: '11.5px',
+                        fontWeight: 500,
+                        lineHeight: 1.2,
+                        color: 'var(--muted)',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
-                        letterSpacing: '-0.01em',
                       }}
                     >
                       {sheet.sliceName || `Sheet ${sheet.pageNumber}`}
@@ -667,7 +681,7 @@ export const WorkPackManifest: React.FC = () => {
 
                     <span
                       style={{
-                        fontSize: '10.5px',
+                        fontSize: '10px',
                         fontWeight: 500,
                         lineHeight: 1.2,
                         fontFamily: 'var(--font-mono)',
@@ -677,12 +691,12 @@ export const WorkPackManifest: React.FC = () => {
                       }}
                     >
                       {sheet.totalDocumentPages
-                        ? `${sheet.pageNumber}/${sheet.totalDocumentPages}`
-                        : `p.${sheet.pageNumber}`}
+                        ? `(${sheet.pageNumber}/${sheet.totalDocumentPages})`
+                        : `(p.${sheet.pageNumber})`}
                     </span>
                   </div>
 
-                  {/* Row 2: Sequence #, File Origin & Optional Type */}
+                  {/* Row 2: Source Filename & Optional Type */}
                   <div
                     style={{
                       display: 'flex',
@@ -694,20 +708,6 @@ export const WorkPackManifest: React.FC = () => {
                       color: 'var(--muted)',
                     }}
                   >
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '10px',
-                        fontWeight: 600,
-                        color: isCurrentActivePage ? 'var(--primary)' : 'var(--muted)',
-                        flexShrink: 0,
-                      }}
-                      title={`Order #${idx + 1} in work pack`}
-                    >
-                      #{idx + 1}
-                    </span>
-
-                    <span style={{ color: 'var(--faint)', flexShrink: 0 }}>·</span>
 
                     <span
                       style={{
