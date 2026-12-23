@@ -137,7 +137,7 @@ _docs_kwargs = (
 
 app = FastAPI(
     title="PDFpack Processing Platform API",
-    version="2.0.0",
+    version="2.0.1",
     description="Enterprise Air-Gapped PDF Workstation & Deterministic Search Engine",
     lifespan=lifespan,
     **_docs_kwargs,
