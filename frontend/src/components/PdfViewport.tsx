@@ -2112,18 +2112,42 @@ export const PdfViewport: React.FC = () => {
                         setHoveredGlobalHitIdx(null);
                       }}
                     >
-                      {/* Outer Highlight / Callout Rectangle */}
-                      {exportMarkupStyle === 'CALLOUT_BOX' ? (
+                      {/* Soft outer halo ring for the active hit (screen-space, non-scaling) */}
+                      {isTargetHit && (
                         <rect
-                          x="-3"
-                          y="-3"
-                          width={hit.bbox.width + 6}
-                          height={hit.bbox.height + 6}
+                          x="-1.5"
+                          y="-1.5"
+                          width={hit.bbox.width + 3}
+                          height={hit.bbox.height + 3}
                           rx="2"
                           fill="none"
+                          stroke={
+                            exportMarkupStyle === 'CALLOUT_BOX'
+                              ? isMarkupActive
+                                ? '#DC2626'
+                                : 'var(--muted)'
+                              : color
+                          }
+                          strokeOpacity="0.22"
+                          strokeWidth="5"
+                          vectorEffect="non-scaling-stroke"
+                          pointerEvents="none"
+                        />
+                      )}
+
+                      {/* Outer Highlight / Callout Rectangle (constant screen-pixel stroke across zoom levels) */}
+                      {exportMarkupStyle === 'CALLOUT_BOX' ? (
+                        <rect
+                          x="-1.5"
+                          y="-1.5"
+                          width={hit.bbox.width + 3}
+                          height={hit.bbox.height + 3}
+                          rx="1.5"
+                          fill="none"
                           stroke={isMarkupActive ? '#DC2626' : 'var(--muted)'}
-                          strokeWidth={isTargetHit ? '3' : isHovered ? '2.5' : isMarkupActive ? '2' : '1.5'}
+                          strokeWidth={isTargetHit ? 1.75 : isHovered ? 1.5 : 1.25}
                           strokeDasharray={isExcluded ? '3,3' : 'none'}
+                          vectorEffect="non-scaling-stroke"
                           className={isTargetHit ? 'pulsing-box' : undefined}
                           style={{
                             ['--pulse-color' as any]: '#DC2626',
@@ -2131,15 +2155,16 @@ export const PdfViewport: React.FC = () => {
                         />
                       ) : (
                         <rect
-                          x="-3"
-                          y="-3"
-                          width={hit.bbox.width + 6}
-                          height={hit.bbox.height + 6}
-                          rx="2"
+                          x="-1.5"
+                          y="-1.5"
+                          width={hit.bbox.width + 3}
+                          height={hit.bbox.height + 3}
+                          rx="1.5"
                           fill="none"
                           stroke={color}
-                          strokeWidth={isTargetHit ? '3' : isHovered ? '2.5' : '1.75'}
+                          strokeWidth={isTargetHit ? 1.75 : isHovered ? 1.5 : 1.25}
                           strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
+                          vectorEffect="non-scaling-stroke"
                           className={isTargetHit ? 'pulsing-box' : undefined}
                           style={{
                             ['--pulse-color' as any]: color,
