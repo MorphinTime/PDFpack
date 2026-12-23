@@ -108,7 +108,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="PDFpack Processing Platform API",
-    version="1.0.0",
+    version="1.0.1",
     description="Enterprise Air-Gapped PDF Workstation & Deterministic Search Engine",
     lifespan=lifespan,
 )
