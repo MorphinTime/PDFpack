@@ -1,0 +1,122 @@
+name: Auto Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  auto-release:
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !startsWith(github.event.head_commit.message, 'chore(release):')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine next version and bump files
+        id: version
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          def sh(cmd):
+              return subprocess.check_output(cmd, text=True).strip()
+
+          # Find latest semver tag
+          tags = sh(["git", "tag", "--sort=-v:refname", "--list", "v*.*.*"]).splitlines()
+          latest = tags[0] if tags else "v1.0.0"
+          m = re.match(r"^v(\d+)\.(\d+)\.(\d+)$", latest)
+          if not m:
+              major, minor, patch = 1, 0, 0
+          else:
+              major, minor, patch = map(int, m.groups())
+
+          # Check commits since latest tag
+          log_range = f"{latest}..HEAD" if tags else "HEAD"
+          commits = sh(["git", "log", log_range, "--pretty=format:%s%n%b%n---END---"])
+          if not commits.strip():
+              print("No new commits since latest tag.")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  out.write("should_release=false\n")
+              raise SystemExit(0)
+
+          bump = "patch"
+          if re.search(r"BREAKING CHANGE|^[a-z]+(\([^)]+\))?!:", commits, re.MULTILINE):
+              bump = "major"
+          elif re.search(r"^feat(\([^)]+\))?:", commits, re.MULTILINE):
+              bump = "minor"
+
+          if bump == "major":
+              major += 1
+              minor = 0
+              patch = 0
+          elif bump == "minor":
+              minor += 1
+              patch = 0
+          else:
+              patch += 1
+
+          new_ver = f"{major}.{minor}.{patch}"
+          new_tag = f"v{new_ver}"
+
+          # Update version strings across repo
+          replacements = [
+              ("services/api/pyproject.toml", r'^version = "[^"]+"', f'version = "{new_ver}"', re.MULTILINE),
+              ("services/common/pyproject.toml", r'^version = "[^"]+"', f'version = "{new_ver}"', re.MULTILINE),
+              ("services/worker/pyproject.toml", r'^version = "[^"]+"', f'version = "{new_ver}"', re.MULTILINE),
+              ("services/api/src/pdfpack_api/main.py", r'version="[^"]+"', f'version="{new_ver}"', 0),
+              ("frontend/src/app/login/page.tsx", r'<span>v\d+\.\d+\.\d+</span>', f'<span>v{new_ver}</span>', 0),
+          ]
+          for path_str, pattern, repl, flags in replacements:
+              p = Path(path_str)
+              if p.exists():
+                  text = p.read_text()
+                  updated = re.sub(pattern, repl, text, count=1, flags=flags)
+                  if updated != text:
+                      p.write_text(updated)
+
+          pkg = Path("frontend/package.json")
+          if pkg.exists():
+              data = json.loads(pkg.read_text())
+              data["version"] = new_ver
+              pkg.write_text(json.dumps(data, indent=2) + "\n")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("should_release=true\n")
+              out.write(f"new_version={new_ver}\n")
+              out.write(f"new_tag={new_tag}\n")
+              out.write(f"bump={bump}\n")
+              out.write(f"prev_tag={latest}\n")
+          print(f"Bumping {latest} -> {new_tag} ({bump})")
+          PY
+
+      - name: Commit version bump, tag, and push
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add services/api/pyproject.toml services/common/pyproject.toml services/worker/pyproject.toml services/api/src/pdfpack_api/main.py frontend/package.json frontend/src/app/login/page.tsx
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): ${{ steps.version.outputs.new_tag }} [skip ci]"
+            git push origin HEAD:main
+          fi
+          git tag -a "${{ steps.version.outputs.new_tag }}" -m "Release ${{ steps.version.outputs.new_tag }}"
+          git push origin "${{ steps.version.outputs.new_tag }}"
+
+      - name: Create GitHub Release
+        if: steps.version.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.version.outputs.new_tag }}" \
+            --title "${{ steps.version.outputs.new_tag }}" \
+            --generate-notes \
+            --latest
