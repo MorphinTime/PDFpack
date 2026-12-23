@@ -91,6 +91,7 @@
 
   /* Layout Constants (4px grid) */
   --header-height: 56px;
+  --pane-header-height: 56px;
   --footer-height: 36px;
   --left-rail-width: 240px;
   --right-panel-width: 360px;

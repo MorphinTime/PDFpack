@@ -1155,7 +1155,8 @@ export const PdfViewport: React.FC = () => {
       <div
         style={{
           width: '100%',
-          height: '42px',
+          height: 'var(--pane-header-height)',
+          minHeight: 'var(--pane-header-height)',
           borderBottom: '1px solid var(--neutral-1)',
           backgroundColor: 'var(--surface-alt)',
           display: 'flex',

@@ -145,12 +145,16 @@ export const ThumbnailRail: React.FC = () => {
       {/* Rail Header */}
       <div
         style={{
-          padding: '12px 12px 12px 16px',
+          height: 'var(--pane-header-height)',
+          minHeight: 'var(--pane-header-height)',
+          flexShrink: 0,
+          boxSizing: 'border-box',
+          padding: '0 12px 0 16px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '6px',
+          gap: '8px',
           backgroundColor: 'var(--surface-alt)',
         }}
       >
@@ -158,18 +162,23 @@ export const ThumbnailRail: React.FC = () => {
           style={{
             fontSize: '12px',
             fontWeight: 500,
+            lineHeight: 1.2,
             color: 'var(--ink)',
             fontFamily: 'var(--font-sans)',
             whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            minWidth: 0,
           }}
         >
           Pages {document ? `(${document.total_pages})` : ''}
         </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           {document && (
             <span
               style={{
                 fontSize: '11px',
+                lineHeight: 1.2,
                 fontFamily: 'var(--font-mono)',
                 color: 'var(--muted)',
                 whiteSpace: 'nowrap',
@@ -184,8 +193,8 @@ export const ThumbnailRail: React.FC = () => {
             title="Collapse Pages rail"
             aria-label="Collapse Pages rail"
             style={{
-              width: '24px',
-              height: '24px',
+              width: '26px',
+              height: '26px',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',

@@ -201,42 +201,50 @@ export const WorkPackManifest: React.FC = () => {
       {/* Manifest Header */}
       <div
         style={{
-          padding: '12px 16px',
+          height: 'var(--pane-header-height)',
+          minHeight: 'var(--pane-header-height)',
+          flexShrink: 0,
+          boxSizing: 'border-box',
+          padding: '0 12px 0 16px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '10px',
+          justifyContent: 'center',
           backgroundColor: 'var(--surface-alt)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Layers size={13} color="var(--primary)" />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minWidth: 0 }}>
+          <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', lineHeight: 1.2 }}>
+              <Layers size={13} color="var(--primary)" style={{ flexShrink: 0 }} />
               <span
                 style={{
                   fontSize: '12px',
                   fontWeight: 500,
+                  lineHeight: 1.2,
                   color: 'var(--muted)',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 Work pack
               </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
-              <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', lineHeight: 1.2 }}>
+              <span style={{ fontSize: '13.5px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
                 {workpackSheets.length} {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
               </span>
               {uniqueDocIds.length > 0 && (
                 <span
                   style={{
-                    fontSize: '11px',
+                    fontSize: '10.5px',
                     fontWeight: 600,
+                    lineHeight: 1.2,
                     color: 'var(--muted)',
                     backgroundColor: 'var(--canvas)',
                     border: '1px solid var(--neutral-1)',
                     padding: '1px 6px',
                     borderRadius: '4px',
+                    whiteSpace: 'nowrap',
                   }}
                   title={`Assembled from: ${uniqueDocNames.join(', ')}`}
                 >
@@ -246,7 +254,7 @@ export const WorkPackManifest: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
             {workpackSheets.length > 0 && (
               <button
                 type="button"
@@ -257,12 +265,13 @@ export const WorkPackManifest: React.FC = () => {
                 }}
                 className="btn-muted"
                 style={{
-                  height: '28px',
+                  height: '26px',
                   padding: '0 8px',
                   fontSize: '11px',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',
+                  whiteSpace: 'nowrap',
                 }}
                 title="Clear all compiled sheets across all documents"
               >
