@@ -73,7 +73,7 @@ jobs:
               ("services/common/pyproject.toml", r'^version = "[^"]+"', f'version = "{new_ver}"', re.MULTILINE),
               ("services/worker/pyproject.toml", r'^version = "[^"]+"', f'version = "{new_ver}"', re.MULTILINE),
               ("services/api/src/pdfpack_api/main.py", r'version="[^"]+"', f'version="{new_ver}"', 0),
-              ("frontend/src/app/login/page.tsx", r'<span>v\d+\.\d+\.\d+</span>', f'<span>v{new_ver}</span>', 0),
+              ("frontend/src/app/login/page.tsx", r'(<span[^>]*>)v\d+\.\d+\.\d+(</span>)', rf'\g<1>v{new_ver}\g<2>', 0),
           ]
           for path_str, pattern, repl, flags in replacements:
               p = Path(path_str)

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   KeyRound,
   Eye,
@@ -9,13 +9,9 @@ import {
   AlertCircle,
   Loader2,
   ShieldCheck,
-  Search,
-  Layers,
-  FileCheck2,
-  ScanText,
-  Lock,
 } from 'lucide-react';
 import { loginWithPassword } from '../../lib/api';
+import styles from './login.module.css';
 
 function sanitizeReturnUrl(from: string | null): string {
   if (!from) return '/';
@@ -25,48 +21,24 @@ function sanitizeReturnUrl(from: string | null): string {
   return from;
 }
 
-const FEATURES = [
-  {
-    icon: Search,
-    title: 'Fast search',
-    description:
-      'Find text across large drawings and manuals in seconds, with exact page numbers.',
-  },
-  {
-    icon: ScanText,
-    title: 'Scans & drawings',
-    description:
-      'Reads normal PDFs and runs OCR on scanned sheets and large A0 drawings.',
-  },
-  {
-    icon: Layers,
-    title: 'Build work packs',
-    description:
-      'Pick pages from different PDFs, add notes or a cover page, and combine them.',
-  },
-  {
-    icon: FileCheck2,
-    title: 'Clean exports',
-    description:
-      'Checks every file before export so downloads stay sharp and complete.',
-  },
-];
-
 export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [returnUrl, setReturnUrl] = useState('/');
 
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const from = params.get('from');
-      setReturnUrl(sanitizeReturnUrl(from));
+  const handlePasswordKeyEvent = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (typeof e.getModifierState === 'function') {
+      setCapsLockOn(e.getModifierState('CapsLock'));
     }
-  }, []);
+  };
+
+  const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setPassword(e.target.value);
+    if (error) setError(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,427 +49,192 @@ export default function LoginPage() {
 
     try {
       await loginWithPassword(password.trim(), rememberMe);
+      const params = new URLSearchParams(window.location.search);
+      const returnUrl = sanitizeReturnUrl(params.get('from'));
       // Hard navigation to trigger clean Next.js hydration and state initialization
       window.location.href = returnUrl;
-    } catch (err: any) {
-      setError(err.message || 'Wrong password. Please try again.');
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Wrong password. Please try again.';
+      setError(message || 'Wrong password. Please try again.');
       setLoading(false);
     }
   };
 
+  const isPasswordEmpty = !password.trim();
+  const isMaskedWithValue = !showPassword && password.length > 0;
+  const describedByIds = [
+    error ? 'login-error' : null,
+    capsLockOn ? 'capslock-hint' : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        width: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        backgroundColor: 'var(--canvas)',
-        color: 'var(--ink)',
-        fontFamily: 'var(--font-sans)',
-        position: 'relative',
-        overflowX: 'hidden',
-      }}
-    >
-      {/* Subtle Top Red Accent Stripe */}
-      <div
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: '3px',
-          backgroundColor: 'var(--primary)',
-          zIndex: 50,
-        }}
-      />
+    <div className={styles.shell}>
+      {/* Left Zone: Full-bleed Studio P&ID Visual */}
+      <section className={styles.visualPane} aria-hidden="true">
+        <img
+          src="/login-hero.jpg"
+          alt=""
+          className={styles.heroImage}
+        />
+        <div className={styles.visualScrim} />
+        <div className={styles.visualCaption}>
+          <h1 className={styles.visualHeadline}>
+            Find what you need in big PDFs.
+          </h1>
+          <p className={styles.visualSubline}>
+            Search from drawings, manuals, and P&amp;IDs locally.
+          </p>
+        </div>
+      </section>
 
-      {/* Responsive Split Container */}
-      <div
-        style={{
-          flex: 1,
-          width: '100%',
-          maxWidth: '1280px',
-          margin: '0 auto',
-          padding: '48px 24px 32px',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 380px), 1fr))',
-          gap: '48px',
-          alignItems: 'center',
-        }}
-      >
-        {/* Left Wide Side: App Introduction & Key Features */}
-        <section
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '28px',
-            minWidth: 0,
-          }}
-        >
-          {/* Brand Header */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 600,
-                fontSize: '16px',
-                color: 'var(--on-primary)',
-                flexShrink: 0,
-              }}
-            >
-              P
-            </div>
-            <div>
-              <div
-                style={{
-                  fontSize: '20px',
-                  fontWeight: 600,
-                  color: 'var(--ink)',
-                  lineHeight: 1.2,
-                }}
-              >
-                PDFpack
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 400 }}>
-                Local PDF search and work packs
-              </div>
-            </div>
+      {/* Right Zone: Pure Gallery-White Sign-in Pane */}
+      <main className={styles.authPane} aria-label="Sign in">
+        <div className={styles.brandRow}>
+          <div className={styles.logoMark} aria-hidden="true">
+            P
           </div>
+          <span className={styles.brandName}>PDFpack</span>
+        </div>
 
-          {/* Hero Copy */}
-          <div style={{ maxWidth: '540px' }}>
-            <h1
-              style={{
-                fontSize: 'clamp(28px, 3vw, 36px)',
-                fontWeight: 500,
-                lineHeight: 1.15,
-                letterSpacing: '-0.02em',
-                color: 'var(--ink)',
-                margin: 0,
-              }}
-            >
-              Find what you need in big PDFs, fast
-            </h1>
-
-            <p
-              style={{
-                marginTop: '12px',
-                fontSize: '15px',
-                lineHeight: 1.6,
-                color: 'var(--muted)',
-                maxWidth: '480px',
-              }}
-            >
-              Upload drawings or manuals, search every page, and export only the pages you need.
+        <div className={styles.authInner}>
+          <div className={styles.authHeader}>
+            <h2 className={styles.authTitle}>Sign in</h2>
+            <p className={styles.authSubtitle}>
+              Enter the password to open your workspace
             </p>
           </div>
 
-          {/* Key Features Grid */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-              gap: '14px',
-            }}
-          >
-            {FEATURES.map(({ icon: Icon, title, description }) => (
-              <div
-                key={title}
-                style={{
-                  padding: '16px',
-                  backgroundColor: 'var(--surface-alt)',
-                  border: '1px solid var(--neutral-1)',
-                  borderRadius: 'var(--radius-sm)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                }}
-              >
-                <div
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: 'var(--radius-sm)',
-                    backgroundColor: '#FDF2F2',
-                    border: '1px solid rgba(229, 50, 45, 0.16)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--primary)',
-                  }}
-                >
-                  <Icon size={16} />
-                </div>
-                <div
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: 'var(--ink)',
-                    lineHeight: 1.3,
-                  }}
-                >
-                  {title}
-                </div>
-                <div
-                  style={{
-                    fontSize: '12.5px',
-                    color: 'var(--muted)',
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {description}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* Right Side: Login Gate Card */}
-        <section
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: '100%',
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '420px',
-              padding: '32px',
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--surface-alt)',
-              border: '1px solid var(--neutral-1)',
-              boxShadow: 'var(--shadow-sm)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-            }}
-          >
-            <div style={{ width: '100%', marginBottom: '24px' }}>
-              <h2
-                style={{
-                  fontSize: '20px',
-                  fontWeight: 500,
-                  color: 'var(--ink)',
-                  margin: 0,
-                }}
-              >
-                Sign in
-              </h2>
-              <p
-                style={{
-                  fontSize: '13px',
-                  color: 'var(--muted)',
-                  marginTop: '6px',
-                  marginBottom: 0,
-                }}
-              >
-                Enter the password to open PDFpack
-              </p>
-            </div>
-
-            {/* Error Alert Banner */}
-            {error && (
-              <div
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  padding: '10px 14px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: '#FDF2F2',
-                  border: '1px solid rgba(229, 50, 45, 0.3)',
-                  color: 'var(--primary)',
-                  fontSize: '13px',
-                  fontWeight: 500,
-                  marginBottom: '20px',
-                }}
-              >
-                <AlertCircle size={16} style={{ flexShrink: 0 }} />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {/* Login Form */}
-            <form onSubmit={handleSubmit} style={{ width: '100%' }}>
-              <div style={{ marginBottom: '18px' }}>
-                <label
-                  htmlFor="passkey-input"
-                  style={{
-                    display: 'block',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: 'var(--ink)',
-                    marginBottom: '8px',
-                  }}
-                >
-                  Password
-                </label>
-                <div
-                  style={{
-                    position: 'relative',
-                    display: 'flex',
-                    alignItems: 'center',
-                    backgroundColor: 'var(--surface-alt)',
-                    border: '1px solid var(--neutral-1)',
-                    borderRadius: 'var(--radius-sm)',
-                    transition: 'border-color 0.15s ease',
-                  }}
-                >
-                  <div style={{ paddingLeft: '12px', display: 'flex', alignItems: 'center' }}>
-                    <KeyRound size={16} color="var(--muted)" />
-                  </div>
-                  <input
-                    id="passkey-input"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    autoFocus
-                    required
-                    value={password}
-                    disabled={loading}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter password"
-                    style={{
-                      width: '100%',
-                      background: 'transparent',
-                      border: 'none',
-                      outline: 'none',
-                      color: 'var(--ink)',
-                      fontSize: '14px',
-                      fontWeight: 500,
-                      fontFamily: 'var(--font-mono)',
-                      padding: '12px 10px',
-                      letterSpacing: showPassword ? 'normal' : '0.12em',
-                    }}
-                  />
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={() => setShowPassword(!showPassword)}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'var(--muted)',
-                      cursor: 'pointer',
-                      padding: '0 12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--ink)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--muted)')}
-                    title={showPassword ? 'Hide passkey' : 'Show passkey'}
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Remember Me Option */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: '24px',
-                }}
-              >
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    fontSize: '13px',
-                    color: 'var(--muted)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    style={{
-                      cursor: 'pointer',
-                      accentColor: 'var(--primary)',
-                    }}
-                  />
-                  <span>Keep me signed in (7 days)</span>
-                </label>
-              </div>
-
-              {/* Submit Button (Primary Red CTA) */}
-              <button
-                type="submit"
-                disabled={loading || !password.trim()}
-                className="btn-primary"
-                style={{
-                  width: '100%',
-                  height: '44px',
-                  fontSize: '15px',
-                  fontWeight: 600,
-                }}
-              >
-                {loading ? (
-                  <>
-                    <Loader2 size={16} className="spin-slow" />
-                    <span>Checking...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Open PDFpack</span>
-                    <ArrowRight size={16} />
-                  </>
-                )}
-              </button>
-            </form>
-
-            {/* Security Notice */}
+          {error && (
             <div
-              style={{
-                marginTop: '24px',
-                paddingTop: '18px',
-                width: '100%',
-                borderTop: '1px solid var(--neutral-1)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                fontSize: '12px',
-                color: 'var(--muted)',
-              }}
+              id="login-error"
+              role="alert"
+              aria-live="polite"
+              className={styles.errorBanner}
             >
-              <ShieldCheck size={14} color="var(--primary)" />
-              <span>Authorized users only</span>
+              <AlertCircle
+                size={16}
+                className={styles.errorIcon}
+                aria-hidden="true"
+              />
+              <span>{error}</span>
             </div>
-          </div>
+          )}
 
-          {/* Subtle Bottom Credit */}
-          <div
-            style={{
-              marginTop: '18px',
-              fontSize: '12.5px',
-              color: 'var(--muted)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <span>PDFpack</span>
-            <span>•</span>
-            <span>v1.1.1</span>
+          <form onSubmit={handleSubmit} className={styles.form}>
+            <div className={styles.fieldGroup}>
+              <label htmlFor="passkey-input" className={styles.label}>
+                Password
+              </label>
+              <div
+                className={[
+                  styles.inputWrap,
+                  error ? styles.inputWrapError : '',
+                  loading ? styles.inputWrapDisabled : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <div className={styles.inputIcon} aria-hidden="true">
+                  <KeyRound size={16} strokeWidth={1.75} />
+                </div>
+                <input
+                  id="passkey-input"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  autoFocus
+                  required
+                  value={password}
+                  disabled={loading}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={describedByIds || undefined}
+                  onChange={handlePasswordChange}
+                  onKeyDown={handlePasswordKeyEvent}
+                  onKeyUp={handlePasswordKeyEvent}
+                  onBlur={() => setCapsLockOn(false)}
+                  placeholder="Enter password"
+                  className={[
+                    styles.input,
+                    isMaskedWithValue ? styles.inputMasked : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                />
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  className={styles.toggleBtn}
+                >
+                  {showPassword ? (
+                    <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" />
+                  ) : (
+                    <Eye size={16} strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              {capsLockOn && (
+                <div id="capslock-hint" className={styles.capsHint} role="status">
+                  Caps Lock is on
+                </div>
+              )}
+            </div>
+
+            <div className={styles.rememberRow}>
+              <label htmlFor="remember-me" className={styles.rememberLabel}>
+                <input
+                  id="remember-me"
+                  type="checkbox"
+                  checked={rememberMe}
+                  disabled={loading}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className={styles.checkbox}
+                />
+                <span>Keep me signed in (7 days)</span>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || isPasswordEmpty}
+              className={styles.submitBtn}
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={16} className="spin-slow" aria-hidden="true" />
+                  <span>Signing in…</span>
+                </>
+              ) : (
+                <>
+                  <span>Open PDFpack</span>
+                  <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </form>
+
+          <div className={styles.securityNote}>
+            <ShieldCheck
+              size={14}
+              strokeWidth={1.75}
+              className={styles.securityIcon}
+              aria-hidden="true"
+            />
+            <span>Authorized users only</span>
           </div>
-        </section>
-      </div>
+        </div>
+
+        <footer className={styles.authFooter}>
+          <span>Local PDF search and work packs</span>
+          <span className={styles.versionText}>v1.1.1</span>
+        </footer>
+      </main>
     </div>
   );
 }
