@@ -468,13 +468,15 @@ async def download_work_pack(export_id: UUID, filename: Optional[str] = None):
         )
 
     download_filename = filename or (record.get("filename") if record else None) or f"PDFpack_WorkPack_{export_id}.pdf"
+    download_filename = re.sub(r'[/\\:*?"<>|\x00-\x1F\x7F]', '_', download_filename).strip() or f"PDFpack_WorkPack_{export_id}.pdf"
     if not download_filename.lower().endswith(".pdf"):
         download_filename = f"{download_filename}.pdf"
 
+    ascii_fallback = download_filename.encode("ascii", "ignore").decode("ascii").replace('"', "_") or f"PDFpack_WorkPack_{export_id}.pdf"
     quoted_filename = quote(download_filename)
 
     headers = {
-        "Content-Disposition": f'attachment; filename="{download_filename}"; filename*=UTF-8\'\'{quoted_filename}',
+        "Content-Disposition": f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quoted_filename}',
         "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type",
         "Cache-Control": "private, no-cache, no-store, must-revalidate",
     }

@@ -3,7 +3,7 @@
 | Parameter | Value |
 | :--- | :--- |
 | **URL** | `http://localhost:80` (or `http://localhost:3000`) |
-| **Default Passkey** | Set via `APP_ACCESS_PASSWORD` in `.env` (template default: `12345678`) |
+| **Default Passkey** | Set via `APP_ACCESS_PASSWORD` in `.env` (template placeholder: `CHANGE_ME_STRONG_ACCESS_PASSKEY`) |
 | **Configuration File** | [`.env`](.env) (`APP_ACCESS_PASSWORD=...`) |
 
 ### How to Change the Password Anytime

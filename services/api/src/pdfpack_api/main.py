@@ -129,6 +129,8 @@ async def structured_logging_middleware(request: Request, call_next):
         response = await call_next(request)
         duration_ms = (time.perf_counter() - start_time) * 1000.0
         response.headers["X-Request-ID"] = request_id
+        if "cache-control" not in response.headers:
+            response.headers["Cache-Control"] = "private, no-store"
 
         # Log request completion with duration and status code
         logger.info(
@@ -176,30 +178,45 @@ app.mount("/api/v1", api_v1)
 
 
 @app.exception_handler(RequestValidationError)
+@api_v1.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     """RFC 7807 Problem Details for 422 Validation Errors."""
-    logger.warning("request_validation_error", errors=exc.errors(), path=request.url.path)
+    errors = exc.errors()
+    logger.warning("request_validation_error", errors=errors, path=request.url.path)
+    if getattr(settings, "ENVIRONMENT", "development") == "production":
+        sanitized_errors = [
+            {k: v for k, v in err.items() if k != "input"}
+            for err in errors
+        ]
+    else:
+        sanitized_errors = errors
     return JSONResponse(
         status_code=422,
         content={
             "type": "https://pdfpack.internal/errors/validation-error",
             "title": "Unprocessable Entity",
-            "detail": exc.errors(),
+            "detail": sanitized_errors,
             "instance": request.url.path,
         },
     )
 
 
 @app.exception_handler(Exception)
+@api_v1.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     """RFC 7807 Problem Details compliant error response with structured logging."""
     logger.exception("unhandled_server_error", error=str(exc), path=request.url.path)
+    detail = (
+        "An internal error occurred."
+        if getattr(settings, "ENVIRONMENT", "development") == "production"
+        else str(exc)
+    )
     return JSONResponse(
         status_code=500,
         content={
             "type": "https://pdfpack.internal/errors/internal-error",
             "title": "Internal Server Error",
-            "detail": str(exc),
+            "detail": detail,
             "instance": request.url.path,
         },
     )

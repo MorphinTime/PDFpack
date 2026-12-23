@@ -41,6 +41,69 @@ def _b64url_decode(str_val: str) -> bytes:
     return base64.urlsafe_b64decode(str_val + padding)
 
 
+# In-memory fallback revocation set (used when Redis is unreachable, e.g. unit tests)
+_revoked_jtis_fallback: Dict[str, int] = {}
+
+
+def _prune_revoked_fallback(now: Optional[int] = None) -> None:
+    ts = now if now is not None else int(time.time())
+    expired = [jti for jti, exp in _revoked_jtis_fallback.items() if exp <= ts]
+    for jti in expired:
+        _revoked_jtis_fallback.pop(jti, None)
+
+
+def revoke_session_token(token: str) -> bool:
+    """Adds a token's jti to the server-side revocation denylist until its expiry."""
+    payload = verify_session_token(token, check_revoked=False)
+    if not payload:
+        return False
+
+    jti = payload.get("jti")
+    if not jti:
+        return False
+
+    now = int(time.time())
+    exp = int(payload.get("exp") or (now + 86400))
+    ttl = max(1, exp - now)
+
+    _prune_revoked_fallback(now)
+    _revoked_jtis_fallback[str(jti)] = exp
+
+    redis_url = getattr(settings, "REDIS_URL", None)
+    if redis_url:
+        try:
+            import redis as sync_redis
+            r = sync_redis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1)
+            r.set(f"pdfpack:jwt:revoked:{jti}", "1", ex=ttl)
+            r.close()
+        except Exception as e:
+            logger.debug("redis_jwt_revoke_error", error=str(e))
+    return True
+
+
+def is_token_revoked(jti: Optional[str]) -> bool:
+    """Checks whether a JWT ID has been revoked via logout."""
+    if not jti:
+        return False
+
+    jti_str = str(jti)
+    _prune_revoked_fallback()
+    if jti_str in _revoked_jtis_fallback:
+        return True
+
+    redis_url = getattr(settings, "REDIS_URL", None)
+    if redis_url:
+        try:
+            import redis as sync_redis
+            r = sync_redis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1)
+            revoked = bool(r.exists(f"pdfpack:jwt:revoked:{jti_str}"))
+            r.close()
+            return revoked
+        except Exception as e:
+            logger.debug("redis_jwt_revoked_check_error", error=str(e))
+    return False
+
+
 def create_session_token(
     sub: str = "pdfpack_operator",
     role: str = "admin",
@@ -52,6 +115,7 @@ def create_session_token(
     now = int(time.time())
     header = {"alg": "HS256", "typ": "JWT"}
     payload = {
+        "jti": uuid4().hex,
         "sub": sub,
         "role": role,
         "email": email,
@@ -70,10 +134,10 @@ def create_session_token(
     return f"{header_b64}.{payload_b64}.{sig_b64}"
 
 
-def verify_session_token(token: str) -> Optional[Dict[str, Any]]:
+def verify_session_token(token: str, check_revoked: bool = True) -> Optional[Dict[str, Any]]:
     """
-    Cryptographically verifies the HMAC-SHA256 signature and expiration of a JWT session token.
-    Uses timingSafe constant-time comparison to prevent timing attacks.
+    Cryptographically verifies the HMAC-SHA256 signature, expiration, and revocation
+    status of a JWT session token using constant-time comparison.
     """
     try:
         parts = token.strip().split(".")
@@ -93,6 +157,9 @@ def verify_session_token(token: str) -> Optional[Dict[str, Any]]:
 
         exp = payload.get("exp")
         if exp and time.time() > exp:
+            return None
+
+        if check_revoked and is_token_revoked(payload.get("jti")):
             return None
 
         return payload

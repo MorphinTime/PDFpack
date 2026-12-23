@@ -674,11 +674,14 @@ async def download_master_pdf(
             detail="Source PDF file not found in vault storage.",
         )
 
+    import re
+    from urllib.parse import quote
     filename = doc.get("original_filename") or f"Document_{document_id}.pdf"
+    filename = re.sub(r'[/\\:*?"<>|\x00-\x1F\x7F]', '_', filename).strip() or f"Document_{document_id}.pdf"
     if not filename.lower().endswith(".pdf"):
         filename = f"{filename}.pdf"
 
-    from urllib.parse import quote
+    ascii_fallback = filename.encode("ascii", "ignore").decode("ascii").replace('"', "_") or f"Document_{document_id}.pdf"
     quoted_filename = quote(filename)
     file_size = pdf_path.stat().st_size
 
@@ -690,7 +693,7 @@ async def download_master_pdf(
         iterfile(),
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"; filename*=UTF-8\'\'{quoted_filename}',
+            "Content-Disposition": f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{quoted_filename}',
             "Content-Length": str(file_size),
             "Cache-Control": "no-cache, no-store, must-revalidate",
             "X-Document-ID": str(document_id),

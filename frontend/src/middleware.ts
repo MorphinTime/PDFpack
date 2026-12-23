@@ -6,17 +6,38 @@ const JWT_SECRET =
   process.env.JWT_SECRET ||
   'CHANGE_ME_IN_PRODUCTION_MIN_64_CHAR_HEX_RANDOM_SECRET_KEY_HERE_123456';
 
+const PUBLIC_PATHS = new Set([
+  '/api/health',
+  '/healthz',
+  '/robots.txt',
+  '/sitemap.xml',
+  '/.well-known/security.txt',
+]);
+
+function sanitizeReturnUrl(from: string | null): string {
+  if (!from) return '/';
+  if (!/^\/(?![/\\])/.test(from)) return '/';
+  if (from.includes('\\') || /[\x00-\x1f\x7f]/.test(from)) return '/';
+  if (from.startsWith('/login')) return '/';
+  return from;
+}
+
+function applyNoStore(response: NextResponse): NextResponse {
+  response.headers.set('Cache-Control', 'private, no-store');
+  return response;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  // 1. Strictly permit public container health checks by exact path only (SEC-03)
-  if (pathname === '/api/health' || pathname === '/healthz') {
+  // 1. Strictly permit public container health checks and standard metadata by exact path
+  if (PUBLIC_PATHS.has(pathname)) {
     return NextResponse.next();
   }
 
   // 2. Allow if REQUIRE_AUTH is explicitly disabled
   if (process.env.REQUIRE_AUTH === 'false') {
-    return NextResponse.next();
+    return applyNoStore(NextResponse.next());
   }
 
   const sessionCookie = request.cookies.get('pdfpack_session')?.value;
@@ -28,20 +49,22 @@ export async function middleware(request: NextRequest) {
   if (pathname === '/login') {
     // If the user already has a valid session, redirect them to workstation home
     if (isSessionValid) {
-      const from = request.nextUrl.searchParams.get('from') || '/';
-      const redirectUrl = new URL(from.startsWith('/') ? from : '/', request.url);
-      return NextResponse.redirect(redirectUrl);
+      const safeFrom = sanitizeReturnUrl(request.nextUrl.searchParams.get('from'));
+      const redirectUrl = new URL(safeFrom, request.url);
+      return applyNoStore(NextResponse.redirect(redirectUrl));
     }
-    return NextResponse.next();
+    return applyNoStore(NextResponse.next());
   }
 
   // 4. For all other protected application pages:
   if (!isSessionValid) {
     // If it's an API route under Next.js (not login)
     if (pathname.startsWith('/api/')) {
-      return NextResponse.json(
-        { detail: 'Authentication required. Please unlock the workstation.' },
-        { status: 401 }
+      return applyNoStore(
+        NextResponse.json(
+          { detail: 'Authentication required. Please unlock the workstation.' },
+          { status: 401 }
+        )
       );
     }
 
@@ -56,10 +79,10 @@ export async function middleware(request: NextRequest) {
     if (sessionCookie) {
       response.cookies.delete('pdfpack_session');
     }
-    return response;
+    return applyNoStore(response);
   }
 
-  return NextResponse.next();
+  return applyNoStore(NextResponse.next());
 }
 
 export const config = {

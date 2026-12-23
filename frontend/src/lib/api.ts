@@ -930,7 +930,7 @@ export async function cancelDocument(docId: string): Promise<any> {
 export async function loginWithPassword(
   password: string,
   rememberMe: boolean = true
-): Promise<{ success: boolean; token: string; role: string; message: string }> {
+): Promise<{ success: boolean; role: string; message: string }> {
   const res = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
