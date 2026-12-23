@@ -77,11 +77,23 @@ export async function verifySessionToken(
 
     if (!isValid) return null;
 
+    const headerJson = new TextDecoder().decode(fromBase64Url(headerB64));
+    const header = JSON.parse(headerJson) as { alg?: string; typ?: string };
+    if (header.alg !== 'HS256') {
+      return null;
+    }
+
     const payloadJson = new TextDecoder().decode(fromBase64Url(payloadB64));
     const payload = JSON.parse(payloadJson) as SessionPayload;
 
     const now = Math.floor(Date.now() / 1000);
-    if (payload.exp && payload.exp < now) {
+    if (typeof payload.exp !== 'number' || typeof payload.iat !== 'number') {
+      return null;
+    }
+    if (payload.exp < now || payload.iat > now + 60) {
+      return null;
+    }
+    if (payload.iss !== 'pdfpack-api' || payload.aud !== 'pdfpack-api') {
       return null;
     }
 

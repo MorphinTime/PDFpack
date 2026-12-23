@@ -31,6 +31,49 @@ logger = structlog.get_logger("pdfpack_api.export")
 router = APIRouter(tags=["Exports"])
 
 
+def _check_export_access(record: dict, identity: UserIdentity) -> None:
+    """Enforces tenant and workstation ownership on export records (L2-4)."""
+    rec_org = record.get("organization_id", "org_default")
+    if identity.role != "admin" and rec_org != identity.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Work pack export record not found.",
+        )
+    # Option B (strict): in production, require a workstation_id
+    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
+    if is_prod and not identity.workstation_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Work pack export record not found.",
+        )
+    if identity.workstation_id and record.get("workstation_id") != identity.workstation_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Work pack export record not found.",
+        )
+
+
+def _check_source_doc_access(doc: dict, identity: UserIdentity) -> None:
+    """Enforces tenant and workstation ownership on source documents for exports."""
+    doc_org = doc.get("organization_id", "org_default")
+    if identity.role != "admin" and doc_org != identity.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
+    if is_prod and not identity.workstation_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+    if identity.workstation_id and doc.get("workstation_id") != identity.workstation_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+
 @router.post(
     "/workpack/export",
     response_model=ExportResponse,
@@ -62,22 +105,7 @@ async def export_multi_document_work_pack(
                 detail=f"Source document '{doc_id}' not found in vault storage.",
             )
 
-        # Enforce Tenant Isolation (SEC-04)
-        doc_org = doc.get("organization_id", "org_default")
-        if identity.role != "admin" and doc_org != identity.organization_id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Document not found.",
-            )
-
-        # Enforce Workstation Session Isolation
-        if identity.workstation_id:
-            doc_ws = doc.get("workstation_id")
-            if doc_ws != identity.workstation_id:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Document not found.",
-                )
+        _check_source_doc_access(doc, identity)
 
         src_pdf_path = Path(doc["storage_path"])
         if not src_pdf_path.exists():
@@ -222,6 +250,8 @@ async def export_multi_document_work_pack(
             "warning_watermark_applied": bool(warning_watermark),
             "markup_style_applied": result.get("markup_style_applied"),
             "annotations_count": result.get("annotations_count", 0),
+            "organization_id": identity.organization_id,
+            "workstation_id": identity.workstation_id,
         }
         repo.save_export(export_record)
 
@@ -266,13 +296,7 @@ async def export_work_pack(
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
-    # Enforce Tenant Isolation (SEC-04)
-    doc_org = doc.get("organization_id", "org_default")
-    if identity.role != "admin" and doc_org != identity.organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
-        )
+    _check_source_doc_access(doc, identity)
 
     src_pdf_path = Path(doc["storage_path"])
     if not src_pdf_path.exists():
@@ -403,6 +427,8 @@ async def export_work_pack(
             "warning_watermark_applied": bool(warning_watermark),
             "markup_style_applied": result.get("markup_style_applied"),
             "annotations_count": result.get("annotations_count", 0),
+            "organization_id": identity.organization_id,
+            "workstation_id": identity.workstation_id,
         }
         repo.save_export(export_record)
 
@@ -429,37 +455,41 @@ async def export_work_pack(
 
 @router.get("/exports/{export_id}/download")
 @router.get("/exports/{export_id}/download/{filename:path}")
-async def download_work_pack(export_id: UUID, filename: Optional[str] = None):
-    """Streams validated lossless work pack PDF for download with RFC 5987 / 6266 headers."""
+async def download_work_pack(
+    export_id: UUID,
+    filename: Optional[str] = None,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Streams validated lossless work pack PDF for download with ownership verification."""
     record = repo.get_export(export_id)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Work pack export file not found or expired.",
+        )
+
+    _check_export_access(record, identity)
+
+    # Check Expiration TTL (Finding F-10)
+    exp_at_str = record.get("expires_at")
+    if exp_at_str:
+        try:
+            exp_dt = datetime.datetime.fromisoformat(exp_at_str)
+            if datetime.datetime.now(datetime.timezone.utc) > exp_dt:
+                raise HTTPException(
+                    status_code=status.HTTP_410_GONE,
+                    detail="Work pack export file has expired (7-day TTL). Please regenerate from master document.",
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
     file_path: Optional[Path] = None
-
-    if record:
-        # Check Expiration TTL (Finding F-10)
-        exp_at_str = record.get("expires_at")
-        if exp_at_str:
-            try:
-                exp_dt = datetime.datetime.fromisoformat(exp_at_str)
-                if datetime.datetime.now(datetime.timezone.utc) > exp_dt:
-                    raise HTTPException(
-                        status_code=status.HTTP_410_GONE,
-                        detail="Work pack export file has expired (7-day TTL). Please regenerate from master document.",
-                    )
-            except HTTPException:
-                raise
-            except Exception:
-                pass
-
-        if "file_path" in record:
-            candidate_path = Path(record["file_path"])
-            if candidate_path.exists():
-                file_path = candidate_path
-
-    # Resilient fallback: Check disk directly if memory record was purged or API restarted
-    if file_path is None:
-        disk_candidate = settings.VAULT_DIR / "exports" / f"{export_id}.pdf"
-        if disk_candidate.exists():
-            file_path = disk_candidate
+    if "file_path" in record:
+        candidate_path = Path(record["file_path"])
+        if candidate_path.exists():
+            file_path = candidate_path
 
     if not file_path or not file_path.exists():
         raise HTTPException(
@@ -497,6 +527,7 @@ class RenameExportRequest(BaseModel):
 async def update_export_filename(
     export_id: UUID,
     payload: RenameExportRequest,
+    identity: UserIdentity = Depends(get_current_identity),
 ):
     """Updates the target filename and download URL for an active export work pack."""
     record = repo.get_export(export_id)
@@ -505,6 +536,7 @@ async def update_export_filename(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Work pack export record not found.",
         )
+    _check_export_access(record, identity)
     raw_name = payload.filename.strip()
     if not raw_name:
         raise HTTPException(

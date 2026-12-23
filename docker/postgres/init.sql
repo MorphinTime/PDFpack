@@ -141,6 +141,8 @@ CREATE INDEX IF NOT EXISTS idx_search_results_run ON search_results(search_run_i
 CREATE TABLE IF NOT EXISTS exports (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     document_id UUID NOT NULL REFERENCES documents(id) ON DELETE RESTRICT,
+    organization_id VARCHAR(128) NOT NULL DEFAULT 'org_default',
+    workstation_id VARCHAR(64),
     created_by UUID NOT NULL DEFAULT uuid_generate_v4(),
     selected_page_numbers INTEGER[] NOT NULL,
     total_pages_exported INTEGER NOT NULL,
@@ -155,3 +157,4 @@ CREATE TABLE IF NOT EXISTS exports (
 );
 
 CREATE INDEX IF NOT EXISTS idx_exports_doc ON exports(document_id);
+CREATE INDEX IF NOT EXISTS idx_exports_workstation ON exports(workstation_id);

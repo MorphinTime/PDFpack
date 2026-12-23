@@ -9,7 +9,7 @@ import hmac
 import time
 from typing import Optional
 from fastapi import APIRouter, HTTPException, status, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import structlog
 
 from pdfpack_api.config import settings
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 class LoginRequest(BaseModel):
-    password: str
+    password: str = Field(..., min_length=1, max_length=256)
     remember_me: bool = True
 
 
@@ -62,9 +62,54 @@ def _is_secure_request(request: Request) -> bool:
     return False
 
 
+_RATE_LIMIT_MAX_ATTEMPTS = 5
+_RATE_LIMIT_WINDOW_SECONDS = 300
+_RATE_LIMIT_FALLBACK_MAX_KEYS = 4096
+# Per-process fallback counter: {client_ip: (attempts, expires_at_monotonic)}
+_login_attempts_fallback: dict[str, tuple[int, float]] = {}
+
+
+def _prune_fallback_attempts(now: Optional[float] = None) -> None:
+    ts = now if now is not None else time.monotonic()
+    expired = [ip for ip, (_, exp) in _login_attempts_fallback.items() if exp <= ts]
+    for ip in expired:
+        _login_attempts_fallback.pop(ip, None)
+    if len(_login_attempts_fallback) > _RATE_LIMIT_FALLBACK_MAX_KEYS:
+        # Drop earliest-expiring entries to keep memory bounded
+        excess = len(_login_attempts_fallback) - _RATE_LIMIT_FALLBACK_MAX_KEYS
+        for ip, _ in sorted(_login_attempts_fallback.items(), key=lambda kv: kv[1][1])[:excess]:
+            _login_attempts_fallback.pop(ip, None)
+
+
+def _check_fallback_rate_limit(client_ip: str) -> None:
+    now = time.monotonic()
+    _prune_fallback_attempts(now)
+    entry = _login_attempts_fallback.get(client_ip)
+    if entry:
+        attempts, expires_at = entry
+        if attempts >= _RATE_LIMIT_MAX_ATTEMPTS and expires_at > now:
+            ttl = max(1, int(expires_at - now))
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many failed login attempts. Workstation locked for {max(1, ttl // 60)} more minute(s).",
+                headers={"Retry-After": str(ttl)},
+            )
+
+
+def _record_fallback_failed_attempt(client_ip: str) -> None:
+    now = time.monotonic()
+    _prune_fallback_attempts(now)
+    entry = _login_attempts_fallback.get(client_ip)
+    if entry and entry[1] > now:
+        _login_attempts_fallback[client_ip] = (entry[0] + 1, entry[1])
+    else:
+        _login_attempts_fallback[client_ip] = (1, now + _RATE_LIMIT_WINDOW_SECONDS)
+
+
 async def _check_rate_limit(request: Request) -> None:
     """
-    Checks failed login attempts per client IP in Redis (or in-memory fallback).
+    Checks failed login attempts per client IP in Redis, falling back to a bounded
+    in-memory per-process counter if Redis is unavailable (never fails open).
     Locks out IP for 5 minutes after 5 consecutive failed attempts.
     """
     client_ip = _get_client_ip(request)
@@ -74,9 +119,9 @@ async def _check_rate_limit(request: Request) -> None:
     if redis_url:
         try:
             import redis.asyncio as aioredis
-            r = aioredis.from_url(redis_url, decode_responses=True)
+            r = aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1)
             attempts = await r.get(rate_key)
-            if attempts and int(attempts) >= 5:
+            if attempts and int(attempts) >= _RATE_LIMIT_MAX_ATTEMPTS:
                 ttl = max(1, await r.ttl(rate_key))
                 await r.aclose()
                 raise HTTPException(
@@ -85,10 +130,13 @@ async def _check_rate_limit(request: Request) -> None:
                     headers={"Retry-After": str(ttl)},
                 )
             await r.aclose()
+            return
         except HTTPException:
             raise
         except Exception as e:
-            logger.debug("redis_rate_limit_check_error", error=str(e))
+            logger.warning("redis_rate_limit_check_fallback", error=str(e))
+
+    _check_fallback_rate_limit(client_ip)
 
 
 async def _record_failed_attempt(request: Request) -> None:
@@ -99,24 +147,28 @@ async def _record_failed_attempt(request: Request) -> None:
     if redis_url:
         try:
             import redis.asyncio as aioredis
-            r = aioredis.from_url(redis_url, decode_responses=True)
+            r = aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1)
             val = await r.incr(rate_key)
             if val == 1:
-                await r.expire(rate_key, 300)  # 5 minutes lockout window
+                await r.expire(rate_key, _RATE_LIMIT_WINDOW_SECONDS)
             await r.aclose()
+            return
         except Exception as e:
-            logger.debug("redis_rate_limit_record_error", error=str(e))
+            logger.warning("redis_rate_limit_record_fallback", error=str(e))
+
+    _record_fallback_failed_attempt(client_ip)
 
 
 async def _reset_rate_limit(request: Request) -> None:
     client_ip = _get_client_ip(request)
     rate_key = f"pdfpack:ratelimit:login:{client_ip}"
+    _login_attempts_fallback.pop(client_ip, None)
 
     redis_url = getattr(settings, "REDIS_URL", None)
     if redis_url:
         try:
             import redis.asyncio as aioredis
-            r = aioredis.from_url(redis_url, decode_responses=True)
+            r = aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1)
             await r.delete(rate_key)
             await r.aclose()
         except Exception:

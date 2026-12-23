@@ -104,6 +104,11 @@ def is_token_revoked(jti: Optional[str]) -> bool:
     return False
 
 
+JWT_ISSUER = "pdfpack-api"
+JWT_AUDIENCE = "pdfpack-api"
+JWT_CLOCK_SKEW_SECONDS = 60
+
+
 def create_session_token(
     sub: str = "pdfpack_operator",
     role: str = "admin",
@@ -116,6 +121,8 @@ def create_session_token(
     header = {"alg": "HS256", "typ": "JWT"}
     payload = {
         "jti": uuid4().hex,
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
         "sub": sub,
         "role": role,
         "email": email,
@@ -152,11 +159,23 @@ def verify_session_token(token: str, check_revoked: bool = True) -> Optional[Dic
         if not hmac.compare_digest(sig_b64, expected_sig_b64):
             return None
 
+        header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
+        if header.get("alg") != "HS256":
+            return None
+
         payload_bytes = _b64url_decode(payload_b64)
         payload = json.loads(payload_bytes.decode("utf-8"))
 
+        now = time.time()
         exp = payload.get("exp")
-        if exp and time.time() > exp:
+        iat = payload.get("iat")
+        if not isinstance(exp, (int, float)) or not isinstance(iat, (int, float)):
+            return None
+        if now > exp:
+            return None
+        if iat > now + JWT_CLOCK_SKEW_SECONDS:
+            return None
+        if payload.get("iss") != JWT_ISSUER or payload.get("aud") != JWT_AUDIENCE:
             return None
 
         if check_revoked and is_token_revoked(payload.get("jti")):

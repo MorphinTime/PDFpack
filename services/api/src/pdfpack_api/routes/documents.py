@@ -21,10 +21,25 @@ from pdfpack_api.services.document_service import DocumentService
 from pdfpack_api.auth import get_current_identity, UserIdentity
 
 
+import structlog
+
+logger = structlog.get_logger("pdfpack_api.routes.documents")
+
+MAX_PREVIEW_BYTES = 25 * 1024 * 1024  # 25 MB cap for quick-preview
+MAX_PREVIEW_DIM_PX = 2048  # Max width or height in pixels for preview pixmap
+
+
 def check_document_access(doc: dict, identity: UserIdentity) -> None:
     """Enforces Multi-Tenant Isolation & Workstation Boundaries (SEC-04)."""
     doc_org = doc.get("organization_id", "org_default")
     if identity.role != "admin" and doc_org != identity.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+    # Option B (strict): in production, require a workstation_id for document access
+    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
+    if is_prod and not identity.workstation_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found.",
@@ -64,42 +79,104 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
 @router.post("/quick-preview")
 async def generate_quick_preview(file: UploadFile = File(...)):
     """
-    Renders Page 1 thumbnail at 72 DPI in < 50ms for instant client orientation confirmation.
-    Zero OCR overhead; purely renders the first page image so user can rotate if necessary.
+    Renders Page 1 thumbnail at 72 DPI (bounded by size and pixel caps) for
+    instant client orientation confirmation.
     """
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid file format. Only PDF documents are supported.",
         )
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    while chunk := await file.read(1024 * 1024):
+        if total_bytes == 0 and not chunk.startswith(b"%PDF-"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid PDF file.",
+            )
+        total_bytes += len(chunk)
+        if total_bytes > MAX_PREVIEW_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Preview file exceeds maximum limit of {MAX_PREVIEW_BYTES // (1024 * 1024)} MB.",
+            )
+        chunks.append(chunk)
+
+    if total_bytes == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid PDF file.",
+        )
+
+    content = b"".join(chunks)
+    doc = None
     try:
-        content = await file.read()
         doc = pymupdf.open(stream=content, filetype="pdf")
         if doc.page_count < 1:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PDF has no pages.")
-        
+
         page = doc[0]
-        # Render at 72 DPI for ultra-fast preview generation
-        pix = page.get_pixmap(dpi=72)
+        rect = page.rect
+        base_scale = 72.0 / 72.0
+        max_pt = max(rect.width, rect.height, 1.0)
+        scale = min(base_scale, MAX_PREVIEW_DIM_PX / max_pt)
+        mat = pymupdf.Matrix(scale, scale)
+        pix = page.get_pixmap(matrix=mat, alpha=False)
         img_bytes = pix.tobytes("jpeg")
-        doc.close()
         return Response(content=img_bytes, media_type="image/jpeg")
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Failed to generate preview: {e}")
+        logger.warning("quick_preview_render_failed", error=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unable to render PDF preview.",
+        )
+    finally:
+        if doc is not None:
+            doc.close()
+
+
+def _check_chunk_session_access(session_meta: dict, identity: UserIdentity) -> None:
+    """Enforces tenant and workstation ownership on chunked upload sessions."""
+    if identity.role != "admin" and session_meta.get("organization_id") != identity.organization_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Upload session not found or expired.",
+        )
+    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
+    if is_prod and not identity.workstation_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Upload session not found or expired.",
+        )
+    if identity.workstation_id and session_meta.get("workstation_id") != identity.workstation_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Upload session not found or expired.",
+        )
 
 
 @router.post("/upload/init", status_code=status.HTTP_200_OK)
-async def init_chunked_upload(payload: ChunkedUploadInit):
-    """Initializes a resumable chunked multipart upload session."""
+async def init_chunked_upload(
+    payload: ChunkedUploadInit,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Initializes a resumable chunked multipart upload session bound to caller identity."""
     # Periodic sweep of abandoned chunk directories
-    storage_vault.cleanup_expired_sessions(max_age_hours=24)
+    storage_vault.cleanup_expired_sessions(max_age_hours=2)
 
     if not payload.filename or not payload.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid file format. Only PDF documents are supported.",
+        )
+    if payload.total_size < 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid total_size.",
         )
     if payload.total_size > settings.MAX_FILE_SIZE_BYTES:
         raise HTTPException(
@@ -112,9 +189,28 @@ async def init_chunked_upload(payload: ChunkedUploadInit):
             detail="Invalid total_chunks count.",
         )
 
+    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
+    if is_prod and not identity.workstation_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Workstation session header is required.",
+        )
+
     upload_id = str(uuid4())
-    chunk_dir = storage_vault.base_dir / "chunks" / upload_id
-    chunk_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        storage_vault.init_chunk_session(
+            upload_id=upload_id,
+            filename=payload.filename,
+            total_size=payload.total_size,
+            total_chunks=payload.total_chunks,
+            organization_id=identity.organization_id,
+            workstation_id=identity.workstation_id,
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(e),
+        )
 
     return {
         "upload_id": upload_id,
@@ -129,8 +225,9 @@ async def upload_chunk(
     upload_id: str = Form(...),
     chunk_index: int = Form(...),
     chunk_file: UploadFile = File(...),
+    identity: UserIdentity = Depends(get_current_identity),
 ):
-    """Receives and stores an individual chunk with strict UUID validation and chunk bounds."""
+    """Receives and stores an individual chunk with UUID validation, ownership check, and byte quota."""
     try:
         UUID(upload_id)
     except ValueError:
@@ -139,23 +236,33 @@ async def upload_chunk(
             detail="Invalid upload_id format (must be a valid UUID4).",
         )
 
-    if chunk_index < 0 or chunk_index > 10000:
+    if chunk_index < 0 or chunk_index >= 10000:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid chunk_index parameter.",
         )
 
-    chunk_dir = storage_vault.base_dir / "chunks" / upload_id
-    if not chunk_dir.exists():
+    session_meta = storage_vault.get_chunk_session(upload_id)
+    if not session_meta:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Upload session '{upload_id}' not found or expired.",
+            detail="Upload session not found or expired.",
         )
+    _check_chunk_session_access(session_meta, identity)
+
+    if chunk_index >= int(session_meta.get("total_chunks", 0)):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="chunk_index exceeds declared total_chunks.",
+        )
+
+    declared_total = min(int(session_meta.get("total_size", settings.MAX_FILE_SIZE_BYTES)), settings.MAX_FILE_SIZE_BYTES)
     try:
         bytes_written = await storage_vault.save_chunk(
             upload_id=upload_id,
             chunk_index=chunk_index,
             upload_file=chunk_file,
+            max_total_bytes=declared_total,
         )
         return {
             "upload_id": upload_id,
@@ -163,6 +270,8 @@ async def upload_chunk(
             "bytes_written": bytes_written,
             "status": "CHUNK_RECEIVED",
         }
+    except OverflowError as e:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -185,10 +294,27 @@ async def complete_chunked_upload(
             detail="Invalid upload_id format (must be a valid UUID4).",
         )
 
+    session_meta = storage_vault.get_chunk_session(payload.upload_id)
+    if not session_meta:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Upload session not found or expired.",
+        )
+    _check_chunk_session_access(session_meta, identity)
+
+    expected_chunks = int(session_meta.get("total_chunks", 0))
+    if payload.total_chunks != expected_chunks:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="total_chunks does not match upload session initialization.",
+        )
+
+    declared_total = min(int(session_meta.get("total_size", settings.MAX_FILE_SIZE_BYTES)), settings.MAX_FILE_SIZE_BYTES)
     try:
         sha256_hash, vault_path, file_size = storage_vault.assemble_chunks(
             upload_id=payload.upload_id,
-            total_chunks=payload.total_chunks,
+            total_chunks=expected_chunks,
+            max_bytes=declared_total,
         )
         doc_id = uuid4()
 

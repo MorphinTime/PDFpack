@@ -181,9 +181,18 @@ class DurableRepository:
                     download_url TEXT NOT NULL,
                     filename TEXT NOT NULL,
                     expires_at TEXT,
+                    organization_id TEXT NOT NULL DEFAULT 'org_default',
+                    workstation_id TEXT,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
                 """)
+                cursor.execute("PRAGMA table_info(exports);")
+                exp_cols = {col["name"] if isinstance(col, sqlite3.Row) else col[1] for col in cursor.fetchall()}
+                if "organization_id" not in exp_cols:
+                    cursor.execute("ALTER TABLE exports ADD COLUMN organization_id TEXT NOT NULL DEFAULT 'org_default';")
+                if "workstation_id" not in exp_cols:
+                    cursor.execute("ALTER TABLE exports ADD COLUMN workstation_id TEXT;")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_exports_workstation ON exports(workstation_id);")
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS hit_verifications (
                     id TEXT PRIMARY KEY,
@@ -250,6 +259,7 @@ class DurableRepository:
                 cursor.execute("SELECT * FROM exports")
                 for row in cursor.fetchall():
                     exp_id = UUID(row["export_id"])
+                    row_keys = row.keys()
                     self.exports[exp_id] = {
                         "export_id": exp_id,
                         "document_id": UUID(row["document_id"]),
@@ -262,6 +272,8 @@ class DurableRepository:
                         "download_url": row["download_url"],
                         "filename": row["filename"],
                         "expires_at": row["expires_at"],
+                        "organization_id": row["organization_id"] if "organization_id" in row_keys else "org_default",
+                        "workstation_id": row["workstation_id"] if "workstation_id" in row_keys else None,
                     }
 
                 logger.info(
@@ -824,8 +836,8 @@ class DurableRepository:
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO exports 
-                    (export_id, document_id, file_path, status, output_pages, source_sha256, output_sha256, integrity_verified, download_url, filename, expires_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (export_id, document_id, file_path, status, output_pages, source_sha256, output_sha256, integrity_verified, download_url, filename, expires_at, organization_id, workstation_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         str(exp_id),
@@ -839,6 +851,8 @@ class DurableRepository:
                         str(export_data["download_url"]),
                         str(export_data["filename"]),
                         export_data.get("expires_at"),
+                        str(export_data.get("organization_id", "org_default")),
+                        export_data.get("workstation_id"),
                     ),
                 )
                 conn.commit()

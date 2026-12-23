@@ -5,6 +5,8 @@ FastAPI 0.115 asynchronous gateway.
 
 from __future__ import annotations
 
+import asyncio
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -67,6 +69,24 @@ async def _redis_event_relay():
             await asyncio.sleep(2)
 
 
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9\-_]{1,64}$")
+
+
+async def _periodic_session_sweeper(interval_seconds: int = 1800, max_age_hours: int = 2):
+    """Periodically purges abandoned chunked upload sessions to prevent disk exhaustion."""
+    from pdfpack_api.storage import storage_vault
+    while True:
+        try:
+            await asyncio.sleep(interval_seconds)
+            purged = storage_vault.cleanup_expired_sessions(max_age_hours=max_age_hours)
+            if purged:
+                logger.info("periodic_chunk_sessions_purged", purged_sessions=purged)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.warning("periodic_chunk_sweep_failed", error=str(e))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Enforce startup security guards for production mode (SEC-07)
@@ -85,9 +105,10 @@ async def lifespan(app: FastAPI):
     # Startup: Ensure vault directory exists & clean expired ephemeral artifacts
     settings.VAULT_DIR.mkdir(parents=True, exist_ok=True)
     relay_task = None
+    sweeper_task = None
     try:
         from pdfpack_api.storage import storage_vault
-        purged_sessions = storage_vault.cleanup_expired_sessions(max_age_hours=24)
+        purged_sessions = storage_vault.cleanup_expired_sessions(max_age_hours=2)
         purged_exports = storage_vault.cleanup_expired_exports(max_age_days=7)
         logger.info(
             "PDFpack API Gateway initialized",
@@ -95,28 +116,41 @@ async def lifespan(app: FastAPI):
             purged_sessions=purged_sessions,
             purged_exports=purged_exports,
         )
-        import asyncio
         relay_task = asyncio.create_task(_redis_event_relay())
+        sweeper_task = asyncio.create_task(_periodic_session_sweeper())
     except Exception as e:
         logger.warning("storage_startup_cleanup_failed", error=str(e))
     yield
     # Shutdown logic
     if relay_task:
         relay_task.cancel()
+    if sweeper_task:
+        sweeper_task.cancel()
     logger.info("PDFpack API Gateway shutting down")
 
+
+_docs_kwargs = (
+    {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    if getattr(settings, "ENVIRONMENT", "development") == "production"
+    else {}
+)
 
 app = FastAPI(
     title="PDFpack Processing Platform API",
     version="2.0.0",
     description="Enterprise Air-Gapped PDF Workstation & Deterministic Search Engine",
     lifespan=lifespan,
+    **_docs_kwargs,
 )
 
 # Structured Request / Correlation Middleware
 @app.middleware("http")
 async def structured_logging_middleware(request: Request, call_next):
-    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+    raw_req_id = request.headers.get("x-request-id")
+    if raw_req_id and _REQUEST_ID_RE.match(raw_req_id):
+        request_id = raw_req_id
+    else:
+        request_id = uuid.uuid4().hex
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(
         request_id=request_id,
@@ -162,7 +196,7 @@ app.add_middleware(
 )
 
 # Register API v1 Routers
-api_v1 = FastAPI()
+api_v1 = FastAPI(**_docs_kwargs)
 
 # Public unauthenticated endpoints
 api_v1.include_router(health.router)

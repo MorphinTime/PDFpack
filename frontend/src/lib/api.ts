@@ -21,7 +21,8 @@ export function getWorkstationSessionId(): string {
   if (typeof document !== 'undefined') {
     const cookieToken = `pdfpack_workstation_session=${id}`;
     if (!document.cookie.includes(cookieToken)) {
-      document.cookie = `pdfpack_workstation_session=${id}; Path=/; SameSite=Lax; Max-Age=31536000`;
+      const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = `pdfpack_workstation_session=${id}; Path=/; SameSite=Lax; Max-Age=31536000${secureFlag}`;
     }
   }
   return id;
