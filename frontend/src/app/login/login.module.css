@@ -1,0 +1,494 @@
+/* ==========================================================================
+   PDFpack Login Gate — Editorial Full-Bleed P&ID Split
+   Scoped CSS Module — keeps globals.css workstation rules untouched
+   ========================================================================== */
+
+.shell {
+  height: 100dvh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(420px, 40%);
+  overflow: hidden;
+  background-color: var(--surface-alt);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+/* ==========================================================================
+   LEFT ZONE: Full-bleed studio P&ID photograph with single editorial caption
+   ========================================================================== */
+
+.visualPane {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #141416;
+}
+
+.heroImage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 46%;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+
+.visualScrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(16, 16, 18, 0.78) 0%,
+    rgba(16, 16, 18, 0.28) 36%,
+    rgba(16, 16, 18, 0) 64%
+  );
+  pointer-events: none;
+}
+
+.visualCaption {
+  position: absolute;
+  left: 48px;
+  right: 48px;
+  bottom: 44px;
+  z-index: 2;
+  max-width: 480px;
+}
+
+.visualHeadline {
+  margin: 0;
+  font-size: clamp(26px, 2.3vw, 34px);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  color: #F7F6F2;
+  text-wrap: balance;
+}
+
+.visualSubline {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: rgba(247, 246, 242, 0.78);
+}
+
+/* ==========================================================================
+   RIGHT ZONE: Pure gallery-white Sign-in pane
+   ========================================================================== */
+
+.authPane {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 40px 56px 32px;
+  background-color: var(--surface-alt);
+  border-left: 1px solid rgba(22, 22, 22, 0.08);
+  overflow-y: auto;
+  min-width: 0;
+}
+
+.brandRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.logoMark {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background-color: var(--primary);
+  color: var(--on-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.brandName {
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.authInner {
+  width: 100%;
+  max-width: 348px;
+  margin: auto 0;
+  padding: 32px 0;
+  display: flex;
+  flex-direction: column;
+  align-self: center;
+}
+
+.authHeader {
+  margin-bottom: 28px;
+}
+
+.authTitle {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+
+.authSubtitle {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 8px;
+  margin-bottom: 0;
+  line-height: 1.45;
+}
+
+.errorBanner {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: #FDF2F2;
+  border: 1px solid rgba(229, 50, 45, 0.28);
+  color: #B4231E;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  margin-bottom: 20px;
+}
+
+.errorIcon {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--primary);
+}
+
+.form {
+  width: 100%;
+}
+
+.fieldGroup {
+  margin-bottom: 16px;
+}
+
+.label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.inputWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 46px;
+  background-color: var(--surface-alt);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-sm);
+  transition:
+    border-color 150ms var(--ease-standard),
+    box-shadow 150ms var(--ease-standard),
+    background-color 150ms var(--ease-standard);
+}
+
+.inputWrap:hover:not(.inputWrapDisabled) {
+  border-color: #B8B8C6;
+}
+
+.inputWrap:focus-within:not(.inputWrapDisabled) {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 3px rgba(22, 22, 22, 0.08);
+}
+
+.inputWrapError:not(.inputWrapDisabled),
+.inputWrapError:focus-within:not(.inputWrapDisabled) {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(229, 50, 45, 0.14);
+}
+
+.inputWrapDisabled {
+  background-color: var(--canvas);
+  opacity: 0.75;
+}
+
+.inputIcon {
+  padding-left: 12px;
+  display: flex;
+  align-items: center;
+  color: var(--faint);
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.input {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 400;
+  padding: 0 8px 0 10px;
+  letter-spacing: 0;
+}
+
+.input::placeholder {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--faint);
+}
+
+.inputMasked {
+  font-family: var(--font-mono);
+  letter-spacing: 0.14em;
+}
+
+.input:disabled {
+  cursor: not-allowed;
+}
+
+.toggleBtn {
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-xs);
+  color: var(--faint);
+  cursor: pointer;
+  width: 34px;
+  height: 34px;
+  margin-right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: color 150ms var(--ease-standard), background-color 150ms var(--ease-standard);
+}
+
+.toggleBtn:hover:not(:disabled) {
+  color: var(--ink);
+  background-color: var(--canvas);
+}
+
+.toggleBtn:focus-visible {
+  outline: 2px solid var(--accent-1);
+  outline-offset: 1px;
+  color: var(--ink);
+}
+
+.toggleBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.capsHint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--tier-3-norm);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.rememberRow {
+  display: flex;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.rememberLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.checkbox {
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  accent-color: var(--primary);
+  border-radius: 4px;
+}
+
+.checkbox:focus-visible {
+  outline: 2px solid var(--accent-1);
+  outline-offset: 2px;
+}
+
+.submitBtn {
+  width: 100%;
+  height: 46px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background-color: var(--primary);
+  color: var(--on-primary);
+  font-family: var(--font-sans);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--ease-standard),
+    color 150ms var(--ease-standard),
+    transform 100ms var(--ease-standard);
+}
+
+.submitBtn:hover:not(:disabled) {
+  background-color: var(--primary-hover);
+}
+
+.submitBtn:active:not(:disabled) {
+  background-color: var(--primary-active);
+  transform: translateY(1px);
+}
+
+.submitBtn:focus-visible {
+  outline: 2px solid var(--accent-1);
+  outline-offset: 2px;
+}
+
+.submitBtn:disabled {
+  background-color: #E7E7EE;
+  color: var(--faint);
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.securityNote {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(22, 22, 22, 0.08);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.securityIcon {
+  color: var(--faint);
+  flex-shrink: 0;
+}
+
+.authFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--faint);
+  flex-shrink: 0;
+}
+
+.versionText {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Restrained entrance */
+@keyframes fadeRise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .visualCaption {
+    animation: fadeRise 320ms var(--ease-standard) 60ms both;
+  }
+
+  .authInner {
+    animation: fadeRise 260ms var(--ease-standard) both;
+  }
+}
+
+/* ==========================================================================
+   RESPONSIVE: Auth-first stack on tablets & phones
+   ========================================================================== */
+
+@media (max-width: 1080px) {
+  .authPane {
+    padding: 36px 40px 28px;
+  }
+
+  .visualCaption {
+    left: 36px;
+    right: 36px;
+    bottom: 36px;
+  }
+}
+
+@media (max-width: 900px) {
+  .shell {
+    display: flex;
+    flex-direction: column-reverse;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .authPane {
+    overflow: visible;
+    border-left: none;
+    padding: 32px 24px 28px;
+    flex: 0 0 auto;
+    min-height: 100dvh;
+  }
+
+  .authInner {
+    max-width: 400px;
+    padding: 40px 0;
+  }
+
+  .visualPane {
+    height: 320px;
+    flex-shrink: 0;
+  }
+
+  .visualCaption {
+    left: 24px;
+    right: 24px;
+    bottom: 24px;
+  }
+}
+
+@media (max-width: 560px) {
+  .authPane {
+    padding: 24px 20px 24px;
+  }
+
+  .visualPane {
+    display: none;
+  }
+}
