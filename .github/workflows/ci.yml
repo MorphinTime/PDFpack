@@ -19,7 +19,7 @@ jobs:
           pip install --upgrade pip
           pip install -e services/common -e services/worker -e services/api pytest httpx
       - name: Run pytest
-        run: pytest tests/test_security_audit_remediation.py tests/test_security_hardening.py tests/test_workstation_isolation.py
+        run: pytest tests/test_security_audit_remediation.py tests/test_security_hardening.py tests/test_security_level2.py tests/test_workstation_isolation.py
 
   frontend-check:
     runs-on: ubuntu-latest
