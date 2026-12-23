@@ -16,17 +16,17 @@
 
 ---
 
-PDFpack is a self-hosted workstation for engineering drawing packages, P&IDs, and technical PDFs. It indexes vector text and multi-angle local OCR down to exact PDF coordinates, highlights verified matches in the browser, and exports byte-level lossless work packs—with zero external cloud calls.
+PDFpack is a self-hosted app for searching engineering drawing packages, P&IDs, and technical PDFs. It indexes vector text and local multi-angle OCR with exact PDF coordinates, highlights matches in the browser, and exports lossless work packs without calling external cloud services.
 
 ## Features
 
-- **Multi-Modal Deterministic Search** — Tag (`PT-001A`), phrase, boolean (`AND`/`OR`/`NOT`), proximity (`NEAR/N`), wildcard (`*`, `?`), regex, and stacked ISA-5.1 P&ID balloon matching.
-- **Provenance-First 5-Tier Matching** — Strictly separates exact native/OCR hits from normalized variants, optical lookalikes (`O`/`0`, `I`/`1`/`L`, `S`/`5`), and fuzzy candidates. Never silently promotes guesses to exact matches.
-- **Sub-Millimeter Coordinate Highlights** — Reversible affine transforms map PDF point coordinates to high-DPI browser canvases across `0°`, `90°`, `180°`, and `270°` rotations.
-- **Air-Gapped Industrial OCR** — Isolated Tesseract 5 workers with tiled large-format processing, morphological line-thinning, and 4-angle passes for scanned blueprints.
-- **Lossless Work-Pack Slicing** — Extracts and reorders pages directly from master PDF byte streams without re-encoding or rasterizing, guarded by pre- and post-slice SHA-256 verification gates.
-- **Fail-Closed Safety Gates** — Blocks export when selected pages are unindexed (`HTTP 409`), unless overridden by an authorized `safety_officer` or `admin` with a logged justification.
-- **4-Pane Reviewer Workstation** — Next.js 16 + PDF.js interface with live SSE progress, chunked 5 MB resumable uploads, quick Page 1 orientation preview, and keyboard shortcuts (`J`/`K`, `Space`, `E`, `Esc`).
+- **Search modes:** Match tags (`PT-001A`), phrases, boolean expressions (`AND`/`OR`/`NOT`), proximity (`NEAR/N`), wildcards (`*`, `?`), regex, and stacked ISA-5.1 P&ID instrument balloons.
+- **Five match tiers:** Exact native and OCR hits stay separate from normalized variants, optical lookalikes (`O`/`0`, `I`/`1`/`L`, `S`/`5`), and fuzzy candidates. Guesses are never promoted to exact matches.
+- **Coordinate highlights:** Reversible affine transforms map PDF point coordinates to high-DPI browser canvases at `0°`, `90°`, `180°`, and `270°` rotations.
+- **Local OCR:** Isolated Tesseract 5 workers process scanned blueprints with tiled large-format handling, morphological line-thinning, and 4-angle passes.
+- **Lossless slicing:** Pages are extracted and reordered directly from master PDF byte streams without re-encoding or rasterizing. Pre- and post-slice SHA-256 checks verify each export.
+- **Export safety gates:** Unindexed pages block export (`HTTP 409`) unless a `safety_officer` or `admin` overrides the check with a logged reason.
+- **Reviewer UI:** A 4-pane Next.js 16 and PDF.js workstation with live SSE progress, 5 MB chunked resumable uploads, a Page 1 orientation preview, and keyboard shortcuts (`J`/`K`, `Space`, `E`, `Esc`).
 
 ## Quick Start
 
@@ -52,7 +52,7 @@ Open the workstation:
 
 > **Secrets & passkey:** `ENVIRONMENT=production` blocks startup if `JWT_SECRET` is still a placeholder or shorter than 32 characters, or if `APP_ACCESS_PASSWORD` is a known default (`pdfpack2026`, `password`, `admin`) or shorter than 8 characters. Update `JWT_SECRET` and `APP_ACCESS_PASSWORD` (and all `CHANGE_ME_*` passwords) in `.env` before starting.
 >
-> **Optional remote access (Cloudflare Tunnel):** `cloudflared` is disabled by default to keep air-gapped deployments clean. To enable it, set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` and run `docker compose --profile tunnel up -d`.
+> **Optional remote access (Cloudflare Tunnel):** `cloudflared` is disabled by default for air-gapped deployments. To enable it, set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` and run `docker compose --profile tunnel up -d`.
 
 ## Search & Match Hierarchy
 
@@ -156,9 +156,9 @@ See [`.env.example`](.env.example) for database, Redis, MinIO, and networking va
 
 ## Security & Air-Gap Design
 
-- **Network segmentation:** `pdfpack_worker_net` is marked `internal: true` so OCR/processing workers have zero outbound internet access.
-- **Hardened containers:** Non-root execution, capability drops (`cap_drop: ALL`), `no-new-privileges`, and read-only filesystems where supported.
-- **Authentication & RBAC:** Constant-time passkey verification, HMAC-SHA256 sessions, Redis-backed login rate limiting, and server-side audit attribution for safety overrides and hit verifications.
+- **Network segmentation:** `pdfpack_worker_net` is marked `internal: true`, so OCR and processing workers have no outbound internet access.
+- **Hardened containers:** Containers run as non-root with `cap_drop: ALL`, `no-new-privileges`, and read-only filesystems where supported.
+- **Auth and RBAC:** Constant-time passkey checks, HMAC-SHA256 sessions, Redis-backed login rate limiting, and server-side audit logs for safety overrides and hit verifications.
 - **Upload validation:** Binary `%PDF-` magic-byte checks on both direct and chunked uploads.
 
 ## Documentation
@@ -170,8 +170,8 @@ See [`.env.example`](.env.example) for database, Redis, MinIO, and networking va
 
 ## Support
 
-Found a bug or have a feature request? Open an issue in the [GitHub repository](https://github.com/Rjanak89585/PDFpack/issues).
+Open an issue in the [GitHub repository](https://github.com/Rjanak89585/PDFpack/issues) for bugs or feature requests.
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE).
