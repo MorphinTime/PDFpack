@@ -37,6 +37,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { SlidingPill } from './SlidingIndicator';
 import {
   CoverPageConfig,
   CoverPageFieldConfig,
@@ -199,6 +200,7 @@ export const CoverPageStudioModal: React.FC = () => {
   const [templatesList, setTemplatesList] = useState<CoverPageTemplate[]>([]);
   const [dropdownSearch, setDropdownSearch] = useState('');
   const presetMenuRef = useRef<HTMLDivElement | null>(null);
+  const studioTabsRef = useRef<HTMLDivElement | null>(null);
 
   // Quick save dialog state
   const [quickSaveModalOpen, setQuickSaveModalOpen] = useState(false);
@@ -1024,7 +1026,9 @@ export const CoverPageStudioModal: React.FC = () => {
           >
             {/* Navigation Tabs Bar */}
             <div
+              ref={studioTabsRef}
               style={{
+                position: 'relative',
                 display: 'flex',
                 alignItems: 'center',
                 padding: '0 8px',
@@ -1034,6 +1038,16 @@ export const CoverPageStudioModal: React.FC = () => {
                 gap: '2px',
               }}
             >
+              <SlidingPill
+                containerRef={studioTabsRef}
+                activeKey={activeTab}
+                borderRadius="var(--radius-xs)"
+                style={{
+                  backgroundColor: 'var(--surface-alt)',
+                  borderColor: 'var(--neutral-1)',
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              />
               {[
                 { id: 'audit' as const, label: 'Audit Table', title: 'Audit Table & Slices', icon: <Table size={13} />, count: auditRows.length },
                 { id: 'header' as const, label: 'Header & Frame', title: 'Header & Frame Settings', icon: <FileText size={13} /> },
@@ -1046,15 +1060,20 @@ export const CoverPageStudioModal: React.FC = () => {
                   <button
                     key={tab.id}
                     type="button"
+                    data-sliding-active={isActive ? 'true' : undefined}
+                    className="btn-press-soft"
                     title={tab.title}
                     onClick={() => setActiveTab(tab.id)}
                     style={{
+                      position: 'relative',
+                      zIndex: 1,
                       display: 'flex',
                       alignItems: 'center',
                       gap: '5px',
-                      padding: '10px 10px',
+                      padding: '8px 10px',
+                      margin: '4px 0',
                       border: 'none',
-                      borderBottom: isActive ? '2px solid var(--primary)' : '2px solid transparent',
+                      borderRadius: 'var(--radius-xs)',
                       backgroundColor: 'transparent',
                       color: isActive ? 'var(--primary)' : 'var(--muted)',
                       fontSize: '11px',
@@ -1062,7 +1081,6 @@ export const CoverPageStudioModal: React.FC = () => {
                       cursor: 'pointer',
                       whiteSpace: 'nowrap',
                       flexShrink: 0,
-                      transition: 'all 0.15s ease',
                     }}
                   >
                     <span>{tab.icon}</span>

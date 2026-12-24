@@ -1484,6 +1484,43 @@ button:active:not(:disabled) .switch-thumb {
   width: 14px;
 }
 
+/* Sliding segmented-control active pill (Origin Awareness + Follow-through + Interruptible) */
+.sliding-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-color: var(--surface-alt);
+  border: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-sm);
+  will-change: transform, width, height;
+}
+
+.sliding-pill--ready {
+  transition:
+    transform var(--dur-normal) var(--ease-spring-soft),
+    width var(--dur-normal) var(--ease-spring-soft),
+    height var(--dur-normal) var(--ease-spring-soft),
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
+}
+
+.sliding-pill--fast.sliding-pill--ready {
+  transition:
+    transform 130ms var(--ease-standard),
+    width 130ms var(--ease-standard),
+    height 130ms var(--ease-standard),
+    background-color var(--dur-instant) var(--ease-standard),
+    border-color var(--dur-instant) var(--ease-standard);
+}
+
+.sliding-pill--primary {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-btn-primary);
+}
+
 /* Rubber Banding boundary containment for scroll rails */
 .overscroll-contain {
   overscroll-behavior: contain;

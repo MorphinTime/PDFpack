@@ -38,6 +38,7 @@ import {
 
 import { MatchTier, ManualAnnotation } from '../types';
 import { BatchUploadProgress } from './BatchUploadProgress';
+import { SlidingPill } from './SlidingIndicator';
 
 interface PreviewResolutionOption {
   dpi: number;
@@ -151,6 +152,8 @@ export const PdfViewport: React.FC = () => {
   const [resolutionDropdownOpen, setResolutionDropdownOpen] = useState(false);
   const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number } | null>(null);
   const resolutionButtonRef = useRef<HTMLButtonElement>(null);
+  const canvasToolGroupRef = useRef<HTMLDivElement>(null);
+  const annotStyleGroupRef = useRef<HTMLDivElement>(null);
   const resolutionMenuRef = useRef<HTMLDivElement>(null);
 
   const updateDropdownPosition = useCallback(() => {
@@ -2474,7 +2477,9 @@ export const PdfViewport: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', gap: '6px' }}>
             {/* Tool Group 1: Navigation & Markup Mode (Select, Pan, Markup Box) */}
             <div
+              ref={canvasToolGroupRef}
               style={{
+                position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -2486,20 +2491,32 @@ export const PdfViewport: React.FC = () => {
                 boxSizing: 'border-box',
               }}
             >
+              <SlidingPill
+                containerRef={canvasToolGroupRef}
+                activeKey={canvasTool}
+                variant="fast"
+                borderRadius="var(--radius-xs)"
+                style={{
+                  backgroundColor: canvasTool === 'box' ? 'var(--danger-surface)' : 'var(--surface-alt)',
+                  borderColor: canvasTool === 'box' ? 'var(--danger-border)' : 'var(--neutral-1)',
+                }}
+              />
               {/* Select Tool (V) */}
               <button
                 type="button"
+                data-sliding-active={canvasTool === 'select' ? 'true' : undefined}
                 className="btn-instant"
                 onClick={() => {
                   setCanvasTool('select');
                 }}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   width: '26px',
                   height: '26px',
                   borderRadius: 'var(--radius-xs)',
-                  background: canvasTool === 'select' ? 'var(--surface-alt)' : 'transparent',
-                  border: canvasTool === 'select' ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                  boxShadow: canvasTool === 'select' ? 'var(--shadow-sm)' : 'none',
+                  background: 'transparent',
+                  border: '1px solid transparent',
                   color: canvasTool === 'select' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
                   display: 'flex',
@@ -2515,17 +2532,19 @@ export const PdfViewport: React.FC = () => {
               {/* Pan Hand Tool (H) */}
               <button
                 type="button"
+                data-sliding-active={canvasTool === 'pan' ? 'true' : undefined}
                 className="btn-instant"
                 onClick={() => {
                   setCanvasTool('pan');
                 }}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   width: '26px',
                   height: '26px',
                   borderRadius: 'var(--radius-xs)',
-                  background: canvasTool === 'pan' ? 'var(--surface-alt)' : 'transparent',
-                  border: canvasTool === 'pan' ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                  boxShadow: canvasTool === 'pan' ? 'var(--shadow-sm)' : 'none',
+                  background: 'transparent',
+                  border: '1px solid transparent',
                   color: canvasTool === 'pan' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
                   display: 'flex',
@@ -2541,17 +2560,19 @@ export const PdfViewport: React.FC = () => {
               {/* Markup Box Tool (B) */}
               <button
                 type="button"
+                data-sliding-active={canvasTool === 'box' ? 'true' : undefined}
                 className="btn-instant"
                 onClick={() => {
                   setCanvasTool('box');
                 }}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   width: '26px',
                   height: '26px',
                   borderRadius: 'var(--radius-xs)',
-                  background: canvasTool === 'box' ? 'var(--danger-surface)' : 'transparent',
-                  border: canvasTool === 'box' ? '1px solid var(--danger-border)' : '1px solid transparent',
-                  boxShadow: canvasTool === 'box' ? 'var(--shadow-sm)' : 'none',
+                  background: 'transparent',
+                  border: '1px solid transparent',
                   color: canvasTool === 'box' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
                   display: 'flex',
@@ -2581,17 +2602,19 @@ export const PdfViewport: React.FC = () => {
                   <button
                     key={preset.color}
                     type="button"
+                    className="btn-press"
                     onClick={() => setActiveAnnotationColor(preset.color)}
                     style={{
                       width: '18px',
                       height: '18px',
-                      borderRadius: '50%',
+                      borderRadius: 'var(--radius-full)',
                       backgroundColor: preset.color,
-                      border: isSelected ? '2px solid #FFFFFF' : '1px solid rgba(0,0,0,0.15)',
+                      border: isSelected ? '2px solid var(--surface)' : '1px solid rgba(0,0,0,0.15)',
                       outline: isSelected ? `2px solid ${preset.color}` : 'none',
+                      transform: isSelected ? 'scale(1.12)' : 'scale(1)',
                       cursor: 'pointer',
                       padding: 0,
-                      transition: 'border-color 150ms var(--ease-standard), outline-color 150ms var(--ease-standard)',
+                      transition: 'border-color var(--dur-fast) var(--ease-standard), outline-color var(--dur-fast) var(--ease-standard), transform var(--dur-normal) var(--ease-spring)',
                       flexShrink: 0,
                     }}
                     title={preset.title}
@@ -2605,7 +2628,9 @@ export const PdfViewport: React.FC = () => {
 
             {/* Tool Group 3: Markup Style (Box vs Highlight) */}
             <div
+              ref={annotStyleGroupRef}
               style={{
+                position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
@@ -2617,23 +2642,30 @@ export const PdfViewport: React.FC = () => {
                 boxSizing: 'border-box',
               }}
             >
+              <SlidingPill
+                containerRef={annotStyleGroupRef}
+                activeKey={activeAnnotationStyle}
+                borderRadius="var(--radius-xs)"
+              />
               <button
                 type="button"
+                data-sliding-active={activeAnnotationStyle === 'BOX' ? 'true' : undefined}
+                className="btn-press-soft"
                 onClick={() => setActiveAnnotationStyle('BOX')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   width: '26px',
                   height: '26px',
                   borderRadius: 'var(--radius-xs)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: activeAnnotationStyle === 'BOX' ? 'var(--surface-alt)' : 'transparent',
-                  border: activeAnnotationStyle === 'BOX' ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                  boxShadow: activeAnnotationStyle === 'BOX' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  background: 'transparent',
+                  border: '1px solid transparent',
                   color: activeAnnotationStyle === 'BOX' ? 'var(--ink)' : 'var(--muted)',
                   cursor: 'pointer',
                   padding: 0,
-                  transition: 'all 0.15s ease',
                 }}
                 title="Box Border style"
               >
@@ -2641,21 +2673,23 @@ export const PdfViewport: React.FC = () => {
               </button>
               <button
                 type="button"
+                data-sliding-active={activeAnnotationStyle === 'HIGHLIGHT' ? 'true' : undefined}
+                className="btn-press-soft"
                 onClick={() => setActiveAnnotationStyle('HIGHLIGHT')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   width: '26px',
                   height: '26px',
                   borderRadius: 'var(--radius-xs)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: activeAnnotationStyle === 'HIGHLIGHT' ? 'var(--surface-alt)' : 'transparent',
-                  border: activeAnnotationStyle === 'HIGHLIGHT' ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                  boxShadow: activeAnnotationStyle === 'HIGHLIGHT' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
-                  color: activeAnnotationStyle === 'HIGHLIGHT' ? '#D97706' : 'var(--muted)',
+                  background: 'transparent',
+                  border: '1px solid transparent',
+                  color: activeAnnotationStyle === 'HIGHLIGHT' ? 'var(--status-warning)' : 'var(--muted)',
                   cursor: 'pointer',
                   padding: 0,
-                  transition: 'all 0.15s ease',
                 }}
                 title="Translucent Vector Highlight style"
               >
@@ -2689,13 +2723,15 @@ export const PdfViewport: React.FC = () => {
               <Layers size={14} />
               {pageManualAnnotations.length > 0 && (
                 <span
+                  key={pageManualAnnotations.length}
+                  className="motion-pop-check"
                   style={{
                     position: 'absolute',
                     top: '-4px',
                     right: '-4px',
                     backgroundColor: 'var(--primary)',
-                    color: '#FFFFFF',
-                    borderRadius: '10px',
+                    color: 'var(--on-primary)',
+                    borderRadius: 'var(--radius-full)',
                     fontSize: '9px',
                     fontWeight: 700,
                     fontFamily: 'var(--font-mono)',
@@ -2716,6 +2752,7 @@ export const PdfViewport: React.FC = () => {
             {/* Visibility Toggle Button */}
             <button
               type="button"
+              className="btn-press"
               onClick={toggleManualMarkups}
               style={{
                 width: '28px',
@@ -2724,12 +2761,11 @@ export const PdfViewport: React.FC = () => {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: showManualMarkups ? 'var(--canvas)' : '#FEF2F2',
-                border: showManualMarkups ? '1px solid var(--neutral-1)' : '1px solid rgba(229, 50, 45, 0.35)',
+                backgroundColor: showManualMarkups ? 'var(--canvas)' : 'var(--danger-surface)',
+                border: showManualMarkups ? '1px solid var(--neutral-1)' : '1px solid var(--danger-border)',
                 color: showManualMarkups ? 'var(--body)' : 'var(--primary)',
                 cursor: 'pointer',
                 padding: 0,
-                transition: 'all 0.15s ease',
               }}
               title={showManualMarkups ? 'Manual Markups Visible (Click to hide)' : 'Manual Markups Hidden (Click to show)'}
             >

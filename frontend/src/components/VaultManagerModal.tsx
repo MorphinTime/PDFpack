@@ -31,6 +31,7 @@ import {
   MoreVertical,
 } from 'lucide-react';
 import { getPageThumbnailUrl, downloadMasterPdfBlob } from '../lib/api';
+import { SlidingPill } from './SlidingIndicator';
 
 export const VaultManagerModal: React.FC = () => {
   const {
@@ -55,6 +56,7 @@ export const VaultManagerModal: React.FC = () => {
   } = useWorkstationStore();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tabGroupRef = useRef<HTMLDivElement>(null);
 
   const handleUploadInputChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -555,33 +557,42 @@ export const VaultManagerModal: React.FC = () => {
 
             {/* Segmented Filter Pills - Exact 36px Height */}
             <div
+              ref={tabGroupRef}
               style={{
+                position: 'relative',
                 display: 'inline-flex',
                 alignItems: 'center',
                 backgroundColor: 'var(--canvas)',
                 border: '1px solid var(--neutral-1)',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 padding: '3px',
                 gap: '3px',
                 height: '36px',
                 boxSizing: 'border-box',
               }}
             >
+              <SlidingPill
+                containerRef={tabGroupRef}
+                activeKey={activeTab}
+                borderRadius="var(--radius-xs)"
+              />
               <button
                 type="button"
+                data-sliding-active={activeTab === 'ALL' ? 'true' : undefined}
                 className="btn-press-soft"
                 onClick={() => setActiveTab('ALL')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   height: '28px',
-                  background: activeTab === 'ALL' ? 'var(--surface-alt)' : 'transparent',
+                  background: 'transparent',
                   border: 'none',
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
                   fontSize: '12.5px',
                   fontWeight: activeTab === 'ALL' ? 600 : 500,
                   color: activeTab === 'ALL' ? 'var(--ink)' : 'var(--muted)',
                   cursor: 'pointer',
-                  boxShadow: activeTab === 'ALL' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
@@ -606,19 +617,21 @@ export const VaultManagerModal: React.FC = () => {
 
               <button
                 type="button"
+                data-sliding-active={activeTab === 'AUDITED' ? 'true' : undefined}
                 className="btn-press-soft"
                 onClick={() => setActiveTab('AUDITED')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   height: '28px',
-                  background: activeTab === 'AUDITED' ? 'var(--surface-alt)' : 'transparent',
+                  background: 'transparent',
                   border: 'none',
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
                   fontSize: '12.5px',
                   fontWeight: activeTab === 'AUDITED' ? 600 : 500,
                   color: activeTab === 'AUDITED' ? 'var(--success-text)' : 'var(--muted)',
                   cursor: 'pointer',
-                  boxShadow: activeTab === 'AUDITED' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
@@ -644,19 +657,21 @@ export const VaultManagerModal: React.FC = () => {
 
               <button
                 type="button"
+                data-sliding-active={activeTab === 'WARNINGS' ? 'true' : undefined}
                 className="btn-press-soft"
                 onClick={() => setActiveTab('WARNINGS')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   height: '28px',
-                  background: activeTab === 'WARNINGS' ? 'var(--surface-alt)' : 'transparent',
+                  background: 'transparent',
                   border: 'none',
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
                   fontSize: '12.5px',
                   fontWeight: activeTab === 'WARNINGS' ? 600 : 500,
-                  color: activeTab === 'WARNINGS' ? '#D97706' : 'var(--muted)',
+                  color: activeTab === 'WARNINGS' ? 'var(--status-warning)' : 'var(--muted)',
                   cursor: 'pointer',
-                  boxShadow: activeTab === 'WARNINGS' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
@@ -664,7 +679,7 @@ export const VaultManagerModal: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#D97706', flexShrink: 0 }} />
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--status-warning)', flexShrink: 0 }} />
                 <span>Warnings</span>
                 <span
                   style={{
@@ -682,19 +697,21 @@ export const VaultManagerModal: React.FC = () => {
 
               <button
                 type="button"
+                data-sliding-active={activeTab === 'IN_PACK' ? 'true' : undefined}
                 className="btn-press-soft"
                 onClick={() => setActiveTab('IN_PACK')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   height: '28px',
-                  background: activeTab === 'IN_PACK' ? 'var(--surface-alt)' : 'transparent',
+                  background: 'transparent',
                   border: 'none',
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
                   fontSize: '12.5px',
                   fontWeight: activeTab === 'IN_PACK' ? 600 : 500,
                   color: activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
-                  boxShadow: activeTab === 'IN_PACK' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',

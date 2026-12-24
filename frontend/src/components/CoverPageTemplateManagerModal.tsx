@@ -33,6 +33,7 @@ import {
   deleteCustomTemplate,
   TEMPLATES_CHANGED_EVENT,
 } from '../utils/coverPageTemplateStorage';
+import { SlidingPill } from './SlidingIndicator';
 
 interface CoverPageTemplateManagerModalProps {
   isOpen: boolean;
@@ -51,6 +52,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
   const [templates, setTemplates] = useState<CoverPageTemplate[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState<'all' | 'custom' | 'builtin'>('all');
+  const categoryGroupRef = useRef<HTMLDivElement>(null);
 
   // Sub-dialog states
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -381,59 +383,79 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
 
             {/* Category Filter Pills */}
             <div
+              ref={categoryGroupRef}
               style={{
+                position: 'relative',
                 display: 'flex',
                 alignItems: 'center',
-                backgroundColor: '#FFFFFF',
-                borderRadius: '6px',
+                backgroundColor: 'var(--surface)',
+                borderRadius: 'var(--radius-sm)',
                 padding: '2px',
                 border: '1px solid var(--neutral-1)',
               }}
             >
+              <SlidingPill
+                containerRef={categoryGroupRef}
+                activeKey={filterCategory}
+                variant="primary"
+                borderRadius="var(--radius-xs)"
+              />
               <button
                 type="button"
+                data-sliding-active={filterCategory === 'all' ? 'true' : undefined}
+                className="btn-press-soft"
                 onClick={() => setFilterCategory('all')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   padding: '4px 9px',
                   fontSize: '11px',
                   fontWeight: 600,
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   border: 'none',
                   cursor: 'pointer',
-                  backgroundColor: filterCategory === 'all' ? 'var(--primary)' : 'transparent',
-                  color: filterCategory === 'all' ? '#FFFFFF' : 'var(--muted)',
+                  backgroundColor: 'transparent',
+                  color: filterCategory === 'all' ? 'var(--on-primary)' : 'var(--muted)',
                 }}
               >
                 All ({templates.length})
               </button>
               <button
                 type="button"
+                data-sliding-active={filterCategory === 'custom' ? 'true' : undefined}
+                className="btn-press-soft"
                 onClick={() => setFilterCategory('custom')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   padding: '4px 9px',
                   fontSize: '11px',
                   fontWeight: 600,
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   border: 'none',
                   cursor: 'pointer',
-                  backgroundColor: filterCategory === 'custom' ? 'var(--primary)' : 'transparent',
-                  color: filterCategory === 'custom' ? '#FFFFFF' : 'var(--muted)',
+                  backgroundColor: 'transparent',
+                  color: filterCategory === 'custom' ? 'var(--on-primary)' : 'var(--muted)',
                 }}
               >
                 Custom ({customCount})
               </button>
               <button
                 type="button"
+                data-sliding-active={filterCategory === 'builtin' ? 'true' : undefined}
+                className="btn-press-soft"
                 onClick={() => setFilterCategory('builtin')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   padding: '4px 9px',
                   fontSize: '11px',
                   fontWeight: 600,
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   border: 'none',
                   cursor: 'pointer',
-                  backgroundColor: filterCategory === 'builtin' ? 'var(--primary)' : 'transparent',
-                  color: filterCategory === 'builtin' ? '#FFFFFF' : 'var(--muted)',
+                  backgroundColor: 'transparent',
+                  color: filterCategory === 'builtin' ? 'var(--on-primary)' : 'var(--muted)',
                 }}
               >
                 Presets ({builtinCount})

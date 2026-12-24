@@ -22,6 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { logoutWorkstation } from '../lib/api';
+import { SlidingPill } from './SlidingIndicator';
 
 export const Header: React.FC = () => {
   const {
@@ -52,6 +53,7 @@ export const Header: React.FC = () => {
   const [vaultDropdownOpen, setVaultDropdownOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const scopeGroupRef = useRef<HTMLDivElement>(null);
 
   // Sync input value when searchQuery changes externally
   useEffect(() => {
@@ -605,11 +607,13 @@ export const Header: React.FC = () => {
 
           {/* Search Scope Segmented Control: Active PDF vs All Vault PDFs */}
           <div
+            ref={scopeGroupRef}
             style={{
+              position: 'relative',
               display: 'inline-flex',
               alignItems: 'center',
               backgroundColor: 'var(--surface-alt)',
-              borderRadius: '5px',
+              borderRadius: 'var(--radius-xs)',
               padding: '2px',
               border: '1px solid var(--neutral-1)',
               marginRight: '6px',
@@ -619,18 +623,30 @@ export const Header: React.FC = () => {
             role="group"
             aria-label="Search scope selection"
           >
+            <SlidingPill
+              containerRef={scopeGroupRef}
+              activeKey={searchScope}
+              borderRadius="var(--radius-xs)"
+              style={{
+                backgroundColor: 'var(--canvas)',
+                borderColor: searchScope === 'ALL_VAULT' ? 'var(--danger-border)' : 'var(--neutral-1)',
+              }}
+            />
             <button
               type="button"
+              data-sliding-active={searchScope === 'ACTIVE_DOC' ? 'true' : undefined}
               className="btn-press-soft"
               onClick={() => setSearchScope('ACTIVE_DOC')}
               style={{
+                position: 'relative',
+                zIndex: 1,
                 height: '22px',
                 padding: '0 7px',
                 fontSize: '11px',
                 fontWeight: searchScope === 'ACTIVE_DOC' ? 600 : 400,
                 color: searchScope === 'ACTIVE_DOC' ? 'var(--ink)' : 'var(--muted)',
-                backgroundColor: searchScope === 'ACTIVE_DOC' ? 'var(--canvas)' : 'transparent',
-                border: searchScope === 'ACTIVE_DOC' ? '1px solid var(--neutral-1)' : '1px solid transparent',
+                backgroundColor: 'transparent',
+                border: '1px solid transparent',
                 borderRadius: 'var(--radius-xs)',
                 cursor: 'pointer',
                 display: 'inline-flex',
@@ -646,16 +662,19 @@ export const Header: React.FC = () => {
 
             <button
               type="button"
+              data-sliding-active={searchScope === 'ALL_VAULT' ? 'true' : undefined}
               className="btn-press-soft"
               onClick={() => setSearchScope('ALL_VAULT')}
               style={{
+                position: 'relative',
+                zIndex: 1,
                 height: '22px',
                 padding: '0 8px',
                 fontSize: '11px',
                 fontWeight: searchScope === 'ALL_VAULT' ? 600 : 400,
                 color: searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'var(--muted)',
-                backgroundColor: searchScope === 'ALL_VAULT' ? 'var(--canvas)' : 'transparent',
-                border: searchScope === 'ALL_VAULT' ? '1px solid var(--danger-border)' : '1px solid transparent',
+                backgroundColor: 'transparent',
+                border: '1px solid transparent',
                 borderRadius: 'var(--radius-xs)',
                 cursor: 'pointer',
                 display: 'inline-flex',
