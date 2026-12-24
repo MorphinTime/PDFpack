@@ -40,6 +40,7 @@ export const EvidenceMatrix: React.FC = () => {
     isSearching,
     lastSearchQuery,
     vaultDocuments,
+    setTutorialModal,
     isEvidenceMatrixCollapsed,
     toggleEvidenceMatrix,
   } = useWorkstationStore();
@@ -815,6 +816,19 @@ export const EvidenceMatrix: React.FC = () => {
                   ? `Enter a tag, word, or pattern above to search across all ${vaultDocuments.length} drawings in your vault.`
                   : 'Enter an equipment tag or query string above to search across all sheets.'}
               </span>
+              <button
+                type="button"
+                onClick={() => setTutorialModal(true, 2)}
+                className="btn-muted"
+                style={{
+                  height: '28px',
+                  fontSize: '12px',
+                  color: 'var(--primary)',
+                  marginTop: '2px',
+                }}
+              >
+                See search syntax
+              </button>
             </div>
           )
         ) : (

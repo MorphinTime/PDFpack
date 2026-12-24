@@ -160,6 +160,8 @@ interface WorkstationState {
   exportModalOpen: boolean;
   indexingModalOpen: boolean;
   aboutModalOpen: boolean;
+  tutorialModalOpen: boolean;
+  tutorialInitialStep: number;
   coverPageModalOpen: boolean;
   isThumbnailRailCollapsed: boolean;
   isEvidenceMatrixCollapsed: boolean;
@@ -257,6 +259,7 @@ interface WorkstationState {
   updateExportFilename: (filename: string) => void;
   setIndexingModal: (open: boolean) => void;
   setAboutModal: (open: boolean) => void;
+  setTutorialModal: (open: boolean, step?: number) => void;
   setVaultModal: (open: boolean) => void;
   setBatchModal: (open: boolean) => void;
   setCoverPageModal: (open: boolean) => void;
@@ -305,6 +308,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   exportModalOpen: false,
   indexingModalOpen: false,
   aboutModalOpen: false,
+  tutorialModalOpen: false,
+  tutorialInitialStep: 0,
   coverPageModalOpen: false,
   isThumbnailRailCollapsed: false,
   isEvidenceMatrixCollapsed: false,
@@ -1264,6 +1269,11 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
   setIndexingModal: (open) => set({ indexingModalOpen: open }),
   setAboutModal: (open) => set({ aboutModalOpen: open }),
+  setTutorialModal: (open, step) =>
+    set((state) => ({
+      tutorialModalOpen: open,
+      tutorialInitialStep: typeof step === 'number' ? step : open ? state.tutorialInitialStep : 0,
+    })),
   resetDocument: () => {
     clearActiveDocumentPoll();
     abortActivePipeline();

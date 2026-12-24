@@ -12,6 +12,8 @@ import { ExportResultModal } from '../components/ExportResultModal';
 import { IndexingStatusModal } from '../components/IndexingStatusModal';
 import { OrientationConfirmationModal } from '../components/OrientationConfirmationModal';
 import { AboutModal } from '../components/AboutModal';
+import { TutorialModal } from '../components/TutorialModal';
+import { TUTORIAL_STORAGE_KEY } from '../components/tutorialContent';
 import { VaultManagerModal } from '../components/VaultManagerModal';
 import { CoverPageStudioModal } from '../components/CoverPageStudioModal';
 import { BatchUploadModal } from '../components/BatchUploadModal';
@@ -31,6 +33,7 @@ function WorkstationContent() {
     setWarningDrawer,
     setExportModal,
     setIndexingModal,
+    setTutorialModal,
     vaultModalOpen,
     setVaultModal,
     setCoverPageModal,
@@ -42,7 +45,10 @@ function WorkstationContent() {
   // Hydrate saved pane collapse state on client mount (avoids SSR mismatch)
   useEffect(() => {
     hydratePaneLayout();
-  }, [hydratePaneLayout]);
+    if (typeof window !== 'undefined' && localStorage.getItem(TUTORIAL_STORAGE_KEY) !== 'true') {
+      setTutorialModal(true, 0);
+    }
+  }, [hydratePaneLayout, setTutorialModal]);
 
   // Auto-restore document from URL (?documentId=...) or localStorage on mount
   useEffect(() => {
@@ -71,9 +77,16 @@ function WorkstationContent() {
         setWarningDrawer(false);
         setExportModal(false);
         setIndexingModal(false);
+        setTutorialModal(false);
         setVaultModal(false);
         setCoverPageModal(false);
         cancelPendingUpload();
+        return;
+      }
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setTutorialModal(true, 0);
         return;
       }
 
@@ -119,6 +132,7 @@ function WorkstationContent() {
     setWarningDrawer,
     setExportModal,
     setIndexingModal,
+    setTutorialModal,
     toggleHighlights,
     vaultModalOpen,
     setVaultModal,
@@ -171,6 +185,7 @@ function WorkstationContent() {
       <IndexingStatusModal />
       <OrientationConfirmationModal />
       <AboutModal />
+      <TutorialModal />
       <VaultManagerModal />
       <CoverPageStudioModal />
       <BatchUploadModal />

@@ -14,6 +14,7 @@ import {
   LogOut,
   Trash2,
   Info,
+  HelpCircle,
   Lock,
   ChevronDown,
   Check,
@@ -43,6 +44,7 @@ export const Header: React.FC = () => {
     isBackgroundIndexing,
     setIndexingModal,
     setAboutModal,
+    setTutorialModal,
     setVaultModal,
     workpackSheets,
     vaultDocuments,
@@ -900,6 +902,17 @@ export const Header: React.FC = () => {
             )}
           </button>
         </SpringWidth>
+
+        {/* Guide / Tutorial Trigger Button */}
+        <button
+          type="button"
+          onClick={() => setTutorialModal(true, 0)}
+          className="header-btn header-btn-about"
+          title="Open quick guide (?)"
+        >
+          <HelpCircle size={13} aria-hidden="true" />
+          <span>Guide</span>
+        </button>
 
         {/* About PDFpack Trigger Button */}
         <button
