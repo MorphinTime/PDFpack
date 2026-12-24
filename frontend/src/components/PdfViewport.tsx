@@ -134,6 +134,31 @@ export const PdfViewport: React.FC = () => {
     fracX: number;
     fracY: number;
   } | null>(null);
+  const [isZoomAnimating, setIsZoomAnimating] = useState(false);
+  const zoomAnimTimerRef = useRef<number | null>(null);
+
+  const triggerAnimatedZoom = useCallback(
+    (nextZoom: number | ((prev: number) => number)) => {
+      if (zoomAnimTimerRef.current !== null) {
+        window.clearTimeout(zoomAnimTimerRef.current);
+      }
+      setIsZoomAnimating(true);
+      setZoom(nextZoom);
+      zoomAnimTimerRef.current = window.setTimeout(() => {
+        zoomAnimTimerRef.current = null;
+        setIsZoomAnimating(false);
+      }, 300);
+    },
+    [setZoom]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (zoomAnimTimerRef.current !== null) {
+        window.clearTimeout(zoomAnimTimerRef.current);
+      }
+    };
+  }, []);
   const singleFileInputRef = useRef<HTMLInputElement>(null);
   const batchFileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -366,9 +391,10 @@ export const PdfViewport: React.FC = () => {
       });
     };
 
-    // Initial pass plus one post-layout pass once pill width is measured
+    // Initial pass plus post-layout passes once pill width is measured and zoom settles
     scheduleUpdate();
     const timer = window.setTimeout(scheduleUpdate, 40);
+    const settleTimer = window.setTimeout(scheduleUpdate, 310);
 
     const container = containerRef.current;
     container?.addEventListener('scroll', scheduleUpdate, { passive: true });
@@ -377,6 +403,7 @@ export const PdfViewport: React.FC = () => {
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.clearTimeout(timer);
+      window.clearTimeout(settleTimer);
       container?.removeEventListener('scroll', scheduleUpdate);
       window.removeEventListener('resize', scheduleUpdate);
     };
@@ -419,9 +446,9 @@ export const PdfViewport: React.FC = () => {
     const effectiveWidth = isRotated90or270 ? currentPage.height_points : currentPage.width_points;
     if (effectiveWidth > 0 && availableWidth > 0) {
       const targetZoom = Math.round((availableWidth / effectiveWidth) * 100);
-      setZoom(Math.max(25, Math.min(500, targetZoom)));
+      triggerAnimatedZoom(Math.max(25, Math.min(500, targetZoom)));
     }
-  }, [currentPage.height_points, currentPage.width_points, isRotated90or270, setZoom]);
+  }, [currentPage.height_points, currentPage.width_points, isRotated90or270, triggerAnimatedZoom]);
 
   // Fit Sheet (Window) handler
   const handleFitPage = useCallback(() => {
@@ -434,9 +461,9 @@ export const PdfViewport: React.FC = () => {
       const scaleW = availW / effW;
       const scaleH = availH / effH;
       const targetZoom = Math.round(Math.min(scaleW, scaleH) * 100);
-      setZoom(Math.max(25, Math.min(500, targetZoom)));
+      triggerAnimatedZoom(Math.max(25, Math.min(500, targetZoom)));
     }
-  }, [currentPage.height_points, currentPage.width_points, isRotated90or270, setZoom]);
+  }, [currentPage.height_points, currentPage.width_points, isRotated90or270, triggerAnimatedZoom]);
 
   // Mouse wheel and trackpad zoom (plain scroll, pinch, or Ctrl/Cmd + scroll)
   useEffect(() => {
@@ -451,6 +478,13 @@ export const PdfViewport: React.FC = () => {
       if (!isPinchOrMod && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
 
       e.preventDefault();
+
+      // Cancel any button-triggered zoom animation so wheel/pinch stays crisp and pointer-anchored
+      if (zoomAnimTimerRef.current !== null) {
+        window.clearTimeout(zoomAnimTimerRef.current);
+        zoomAnimTimerRef.current = null;
+        setIsZoomAnimating(false);
+      }
 
       // Normalize line/page scroll modes to pixel-like deltas
       let deltaY = e.deltaY;
@@ -1363,7 +1397,7 @@ export const PdfViewport: React.FC = () => {
             <button
               type="button"
               className="btn-instant"
-              onClick={() => setZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25))}
+              onClick={() => triggerAnimatedZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25))}
               style={{
                 height: '100%',
                 width: '26px',
@@ -1386,7 +1420,7 @@ export const PdfViewport: React.FC = () => {
             <button
               type="button"
               className="btn-instant"
-              onClick={() => setZoom(100)}
+              onClick={() => triggerAnimatedZoom(100)}
               style={{
                 height: '100%',
                 padding: '0 8px',
@@ -1416,7 +1450,7 @@ export const PdfViewport: React.FC = () => {
             <button
               type="button"
               className="btn-instant"
-              onClick={() => setZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25))}
+              onClick={() => triggerAnimatedZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25))}
               style={{
                 height: '100%',
                 width: '26px',
@@ -1888,6 +1922,7 @@ export const PdfViewport: React.FC = () => {
           {/* Outer Visual Boundary */}
           <div
             ref={canvasOuterRef}
+            className={isZoomAnimating ? 'pdf-zoom-outer--animating' : undefined}
             style={{
               width: `${visualWidth}px`,
               height: `${visualHeight}px`,
@@ -1897,6 +1932,7 @@ export const PdfViewport: React.FC = () => {
           >
             {/* Inner Transformed Page Container */}
             <div
+              className={`pdf-zoom-inner${isZoomAnimating ? ' pdf-zoom-inner--animating' : ''}`}
               style={{
                 width: `${canvasWidth}px`,
                 height: `${canvasHeight}px`,
@@ -1909,7 +1945,6 @@ export const PdfViewport: React.FC = () => {
                 top: '50%',
                 transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
                 transformOrigin: 'center center',
-                transition: 'transform 0.2s ease',
                 overflow: 'hidden',
               }}
             >

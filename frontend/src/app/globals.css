@@ -1731,6 +1731,25 @@ button:active:not(:disabled) .switch-thumb {
   box-shadow: var(--focus-ring-primary);
 }
 
+.pdf-zoom-outer--animating {
+  transition:
+    width 280ms var(--ease-spring-soft),
+    height 280ms var(--ease-spring-soft);
+  will-change: width, height;
+}
+
+.pdf-zoom-inner {
+  transition: transform 200ms var(--ease-standard);
+}
+
+.pdf-zoom-inner--animating {
+  transition:
+    width 280ms var(--ease-spring-soft),
+    height 280ms var(--ease-spring-soft),
+    transform 280ms var(--ease-spring-soft);
+  will-change: width, height, transform;
+}
+
 /* Accessibility: honor reduced motion preference globally */
 @media (prefers-reduced-motion: reduce) {
   *,
