@@ -686,9 +686,81 @@ body {
   animation: spin-slow 1.2s linear infinite;
 }
 
-/* Static focus highlight classes (no idle looping motion) */
+/* Focus highlight animations (one-shot, no idle looping motion) */
 .pulsing-box {
   outline: none;
+}
+
+@keyframes hit-focus-halo {
+  0% {
+    stroke-width: 22px;
+    stroke-opacity: 0.78;
+  }
+  55% {
+    stroke-width: 10px;
+    stroke-opacity: 0.36;
+  }
+  100% {
+    stroke-width: 5px;
+    stroke-opacity: 0.22;
+  }
+}
+
+.hit-focus-halo {
+  animation: hit-focus-halo 560ms var(--ease-standard) both;
+}
+
+@keyframes hit-focus-box {
+  0% {
+    transform: scale(0.86);
+    opacity: 0.7;
+  }
+  55% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.hit-focus-box {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hit-focus-box 340ms var(--ease-spring) both;
+}
+
+@keyframes hit-focus-badge {
+  0% {
+    opacity: 0;
+    scale: 0.9;
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.hit-focus-badge {
+  transform-origin: left bottom;
+  animation: hit-focus-badge 260ms var(--ease-spring) both;
+}
+
+@keyframes pdf-page-switch {
+  0% {
+    opacity: 0.4;
+    scale: 0.985;
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.pdf-page-switch {
+  transform-origin: center center;
+  animation: pdf-page-switch 240ms var(--ease-standard) both;
 }
 
 .live-beacon {

@@ -1981,12 +1981,14 @@ export const PdfViewport: React.FC = () => {
                 onError={() => setImageError(true)}
               />
 
-              {/* Real PDF Page Render & Pulsing Highlight Overlay */}
+              {/* Real PDF Page Render & Focus Highlight Overlay */}
               <svg
+                key={`page-svg-${document?.document_id || 'none'}-${activePageNumber}`}
                 ref={svgRef}
                 width="100%"
                 height="100%"
                 viewBox={`0 0 ${currentPage.width_points} ${currentPage.height_points}`}
+                className="pdf-page-switch"
                 style={{ display: 'block' }}
               >
                 <image
@@ -2031,9 +2033,11 @@ export const PdfViewport: React.FC = () => {
                         setHoveredGlobalHitIdx(null);
                       }}
                     >
-                      {/* Soft outer halo ring for the active hit (screen-space, non-scaling) */}
+                      {/* Soft outer halo ring for the active hit (screen-space, non-scaling, one-shot burst) */}
                       {isTargetHit && (
                         <rect
+                          key={`halo-${globalIdx}-${activePageNumber}`}
+                          className="hit-focus-halo"
                           x="-1.5"
                           y="-1.5"
                           width={hit.bbox.width + 3}
@@ -2067,7 +2071,7 @@ export const PdfViewport: React.FC = () => {
                           strokeWidth={isTargetHit ? 1.75 : isHovered ? 1.5 : 1.25}
                           strokeDasharray={isExcluded ? '3,3' : 'none'}
                           vectorEffect="non-scaling-stroke"
-                          className={isTargetHit ? 'pulsing-box' : undefined}
+                          className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
                           style={{
                             ['--pulse-color' as any]: '#DC2626',
                           }}
@@ -2084,7 +2088,7 @@ export const PdfViewport: React.FC = () => {
                           strokeWidth={isTargetHit ? 1.75 : isHovered ? 1.5 : 1.25}
                           strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
                           vectorEffect="non-scaling-stroke"
-                          className={isTargetHit ? 'pulsing-box' : undefined}
+                          className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
                           style={{
                             ['--pulse-color' as any]: color,
                           }}
@@ -2377,9 +2381,11 @@ export const PdfViewport: React.FC = () => {
 
           return (
             <div
+              key={`badge-${badgeGlobalIdx}-${activePageNumber}`}
               ref={hitBadgeRef}
               role="status"
               aria-live="polite"
+              className="hit-focus-badge"
               style={{
                 position: 'absolute',
                 top: `${hitBadgePos.top}px`,
