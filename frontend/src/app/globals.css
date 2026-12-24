@@ -2911,8 +2911,8 @@ button:active:not(:disabled) .switch-thumb {
   padding-bottom: 4px;
   border-top: 1px solid var(--neutral-1);
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 12px;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
+  gap: 8px 10px;
   min-height: 44px;
   align-items: center;
   opacity: 0;

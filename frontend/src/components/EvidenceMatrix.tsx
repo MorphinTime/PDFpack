@@ -44,6 +44,7 @@ export const EvidenceMatrix: React.FC = () => {
     setTutorialModal,
     isEvidenceMatrixCollapsed,
     toggleEvidenceMatrix,
+    workpackSheets,
   } = useWorkstationStore();
 
   // Smart zero-result diagnostics helper
@@ -787,6 +788,13 @@ export const EvidenceMatrix: React.FC = () => {
               hit.context_snippet.trim().toLowerCase() === hit.matched_text.trim().toLowerCase();
             const hasRealContext = !isSyntheticSnippet && hit.context_snippet.trim().length > 0;
 
+            const targetDocId = hit.document_id || document?.document_id;
+            const isInWorkPack = Boolean(
+              targetDocId &&
+              workpackSheets.some(
+                (s) => s.documentId === targetDocId && s.pageNumber === hit.page_number
+              )
+            );
             const isExcludedForExport = isExcluded && exportMarkupStyle !== 'NONE';
             const exportLabel = exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight';
             const visibleCount = Math.min(searchResponse.hits.length, 10);
@@ -1101,6 +1109,55 @@ export const EvidenceMatrix: React.FC = () => {
                           }}
                         >
                           {formatSearchType(searchResponse.search_type_applied)}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-end',
+                          gap: '2px',
+                          minWidth: 0,
+                          textAlign: 'right',
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 500,
+                            color: 'var(--faint)',
+                            lineHeight: 1.2,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          WorkPack
+                        </span>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '12px',
+                            fontWeight: isInWorkPack ? 600 : 500,
+                            color: isInWorkPack ? '#059669' : 'var(--muted)',
+                            lineHeight: 1.3,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {isInWorkPack && (
+                            <span
+                              style={{
+                                width: '6px',
+                                height: '6px',
+                                borderRadius: '50%',
+                                backgroundColor: '#059669',
+                                flexShrink: 0,
+                              }}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{isInWorkPack ? 'Added' : 'Not added'}</span>
                         </span>
                       </div>
                     </div>
