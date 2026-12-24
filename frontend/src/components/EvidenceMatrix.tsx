@@ -50,7 +50,6 @@ export const EvidenceMatrix: React.FC = () => {
     const query = lastSearchQuery || searchQuery;
     const pagesScanned = searchResponse.pages_scanned ?? 0;
     const unindexedCount = searchResponse.unindexed_pages?.length ?? 0;
-    const execMs = searchResponse.execution_time_ms ?? 0;
 
     if (reason === 'TIMEOUT') {
       return {
@@ -185,6 +184,12 @@ export const EvidenceMatrix: React.FC = () => {
     searchResponse.hits.map((h) => h.document_id || h.filename).filter(Boolean)
   ).size;
 
+  const hasSearchTypeBadge = Boolean(
+    searchResponse.search_type_applied &&
+      !['WORD', 'AUTO'].includes(searchResponse.search_type_applied)
+  );
+  const hasHeaderBadges = searchScope === 'ALL_VAULT' || hasSearchTypeBadge;
+
   return (
     <section
       className={`side-pane side-pane--right${isEvidenceMatrixCollapsed ? ' side-pane--collapsed' : ''}`}
@@ -304,16 +309,8 @@ export const EvidenceMatrix: React.FC = () => {
           </div>
         </div>
 
-        {/* Row 2: Scope Badges & Search Latency */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            minWidth: 0,
-          }}
-        >
+        {/* Row 2: Scope & Search Type Badges */}
+        {hasHeaderBadges && (
           <div
             style={{
               display: 'flex',
@@ -323,7 +320,7 @@ export const EvidenceMatrix: React.FC = () => {
               overflow: 'hidden',
             }}
           >
-            {searchScope === 'ALL_VAULT' ? (
+            {searchScope === 'ALL_VAULT' && (
               <span
                 style={{
                   fontSize: '10.5px',
@@ -345,27 +342,9 @@ export const EvidenceMatrix: React.FC = () => {
                 <Database size={10} />
                 <span>{uniqueDocsCount > 1 ? `${uniqueDocsCount} PDFs` : 'Vault'}</span>
               </span>
-            ) : (
-              <span
-                style={{
-                  fontSize: '10.5px',
-                  fontWeight: 500,
-                  lineHeight: 1.2,
-                  padding: '2px 6px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'var(--canvas)',
-                  color: 'var(--muted)',
-                  border: '1px solid var(--neutral-1)',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-                title="Active PDF search"
-              >
-                Active PDF
-              </span>
             )}
 
-            {searchResponse.search_type_applied && !['WORD', 'AUTO'].includes(searchResponse.search_type_applied) && (
+            {hasSearchTypeBadge && (
               <span
                 style={{
                   fontSize: '10px',
@@ -385,29 +364,7 @@ export const EvidenceMatrix: React.FC = () => {
               </span>
             )}
           </div>
-
-          {searchResponse.execution_time_ms !== undefined && searchResponse.hits.length > 0 && (
-            <span
-              style={{
-                fontSize: '10.5px',
-                lineHeight: 1.2,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--faint)',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-              title={`Search time: ${
-                typeof searchResponse.execution_time_ms === 'number'
-                  ? `${Math.round(searchResponse.execution_time_ms)}ms`
-                  : `${searchResponse.execution_time_ms}ms`
-              }`}
-            >
-              {typeof searchResponse.execution_time_ms === 'number'
-                ? `${Math.round(searchResponse.execution_time_ms)}ms`
-                : `${searchResponse.execution_time_ms}ms`}
-            </span>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Export Markup Batch Actions Bar (Compact Single-Line Toolbar) */}
