@@ -1468,38 +1468,6 @@ export const PdfViewport: React.FC = () => {
               <span>Fit Window</span>
             </button>
 
-            {/* 1:1 Reset Button */}
-            <button
-              type="button"
-              onClick={() => setZoom(100)}
-              style={{
-                height: '28px',
-                padding: '0 8px',
-                borderRadius: 'var(--radius-sm)',
-                fontSize: '11px',
-                fontWeight: zoom === 100 ? 600 : 500,
-                fontFamily: 'var(--font-mono)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: zoom === 100 ? '#FEF2F2' : 'var(--canvas)',
-                color: zoom === 100 ? 'var(--primary)' : 'var(--muted)',
-                border: zoom === 100 ? '1px solid rgba(229, 50, 45, 0.35)' : '1px solid var(--neutral-1)',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-                flexShrink: 0,
-              }}
-              onMouseEnter={(e) => {
-                if (zoom !== 100) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-              }}
-              onMouseLeave={(e) => {
-                if (zoom !== 100) e.currentTarget.style.backgroundColor = 'var(--canvas)';
-              }}
-              title="1:1 (Actual Size / 100% Zoom)"
-            >
-              1:1
-            </button>
-
             {/* Rotation Control */}
             <button
               type="button"
@@ -2491,7 +2459,8 @@ export const PdfViewport: React.FC = () => {
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            justifyContent: 'space-between',
+            justifyContent: 'flex-start',
+            gap: '6px',
             padding: '8px 0',
             boxSizing: 'border-box',
             zIndex: 15,
@@ -2694,8 +2663,11 @@ export const PdfViewport: React.FC = () => {
             </div>
           </div>
 
+          {/* Separator */}
+          <div style={{ width: '22px', height: '1px', backgroundColor: 'var(--neutral-1)', margin: '2px 0' }} />
+
           {/* Bottom Section: Layer Status, Visibility & Deletion */}
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%', gap: '6px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: '100%', gap: '6px' }}>
             {/* Markups Counter Badge */}
             <div
               style={{

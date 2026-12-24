@@ -179,7 +179,7 @@ export const IndexingStatusModal: React.FC = () => {
                 >
                   {document?.filename || 'Unknown Document'}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '3px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '3px', width: 'auto' }}>
                   {document?.document_id && (
                     <button
                       type="button"

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
 import {
@@ -8,8 +8,6 @@ import {
   Search,
   FileQuestion,
   ArrowRight,
-  ChevronUp,
-  ChevronDown,
   X,
   Square,
   CheckSquare,
@@ -33,8 +31,6 @@ export const EvidenceMatrix: React.FC = () => {
     searchResponse,
     activeHitIndex,
     setActiveHit,
-    jumpToNextHit,
-    jumpToPrevHit,
     clearSearch,
     exportMarkupStyle,
     excludedHitIndicesForExport,
@@ -47,8 +43,6 @@ export const EvidenceMatrix: React.FC = () => {
     isEvidenceMatrixCollapsed,
     toggleEvidenceMatrix,
   } = useWorkstationStore();
-
-  const [activeTab, setActiveTab] = useState<'ALL' | 'EXACT' | 'LOOKALIKE'>('ALL');
 
   // Smart zero-result diagnostics helper
   const getZeroResultConfig = () => {
@@ -142,16 +136,6 @@ export const EvidenceMatrix: React.FC = () => {
     };
   };
 
-  const filteredHits = searchResponse.hits.filter((h) => {
-    if (activeTab === 'EXACT') {
-      return h.match_tier === 'EXACT_NATIVE' || h.match_tier === 'EXACT_OCR';
-    }
-    if (activeTab === 'LOOKALIKE') {
-      return h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE';
-    }
-    return true;
-  });
-
   const getTierBadge = (tier: MatchTier) => {
     switch (tier) {
       case 'EXACT_NATIVE':
@@ -192,17 +176,8 @@ export const EvidenceMatrix: React.FC = () => {
     }
   };
 
-  const exactCount = searchResponse.hits.filter(
-    (h) => h.match_tier === 'EXACT_NATIVE' || h.match_tier === 'EXACT_OCR'
-  ).length;
-  const lookalikeCount = searchResponse.hits.filter(
-    (h) => h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE'
-  ).length;
-
-  const filteredIndices = filteredHits
-    .map((h) => searchResponse.hits.indexOf(h))
-    .filter((i) => i >= 0);
-  const includedInFilteredCount = filteredIndices.filter(
+  const allHitIndices = searchResponse.hits.map((_, i) => i);
+  const includedHitsCount = allHitIndices.filter(
     (idx) => !excludedHitIndicesForExport.includes(idx)
   ).length;
 
@@ -332,138 +307,8 @@ export const EvidenceMatrix: React.FC = () => {
             {searchResponse.total_hits} {searchResponse.total_hits === 1 ? 'match' : 'matches'}
           </span>
 
-          {/* Right: Stepper Pill, Clear Button & Collapse */}
+          {/* Right: Collapse Action */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-            {searchResponse.hits.length > 0 && (
-              <>
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    backgroundColor: 'var(--canvas)',
-                    border: '1px solid var(--neutral-1)',
-                    borderRadius: 'var(--radius-xs)',
-                    height: '22px',
-                    overflow: 'hidden',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={jumpToPrevHit}
-                    style={{
-                      width: '20px',
-                      height: '22px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'transparent',
-                      border: 'none',
-                      borderRight: '1px solid var(--neutral-1)',
-                      cursor: 'pointer',
-                      color: 'var(--muted)',
-                      padding: 0,
-                      transition: 'background-color 0.15s ease, color 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-                      e.currentTarget.style.color = 'var(--ink)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = 'transparent';
-                      e.currentTarget.style.color = 'var(--muted)';
-                    }}
-                    title="Previous match (K)"
-                    aria-label="Previous match"
-                  >
-                    <ChevronUp size={11} />
-                  </button>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontFamily: 'var(--font-mono)',
-                      fontWeight: 600,
-                      color: 'var(--ink)',
-                      padding: '0 5px',
-                      whiteSpace: 'nowrap',
-                      lineHeight: '22px',
-                      userSelect: 'none',
-                    }}
-                    title={`Match ${activeHitIndex >= 0 ? activeHitIndex + 1 : 1} of ${searchResponse.hits.length}`}
-                  >
-                    {activeHitIndex >= 0 ? activeHitIndex + 1 : 1}/{searchResponse.hits.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={jumpToNextHit}
-                    style={{
-                      width: '20px',
-                      height: '22px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'transparent',
-                      border: 'none',
-                      borderLeft: '1px solid var(--neutral-1)',
-                      cursor: 'pointer',
-                      color: 'var(--muted)',
-                      padding: 0,
-                      transition: 'background-color 0.15s ease, color 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-                      e.currentTarget.style.color = 'var(--ink)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = 'transparent';
-                      e.currentTarget.style.color = 'var(--muted)';
-                    }}
-                    title="Next match (J)"
-                    aria-label="Next match"
-                  >
-                    <ChevronDown size={11} />
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={clearSearch}
-                  style={{
-                    height: '22px',
-                    padding: '0 6px',
-                    fontSize: '10.5px',
-                    fontWeight: 500,
-                    borderRadius: 'var(--radius-xs)',
-                    color: 'var(--muted)',
-                    border: '1px solid var(--neutral-1)',
-                    background: 'var(--canvas)',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '3px',
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s ease',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                    e.currentTarget.style.color = 'var(--primary)';
-                    e.currentTarget.style.borderColor = 'rgba(229, 50, 45, 0.3)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--canvas)';
-                    e.currentTarget.style.color = 'var(--muted)';
-                    e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                  }}
-                  title="Clear search results"
-                  aria-label="Clear search results"
-                >
-                  <X size={10} strokeWidth={2.2} />
-                  <span>Clear</span>
-                </button>
-              </>
-            )}
-
             <button
               type="button"
               onClick={toggleEvidenceMatrix}
@@ -605,59 +450,6 @@ export const EvidenceMatrix: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter Tabs (Sleek Segmented Control) */}
-      {searchResponse.hits.length > 0 && (
-        <div
-          style={{
-            padding: '6px 14px',
-            borderBottom: '1px solid var(--neutral-1)',
-            backgroundColor: 'var(--canvas)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              padding: '2px',
-              backgroundColor: 'var(--surface-alt)',
-              borderRadius: 'var(--radius-xs)',
-              border: '1px solid var(--neutral-1)',
-              gap: '2px',
-            }}
-          >
-            {(['ALL', 'EXACT', 'LOOKALIKE'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab)}
-                style={{
-                  flex: 1,
-                  padding: '3px 6px',
-                  borderRadius: '3px',
-                  fontSize: '10.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  border: 'none',
-                  backgroundColor: activeTab === tab ? '#FFFFFF' : 'transparent',
-                  color: activeTab === tab ? 'var(--ink)' : 'var(--muted)',
-                  boxShadow: activeTab === tab ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  textAlign: 'center',
-                }}
-              >
-                {tab === 'ALL'
-                  ? `All (${searchResponse.hits.length})`
-                  : tab === 'EXACT'
-                    ? `Exact (${exactCount})`
-                    : `Lookalike (${lookalikeCount})`}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Export Markup Batch Actions Bar (Compact Single-Line Toolbar) */}
       {searchResponse.hits.length > 0 && exportMarkupStyle !== 'NONE' && (
         <div
@@ -702,12 +494,12 @@ export const EvidenceMatrix: React.FC = () => {
               style={{
                 fontSize: '10.5px',
                 fontFamily: 'var(--font-mono)',
-                color: includedInFilteredCount > 0 ? 'var(--ink)' : 'var(--faint)',
+                color: includedHitsCount > 0 ? 'var(--ink)' : 'var(--faint)',
                 fontWeight: 600,
                 whiteSpace: 'nowrap',
               }}
             >
-              ({includedInFilteredCount}/{filteredHits.length})
+              ({includedHitsCount}/{searchResponse.hits.length})
             </span>
           </div>
 
@@ -715,8 +507,8 @@ export const EvidenceMatrix: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
             <button
               type="button"
-              onClick={() => includeAllHitsForExport(filteredIndices)}
-              disabled={includedInFilteredCount === filteredHits.length}
+              onClick={() => includeAllHitsForExport(allHitIndices)}
+              disabled={includedHitsCount === searchResponse.hits.length}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -727,11 +519,11 @@ export const EvidenceMatrix: React.FC = () => {
                 fontSize: '10.5px',
                 fontWeight: 600,
                 backgroundColor:
-                  includedInFilteredCount === filteredHits.length ? 'transparent' : 'var(--canvas)',
+                  includedHitsCount === searchResponse.hits.length ? 'transparent' : 'var(--canvas)',
                 border: '1px solid var(--neutral-1)',
                 color:
-                  includedInFilteredCount === filteredHits.length ? 'var(--faint)' : 'var(--primary)',
-                cursor: includedInFilteredCount === filteredHits.length ? 'default' : 'pointer',
+                  includedHitsCount === searchResponse.hits.length ? 'var(--faint)' : 'var(--primary)',
+                cursor: includedHitsCount === searchResponse.hits.length ? 'default' : 'pointer',
                 transition: 'all 0.15s ease',
               }}
               title="Include all visible matches in PDF export markup"
@@ -742,8 +534,8 @@ export const EvidenceMatrix: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => excludeAllHitsForExport(filteredIndices)}
-              disabled={includedInFilteredCount === 0}
+              onClick={() => excludeAllHitsForExport(allHitIndices)}
+              disabled={includedHitsCount === 0}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -754,10 +546,10 @@ export const EvidenceMatrix: React.FC = () => {
                 fontSize: '10.5px',
                 fontWeight: 600,
                 backgroundColor:
-                  includedInFilteredCount === 0 ? 'transparent' : 'var(--canvas)',
+                  includedHitsCount === 0 ? 'transparent' : 'var(--canvas)',
                 border: '1px solid var(--neutral-1)',
-                color: includedInFilteredCount === 0 ? 'var(--faint)' : 'var(--muted)',
-                cursor: includedInFilteredCount === 0 ? 'default' : 'pointer',
+                color: includedHitsCount === 0 ? 'var(--faint)' : 'var(--muted)',
+                cursor: includedHitsCount === 0 ? 'default' : 'pointer',
                 transition: 'all 0.15s ease',
               }}
               title="Exclude all visible matches from PDF export markup"
@@ -1093,14 +885,10 @@ export const EvidenceMatrix: React.FC = () => {
               </span>
             </div>
           )
-        ) : filteredHits.length === 0 ? (
-          <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: '13px' }}>
-            No hits in the selected tab category.
-          </div>
         ) : (
-          filteredHits.map((hit, idx) => {
-            const globalIndex = searchResponse.hits.indexOf(hit);
-            const isTarget = activeHitIndex === (globalIndex >= 0 ? globalIndex : idx);
+          searchResponse.hits.map((hit, idx) => {
+            const globalIndex = idx;
+            const isTarget = activeHitIndex === idx;
             const badge = getTierBadge(hit.match_tier);
             const isExcluded = globalIndex >= 0 && excludedHitIndicesForExport.includes(globalIndex);
             const isVaultMode = searchScope === 'ALL_VAULT' || Boolean(hit.filename);

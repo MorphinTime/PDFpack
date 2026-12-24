@@ -931,7 +931,7 @@ export const VaultManagerModal: React.FC = () => {
                   </th>
 
                   {/* Document & Metadata */}
-                  <th style={{ padding: '12px 16px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
+                  <th style={{ width: '512px', padding: '12px 16px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
                     DRAWING PACKAGE / MASTER FILENAME
                   </th>
 
