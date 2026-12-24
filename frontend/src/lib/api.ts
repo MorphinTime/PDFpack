@@ -944,7 +944,15 @@ export async function loginWithPassword(
     throw new Error(err.detail || 'Authentication failed');
   }
 
-  return res.json();
+  const data = await res.json();
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem('pdfpack_session_started_at', String(Date.now()));
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+  return data;
 }
 
 export async function logoutWorkstation(): Promise<void> {
@@ -958,6 +966,7 @@ export async function logoutWorkstation(): Promise<void> {
   } finally {
     if (typeof window !== 'undefined') {
       try {
+        window.localStorage.removeItem('pdfpack_session_started_at');
         window.sessionStorage.setItem('pdfpack_curtain_close', '1');
       } catch {
         // Ignore storage restrictions

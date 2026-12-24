@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import packageJson from '../../package.json';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Search,
@@ -13,19 +12,16 @@ import {
   Loader2,
   LogOut,
   Trash2,
-  Info,
-  HelpCircle,
-  Lock,
   ChevronDown,
   Check,
   FolderOpen,
   Database,
   Zap,
 } from 'lucide-react';
-import { logoutWorkstation } from '../lib/api';
 import { SlidingPill } from './SlidingIndicator';
 import { confirmDialog } from './ConfirmModal';
 import { SpringWidth } from './SpringWidth';
+import { HeaderMenu } from './HeaderMenu';
 
 export const Header: React.FC = () => {
   const {
@@ -43,8 +39,6 @@ export const Header: React.FC = () => {
     offloadActiveDocument,
     isBackgroundIndexing,
     setIndexingModal,
-    setAboutModal,
-    setTutorialModal,
     setVaultModal,
     workpackSheets,
     vaultDocuments,
@@ -138,9 +132,9 @@ export const Header: React.FC = () => {
   return (
     <header className="header-container">
       {/* Brand & Document Identity */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flexShrink: 0 }}>
         {/* Brand Group */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
           <div
             style={{
               width: '32px',
@@ -158,35 +152,16 @@ export const Header: React.FC = () => {
           >
             P
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span
-              style={{
-                fontWeight: 600,
-                fontSize: '16px',
-                color: 'var(--ink)',
-                lineHeight: 1,
-              }}
-            >
-              PDFpack
-            </span>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 500,
-                fontFamily: 'var(--font-mono)',
-                padding: '2px 6px',
-                borderRadius: 'var(--radius-xs)',
-                backgroundColor: 'var(--canvas)',
-                color: 'var(--faint)',
-                border: '1px solid var(--neutral-1)',
-                lineHeight: 1,
-                display: 'inline-flex',
-                alignItems: 'center',
-              }}
-            >
-              v{packageJson.version}
-            </span>
-          </div>
+          <span
+            style={{
+              fontWeight: 600,
+              fontSize: '16px',
+              color: 'var(--ink)',
+              lineHeight: 1,
+            }}
+          >
+            PDFpack
+          </span>
         </div>
 
         {/* Vertical Divider */}
@@ -211,7 +186,7 @@ export const Header: React.FC = () => {
                     fontSize: '13px',
                     fontWeight: 500,
                     color: 'var(--ink)',
-                    maxWidth: '240px',
+                    maxWidth: 'clamp(120px, 16vw, 240px)',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
@@ -577,9 +552,10 @@ export const Header: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           gap: '8px',
-          flex: '1',
-          maxWidth: '660px',
-          margin: '0 12px',
+          flex: '1 1 auto',
+          minWidth: '220px',
+          maxWidth: '600px',
+          margin: 0,
         }}
       >
         <div className={`header-search-box ${isSearchDisabled ? 'header-search-box-disabled' : ''}`}>
@@ -903,49 +879,8 @@ export const Header: React.FC = () => {
           </button>
         </SpringWidth>
 
-        {/* Guide / Tutorial Trigger Button */}
-        <button
-          type="button"
-          onClick={() => setTutorialModal(true, 0)}
-          className="header-btn header-btn-about"
-          title="Open quick guide (?)"
-        >
-          <HelpCircle size={13} aria-hidden="true" />
-          <span>Guide</span>
-        </button>
-
-        {/* About PDFpack Trigger Button */}
-        <button
-          type="button"
-          onClick={() => setAboutModal(true)}
-          className="header-btn header-btn-about"
-          title="About PDFpack Workstation, Architecture & Creator"
-        >
-          <Info size={13} />
-          <span>About</span>
-        </button>
-
-        {/* Lock Workstation / Sign Out Button */}
-        <button
-          type="button"
-          onClick={async () => {
-            const confirmed = await confirmDialog({
-              title: 'Lock workstation?',
-              message:
-                'Your files and data will stay right here in your local session, Nothing will be deleted.',
-              confirmLabel: 'Lock',
-              variant: 'warning',
-            });
-            if (confirmed) {
-              logoutWorkstation();
-            }
-          }}
-          className="header-btn header-btn-lock"
-          title="Lock Workstation: Clears active session and requires security passkey"
-        >
-          <Lock size={13} />
-          <span>Lock</span>
-        </button>
+        {/* Circular Workstation Menu Trigger & Popover */}
+        <HeaderMenu onOpen={() => setVaultDropdownOpen(false)} />
       </div>
     </header>
   );
