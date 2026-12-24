@@ -852,6 +852,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       });
 
       get().refreshVaultDocuments();
+      get().refreshVaultStats();
 
       if (typeof window !== 'undefined') {
         localStorage.setItem('pdfpack_active_doc_id', newDoc.document_id);

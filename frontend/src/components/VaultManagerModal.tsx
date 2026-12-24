@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Database,
@@ -28,6 +28,7 @@ import {
   Info,
   ChevronDown,
   ChevronUp,
+  Upload,
 } from 'lucide-react';
 import { getPageThumbnailUrl, downloadMasterPdfBlob } from '../lib/api';
 
@@ -45,8 +46,35 @@ export const VaultManagerModal: React.FC = () => {
     emptyEntireVault,
     addAllSheetsToWorkPack,
     workpackSheets,
+    uploadFile,
+    batchUploadFiles,
+    isOrientationModalOpen,
+    batchModalOpen,
     document: activeDoc,
   } = useWorkstationStore();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleUploadInputChange = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = e.target.files;
+      if (!files || files.length === 0) return;
+
+      const pdfFiles = Array.from(files).filter(
+        (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf'
+      );
+      e.target.value = '';
+
+      if (pdfFiles.length === 0) return;
+
+      if (pdfFiles.length === 1) {
+        uploadFile(pdfFiles[0]);
+      } else {
+        await batchUploadFiles(pdfFiles);
+      }
+    },
+    [uploadFile, batchUploadFiles]
+  );
 
   const [searchFilter, setSearchFilter] = useState('');
   const [activeTab, setActiveTab] = useState<'ALL' | 'AUDITED' | 'WARNINGS' | 'IN_PACK'>('ALL');
@@ -76,7 +104,7 @@ export const VaultManagerModal: React.FC = () => {
   // Handle ESC key to dismiss modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!vaultModalOpen) return;
+      if (!vaultModalOpen || isOrientationModalOpen || batchModalOpen) return;
       if (e.key === 'Escape') {
         if (confirmEmptyOpen) {
           setConfirmEmptyOpen(false);
@@ -87,7 +115,7 @@ export const VaultManagerModal: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [vaultModalOpen, confirmEmptyOpen, setVaultModal]);
+  }, [vaultModalOpen, confirmEmptyOpen, isOrientationModalOpen, batchModalOpen, setVaultModal]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -627,7 +655,38 @@ export const VaultManagerModal: React.FC = () => {
 
           {/* Right: Master Upload & Storage Utility */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              multiple
+              onChange={handleUploadInputChange}
+              style={{ display: 'none' }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="btn-ghost"
+              style={{
+                height: '36px',
+                padding: '0 14px',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                color: 'var(--ink)',
+                border: '1px solid var(--neutral-1)',
+                borderRadius: '6px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                backgroundColor: 'var(--canvas)',
+                boxSizing: 'border-box',
+                whiteSpace: 'nowrap',
+              }}
+              title="Upload one or more PDF files"
+            >
+              <Upload size={14} style={{ flexShrink: 0 }} />
+              <span>Upload File</span>
+            </button>
 
             {/* Empty Vault Safe Utility Trigger - 36px Height */}
             <button
@@ -1341,9 +1400,6 @@ export const VaultManagerModal: React.FC = () => {
                   <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0, color: '#991B1B' }}>
                     Hazard Warning: Purge Entire Vault
                   </h3>
-                  <div style={{ fontSize: '11px', color: '#B91C1C', marginTop: '2px' }}>
-                    Irreversible multi-tenant data deletion
-                  </div>
                 </div>
               </div>
 

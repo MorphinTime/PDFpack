@@ -78,7 +78,7 @@ export const BatchUploadModal: React.FC = () => {
       aria-modal="true"
       aria-labelledby="batch-modal-title"
       style={{
-        zIndex: 200,
+        zIndex: 1100,
       }}
     >
       {/* Hidden File Input for Adding More Files */}

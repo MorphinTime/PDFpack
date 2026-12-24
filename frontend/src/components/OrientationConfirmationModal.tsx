@@ -112,6 +112,7 @@ export const OrientationConfirmationModal: React.FC = () => {
   return (
     <div
       className="modal-backdrop"
+      style={{ zIndex: 1100 }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           cancelPendingUpload();
