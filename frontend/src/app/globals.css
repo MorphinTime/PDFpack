@@ -1921,6 +1921,131 @@ button:active:not(:disabled) .switch-thumb {
   will-change: width, height, transform;
 }
 
+/* PdfViewport header action-specific button micro-interactions */
+.btn-zoom-out svg,
+.btn-zoom-in svg,
+.btn-fit-window svg,
+.btn-rotate-cw svg,
+.btn-dpi-trigger svg,
+.btn-eye-toggle svg,
+.btn-export-cycle svg,
+.btn-focus-toggle svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
+}
+
+.btn-zoom-out:hover:not(:disabled) svg {
+  transform: scale(0.86);
+}
+
+.btn-zoom-out:active:not(:disabled) svg {
+  transform: scale(0.72);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.btn-zoom-in:hover:not(:disabled) svg {
+  transform: scale(1.18);
+}
+
+.btn-zoom-in:active:not(:disabled) svg {
+  transform: scale(1.32);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.btn-zoom-reset:active:not(:disabled) span {
+  transform: scale(0.88);
+  transition-duration: var(--dur-instant);
+}
+
+.btn-fit-window:hover:not(:disabled) svg {
+  transform: scale(1.18);
+}
+
+.btn-rotate-cw:hover:not(:disabled) svg {
+  transform: rotate(28deg);
+}
+
+@keyframes icon-spin-90 {
+  0% {
+    rotate: -90deg;
+  }
+  100% {
+    rotate: 0deg;
+  }
+}
+
+.motion-rotate-90 {
+  animation: icon-spin-90 300ms var(--ease-spring) both;
+}
+
+.btn-dpi-trigger:hover:not(:disabled) svg:first-child {
+  transform: scale(1.12);
+}
+
+@keyframes icon-eye-blink {
+  0% {
+    scale: 1 0.15;
+    opacity: 0.6;
+  }
+  55% {
+    scale: 1.12 1.12;
+    opacity: 1;
+  }
+  100% {
+    scale: 1 1;
+    opacity: 1;
+  }
+}
+
+.motion-eye-blink {
+  animation: icon-eye-blink 260ms var(--ease-spring) both;
+}
+
+@keyframes chip-swap-pop {
+  0% {
+    scale: 0.88;
+    opacity: 0.55;
+    translate: 0 3px;
+  }
+  100% {
+    scale: 1;
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.motion-chip-swap {
+  animation: chip-swap-pop 240ms var(--ease-spring) both;
+}
+
+.btn-export-cycle:hover:not(:disabled) svg {
+  transform: rotate(-8deg) scale(1.12);
+}
+
+.btn-focus-toggle--expand:hover:not(:disabled) svg {
+  transform: scale(1.2);
+}
+
+.btn-focus-toggle--collapse:hover:not(:disabled) svg {
+  transform: scale(0.82);
+}
+
+@keyframes icon-pop-in {
+  0% {
+    scale: 0.65;
+    opacity: 0.5;
+  }
+  100% {
+    scale: 1;
+    opacity: 1;
+  }
+}
+
+.motion-icon-pop {
+  animation: icon-pop-in 260ms var(--ease-spring) both;
+}
+
 /* Accessibility: honor reduced motion preference globally */
 @media (prefers-reduced-motion: reduce) {
   *,

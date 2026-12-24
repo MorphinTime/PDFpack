@@ -1463,7 +1463,7 @@ export const PdfViewport: React.FC = () => {
           >
             <button
               type="button"
-              className="btn-instant"
+              className="btn-instant btn-zoom-out"
               onClick={() => triggerAnimatedZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25))}
               style={{
                 height: '100%',
@@ -1486,7 +1486,7 @@ export const PdfViewport: React.FC = () => {
 
             <button
               type="button"
-              className="btn-instant"
+              className="btn-instant btn-zoom-reset"
               onClick={() => triggerAnimatedZoom(100)}
               style={{
                 height: '100%',
@@ -1511,12 +1511,14 @@ export const PdfViewport: React.FC = () => {
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface)')}
               title="Current Zoom Level (Click to reset 100%)"
             >
-              {zoom}%
+              <span key={zoom === 100 ? 'zoom-100' : 'zoom-val'} className={zoom === 100 ? 'motion-icon-pop' : undefined} style={{ display: 'inline-block', transition: 'transform var(--dur-normal) var(--ease-spring)' }}>
+                {zoom}%
+              </span>
             </button>
 
             <button
               type="button"
-              className="btn-instant"
+              className="btn-instant btn-zoom-in"
               onClick={() => triggerAnimatedZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25))}
               style={{
                 height: '100%',
@@ -1546,6 +1548,7 @@ export const PdfViewport: React.FC = () => {
             {/* Fit Window */}
             <button
               type="button"
+              className="btn-press btn-fit-window"
               onClick={handleFitPage}
               style={{
                 height: '28px',
@@ -1561,7 +1564,6 @@ export const PdfViewport: React.FC = () => {
                 border: '1px solid var(--neutral-1)',
                 color: 'var(--ink)',
                 cursor: 'pointer',
-                transition: 'all 0.15s ease',
                 flexShrink: 0,
               }}
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
@@ -1575,6 +1577,7 @@ export const PdfViewport: React.FC = () => {
             {/* Rotation Control */}
             <button
               type="button"
+              className="btn-press btn-rotate-cw"
               onClick={rotateClockwise}
               style={{
                 height: '28px',
@@ -1586,11 +1589,10 @@ export const PdfViewport: React.FC = () => {
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: rotation !== 0 ? '#FEF2F2' : 'var(--canvas)',
-                border: rotation !== 0 ? '1px solid rgba(229, 50, 45, 0.35)' : '1px solid var(--neutral-1)',
+                backgroundColor: rotation !== 0 ? 'var(--danger-surface)' : 'var(--canvas)',
+                border: rotation !== 0 ? '1px solid var(--danger-border)' : '1px solid var(--neutral-1)',
                 color: rotation !== 0 ? 'var(--primary)' : 'var(--ink)',
                 cursor: 'pointer',
-                transition: 'all 0.15s ease',
                 flexShrink: 0,
               }}
               onMouseEnter={(e) => {
@@ -1601,8 +1603,10 @@ export const PdfViewport: React.FC = () => {
               }}
               title="Rotate Clockwise (90°)"
             >
-              <RotateCw size={13} />
-              <span>{rotation}°</span>
+              <RotateCw key={rotation} size={13} className="motion-rotate-90" />
+              <span key={`rot-${rotation}`} className={rotation !== 0 ? 'motion-icon-pop' : undefined} style={{ display: 'inline-block' }}>
+                {rotation}°
+              </span>
             </button>
           </div>
 
@@ -1614,6 +1618,7 @@ export const PdfViewport: React.FC = () => {
             <button
               ref={resolutionButtonRef}
               type="button"
+              className="btn-press btn-dpi-trigger"
               onClick={() => setResolutionDropdownOpen((v) => !v)}
               style={{
                 height: '28px',
@@ -1625,13 +1630,12 @@ export const PdfViewport: React.FC = () => {
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: resolutionDropdownOpen ? '#FEF2F2' : 'var(--canvas)',
+                backgroundColor: resolutionDropdownOpen ? 'var(--danger-surface)' : 'var(--canvas)',
                 border: resolutionDropdownOpen
-                  ? '1px solid rgba(229, 50, 45, 0.45)'
+                  ? '1px solid var(--danger-border-strong)'
                   : '1px solid var(--neutral-1)',
                 color: resolutionDropdownOpen ? 'var(--primary)' : 'var(--ink)',
                 cursor: 'pointer',
-                transition: 'all 0.15s ease',
                 flexShrink: 0,
               }}
               onMouseEnter={(e) => {
@@ -1645,13 +1649,13 @@ export const PdfViewport: React.FC = () => {
               aria-haspopup="listbox"
             >
               <SlidersHorizontal size={13} color={resolutionDropdownOpen ? 'var(--primary)' : 'var(--muted)'} />
-              <span style={{ fontFamily: 'var(--font-mono)' }}>{previewDpi} DPI</span>
+              <span key={previewDpi} className="motion-icon-pop" style={{ fontFamily: 'var(--font-mono)', display: 'inline-block' }}>{previewDpi} DPI</span>
               <ChevronDown
                 size={11}
                 color="var(--muted)"
                 style={{
                   transform: resolutionDropdownOpen ? 'rotate(180deg)' : 'none',
-                  transition: 'transform 0.15s ease',
+                  transition: 'transform var(--dur-normal) var(--ease-spring)',
                 }}
               />
             </button>
@@ -1801,6 +1805,7 @@ export const PdfViewport: React.FC = () => {
           {/* Highlight Box Toggle Button */}
           <button
             type="button"
+            className="btn-press btn-eye-toggle"
             onClick={toggleHighlights}
             style={{
               height: '28px',
@@ -1812,9 +1817,8 @@ export const PdfViewport: React.FC = () => {
               fontSize: '12px',
               fontWeight: 600,
               cursor: 'pointer',
-              transition: 'all 0.15s ease',
-              backgroundColor: showHighlights ? '#FEF2F2' : 'var(--canvas)',
-              border: showHighlights ? '1px solid rgba(229, 50, 45, 0.35)' : '1px solid var(--neutral-1)',
+              backgroundColor: showHighlights ? 'var(--danger-surface)' : 'var(--canvas)',
+              border: showHighlights ? '1px solid var(--danger-border)' : '1px solid var(--neutral-1)',
               color: showHighlights ? 'var(--primary)' : 'var(--muted)',
               flexShrink: 0,
             }}
@@ -1826,13 +1830,18 @@ export const PdfViewport: React.FC = () => {
             }}
             title={showHighlights ? "Highlight Boxes Visible: Click to hide (Hotkey: H)" : "Highlight Boxes Hidden: Click to reveal (Hotkey: H)"}
           >
-            {showHighlights ? <Eye size={13} /> : <EyeOff size={13} />}
+            {showHighlights ? (
+              <Eye key="eye-on" size={13} className="motion-eye-blink" />
+            ) : (
+              <EyeOff key="eye-off" size={13} className="motion-eye-blink" />
+            )}
             <span>Highlights</span>
           </button>
 
           {/* Export Markup Quick Cycle Tool */}
           <button
             type="button"
+            className="btn-press btn-export-cycle"
             onClick={() => {
               if (exportMarkupStyle === 'CALLOUT_BOX') setExportMarkupStyle('HIGHLIGHT');
               else if (exportMarkupStyle === 'HIGHLIGHT') setExportMarkupStyle('NONE');
@@ -1848,16 +1857,15 @@ export const PdfViewport: React.FC = () => {
               fontSize: '11px',
               fontWeight: 600,
               cursor: 'pointer',
-              transition: 'all 0.15s ease',
               backgroundColor:
                 exportMarkupStyle === 'CALLOUT_BOX'
-                  ? '#FEF2F2'
+                  ? 'var(--danger-surface)'
                   : exportMarkupStyle === 'HIGHLIGHT'
                     ? '#FFFBEB'
                     : 'var(--canvas)',
               border:
                 exportMarkupStyle === 'CALLOUT_BOX'
-                  ? '1px solid rgba(229, 50, 45, 0.35)'
+                  ? '1px solid var(--danger-border)'
                   : exportMarkupStyle === 'HIGHLIGHT'
                     ? '1px solid #FCD34D'
                     : '1px solid var(--neutral-1)',
@@ -1877,25 +1885,32 @@ export const PdfViewport: React.FC = () => {
             }}
             title="Click to cycle export markup format: CAD Box → Highlight → Clean (None)"
           >
-            {exportMarkupStyle === 'CALLOUT_BOX' ? (
-              <Square size={12} strokeWidth={2.2} />
-            ) : exportMarkupStyle === 'HIGHLIGHT' ? (
-              <Highlighter size={12} strokeWidth={2.2} />
-            ) : (
-              <Square size={12} strokeWidth={1.5} color="var(--muted)" />
-            )}
-            <span>
-              Export:{' '}
-              {exportMarkupStyle === 'CALLOUT_BOX'
-                ? 'CAD Box'
-                : exportMarkupStyle === 'HIGHLIGHT'
-                  ? 'Highlight'
-                  : 'Clean'}
+            <span
+              key={exportMarkupStyle}
+              className="motion-chip-swap"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+            >
+              {exportMarkupStyle === 'CALLOUT_BOX' ? (
+                <Square size={12} strokeWidth={2.2} />
+              ) : exportMarkupStyle === 'HIGHLIGHT' ? (
+                <Highlighter size={12} strokeWidth={2.2} />
+              ) : (
+                <Square size={12} strokeWidth={1.5} color="var(--muted)" />
+              )}
+              <span>
+                Export:{' '}
+                {exportMarkupStyle === 'CALLOUT_BOX'
+                  ? 'CAD Box'
+                  : exportMarkupStyle === 'HIGHLIGHT'
+                    ? 'Highlight'
+                    : 'Clean'}
+              </span>
             </span>
           </button>
 
           <button
             type="button"
+            className={`btn-press btn-focus-toggle ${allSidePanesCollapsed ? 'btn-focus-toggle--collapse' : 'btn-focus-toggle--expand'}`}
             onClick={toggleAllSidePanes}
             style={{
               height: '28px',
@@ -1906,10 +1921,9 @@ export const PdfViewport: React.FC = () => {
               justifyContent: 'center',
               borderRadius: 'var(--radius-sm)',
               cursor: 'pointer',
-              transition: 'all 0.15s ease',
               backgroundColor: allSidePanesCollapsed ? 'rgba(229, 50, 45, 0.08)' : 'var(--canvas)',
               border: allSidePanesCollapsed
-                ? '1px solid rgba(229, 50, 45, 0.35)'
+                ? '1px solid var(--danger-border)'
                 : '1px solid var(--neutral-1)',
               color: allSidePanesCollapsed ? 'var(--primary)' : 'var(--muted)',
               flexShrink: 0,
@@ -1929,7 +1943,11 @@ export const PdfViewport: React.FC = () => {
             title={allSidePanesCollapsed ? 'Restore side panes' : 'Focus Mode: collapse all side panes'}
             aria-label={allSidePanesCollapsed ? 'Restore side panes' : 'Collapse all side panes'}
           >
-            {allSidePanesCollapsed ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            {allSidePanesCollapsed ? (
+              <Minimize2 key="focus-min" size={13} className="motion-icon-pop" />
+            ) : (
+              <Maximize2 key="focus-max" size={13} className="motion-icon-pop" />
+            )}
           </button>
         </div>
       </div>
