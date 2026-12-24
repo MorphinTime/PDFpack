@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { logoutWorkstation } from '../lib/api';
 import { SlidingPill } from './SlidingIndicator';
+import { confirmDialog } from './ConfirmModal';
 import { SpringWidth } from './SpringWidth';
 
 export const Header: React.FC = () => {
@@ -302,13 +303,19 @@ export const Header: React.FC = () => {
               <button
                 type="button"
                 className="btn-press btn-danger-icon btn-hit-expand"
-                onClick={() => {
+                onClick={async () => {
                   const sheetsInPack = workpackSheets.filter((s) => s.documentId === document.document_id).length;
-                  const confirmMsg =
-                    sheetsInPack > 0
-                      ? `"${document.filename}" has ${sheetsInPack} sheet(s) in your work pack. Deleting it will remove the file from the vault and remove those sheets from your work pack.\n\nDelete this document?`
-                      : `Delete "${document.filename}" from the vault and disk storage?`;
-                  if (window.confirm(confirmMsg)) {
+                  const confirmed = await confirmDialog({
+                    title: 'Delete PDF from vault?',
+                    message: `"${document.filename}" will be removed from the vault and disk storage.`,
+                    detail:
+                      sheetsInPack > 0
+                        ? `This also removes ${sheetsInPack} ${sheetsInPack === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
+                        : undefined,
+                    confirmLabel: 'Delete',
+                    variant: 'danger',
+                  });
+                  if (confirmed) {
                     offloadActiveDocument(true);
                   }
                 }}
@@ -908,8 +915,14 @@ export const Header: React.FC = () => {
         {/* Lock Workstation / Sign Out Button */}
         <button
           type="button"
-          onClick={() => {
-            if (window.confirm('Lock workstation session and return to passkey prompt?')) {
+          onClick={async () => {
+            const confirmed = await confirmDialog({
+              title: 'Lock workstation?',
+              message: 'This clears your session and returns to the passkey prompt.',
+              confirmLabel: 'Lock',
+              variant: 'warning',
+            });
+            if (confirmed) {
               logoutWorkstation();
             }
           }}

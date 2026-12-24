@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { confirmDialog } from './ConfirmModal';
 import {
   X,
   FileText,
@@ -948,8 +949,14 @@ export const CoverPageStudioModal: React.FC = () => {
             {isModified && (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('Reset all cover page settings, titles and fields to industrial defaults?')) {
+                onClick={async () => {
+                  const confirmed = await confirmDialog({
+                    title: 'Reset cover page?',
+                    message: 'All cover page settings, titles, and fields will return to defaults.',
+                    confirmLabel: 'Reset',
+                    variant: 'warning',
+                  });
+                  if (confirmed) {
                     resetCoverPageConfig();
                   }
                 }}

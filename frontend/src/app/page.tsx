@@ -15,6 +15,7 @@ import { AboutModal } from '../components/AboutModal';
 import { VaultManagerModal } from '../components/VaultManagerModal';
 import { CoverPageStudioModal } from '../components/CoverPageStudioModal';
 import { BatchUploadModal } from '../components/BatchUploadModal';
+import { GlobalConfirmModal, isConfirmDialogOpen } from '../components/ConfirmModal';
 import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
@@ -66,6 +67,7 @@ function WorkstationContent() {
       }
 
       if (e.key === 'Escape') {
+        if (isConfirmDialogOpen()) return;
         setWarningDrawer(false);
         setExportModal(false);
         setIndexingModal(false);
@@ -172,6 +174,7 @@ function WorkstationContent() {
       <VaultManagerModal />
       <CoverPageStudioModal />
       <BatchUploadModal />
+      <GlobalConfirmModal />
     </div>
   );
 }

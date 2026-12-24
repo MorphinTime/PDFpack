@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
+import { confirmDialog } from './ConfirmModal';
 import {
   Cpu,
   X,
@@ -563,8 +564,14 @@ export const IndexingStatusModal: React.FC = () => {
             {document && (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('Offload document? This immediately frees active RAM and aborts background work.')) {
+                onClick={async () => {
+                  const confirmed = await confirmDialog({
+                    title: 'Offload document?',
+                    message: 'This frees active RAM and stops background indexing.',
+                    confirmLabel: 'Offload',
+                    variant: 'warning',
+                  });
+                  if (confirmed) {
                     offloadActiveDocument(false);
                     setIndexingModal(false);
                   }

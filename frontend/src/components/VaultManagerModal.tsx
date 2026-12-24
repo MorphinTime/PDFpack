@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { alertDialog, confirmDialog } from './ConfirmModal';
 import {
   Database,
   X,
@@ -270,7 +271,11 @@ export const VaultManagerModal: React.FC = () => {
     try {
       await downloadMasterPdfBlob(docId, filename);
     } catch (err: any) {
-      alert(`Download failed: ${err.message || err}`);
+      await alertDialog({
+        title: 'Download failed',
+        message: `${err.message || err}`,
+        variant: 'danger',
+      });
     } finally {
       setDownloadingDocId(null);
     }
@@ -279,19 +284,29 @@ export const VaultManagerModal: React.FC = () => {
   const handleDeleteSingle = async (docId: string, filename: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
     const sheetsInPack = workpackSheets.filter((s) => s.documentId === docId).length;
-    const confirmPrompt =
-      sheetsInPack > 0
-        ? `CRITICAL AUDIT NOTICE:\n\n"${filename}" has ${sheetsInPack} sheet(s) compiled in your WorkPack binder.\n\nPurging it from the vault will permanently delete the master PDF and remove these sheets. Proceed with permanent purge?`
-        : `Permanently delete "${filename}" and its vector index from the vault?`;
+    const confirmed = await confirmDialog({
+      title: 'Delete document?',
+      message: `"${filename}" and its search index will be permanently removed from the vault.`,
+      detail:
+        sheetsInPack > 0
+          ? `This also removes ${sheetsInPack} ${sheetsInPack === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
+          : undefined,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
 
-    if (!window.confirm(confirmPrompt)) return;
+    if (!confirmed) return;
 
     setIsDeleting(true);
     try {
       await deleteVaultDocument(docId);
       setSelectedIds((prev) => prev.filter((id) => id !== docId));
     } catch (err: any) {
-      alert(`Deletion failed: ${err.message || err}`);
+      await alertDialog({
+        title: 'Delete failed',
+        message: `${err.message || err}`,
+        variant: 'danger',
+      });
     } finally {
       setIsDeleting(false);
     }
@@ -300,19 +315,30 @@ export const VaultManagerModal: React.FC = () => {
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return;
     const affectedSheets = workpackSheets.filter((s) => selectedIds.includes(s.documentId)).length;
-    const confirmPrompt =
-      affectedSheets > 0
-        ? `WARNING: You are about to permanently purge ${selectedIds.length} document(s) from the vault.\n\n${affectedSheets} compiled sheet(s) in your WorkPack belong to these documents and will be removed.\n\nAre you sure you want to proceed?`
-        : `Permanently purge ${selectedIds.length} selected document(s) from the vault and disk storage?`;
+    const count = selectedIds.length;
+    const confirmed = await confirmDialog({
+      title: `Delete ${count} document${count === 1 ? '' : 's'}?`,
+      message: `The selected document${count === 1 ? '' : 's'} will be permanently removed from the vault and disk storage.`,
+      detail:
+        affectedSheets > 0
+          ? `This also removes ${affectedSheets} ${affectedSheets === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
+          : undefined,
+      confirmLabel: 'Delete all',
+      variant: 'danger',
+    });
 
-    if (!window.confirm(confirmPrompt)) return;
+    if (!confirmed) return;
 
     setIsDeleting(true);
     try {
       await bulkDeleteVaultDocuments(selectedIds);
       setSelectedIds([]);
     } catch (err: any) {
-      alert(`Bulk deletion failed: ${err.message || err}`);
+      await alertDialog({
+        title: 'Bulk delete failed',
+        message: `${err.message || err}`,
+        variant: 'danger',
+      });
     } finally {
       setIsDeleting(false);
     }
@@ -332,7 +358,11 @@ export const VaultManagerModal: React.FC = () => {
 
   const handleConfirmEmptyVault = async () => {
     if (emptyConfirmationText.trim().toUpperCase() !== 'PURGE ALL') {
-      alert('Type "PURGE ALL" to confirm total vault purge.');
+      await alertDialog({
+        title: 'Confirmation required',
+        message: 'Type "PURGE ALL" to empty the vault.',
+        variant: 'warning',
+      });
       return;
     }
     setIsDeleting(true);
@@ -342,7 +372,11 @@ export const VaultManagerModal: React.FC = () => {
       setEmptyConfirmationText('');
       setSelectedIds([]);
     } catch (err: any) {
-      alert(`Failed to empty vault: ${err.message || err}`);
+      await alertDialog({
+        title: 'Could not empty vault',
+        message: `${err.message || err}`,
+        variant: 'danger',
+      });
     } finally {
       setIsDeleting(false);
     }

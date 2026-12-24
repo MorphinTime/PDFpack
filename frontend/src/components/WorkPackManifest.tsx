@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
+import { confirmDialog } from './ConfirmModal';
 import {
   Download,
   ShieldCheck,
@@ -241,8 +242,14 @@ export const WorkPackManifest: React.FC = () => {
             {workpackSheets.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('Clear all sheets from your compiled WorkPack?')) {
+                onClick={async () => {
+                  const confirmed = await confirmDialog({
+                    title: 'Clear WorkPack?',
+                    message: 'This removes all sheets from your compiled WorkPack.',
+                    confirmLabel: 'Clear all',
+                    variant: 'danger',
+                  });
+                  if (confirmed) {
                     clearWorkpack();
                   }
                 }}
