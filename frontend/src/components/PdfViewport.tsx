@@ -1574,21 +1574,6 @@ export const PdfViewport: React.FC = () => {
             >
               <SlidersHorizontal size={13} color={resolutionDropdownOpen ? 'var(--primary)' : 'var(--muted)'} />
               <span style={{ fontFamily: 'var(--font-mono)' }}>{previewDpi} DPI</span>
-              {previewDpi === 150 && (
-                <span
-                  style={{
-                    fontSize: '9px',
-                    fontWeight: 700,
-                    padding: '1px 4px',
-                    borderRadius: '3px',
-                    backgroundColor: 'rgba(5, 150, 105, 0.1)',
-                    color: '#059669',
-                    lineHeight: 1,
-                  }}
-                >
-                  Auto
-                </span>
-              )}
               <ChevronDown
                 size={11}
                 color="var(--muted)"

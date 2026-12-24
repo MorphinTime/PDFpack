@@ -208,15 +208,12 @@ export const AboutModal: React.FC = () => {
                 gap: '3px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 800 }}>
                 Data Governance
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 600 }}>
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 400 }}>
                 100% Local Air-Gapped
               </span>
-              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                Zero Cloud Upload • Zero Telemetry Bleed
-              </span>
             </div>
 
             <div
@@ -230,15 +227,12 @@ export const AboutModal: React.FC = () => {
                 gap: '3px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 800 }}>
                 Security Architecture
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 400, display: 'flex', alignItems: 'center', gap: '4px' }}>
                 Cryptographic Audit Vault
               </span>
-              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                Immutable FIPS 180-4 Fingerprint
-              </span>
             </div>
 
             <div
@@ -252,14 +246,11 @@ export const AboutModal: React.FC = () => {
                 gap: '3px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 800 }}>
                 Coordinate Precision
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 600 }}>
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 400 }}>
                 Sub-Millimeter Affine Matrix
-              </span>
-              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                Multi-angle 72 DPI spatial transform
               </span>
             </div>
 
@@ -274,14 +265,11 @@ export const AboutModal: React.FC = () => {
                 gap: '3px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
+              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 800 }}>
                 Search Taxonomy
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 600 }}>
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 400 }}>
                 5-Tier Match Hierarchy
-              </span>
-              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                Zero false-positive promotion guarantee
               </span>
             </div>
           </div>
@@ -331,9 +319,6 @@ export const AboutModal: React.FC = () => {
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   OSHA 1910
                 </span>
-                <span style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px' }}>
-                  PSM Gate
-                </span>
               </div>
 
               <div
@@ -352,9 +337,6 @@ export const AboutModal: React.FC = () => {
               >
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   ISA-5.1
-                </span>
-                <span style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px' }}>
-                  P&amp;ID Tagging
                 </span>
               </div>
 
@@ -375,9 +357,6 @@ export const AboutModal: React.FC = () => {
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   ISO 19005-1
                 </span>
-                <span style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px' }}>
-                  PDF/A Stream
-                </span>
               </div>
 
               <div
@@ -396,9 +375,6 @@ export const AboutModal: React.FC = () => {
               >
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   FIPS 180-4
-                </span>
-                <span style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px' }}>
-                  SHA-256 Vault
                 </span>
               </div>
             </div>
