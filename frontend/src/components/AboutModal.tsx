@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import packageJson from '../../package.json';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
 import {
   X,
   ShieldCheck,
@@ -15,6 +16,7 @@ import {
 
 export const AboutModal: React.FC = () => {
   const { aboutModalOpen, setAboutModal } = useWorkstationStore();
+  const { shouldRender, isExiting } = useModalPresence(aboutModalOpen);
   const [copied, setCopied] = useState(false);
 
   // Close on Escape key
@@ -44,11 +46,11 @@ export const AboutModal: React.FC = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  if (!aboutModalOpen) return null;
+  if (!shouldRender) return null;
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           setAboutModal(false);
@@ -56,7 +58,7 @@ export const AboutModal: React.FC = () => {
       }}
     >
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '560px',
           maxWidth: '96vw',

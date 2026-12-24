@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { SlidingPill } from './SlidingIndicator';
+import { useModalPresence } from './useModalPresence';
 import {
   CoverPageConfig,
   CoverPageFieldConfig,
@@ -542,36 +543,34 @@ export const CoverPageStudioModal: React.FC = () => {
   // Is config modified from default
   const isModified = JSON.stringify(coverPageConfig) !== JSON.stringify(DEFAULT_COVER_PAGE_CONFIG);
 
-  if (!coverPageModalOpen) return null;
+  const { shouldRender, isExiting } = useModalPresence(coverPageModalOpen);
+
+  if (!shouldRender) return null;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       style={{
-        position: 'fixed',
-        inset: 0,
         zIndex: 1050,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
         backgroundColor: 'rgba(22, 22, 22, 0.56)',
         padding: '16px',
-        animation: 'fadeIn 160ms var(--ease-standard)',
         fontFamily: 'var(--font-sans)',
       }}
     >
       {/* ── Main Studio Window Container ─────────────────────────────────── */}
       <div
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: 'min(96vw, 1580px)',
           height: 'min(94vh, 960px)',
           display: 'flex',
           flexDirection: 'column',
           backgroundColor: 'var(--surface-alt)',
-          borderRadius: '10px',
-          border: '1px solid rgba(255, 255, 255, 0.15)',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--neutral-1)',
+          borderRadius: 'var(--radius-md)',
+          border: '1px solid var(--neutral-1)',
+          boxShadow: 'var(--shadow-popover)',
           overflow: 'hidden',
         }}
       >

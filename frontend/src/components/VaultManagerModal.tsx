@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { getPageThumbnailUrl, downloadMasterPdfBlob } from '../lib/api';
 import { SlidingPill } from './SlidingIndicator';
+import { useModalPresence } from './useModalPresence';
 
 export const VaultManagerModal: React.FC = () => {
   const {
@@ -356,18 +357,20 @@ export const VaultManagerModal: React.FC = () => {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
 
-  if (!vaultModalOpen) return null;
+  const { shouldRender, isExiting } = useModalPresence(vaultModalOpen);
+
+  if (!shouldRender) return null;
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={() => setVaultModal(false)}
       role="dialog"
       aria-modal="true"
       aria-labelledby="vault-modal-title"
     >
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: 'min(1240px, 96vw)',
           height: 'min(90vh, 920px)',

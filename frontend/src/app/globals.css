@@ -620,7 +620,12 @@ body {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  animation: fadeIn 160ms var(--ease-standard);
+  animation: fadeIn var(--dur-normal) var(--ease-standard) both;
+}
+
+.modal-backdrop--exiting {
+  pointer-events: none;
+  animation: fadeOut 180ms var(--ease-exit) both;
 }
 
 .modal-surface {
@@ -631,7 +636,12 @@ body {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  animation: popIn 200ms var(--ease-standard);
+  animation: popIn 240ms var(--ease-spring-soft) both;
+}
+
+.modal-surface--exiting {
+  pointer-events: none;
+  animation: popOut 180ms var(--ease-exit) both;
 }
 
 /* Animations */
@@ -640,14 +650,30 @@ body {
   to { opacity: 1; }
 }
 
+@keyframes fadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
 @keyframes popIn {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(12px) scale(0.94);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
   }
 }
 

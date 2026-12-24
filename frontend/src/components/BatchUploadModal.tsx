@@ -2,6 +2,7 @@
 
 import React, { useRef, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
 import {
   X,
   Loader2,
@@ -40,7 +41,9 @@ export const BatchUploadModal: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [batchModalOpen, setBatchModal]);
 
-  if (!batchModalOpen || !batchUploadState) return null;
+  const { shouldRender, isExiting } = useModalPresence(batchModalOpen);
+
+  if (!shouldRender || !batchUploadState) return null;
 
   const formatBytes = (bytes: number) => {
     if (!bytes || bytes === 0) return '0 B';
@@ -70,7 +73,7 @@ export const BatchUploadModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={() => setBatchModal(false)}
       role="dialog"
       aria-modal="true"
@@ -90,7 +93,7 @@ export const BatchUploadModal: React.FC = () => {
       />
 
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: 'min(760px, 94vw)',
           maxHeight: 'min(86vh, 720px)',
@@ -103,7 +106,6 @@ export const BatchUploadModal: React.FC = () => {
           border: '1px solid var(--neutral-1)',
           backgroundColor: 'var(--surface-alt)',
           position: 'relative',
-          animation: 'fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
         }}
         onClick={(e) => e.stopPropagation()}
       >

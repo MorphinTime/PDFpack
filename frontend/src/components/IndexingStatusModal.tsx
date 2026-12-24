@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
 import {
   Cpu,
   X,
@@ -36,7 +37,9 @@ export const IndexingStatusModal: React.FC = () => {
   const [copiedId, setCopiedId] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
-  if (!indexingModalOpen) return null;
+  const { shouldRender, isExiting } = useModalPresence(indexingModalOpen);
+
+  if (!shouldRender) return null;
 
   const pages = document?.pages || [];
   const totalPages = document?.total_pages || pages.length || 0;
@@ -61,7 +64,7 @@ export const IndexingStatusModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           setIndexingModal(false);
@@ -69,7 +72,7 @@ export const IndexingStatusModal: React.FC = () => {
       }}
     >
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '780px',
           maxWidth: '96vw',

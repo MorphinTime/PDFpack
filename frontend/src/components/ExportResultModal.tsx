@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
 import {
   CheckCircle2,
   Download,
@@ -73,7 +74,9 @@ export const ExportResultModal: React.FC = () => {
     }
   }, [isEditing]);
 
-  if (!exportModalOpen || !exportResult) return null;
+  const { shouldRender, isExiting } = useModalPresence(exportModalOpen);
+
+  if (!shouldRender || !exportResult) return null;
 
   const finalFilename = `${customStem}.pdf`;
   const finalDownloadUrl = exportResult
@@ -185,14 +188,14 @@ export const ExportResultModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={() => setExportModal(false)}
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
     >
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '740px',
           maxWidth: '94vw',

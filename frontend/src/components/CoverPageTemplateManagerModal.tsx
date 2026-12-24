@@ -34,6 +34,7 @@ import {
   TEMPLATES_CHANGED_EVENT,
 } from '../utils/coverPageTemplateStorage';
 import { SlidingPill } from './SlidingIndicator';
+import { useModalPresence } from './useModalPresence';
 
 interface CoverPageTemplateManagerModalProps {
   isOpen: boolean;
@@ -203,18 +204,16 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     showToast(`Applied "${template.name}" layout to Cover Page`);
   };
 
-  if (!isOpen) return null;
+  const { shouldRender, isExiting } = useModalPresence(isOpen);
+
+  if (!shouldRender) return null;
 
   return (
     <div
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       style={{
-        position: 'fixed',
-        inset: 0,
         backgroundColor: 'rgba(22, 22, 22, 0.56)',
         zIndex: 120,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
         padding: '20px',
       }}
       onClick={(e) => {
@@ -222,18 +221,18 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
       }}
     >
       <div
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '920px',
           maxWidth: '96vw',
           maxHeight: '90vh',
-          backgroundColor: '#FFFFFF',
-          borderRadius: '12px',
+          backgroundColor: 'var(--surface)',
+          borderRadius: 'var(--radius-md)',
           border: '1px solid var(--neutral-1)',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.65)',
+          boxShadow: 'var(--shadow-popover)',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
-          animation: 'fadeScaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
         }}
         onClick={(e) => e.stopPropagation()}
       >

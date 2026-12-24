@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
 import { ShieldAlert, X, FileQuestion, ArrowRight, Lock, CheckCircle2 } from 'lucide-react';
 
 export const FailClosedAlertModal: React.FC = () => {
@@ -20,7 +21,9 @@ export const FailClosedAlertModal: React.FC = () => {
   const [overrideReason, setOverrideReason] = useState('');
   const [overrideError, setOverrideError] = useState<string | null>(null);
 
-  if (!warningDrawerOpen || !document) return null;
+  const { shouldRender, isExiting } = useModalPresence(warningDrawerOpen);
+
+  if (!shouldRender || !document) return null;
 
   const unindexed = document.unindexed_pages || [];
 
@@ -43,11 +46,11 @@ export const FailClosedAlertModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={() => setWarningDrawer(false)}
     >
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '620px',
           maxWidth: '96vw',

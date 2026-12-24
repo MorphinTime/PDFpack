@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
 import { generateQuickPreview } from '../lib/api';
 import {
   RotateCw,
@@ -66,7 +67,9 @@ export const OrientationConfirmationModal: React.FC = () => {
     };
   }, [pendingUploadFile, isOrientationModalOpen]);
 
-  if (!isOrientationModalOpen || !pendingUploadFile) {
+  const { shouldRender, isExiting } = useModalPresence(isOrientationModalOpen);
+
+  if (!shouldRender || !pendingUploadFile) {
     return null;
   }
 
@@ -111,7 +114,7 @@ export const OrientationConfirmationModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       style={{ zIndex: 1100 }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
@@ -120,7 +123,7 @@ export const OrientationConfirmationModal: React.FC = () => {
       }}
     >
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '580px',
           maxWidth: '96vw',
