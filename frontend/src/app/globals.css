@@ -2183,6 +2183,48 @@ button:active:not(:disabled) .switch-thumb {
     opacity 90ms var(--ease-standard) 90ms;
 }
 
+/* EvidenceMatrix card expand: Card Expand (350ms ease-out) + Accordion Reveal (delayed inner fade) */
+.hit-card-expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 350ms var(--ease-standard);
+}
+
+.hit-card-expand[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.hit-card-expand-clip {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.hit-card-expand-inner {
+  margin-top: 8px;
+  padding-top: 8px;
+  padding-bottom: 4px;
+  border-top: 1px solid var(--neutral-1);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  min-height: 44px;
+  align-items: center;
+  opacity: 0;
+  translate: 0 -4px;
+  transition:
+    opacity 180ms var(--ease-standard) 0ms,
+    translate 220ms var(--ease-standard) 0ms;
+}
+
+.hit-card-expand[data-open='true'] .hit-card-expand-inner {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 240ms var(--ease-standard) 110ms,
+    translate 280ms var(--ease-standard) 70ms;
+}
+
+
 
 
 

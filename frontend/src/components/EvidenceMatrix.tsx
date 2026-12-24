@@ -184,6 +184,21 @@ export const EvidenceMatrix: React.FC = () => {
     searchResponse.hits.map((h) => h.document_id || h.filename).filter(Boolean)
   ).size;
 
+  const formatSearchType = (value?: string) => {
+    if (!value) return 'Auto';
+    const map: Record<string, string> = {
+      AUTO: 'Auto',
+      WORD: 'Word',
+      PHRASE: 'Phrase',
+      REGEX: 'Regex',
+      FUZZY: 'Fuzzy',
+      BOOLEAN: 'Boolean',
+      WILDCARD: 'Wildcard',
+    };
+    const key = value.toUpperCase();
+    return map[key] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replace(/_/g, ' ');
+  };
+
   const hasSearchTypeBadge = Boolean(
     searchResponse.search_type_applied &&
       !['WORD', 'AUTO'].includes(searchResponse.search_type_applied)
@@ -873,7 +888,6 @@ export const EvidenceMatrix: React.FC = () => {
                     e.currentTarget.style.borderColor = 'var(--neutral-1)';
                   }
                 }}
-                title={`${docName} · Sheet ${hit.page_number}`}
               >
                 {/* Main Row: Card text (left) + Centered Tier Indicator & Export Toggle (right) */}
                 <div
@@ -908,7 +922,6 @@ export const EvidenceMatrix: React.FC = () => {
                         whiteSpace: 'nowrap',
                         minWidth: 0,
                       }}
-                      title={hit.matched_text}
                     >
                       {hit.matched_text}
                     </span>
@@ -948,7 +961,6 @@ export const EvidenceMatrix: React.FC = () => {
                                 whiteSpace: 'nowrap',
                                 minWidth: 0,
                               }}
-                              title={docName}
                             >
                               {docName}
                             </span>
@@ -1012,7 +1024,6 @@ export const EvidenceMatrix: React.FC = () => {
                         color: 'var(--muted)',
                         whiteSpace: 'nowrap',
                       }}
-                      title={`${badge.label} match (${Math.round(hit.confidence * 100)}%)`}
                     >
                       <span
                         style={{
@@ -1081,6 +1092,70 @@ export const EvidenceMatrix: React.FC = () => {
                         </svg>
                       </button>
                     )}
+                  </div>
+                </div>
+
+                {/* Expandable Card Details (Card Expand 350ms ease-out + Accordion Reveal) */}
+                <div
+                  className="hit-card-expand"
+                  data-open={isTarget ? 'true' : 'false'}
+                  aria-hidden={!isTarget}
+                >
+                  <div className="hit-card-expand-clip">
+                    <div className="hit-card-expand-inner">
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 500,
+                            color: 'var(--faint)',
+                            lineHeight: 1.2,
+                          }}
+                        >
+                          Type
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            color: 'var(--ink)',
+                            lineHeight: 1.3,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {hit.is_phrase ? 'Phrase' : 'Single term'}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 500,
+                            color: 'var(--faint)',
+                            lineHeight: 1.2,
+                          }}
+                        >
+                          Search mode
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            fontFamily: 'var(--font-mono)',
+                            color: 'var(--ink)',
+                            lineHeight: 1.3,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {formatSearchType(searchResponse.search_type_applied)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
