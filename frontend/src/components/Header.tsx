@@ -180,20 +180,10 @@ export const Header: React.FC = () => {
           >
             {document ? (
               <div className="header-doc-capsule">
-                <FileText size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
-                <span
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 500,
-                    color: 'var(--ink)',
-                    maxWidth: 'clamp(120px, 16vw, 240px)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    lineHeight: 1,
-                  }}
-                  title={document.filename}
-                >
+                <span className="header-doc-icon-tile" aria-hidden="true">
+                  <FileText size={13} color="var(--primary)" />
+                </span>
+                <span className="header-doc-name" title={document.filename}>
                   {document.filename}
                 </span>
 
@@ -201,35 +191,15 @@ export const Header: React.FC = () => {
                 {vaultDocuments.length > 1 && (
                   <button
                     type="button"
-                    className="btn-press btn-hit-expand"
+                    className={`btn-press header-doc-action ${vaultDropdownOpen ? 'header-doc-action--open' : ''}`}
                     onClick={() => setVaultDropdownOpen(!vaultDropdownOpen)}
                     title={`Switch document (${vaultDocuments.length} files in Vault)`}
-                    style={{
-                      background: vaultDropdownOpen ? 'var(--neutral-1)' : 'transparent',
-                      border: 'none',
-                      borderRadius: 'var(--radius-xs)',
-                      color: 'var(--muted)',
-                      cursor: 'pointer',
-                      height: '24px',
-                      padding: '0 5px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '3px',
-                      fontSize: '11px',
-                      fontWeight: 500,
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.color = 'var(--ink)';
-                      e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.color = 'var(--muted)';
-                      e.currentTarget.style.backgroundColor = vaultDropdownOpen ? 'var(--neutral-1)' : 'transparent';
-                    }}
+                    aria-expanded={vaultDropdownOpen}
+                    aria-haspopup="menu"
                   >
                     <span>Vault</span>
                     <ChevronDown
-                      size={11}
+                      size={12}
                       style={{
                         transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
                         transition: 'transform var(--dur-normal) var(--ease-spring-soft)',
@@ -238,48 +208,23 @@ export const Header: React.FC = () => {
                   </button>
                 )}
 
-                {/* Hairline Capsule Divider */}
-                <div style={{ height: '16px', width: '1px', backgroundColor: 'var(--neutral-1)', margin: '0 2px' }} />
+                <div className="header-doc-divider" aria-hidden="true" />
 
                 {/* Action: Offload active memory */}
                 <button
                   type="button"
-                  className="btn-press btn-hit-expand"
+                  className="btn-press header-doc-action"
                   onClick={() => offloadActiveDocument(false)}
-                  title="Offload Document: Instantly frees workstation RAM and backend memory while preserving vault cache"
-                  style={{
-                    background: 'var(--surface-alt)',
-                    border: '1px solid var(--neutral-1)',
-                    color: 'var(--muted)',
-                    borderRadius: 'var(--radius-xs)',
-                    cursor: 'pointer',
-                    height: '24px',
-                    padding: '0 8px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '11px',
-                    fontWeight: 500,
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.color = 'var(--ink)';
-                    e.currentTarget.style.backgroundColor = 'var(--canvas)';
-                    e.currentTarget.style.borderColor = 'var(--border-hover)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.color = 'var(--muted)';
-                    e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-                    e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                  }}
+                  title="Free workstation memory while keeping the PDF in your vault"
                 >
-                  <LogOut size={11} />
+                  <LogOut size={12} aria-hidden="true" />
                   <span>Offload</span>
                 </button>
 
                 {/* Action: Purge master from vault */}
                 <button
                   type="button"
-                  className="btn-press btn-danger-icon btn-hit-expand"
+                  className="btn-press btn-danger-icon header-doc-delete"
                   onClick={async () => {
                     const sheetsInPack = workpackSheets.filter((s) => s.documentId === document.document_id).length;
                     const confirmed = await confirmDialog({
@@ -297,30 +242,9 @@ export const Header: React.FC = () => {
                     }
                   }}
                   title="Delete PDF from vault"
-                  style={{
-                    background: 'transparent',
-                    border: '1px solid transparent',
-                    borderRadius: 'var(--radius-xs)',
-                    color: 'var(--faint)',
-                    cursor: 'pointer',
-                    height: '24px',
-                    width: '24px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.color = 'var(--primary)';
-                    e.currentTarget.style.backgroundColor = 'var(--danger-surface-soft)';
-                    e.currentTarget.style.borderColor = 'var(--danger-border)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.color = 'var(--faint)';
-                    e.currentTarget.style.backgroundColor = 'transparent';
-                    e.currentTarget.style.borderColor = 'transparent';
-                  }}
+                  aria-label={`Delete ${document.filename} from vault`}
                 >
-                  <Trash2 size={13} />
+                  <Trash2 size={13} aria-hidden="true" />
                 </button>
               </div>
             ) : vaultDocuments.length > 0 ? (
@@ -335,7 +259,9 @@ export const Header: React.FC = () => {
                 }}
                 title="Click to select a document from the vault"
               >
-                <FolderOpen size={14} color="var(--primary)" />
+                <span className="header-doc-icon-tile" aria-hidden="true">
+                  <FolderOpen size={13} color="var(--primary)" />
+                </span>
                 <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)', lineHeight: 1 }}>
                   Vault ({vaultDocuments.length} PDF{vaultDocuments.length > 1 ? 's' : ''})
                 </span>
@@ -548,25 +474,19 @@ export const Header: React.FC = () => {
       {/* Center Search Console */}
       <form
         onSubmit={handleSubmit}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          flex: '1 1 auto',
-          minWidth: '220px',
-          maxWidth: '600px',
-          margin: 0,
-        }}
+        className="header-search-form"
+        role="search"
       >
         <div className={`header-search-box ${isSearchDisabled ? 'header-search-box-disabled' : ''}`}>
           <Search
-            size={14}
-            color={!isSearchDisabled ? 'var(--muted)' : 'var(--faint)'}
-            style={{ marginRight: '8px', flexShrink: 0 }}
+            size={15}
+            strokeWidth={2}
+            className="header-search-icon"
+            aria-hidden="true"
           />
           <input
             ref={inputRef}
-            type="text"
+            type="search"
             value={inputVal}
             disabled={isSearchDisabled}
             onChange={(e) => setInputVal(e.target.value)}
@@ -574,17 +494,9 @@ export const Header: React.FC = () => {
             placeholder={searchPlaceholder}
             title={searchPlaceholder}
             aria-label={searchPlaceholder}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              outline: 'none',
-              color: 'var(--ink)',
-              fontSize: '13px',
-              fontWeight: 500,
-              width: '100%',
-              fontFamily: 'var(--font-sans)',
-              cursor: isSearchDisabled ? 'not-allowed' : 'text',
-            }}
+            className="header-search-input"
+            autoComplete="off"
+            spellCheck={false}
           />
 
           {/* Clear Search Action */}
@@ -594,93 +506,57 @@ export const Header: React.FC = () => {
               onClick={handleClear}
               onMouseDown={(e) => e.preventDefault()}
               className="header-search-clear-btn"
-              title="Clear search query (Esc)"
-              aria-label="Clear search query"
+              title="Clear search (Esc)"
+              aria-label="Clear search"
             >
-              <X size={13} strokeWidth={2.2} />
+              <X size={13} strokeWidth={2.2} aria-hidden="true" />
             </button>
           )}
 
-          {/* Search Scope Segmented Control: Active PDF vs All Vault PDFs */}
+          <div className="header-search-divider" aria-hidden="true" />
+
+          {/* Search Scope Segmented Control: Active PDF vs All vault */}
           <div
             ref={scopeGroupRef}
-            style={{
-              position: 'relative',
-              display: 'inline-flex',
-              alignItems: 'center',
-              backgroundColor: 'var(--surface-alt)',
-              borderRadius: 'var(--radius-xs)',
-              padding: '2px',
-              border: '1px solid var(--neutral-1)',
-              marginRight: '6px',
-              flexShrink: 0,
-              gap: '2px',
-            }}
+            className="header-search-scope"
             role="group"
-            aria-label="Search scope selection"
+            aria-label="Search scope"
           >
             <SlidingPill
               containerRef={scopeGroupRef}
               activeKey={searchScope}
-              borderRadius="var(--radius-xs)"
-              style={{
-                backgroundColor: 'var(--canvas)',
-                borderColor: searchScope === 'ALL_VAULT' ? 'var(--danger-border)' : 'var(--neutral-1)',
-              }}
+              borderRadius="6px"
+              className="header-search-scope-pill"
             />
             <button
               type="button"
               data-sliding-active={searchScope === 'ACTIVE_DOC' ? 'true' : undefined}
-              className="btn-press-soft"
+              aria-pressed={searchScope === 'ACTIVE_DOC'}
+              className={`btn-press-soft header-search-scope-btn ${searchScope === 'ACTIVE_DOC' ? 'header-search-scope-btn--active' : ''}`}
               onClick={() => setSearchScope('ACTIVE_DOC')}
-              style={{
-                position: 'relative',
-                zIndex: 1,
-                height: '22px',
-                padding: '0 7px',
-                fontSize: '11px',
-                fontWeight: searchScope === 'ACTIVE_DOC' ? 600 : 400,
-                color: searchScope === 'ACTIVE_DOC' ? 'var(--ink)' : 'var(--muted)',
-                backgroundColor: 'transparent',
-                border: '1px solid transparent',
-                borderRadius: 'var(--radius-xs)',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                whiteSpace: 'nowrap',
-              }}
               title="Search only the open PDF"
             >
-              <FileText size={11} color={searchScope === 'ACTIVE_DOC' ? 'var(--primary)' : 'var(--muted)'} />
+              <FileText
+                size={12}
+                color={searchScope === 'ACTIVE_DOC' ? 'var(--primary)' : 'currentColor'}
+                aria-hidden="true"
+              />
               <span>Active PDF</span>
             </button>
 
             <button
               type="button"
               data-sliding-active={searchScope === 'ALL_VAULT' ? 'true' : undefined}
-              className="btn-press-soft"
+              aria-pressed={searchScope === 'ALL_VAULT'}
+              className={`btn-press-soft header-search-scope-btn ${searchScope === 'ALL_VAULT' ? 'header-search-scope-btn--vault-active' : ''}`}
               onClick={() => setSearchScope('ALL_VAULT')}
-              style={{
-                position: 'relative',
-                zIndex: 1,
-                height: '22px',
-                padding: '0 8px',
-                fontSize: '11px',
-                fontWeight: searchScope === 'ALL_VAULT' ? 600 : 400,
-                color: searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'var(--muted)',
-                backgroundColor: 'transparent',
-                border: '1px solid transparent',
-                borderRadius: 'var(--radius-xs)',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                whiteSpace: 'nowrap',
-              }}
               title={`Search all ${vaultDocuments.length || ''} PDFs in the vault`}
             >
-              <Database size={11} color={searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'var(--muted)'} />
+              <Database
+                size={12}
+                color={searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'currentColor'}
+                aria-hidden="true"
+              />
               <span>All vault</span>
             </button>
           </div>
@@ -692,20 +568,15 @@ export const Header: React.FC = () => {
             title={
               isSearchDisabled
                 ? searchScope === 'ALL_VAULT'
-                  ? 'No documents in vault to search'
-                  : 'Load a master PDF to enable search'
+                  ? 'No PDFs in vault to search'
+                  : 'Open a PDF to search'
                 : !inputVal.trim()
                   ? 'Enter a search term'
                   : `Search ${searchScope === 'ALL_VAULT' ? 'all vault PDFs' : 'active PDF'} (Enter)`
             }
-            style={{
-              opacity: isSearchDisabled || !inputVal.trim() ? 0.45 : 1,
-              cursor: isSearchDisabled || !inputVal.trim() ? 'not-allowed' : 'pointer',
-              flexShrink: 0,
-            }}
           >
             <span>Search</span>
-            <ArrowRight size={12} />
+            <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
           </button>
         </div>
       </form>
