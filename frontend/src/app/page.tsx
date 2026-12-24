@@ -19,6 +19,7 @@ import { CoverPageStudioModal } from '../components/CoverPageStudioModal';
 import { BatchUploadModal } from '../components/BatchUploadModal';
 import { GlobalConfirmModal, isConfirmDialogOpen } from '../components/ConfirmModal';
 import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
+import { SheetFlightOverlay, launchSheetFlight } from '../components/SheetFlightOverlay';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 function WorkstationContent() {
@@ -110,7 +111,16 @@ function WorkstationContent() {
 
       if (e.code === 'Space') {
         e.preventDefault();
+        const isAlreadySelected = useWorkstationStore
+          .getState()
+          .selectedPages.includes(activePageNumber);
         togglePageSelection(activePageNumber);
+        if (!isAlreadySelected) {
+          launchSheetFlight({
+            documentId: document.document_id,
+            pageNumber: activePageNumber,
+          });
+        }
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
         triggerExport();
@@ -190,6 +200,7 @@ function WorkstationContent() {
       <CoverPageStudioModal />
       <BatchUploadModal />
       <GlobalConfirmModal />
+      <SheetFlightOverlay />
     </div>
   );
 }

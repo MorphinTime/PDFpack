@@ -3,6 +3,7 @@
 import React, { useRef, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
+import { launchSheetFlight } from './SheetFlightOverlay';
 import {
   AlertTriangle,
   CheckSquare,
@@ -274,7 +275,15 @@ export const ThumbnailRail: React.FC = () => {
                       className={`btn-press btn-hit-expand${isSelected ? ' motion-pop-check' : ''}`}
                       onClick={(e) => {
                         e.stopPropagation();
+                        const wasSelected = isSelected;
                         togglePageSelection(pg.page_number);
+                        if (!wasSelected) {
+                          launchSheetFlight({
+                            documentId: document.document_id,
+                            pageNumber: pg.page_number,
+                            thumbnailUrl: thumbUrl,
+                          });
+                        }
                       }}
                       style={{
                         background: 'transparent',
@@ -329,6 +338,7 @@ export const ThumbnailRail: React.FC = () => {
 
                 {/* Real Mini Page Preview Image */}
                 <div
+                  data-sheet-thumb={`${document.document_id}_p${pg.page_number}`}
                   style={{
                     width: '100%',
                     height: '84px',

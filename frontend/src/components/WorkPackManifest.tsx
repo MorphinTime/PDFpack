@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
+import { subscribeSheetLanded } from './SheetFlightOverlay';
 import {
   Download,
   ShieldCheck,
@@ -56,6 +57,30 @@ export const WorkPackManifest: React.FC = () => {
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
   const [dropPosition, setDropPosition] = useState<'before' | 'after' | null>(null);
+
+  // Sheet attachment landing feedback (triggered when a flying sheet arrives)
+  const [landedSheetId, setLandedSheetId] = useState<string | null>(null);
+  const [countBumpTick, setCountBumpTick] = useState(0);
+  const landedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = subscribeSheetLanded((itemId) => {
+      setLandedSheetId(itemId);
+      setCountBumpTick((t) => t + 1);
+      if (landedTimerRef.current) {
+        window.clearTimeout(landedTimerRef.current);
+      }
+      landedTimerRef.current = window.setTimeout(() => {
+        setLandedSheetId((prev) => (prev === itemId ? null : prev));
+      }, 950);
+    });
+    return () => {
+      unsubscribe();
+      if (landedTimerRef.current) {
+        window.clearTimeout(landedTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleDragStart = (e: React.DragEvent, index: number) => {
     e.dataTransfer.setData('text/plain', String(index));
@@ -137,6 +162,7 @@ export const WorkPackManifest: React.FC = () => {
       <button
         type="button"
         className="side-pane-strip"
+        data-workpack-drop="strip"
         onClick={toggleWorkPackManifest}
         tabIndex={isWorkPackManifestCollapsed ? 0 : -1}
         aria-hidden={!isWorkPackManifestCollapsed}
@@ -158,6 +184,9 @@ export const WorkPackManifest: React.FC = () => {
         </span>
         {workpackSheets.length > 0 && (
           <span
+            key={`strip-badge-${countBumpTick}`}
+            data-workpack-drop="strip-badge"
+            className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
             style={{
               fontSize: '11px',
               fontWeight: 600,
@@ -216,7 +245,12 @@ export const WorkPackManifest: React.FC = () => {
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', lineHeight: 1.2 }}>
-              <span style={{ fontSize: '13.5px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
+              <span
+                key={`header-count-${countBumpTick}`}
+                data-workpack-drop="header-count"
+                className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
+                style={{ fontSize: '13.5px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap', display: 'inline-block' }}
+              >
                 {workpackSheets.length} {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
               </span>
               {uniqueDocIds.length > 0 && (
@@ -376,6 +410,7 @@ export const WorkPackManifest: React.FC = () => {
 
       {/* Selected Sheets List */}
       <div
+        data-workpack-drop="list"
         style={{
           flex: 1,
           overflowY: 'auto',
@@ -441,7 +476,7 @@ export const WorkPackManifest: React.FC = () => {
                 } as React.CSSProperties}
               >
                 <div
-                  className={`pane-card-item${isCurrentActivePage ? ' pane-card-item--active' : ''}`}
+                  className={`pane-card-item${isCurrentActivePage ? ' pane-card-item--active' : ''}${landedSheetId === sheet.id ? ' workpack-sheet-landed' : ''}`}
                   draggable
                   onDragStart={(e) => handleDragStart(e, idx)}
                   onDragOver={(e) => handleDragOver(e, idx)}
@@ -547,6 +582,7 @@ export const WorkPackManifest: React.FC = () => {
 
                 {/* Compact Sheet Thumbnail */}
                 <div
+                  data-workpack-sheet-thumb={sheet.id}
                   style={{
                     width: '36px',
                     height: '44px',
