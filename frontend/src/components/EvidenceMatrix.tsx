@@ -440,7 +440,11 @@ export const EvidenceMatrix: React.FC = () => {
         }}
       >
         {!document && searchScope !== 'ALL_VAULT' && searchResponse.hits.length === 0 ? (
-          <div key="no-doc" className="ready-search-state">
+          <div
+            key="no-doc"
+            className="ready-search-state"
+            style={{ ['--pane-parent-pad-top' as string]: '12px' } as React.CSSProperties}
+          >
             <div className="ready-search-icon-wrap" aria-hidden="true">
               <div className="ready-search-icon-badge">
                 <Search size={24} strokeWidth={1.9} />
@@ -732,7 +736,11 @@ export const EvidenceMatrix: React.FC = () => {
             })()
           ) : (
             // Ready to search state (no query entered yet)
-            <div key={searchScope} className="ready-search-state">
+            <div
+              key={searchScope}
+              className="ready-search-state"
+              style={{ ['--pane-parent-pad-top' as string]: '12px' } as React.CSSProperties}
+            >
               <div className="ready-search-icon-wrap" aria-hidden="true">
                 <div className="ready-search-icon-badge">
                   <Search size={24} strokeWidth={1.9} />

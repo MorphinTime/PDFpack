@@ -387,7 +387,11 @@ export const WorkPackManifest: React.FC = () => {
         }}
       >
         {workpackSheets.length === 0 ? (
-          <div key="workpack-empty" className="ready-search-state ready-search-state--centered">
+          <div
+            key="workpack-empty"
+            className="ready-search-state ready-search-state--centered"
+            style={{ ['--pane-parent-pad-top' as string]: '8px' } as React.CSSProperties}
+          >
             <div className="ready-search-icon-wrap" aria-hidden="true">
               <div className="ready-search-icon-badge">
                 <Layers size={24} strokeWidth={1.9} />
