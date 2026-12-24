@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { logoutWorkstation } from '../lib/api';
 import { SlidingPill } from './SlidingIndicator';
+import { SpringWidth } from './SpringWidth';
 
 export const Header: React.FC = () => {
   const {
@@ -190,6 +191,15 @@ export const Header: React.FC = () => {
 
         {/* Master Document Identity Capsule & Vault Selector */}
         <div style={{ position: 'relative' }} ref={dropdownRef}>
+          <SpringWidth
+            contentKey={
+              document
+                ? `doc-${document.document_id}`
+                : vaultDocuments.length > 0
+                  ? 'vault-idle'
+                  : 'empty'
+            }
+          >
           {document ? (
             <div className="header-doc-capsule">
               <FileText size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
@@ -398,6 +408,7 @@ export const Header: React.FC = () => {
               </span>
             </div>
           )}
+          </SpringWidth>
 
           {/* Vault Dropdown Menu */}
           {vaultDropdownOpen && vaultDocuments.length > 0 && (
@@ -715,8 +726,27 @@ export const Header: React.FC = () => {
       </form>
 
       {/* Right Telemetry: Unified Health Badge & Workstation Actions */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
         {/* Unified Pipeline, Upload & Audit Health Telemetry */}
+        <SpringWidth
+          contentKey={
+            isUploading
+              ? 'uploading'
+              : isBackgroundIndexing ||
+                  (document &&
+                    (document.status === 'EXTRACTING' ||
+                      document.status === 'INVENTORYING' ||
+                      document.status === 'VALIDATING'))
+                ? 'indexing'
+                : document
+                  ? document.indexing_bypassed
+                    ? 'index-now'
+                    : hasWarnings
+                      ? 'warnings'
+                      : 'indexed'
+                  : 'awaiting'
+          }
+        >
         {isUploading ? (
           <div
             className="header-status-pill"
@@ -826,11 +856,13 @@ export const Header: React.FC = () => {
             <span>Awaiting PDF</span>
           </button>
         )}
+        </SpringWidth>
 
         {/* Hairline Divider before primary actions */}
-        <div style={{ height: '20px', width: '1px', backgroundColor: 'var(--neutral-1)', margin: '0 2px' }} />
+        <div style={{ height: '20px', width: '1px', backgroundColor: 'var(--neutral-1)', margin: '0 2px', flexShrink: 0 }} />
 
         {/* Vault Console Trigger Button */}
+        <SpringWidth>
         <button
           type="button"
           onClick={() => setVaultModal(true)}
@@ -841,6 +873,8 @@ export const Header: React.FC = () => {
           <span>Vault</span>
           {vaultDocuments.length > 0 && (
             <span
+              key={vaultDocuments.length}
+              className="motion-icon-pop"
               style={{
                 fontSize: '11px',
                 fontWeight: 500,
@@ -851,12 +885,14 @@ export const Header: React.FC = () => {
                 color: 'var(--muted)',
                 border: '1px solid var(--neutral-1)',
                 lineHeight: 1,
+                display: 'inline-block',
               }}
             >
               {vaultDocuments.length}
             </span>
           )}
         </button>
+        </SpringWidth>
 
         {/* About PDFpack Trigger Button */}
         <button
