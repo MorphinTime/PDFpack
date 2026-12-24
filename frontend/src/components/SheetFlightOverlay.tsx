@@ -72,12 +72,14 @@ export function subscribeSheetLanded(callback: (itemId: string) => void): () => 
   return () => window.removeEventListener(LANDED_EVENT, handler);
 }
 
-export function subscribeSheetReturned(callback: (itemId: string) => void): () => void {
+export function subscribeSheetReturned(
+  callback: (itemId: string, target: 'rail' | 'vault') => void
+): () => void {
   if (typeof window === 'undefined') return () => {};
   const handler = (e: Event) => {
-    const custom = e as CustomEvent<{ itemId: string }>;
+    const custom = e as CustomEvent<{ itemId: string; target?: 'rail' | 'vault' }>;
     if (custom.detail?.itemId) {
-      callback(custom.detail.itemId);
+      callback(custom.detail.itemId, custom.detail.target ?? 'rail');
     }
   };
   window.addEventListener(RETURNED_EVENT, handler);
@@ -166,9 +168,13 @@ export const SheetFlightOverlay: React.FC = () => {
 
         let targetRect: DOMRect | null = null;
         let landingOnBadge = false;
+        let returnTarget: 'rail' | 'vault' = 'rail';
 
         if (isDetach) {
-          // Reverse target: Pages rail collapsed badge -> matching page card -> rail header -> rail edge
+          // Reverse target:
+          // - If this exact sheet exists in the Page Rail (same active doc), fly back to its card (or collapsed rail strip)
+          // - Otherwise (document is NOT open in the Page Rail), fly back to the Vault button in the Header
+          const railThumb = document.querySelector<HTMLElement>(`[data-sheet-thumb="${itemId}"]`);
           const pagesStrip = document.querySelector<HTMLElement>(
             '[data-pages-drop="strip-badge"], [data-pages-drop="strip"]'
           );
@@ -177,13 +183,13 @@ export const SheetFlightOverlay: React.FC = () => {
             pagesStrip.offsetParent !== null &&
             !pagesStrip.closest('.side-pane-strip[aria-hidden="true"]');
 
-          if (isPagesCollapsed && pagesStrip) {
+          if (railThumb && isPagesCollapsed && pagesStrip) {
             targetRect = pagesStrip.getBoundingClientRect();
             landingOnBadge = true;
-          } else {
-            const railThumb = document.querySelector<HTMLElement>(`[data-sheet-thumb="${itemId}"]`);
+            returnTarget = 'rail';
+          } else if (railThumb) {
             const railList = document.querySelector<HTMLElement>('[data-pages-drop="list"]');
-            if (railThumb && railList) {
+            if (railList) {
               const listRect = railList.getBoundingClientRect();
               const thumbRect = railThumb.getBoundingClientRect();
               if (thumbRect.bottom > listRect.bottom || thumbRect.top < listRect.top) {
@@ -201,6 +207,14 @@ export const SheetFlightOverlay: React.FC = () => {
               } else {
                 targetRect = thumbRect;
               }
+              returnTarget = 'rail';
+            }
+          } else {
+            const vaultBtn = document.querySelector<HTMLElement>('[data-vault-drop="header-btn"]');
+            if (vaultBtn) {
+              targetRect = vaultBtn.getBoundingClientRect();
+              landingOnBadge = true;
+              returnTarget = 'vault';
             } else {
               const railHeader = document.querySelector<HTMLElement>(
                 '[data-pages-drop="rail-header"]'
@@ -208,6 +222,7 @@ export const SheetFlightOverlay: React.FC = () => {
               if (railHeader) {
                 targetRect = railHeader.getBoundingClientRect();
                 landingOnBadge = true;
+                returnTarget = 'rail';
               }
             }
           }
@@ -284,9 +299,12 @@ export const SheetFlightOverlay: React.FC = () => {
         const dist = Math.hypot(dx, dy);
         const arcOffset = Math.min(180, Math.max(70, dist * 0.24));
         const ctrlX = startX + dx * (isDetach ? 0.52 : 0.48);
-        const ctrlY = isDetach
-          ? Math.max(startY, endY) + Math.min(140, arcOffset * 0.72)
-          : Math.min(startY, endY) - arcOffset;
+        const ctrlY =
+          isDetach && returnTarget === 'vault'
+            ? startY + dy * 0.35 - Math.min(90, Math.max(40, dist * 0.16))
+            : isDetach
+              ? Math.max(startY, endY) + Math.min(140, arcOffset * 0.72)
+              : Math.min(startY, endY) - arcOffset;
 
         // 1. Subtle SVG trajectory trail
         const svgNS = 'http://www.w3.org/2000/svg';
@@ -464,7 +482,7 @@ export const SheetFlightOverlay: React.FC = () => {
 
           window.dispatchEvent(
             new CustomEvent(isDetach ? RETURNED_EVENT : LANDED_EVENT, {
-              detail: { itemId },
+              detail: { itemId, target: isDetach ? returnTarget : undefined },
             })
           );
         };

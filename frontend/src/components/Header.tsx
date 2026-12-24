@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { SlidingPill } from './SlidingIndicator';
 import { confirmDialog } from './ConfirmModal';
+import { subscribeSheetReturned } from './SheetFlightOverlay';
 import { SpringWidth } from './SpringWidth';
 import { HeaderMenu } from './HeaderMenu';
 
@@ -49,6 +50,27 @@ export const Header: React.FC = () => {
 
   const [inputVal, setInputVal] = useState(searchQuery);
   const [vaultDropdownOpen, setVaultDropdownOpen] = useState(false);
+  const [vaultReturnedPulse, setVaultReturnedPulse] = useState(false);
+  const vaultPulseTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = subscribeSheetReturned((_itemId, target) => {
+      if (target !== 'vault') return;
+      setVaultReturnedPulse(true);
+      if (vaultPulseTimerRef.current) {
+        window.clearTimeout(vaultPulseTimerRef.current);
+      }
+      vaultPulseTimerRef.current = window.setTimeout(() => {
+        setVaultReturnedPulse(false);
+      }, 650);
+    });
+    return () => {
+      unsubscribe();
+      if (vaultPulseTimerRef.current) {
+        window.clearTimeout(vaultPulseTimerRef.current);
+      }
+    };
+  }, []);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const scopeGroupRef = useRef<HTMLDivElement>(null);
@@ -179,7 +201,10 @@ export const Header: React.FC = () => {
             }
           >
             {document ? (
-              <div className="header-doc-capsule">
+              <div
+                data-vault-drop="header-btn"
+                className={`header-doc-capsule${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
+              >
                 <span className="header-doc-icon-tile" aria-hidden="true">
                   <FileText size={13} color="var(--primary)" />
                 </span>
@@ -250,7 +275,8 @@ export const Header: React.FC = () => {
             ) : vaultDocuments.length > 0 ? (
               /* No active document loaded, but vault documents exist */
               <div
-                className="header-doc-capsule"
+                data-vault-drop="header-btn"
+                className={`header-doc-capsule${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
                 onClick={() => setVaultDropdownOpen(!vaultDropdownOpen)}
                 style={{
                   cursor: 'pointer',
@@ -292,7 +318,8 @@ export const Header: React.FC = () => {
               </div>
             ) : (
               <div
-                className="header-doc-placeholder"
+                data-vault-drop="header-btn"
+                className={`header-doc-placeholder${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
                 onClick={() => setVaultModal(true)}
                 title="No master PDF loaded. Click to open Vault Console to select or upload a document."
               >

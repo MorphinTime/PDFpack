@@ -3427,6 +3427,26 @@ button:active:not(:disabled) .switch-thumb {
   animation: rail-sheet-return 460ms var(--ease-spring-soft) both;
 }
 
+@keyframes vault-btn-return {
+  0% {
+    scale: 1;
+    border-color: var(--accent-1);
+    box-shadow: 0 0 0 3px rgba(41, 41, 49, 0.2);
+  }
+  40% {
+    scale: 1.07;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(229, 50, 45, 0.16);
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+.vault-btn-returned {
+  animation: vault-btn-return 460ms var(--ease-spring-soft) both;
+}
+
 
 
 
