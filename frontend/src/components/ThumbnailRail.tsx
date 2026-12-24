@@ -1,9 +1,13 @@
 'use client';
 
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
-import { launchSheetFlight } from './SheetFlightOverlay';
+import {
+  launchSheetFlight,
+  launchSheetReturnFlight,
+  subscribeSheetReturned,
+} from './SheetFlightOverlay';
 import {
   AlertTriangle,
   CheckSquare,
@@ -33,6 +37,26 @@ export const ThumbnailRail: React.FC = () => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   // Map of page number → card DOM element for targeted scroll
   const pageCardRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const [returnedItemId, setReturnedItemId] = useState<string | null>(null);
+  const returnedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = subscribeSheetReturned((itemId) => {
+      setReturnedItemId(itemId);
+      if (returnedTimerRef.current) {
+        window.clearTimeout(returnedTimerRef.current);
+      }
+      returnedTimerRef.current = window.setTimeout(() => {
+        setReturnedItemId((prev) => (prev === itemId ? null : prev));
+      }, 750);
+    });
+    return () => {
+      unsubscribe();
+      if (returnedTimerRef.current) {
+        window.clearTimeout(returnedTimerRef.current);
+      }
+    };
+  }, []);
 
   // Auto-scroll the active page card to the vertical centre of the rail
   // whenever activePageNumber changes (e.g. driven by EvidenceMatrix hit click).
@@ -80,6 +104,7 @@ export const ThumbnailRail: React.FC = () => {
       <button
         type="button"
         className="side-pane-strip"
+        data-pages-drop="strip"
         onClick={toggleThumbnailRail}
         tabIndex={isThumbnailRailCollapsed ? 0 : -1}
         aria-hidden={!isThumbnailRailCollapsed}
@@ -102,6 +127,7 @@ export const ThumbnailRail: React.FC = () => {
         </span>
         {document && selectedPages.length > 0 && (
           <span
+            data-pages-drop="strip-badge"
             style={{
               fontSize: '11px',
               fontWeight: 600,
@@ -130,6 +156,7 @@ export const ThumbnailRail: React.FC = () => {
       >
       {/* Rail Header */}
       <div
+        data-pages-drop="rail-header"
         style={{
           height: 'var(--pane-header-height)',
           minHeight: 'var(--pane-header-height)',
@@ -212,6 +239,7 @@ export const ThumbnailRail: React.FC = () => {
       ) : (
         <div
           ref={scrollContainerRef}
+          data-pages-drop="list"
           style={{
             flex: 1,
             overflowY: 'auto',
@@ -241,7 +269,7 @@ export const ThumbnailRail: React.FC = () => {
                 } as React.CSSProperties}
               >
                 <div
-                  className={`pane-card-item${isActive ? ' pane-card-item--active' : ''}`}
+                  className={`pane-card-item${isActive ? ' pane-card-item--active' : ''}${returnedItemId === `${document.document_id}_p${pg.page_number}` ? ' rail-sheet-returned' : ''}`}
                   ref={(el) => {
                     if (el) {
                       pageCardRefs.current.set(pg.page_number, el);
@@ -276,11 +304,24 @@ export const ThumbnailRail: React.FC = () => {
                       onClick={(e) => {
                         e.stopPropagation();
                         const wasSelected = isSelected;
+                        const itemId = `${document.document_id}_p${pg.page_number}`;
+                        const wpThumbRect = wasSelected
+                          ? window.document
+                              .querySelector<HTMLElement>(`[data-workpack-sheet-thumb="${itemId}"]`)
+                              ?.getBoundingClientRect() ?? null
+                          : null;
                         togglePageSelection(pg.page_number);
                         if (!wasSelected) {
                           launchSheetFlight({
                             documentId: document.document_id,
                             pageNumber: pg.page_number,
+                            thumbnailUrl: thumbUrl,
+                          });
+                        } else {
+                          launchSheetReturnFlight({
+                            documentId: document.document_id,
+                            pageNumber: pg.page_number,
+                            sourceRect: wpThumbRect,
                             thumbnailUrl: thumbUrl,
                           });
                         }

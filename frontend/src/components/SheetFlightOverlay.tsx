@@ -7,12 +7,16 @@ export interface SheetFlightPayload {
   documentId: string;
   pageNumber: number;
   sourceEl?: HTMLElement | null;
+  sourceRect?: DOMRect | null;
   thumbnailUrl?: string;
+  direction?: 'attach' | 'detach';
 }
 
 const FLIGHT_EVENT = 'pdfpack:sheet-flight';
 const LANDED_EVENT = 'pdfpack:sheet-flight-landed';
-const FLIGHT_DURATION_MS = 500; // Matches UI-Effect "Add to Cart" arc timing (500ms)
+const RETURNED_EVENT = 'pdfpack:sheet-flight-returned';
+const ATTACH_DURATION_MS = 500; // Matches UI-Effect "Add to Cart" arc timing (500ms)
+const DETACH_DURATION_MS = 400; // Matches UI-Effect "Delete — Fly into the bin" timing (400ms)
 
 /**
  * Fires a GPU-composited arc flight animation showing a selected PDF sheet
@@ -21,7 +25,6 @@ const FLIGHT_DURATION_MS = 500; // Matches UI-Effect "Add to Cart" arc timing (5
 export function launchSheetFlight(payload: SheetFlightPayload): void {
   if (typeof window === 'undefined') return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    // Still emit landed immediately so non-motion feedback (like scroll) stays consistent
     window.dispatchEvent(
       new CustomEvent(LANDED_EVENT, {
         detail: { itemId: `${payload.documentId}_p${payload.pageNumber}` },
@@ -29,7 +32,32 @@ export function launchSheetFlight(payload: SheetFlightPayload): void {
     );
     return;
   }
-  window.dispatchEvent(new CustomEvent<SheetFlightPayload>(FLIGHT_EVENT, { detail: payload }));
+  window.dispatchEvent(
+    new CustomEvent<SheetFlightPayload>(FLIGHT_EVENT, {
+      detail: { ...payload, direction: 'attach' },
+    })
+  );
+}
+
+/**
+ * Fires the reverse arc animation when a sheet is deleted from the WorkPack
+ * Compiler pane (or unchecked), flying it back to the Page Rail.
+ */
+export function launchSheetReturnFlight(payload: SheetFlightPayload): void {
+  if (typeof window === 'undefined') return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    window.dispatchEvent(
+      new CustomEvent(RETURNED_EVENT, {
+        detail: { itemId: `${payload.documentId}_p${payload.pageNumber}` },
+      })
+    );
+    return;
+  }
+  window.dispatchEvent(
+    new CustomEvent<SheetFlightPayload>(FLIGHT_EVENT, {
+      detail: { ...payload, direction: 'detach' },
+    })
+  );
 }
 
 export function subscribeSheetLanded(callback: (itemId: string) => void): () => void {
@@ -42,6 +70,18 @@ export function subscribeSheetLanded(callback: (itemId: string) => void): () => 
   };
   window.addEventListener(LANDED_EVENT, handler);
   return () => window.removeEventListener(LANDED_EVENT, handler);
+}
+
+export function subscribeSheetReturned(callback: (itemId: string) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (e: Event) => {
+    const custom = e as CustomEvent<{ itemId: string }>;
+    if (custom.detail?.itemId) {
+      callback(custom.detail.itemId);
+    }
+  };
+  window.addEventListener(RETURNED_EVENT, handler);
+  return () => window.removeEventListener(RETURNED_EVENT, handler);
 }
 
 function getQuadraticPoint(
@@ -61,8 +101,8 @@ function getQuadraticPoint(
 }
 
 /**
- * Global zero-rerender overlay layer for flying sheet attachment animations.
- * Uses the Web Animations API so rapid multi-selects can fly in parallel at 60fps
+ * Global zero-rerender overlay layer for flying sheet attachment/detachment animations.
+ * Uses the Web Animations API so rapid multi-selects and deletes can fly in parallel at 60fps
  * without React re-render overhead or interrupting each other.
  */
 export const SheetFlightOverlay: React.FC = () => {
@@ -73,78 +113,167 @@ export const SheetFlightOverlay: React.FC = () => {
       const layer = layerRef.current;
       if (!layer) return;
 
-      const { documentId, pageNumber, sourceEl, thumbnailUrl } = (
-        e as CustomEvent<SheetFlightPayload>
-      ).detail;
+      const {
+        documentId,
+        pageNumber,
+        sourceEl,
+        sourceRect: passedSourceRect,
+        thumbnailUrl,
+        direction = 'attach',
+      } = (e as CustomEvent<SheetFlightPayload>).detail;
+
+      const isDetach = direction === 'detach';
+      const durationMs = isDetach ? DETACH_DURATION_MS : ATTACH_DURATION_MS;
       const itemId = `${documentId}_p${pageNumber}`;
 
-      // Wait one animation frame so the newly appended WorkPack slot exists in the DOM
-      // (and any auto-scroll target is measurable).
+      // Wait one animation frame so state changes (new WorkPack row or removed row) settle in DOM.
+      // For detach, passedSourceRect preserves the deleted row's coordinates before unmount.
       requestAnimationFrame(() => {
-        const originEl =
-          sourceEl && sourceEl.isConnected
-            ? sourceEl
-            : document.querySelector<HTMLElement>(`[data-sheet-thumb="${itemId}"]`);
+        let originRect: DOMRect | null = passedSourceRect ?? null;
 
-        if (!originEl) return;
+        if (!originRect) {
+          const originEl =
+            sourceEl && sourceEl.isConnected
+              ? sourceEl
+              : document.querySelector<HTMLElement>(
+                  isDetach
+                    ? `[data-workpack-sheet-thumb="${itemId}"]`
+                    : `[data-sheet-thumb="${itemId}"]`
+                );
+          if (originEl) {
+            originRect = originEl.getBoundingClientRect();
+          } else if (isDetach) {
+            // Fallback when detached via Page Rail checkbox / Space after WorkPack row unmounted
+            const workpackStrip = document.querySelector<HTMLElement>(
+              '[data-workpack-drop="strip-badge"], [data-workpack-drop="strip"]'
+            );
+            const isWpCollapsed =
+              workpackStrip &&
+              workpackStrip.offsetParent !== null &&
+              !workpackStrip.closest('.side-pane-strip[aria-hidden="true"]');
+            const fallbackOrigin = isWpCollapsed
+              ? workpackStrip
+              : document.querySelector<HTMLElement>(
+                  '[data-workpack-drop="header-count"], [data-workpack-drop="list"]'
+                );
+            if (fallbackOrigin) {
+              originRect = fallbackOrigin.getBoundingClientRect();
+            }
+          }
+        }
 
-        const originRect = originEl.getBoundingClientRect();
-        if (originRect.width === 0 || originRect.height === 0) return;
-
-        // Resolve destination: collapsed strip badge -> specific sheet thumbnail -> list bottom -> header count
-        const collapsedStrip = document.querySelector<HTMLElement>(
-          '[data-workpack-drop="strip-badge"], [data-workpack-drop="strip"]'
-        );
-        const listEl = document.querySelector<HTMLElement>('[data-workpack-drop="list"]');
-        const isCollapsed = collapsedStrip && collapsedStrip.offsetParent !== null && !collapsedStrip.closest('.side-pane-strip[aria-hidden="true"]');
+        if (!originRect || originRect.width === 0 || originRect.height === 0) return;
 
         let targetRect: DOMRect | null = null;
         let landingOnBadge = false;
 
-        if (isCollapsed && collapsedStrip) {
-          targetRect = collapsedStrip.getBoundingClientRect();
-          landingOnBadge = true;
-        } else {
-          // Scroll newly mounted row into view cleanly if it's below the fold
-          const targetThumb = document.querySelector<HTMLElement>(
-            `[data-workpack-sheet-thumb="${itemId}"]`
+        if (isDetach) {
+          // Reverse target: Pages rail collapsed badge -> matching page card -> rail header -> rail edge
+          const pagesStrip = document.querySelector<HTMLElement>(
+            '[data-pages-drop="strip-badge"], [data-pages-drop="strip"]'
           );
-          if (targetThumb && listEl) {
-            const listRect = listEl.getBoundingClientRect();
-            const thumbRect = targetThumb.getBoundingClientRect();
-            if (thumbRect.bottom > listRect.bottom || thumbRect.top < listRect.top) {
-              listEl.scrollTo({
-                top: listEl.scrollHeight,
-                behavior: 'smooth',
-              });
-              // Clamp target to visible bottom area of the list so the arc stays inside the pane
-              const clampedY = Math.min(Math.max(thumbRect.top, listRect.top + 8), listRect.bottom - 52);
-              targetRect = new DOMRect(thumbRect.left, clampedY, thumbRect.width, thumbRect.height);
-            } else {
-              targetRect = thumbRect;
-            }
-          } else if (listEl) {
-            const listRect = listEl.getBoundingClientRect();
-            targetRect = new DOMRect(
-              listRect.left + 32,
-              Math.min(listRect.top + 16, listRect.bottom - 52),
-              36,
-              44
-            );
+          const isPagesCollapsed =
+            pagesStrip &&
+            pagesStrip.offsetParent !== null &&
+            !pagesStrip.closest('.side-pane-strip[aria-hidden="true"]');
+
+          if (isPagesCollapsed && pagesStrip) {
+            targetRect = pagesStrip.getBoundingClientRect();
+            landingOnBadge = true;
           } else {
-            const headerBadge = document.querySelector<HTMLElement>(
-              '[data-workpack-drop="header-count"]'
+            const railThumb = document.querySelector<HTMLElement>(`[data-sheet-thumb="${itemId}"]`);
+            const railList = document.querySelector<HTMLElement>('[data-pages-drop="list"]');
+            if (railThumb && railList) {
+              const listRect = railList.getBoundingClientRect();
+              const thumbRect = railThumb.getBoundingClientRect();
+              if (thumbRect.bottom > listRect.bottom || thumbRect.top < listRect.top) {
+                railThumb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                const clampedY = Math.min(
+                  Math.max(thumbRect.top, listRect.top + 8),
+                  listRect.bottom - Math.min(84, thumbRect.height)
+                );
+                targetRect = new DOMRect(
+                  thumbRect.left,
+                  clampedY,
+                  thumbRect.width,
+                  thumbRect.height
+                );
+              } else {
+                targetRect = thumbRect;
+              }
+            } else {
+              const railHeader = document.querySelector<HTMLElement>(
+                '[data-pages-drop="rail-header"]'
+              );
+              if (railHeader) {
+                targetRect = railHeader.getBoundingClientRect();
+                landingOnBadge = true;
+              }
+            }
+          }
+        } else {
+          // Attach target: WorkPack collapsed strip badge -> specific sheet thumbnail -> list bottom -> header count
+          const collapsedStrip = document.querySelector<HTMLElement>(
+            '[data-workpack-drop="strip-badge"], [data-workpack-drop="strip"]'
+          );
+          const listEl = document.querySelector<HTMLElement>('[data-workpack-drop="list"]');
+          const isCollapsed =
+            collapsedStrip &&
+            collapsedStrip.offsetParent !== null &&
+            !collapsedStrip.closest('.side-pane-strip[aria-hidden="true"]');
+
+          if (isCollapsed && collapsedStrip) {
+            targetRect = collapsedStrip.getBoundingClientRect();
+            landingOnBadge = true;
+          } else {
+            const targetThumb = document.querySelector<HTMLElement>(
+              `[data-workpack-sheet-thumb="${itemId}"]`
             );
-            if (headerBadge) {
-              targetRect = headerBadge.getBoundingClientRect();
-              landingOnBadge = true;
+            if (targetThumb && listEl) {
+              const listRect = listEl.getBoundingClientRect();
+              const thumbRect = targetThumb.getBoundingClientRect();
+              if (thumbRect.bottom > listRect.bottom || thumbRect.top < listRect.top) {
+                listEl.scrollTo({
+                  top: listEl.scrollHeight,
+                  behavior: 'smooth',
+                });
+                const clampedY = Math.min(
+                  Math.max(thumbRect.top, listRect.top + 8),
+                  listRect.bottom - 52
+                );
+                targetRect = new DOMRect(
+                  thumbRect.left,
+                  clampedY,
+                  thumbRect.width,
+                  thumbRect.height
+                );
+              } else {
+                targetRect = thumbRect;
+              }
+            } else if (listEl) {
+              const listRect = listEl.getBoundingClientRect();
+              targetRect = new DOMRect(
+                listRect.left + 32,
+                Math.min(listRect.top + 16, listRect.bottom - 52),
+                36,
+                44
+              );
+            } else {
+              const headerBadge = document.querySelector<HTMLElement>(
+                '[data-workpack-drop="header-count"]'
+              );
+              if (headerBadge) {
+                targetRect = headerBadge.getBoundingClientRect();
+                landingOnBadge = true;
+              }
             }
           }
         }
 
         if (!targetRect) return;
 
-        // Compute start, end, and curved control point (lifts cleanly upward in an arc)
+        // Compute start, end, and curved control point.
+        // Attach arcs cleanly upward; detach arcs gently downward for instant directional clarity.
         const startX = originRect.left + originRect.width / 2;
         const startY = originRect.top + originRect.height / 2;
         const endX = targetRect.left + targetRect.width / 2;
@@ -153,12 +282,13 @@ export const SheetFlightOverlay: React.FC = () => {
         const dx = endX - startX;
         const dy = endY - startY;
         const dist = Math.hypot(dx, dy);
-        // Lift the arc higher on longer horizontal flights across the center viewport
-        const arcLift = Math.min(180, Math.max(70, dist * 0.24));
-        const ctrlX = startX + dx * 0.48;
-        const ctrlY = Math.min(startY, endY) - arcLift;
+        const arcOffset = Math.min(180, Math.max(70, dist * 0.24));
+        const ctrlX = startX + dx * (isDetach ? 0.52 : 0.48);
+        const ctrlY = isDetach
+          ? Math.max(startY, endY) + Math.min(140, arcOffset * 0.72)
+          : Math.min(startY, endY) - arcOffset;
 
-        // 1. Subtle SVG trajectory trail showing where the sheet came from
+        // 1. Subtle SVG trajectory trail
         const svgNS = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(svgNS, 'svg');
         svg.setAttribute('class', 'sheet-flight-trail');
@@ -173,10 +303,12 @@ export const SheetFlightOverlay: React.FC = () => {
         const d = `M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${ctrlY.toFixed(1)} ${endX.toFixed(1)} ${endY.toFixed(1)}`;
         path.setAttribute('d', d);
         path.setAttribute('fill', 'none');
-        path.setAttribute('stroke', 'rgba(229, 50, 45, 0.42)');
+        path.setAttribute(
+          'stroke',
+          isDetach ? 'rgba(71, 71, 79, 0.38)' : 'rgba(229, 50, 45, 0.42)'
+        );
         path.setAttribute('stroke-width', '2');
         path.setAttribute('stroke-linecap', 'round');
-        path.setAttribute('stroke-dasharray', '5 6');
         svg.appendChild(path);
         layer.appendChild(svg);
 
@@ -187,12 +319,12 @@ export const SheetFlightOverlay: React.FC = () => {
         const trailAnim = path.animate(
           [
             { strokeDashoffset: pathLength, opacity: 0 },
-            { strokeDashoffset: pathLength * 0.35, opacity: 0.9, offset: 0.35 },
-            { strokeDashoffset: 0, opacity: 0.65, offset: 0.72 },
+            { strokeDashoffset: pathLength * 0.35, opacity: 0.85, offset: 0.35 },
+            { strokeDashoffset: 0, opacity: 0.55, offset: 0.72 },
             { strokeDashoffset: -pathLength * 0.25, opacity: 0, offset: 1 },
           ],
           {
-            duration: FLIGHT_DURATION_MS + 140,
+            duration: durationMs + 120,
             easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
             fill: 'forwards',
           }
@@ -200,18 +332,25 @@ export const SheetFlightOverlay: React.FC = () => {
         trailAnim.onfinish = () => svg.remove();
 
         // 2. Flying miniature sheet card
-        const cardW = Math.min(92, Math.max(58, originRect.width * 0.55));
-        const cardH = Math.min(112, Math.max(70, originRect.height * 0.85));
+        const cardW = isDetach
+          ? Math.min(72, Math.max(46, originRect.width * 1.15))
+          : Math.min(92, Math.max(58, originRect.width * 0.55));
+        const cardH = isDetach
+          ? Math.min(88, Math.max(56, originRect.height * 1.15))
+          : Math.min(112, Math.max(70, originRect.height * 0.85));
+
         const endScaleX = landingOnBadge
           ? Math.max(0.28, 22 / cardW)
-          : Math.max(0.38, targetRect.width / cardW);
+          : Math.max(0.38, Math.min(1.25, targetRect.width / cardW));
         const endScaleY = landingOnBadge
           ? Math.max(0.28, 22 / cardH)
-          : Math.max(0.38, targetRect.height / cardH);
+          : Math.max(0.38, Math.min(1.25, targetRect.height / cardH));
         const endScale = Math.min(endScaleX, endScaleY);
 
         const flyer = document.createElement('div');
-        flyer.className = 'sheet-flight-card';
+        flyer.className = isDetach
+          ? 'sheet-flight-card sheet-flight-card--return'
+          : 'sheet-flight-card';
         flyer.style.width = `${cardW}px`;
         flyer.style.height = `${cardH}px`;
         flyer.style.left = `${-cardW / 2}px`;
@@ -228,7 +367,9 @@ export const SheetFlightOverlay: React.FC = () => {
         flyer.appendChild(img);
 
         const badge = document.createElement('span');
-        badge.className = 'sheet-flight-badge';
+        badge.className = isDetach
+          ? 'sheet-flight-badge sheet-flight-badge--return'
+          : 'sheet-flight-badge';
         badge.textContent = `S${pageNumber}`;
         flyer.appendChild(badge);
 
@@ -240,29 +381,29 @@ export const SheetFlightOverlay: React.FC = () => {
 
         for (let i = 0; i <= STEPS; i++) {
           const rawT = i / STEPS;
-          // Slow-in, slow-out spatial progression
           const t =
             rawT < 0.5
               ? 2 * rawT * rawT
               : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
           const pt = getQuadraticPoint(t, startX, startY, ctrlX, ctrlY, endX, endY);
 
-          // Scale: slight anticipation lift (1.08) at takeoff, shrinking cleanly to slot size
           let scaleVal: number;
           if (rawT < 0.16) {
-            scaleVal = 0.96 + (rawT / 0.16) * 0.14; // 0.96 -> 1.10 lift
+            scaleVal = 0.96 + (rawT / 0.16) * 0.14;
           } else {
             const p = (rawT - 0.16) / 0.84;
             scaleVal = 1.1 + (endScale - 1.1) * p;
           }
 
-          // Tilt follows momentum across the arc (-8deg takeoff -> +6deg descent -> 0deg settle)
+          // Mirror tilt when flying right -> left on detach
+          const tiltSign = isDetach ? -1 : 1;
           const tilt =
-            rawT < 0.5
+            tiltSign *
+            (rawT < 0.5
               ? -7 * Math.sin(rawT * Math.PI)
-              : 6 * Math.sin((rawT - 0.5) * Math.PI);
+              : 6 * Math.sin((rawT - 0.5) * Math.PI));
 
-          const opacity = rawT > 0.9 ? 1 - (rawT - 0.9) / 0.1 : 1;
+          const opacity = rawT > 0.88 ? 1 - (rawT - 0.88) / 0.12 : 1;
 
           keyframes.push({
             offset: rawT,
@@ -272,53 +413,60 @@ export const SheetFlightOverlay: React.FC = () => {
         }
 
         const flightAnim = flyer.animate(keyframes, {
-          duration: FLIGHT_DURATION_MS,
-          easing: 'linear', // Easing already baked into arc parameter t
+          duration: durationMs,
+          easing: 'linear',
           fill: 'forwards',
         });
 
         flightAnim.onfinish = () => {
           flyer.remove();
 
-          // 3. Landing ripple ring + "+1" micro-burst at destination
+          // 3. Landing ripple ring + "+1" / "−1" micro-burst at destination
           const ripple = document.createElement('div');
-          ripple.className = 'sheet-flight-ripple';
+          ripple.className = isDetach
+            ? 'sheet-flight-ripple sheet-flight-ripple--return'
+            : 'sheet-flight-ripple';
           ripple.style.left = `${endX}px`;
           ripple.style.top = `${endY}px`;
           layer.appendChild(ripple);
           ripple.animate(
             [
-              { transform: 'translate(-50%, -50%) scale(0.4)', opacity: 0.9 },
-              { transform: 'translate(-50%, -50%) scale(1.9)', opacity: 0 },
+              { transform: 'translate(-50%, -50%) scale(0.4)', opacity: 0.85 },
+              { transform: 'translate(-50%, -50%) scale(1.85)', opacity: 0 },
             ],
             {
-              duration: 380,
+              duration: 360,
               easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
               fill: 'forwards',
             }
           ).onfinish = () => ripple.remove();
 
-          const plusOne = document.createElement('div');
-          plusOne.className = 'sheet-flight-plus-one';
-          plusOne.textContent = '+1';
-          plusOne.style.left = `${endX}px`;
-          plusOne.style.top = `${endY}px`;
-          layer.appendChild(plusOne);
-          plusOne.animate(
+          const deltaBadge = document.createElement('div');
+          deltaBadge.className = isDetach
+            ? 'sheet-flight-plus-one sheet-flight-minus-one'
+            : 'sheet-flight-plus-one';
+          deltaBadge.textContent = isDetach ? '−1' : '+1';
+          deltaBadge.style.left = `${endX}px`;
+          deltaBadge.style.top = `${endY}px`;
+          layer.appendChild(deltaBadge);
+          deltaBadge.animate(
             [
               { transform: 'translate(-50%, -30%) scale(0.6)', opacity: 0 },
-              { transform: 'translate(-50%, -115%) scale(1.08)', opacity: 1, offset: 0.32 },
-              { transform: 'translate(-50%, -165%) scale(0.95)', opacity: 0 },
+              { transform: 'translate(-50%, -115%) scale(1.06)', opacity: 1, offset: 0.32 },
+              { transform: 'translate(-50%, -160%) scale(0.95)', opacity: 0 },
             ],
             {
-              duration: 460,
+              duration: 440,
               easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
               fill: 'forwards',
             }
-          ).onfinish = () => plusOne.remove();
+          ).onfinish = () => deltaBadge.remove();
 
-          // Notify WorkPackManifest so the attached sheet card & counter bump cleanly
-          window.dispatchEvent(new CustomEvent(LANDED_EVENT, { detail: { itemId } }));
+          window.dispatchEvent(
+            new CustomEvent(isDetach ? RETURNED_EVENT : LANDED_EVENT, {
+              detail: { itemId },
+            })
+          );
         };
       });
     };

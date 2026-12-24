@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
-import { subscribeSheetLanded } from './SheetFlightOverlay';
+import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOverlay';
 import {
   Download,
   ShieldCheck,
@@ -831,7 +831,17 @@ export const WorkPackManifest: React.FC = () => {
                     className="btn-press btn-danger-icon btn-hit-expand"
                     onClick={(e) => {
                       e.stopPropagation();
+                      const thumbRect =
+                        window.document
+                          .querySelector<HTMLElement>(`[data-workpack-sheet-thumb="${sheet.id}"]`)
+                          ?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
                       removeWorkpackSheet(sheet.id);
+                      launchSheetReturnFlight({
+                        documentId: sheet.documentId,
+                        pageNumber: sheet.pageNumber,
+                        sourceRect: thumbRect,
+                        thumbnailUrl: thumbUrl,
+                      });
                     }}
                     aria-label="Remove sheet from work pack"
                     style={{

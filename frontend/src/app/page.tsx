@@ -19,7 +19,11 @@ import { CoverPageStudioModal } from '../components/CoverPageStudioModal';
 import { BatchUploadModal } from '../components/BatchUploadModal';
 import { GlobalConfirmModal, isConfirmDialogOpen } from '../components/ConfirmModal';
 import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
-import { SheetFlightOverlay, launchSheetFlight } from '../components/SheetFlightOverlay';
+import {
+  SheetFlightOverlay,
+  launchSheetFlight,
+  launchSheetReturnFlight,
+} from '../components/SheetFlightOverlay';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 function WorkstationContent() {
@@ -114,11 +118,23 @@ function WorkstationContent() {
         const isAlreadySelected = useWorkstationStore
           .getState()
           .selectedPages.includes(activePageNumber);
+        const itemId = `${document.document_id}_p${activePageNumber}`;
+        const wpThumbRect = isAlreadySelected
+          ? window.document
+              .querySelector<HTMLElement>(`[data-workpack-sheet-thumb="${itemId}"]`)
+              ?.getBoundingClientRect() ?? null
+          : null;
         togglePageSelection(activePageNumber);
         if (!isAlreadySelected) {
           launchSheetFlight({
             documentId: document.document_id,
             pageNumber: activePageNumber,
+          });
+        } else {
+          launchSheetReturnFlight({
+            documentId: document.document_id,
+            pageNumber: activePageNumber,
+            sourceRect: wpThumbRect,
           });
         }
       } else if (e.key === 'e' || e.key === 'E') {

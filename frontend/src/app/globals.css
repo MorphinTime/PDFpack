@@ -3379,9 +3379,52 @@ button:active:not(:disabled) .switch-thumb {
     display: none;
   }
   .workpack-sheet-landed,
-  .workpack-count-bump {
+  .workpack-count-bump,
+  .rail-sheet-returned {
     animation: none !important;
   }
+}
+
+/* Reverse detach styling (WorkPack Compiler -> Page Rail) */
+.sheet-flight-card--return {
+  border-color: var(--accent-1);
+  box-shadow:
+    0 12px 26px rgba(22, 22, 22, 0.16),
+    0 2px 8px rgba(41, 41, 49, 0.12);
+}
+
+.sheet-flight-badge--return {
+  background-color: var(--accent-1);
+}
+
+.sheet-flight-ripple--return {
+  border-color: var(--muted);
+  background-color: rgba(71, 71, 79, 0.1);
+}
+
+.sheet-flight-minus-one {
+  background-color: var(--accent-1);
+  box-shadow: 0 4px 10px rgba(22, 22, 22, 0.25);
+}
+
+@keyframes rail-sheet-return {
+  0% {
+    scale: 0.955;
+    border-color: var(--accent-1);
+    box-shadow: 0 0 0 3px rgba(41, 41, 49, 0.2);
+  }
+  44% {
+    scale: 1.022;
+    border-color: var(--muted);
+    box-shadow: 0 0 0 2px rgba(41, 41, 49, 0.1);
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+.rail-sheet-returned {
+  animation: rail-sheet-return 460ms var(--ease-spring-soft) both;
 }
 
 
