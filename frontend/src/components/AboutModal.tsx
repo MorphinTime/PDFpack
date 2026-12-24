@@ -93,22 +93,9 @@ export const AboutModal: React.FC = () => {
               P
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
-                  PDFpack
-                </h3>
-                <span
-                  className="badge-secondary"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    fontFamily: 'var(--font-mono)',
-                    padding: '2px 8px',
-                  }}
-                >
-                  v{packageJson.version}
-                </span>
-              </div>
+              <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+                PDFpack
+              </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
                 Local PDF search and work pack builder
               </p>

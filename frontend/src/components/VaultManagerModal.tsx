@@ -28,7 +28,6 @@ import {
   Info,
   ChevronDown,
   ChevronUp,
-  ShieldCheck,
 } from 'lucide-react';
 import { getPageThumbnailUrl, downloadMasterPdfBlob } from '../lib/api';
 
@@ -325,36 +324,17 @@ export const VaultManagerModal: React.FC = () => {
               <Database size={20} />
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2
-                  id="vault-modal-title"
-                  style={{
-                    fontSize: '16px',
-                    fontWeight: 600,
-                    color: 'var(--ink)',
-                    margin: 0,
-                  }}
-                >
-                  Vault
-                </h2>
-                <span
-                  title="Files uploaded in this session are kept separate from other users."
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    padding: '2px 8px',
-                    borderRadius: 'var(--radius-xs)',
-                    backgroundColor: 'rgba(5, 150, 105, 0.08)',
-                    color: '#059669',
-                    border: '1px solid rgba(5, 150, 105, 0.25)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                >
-                  <ShieldCheck size={12} /> Session isolated
-                </span>
-              </div>
+              <h2
+                id="vault-modal-title"
+                style={{
+                  fontSize: '16px',
+                  fontWeight: 600,
+                  color: 'var(--ink)',
+                  margin: 0,
+                }}
+              >
+                Vault
+              </h2>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
                 Manage PDFs stored in your local session
               </p>

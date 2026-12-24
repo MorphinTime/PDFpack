@@ -105,36 +105,9 @@ export const IndexingStatusModal: React.FC = () => {
               {isCompleted ? <ShieldCheck size={20} /> : <Cpu size={20} className={isBackgroundIndexing ? 'spin-slow' : ''} />}
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
-                  Indexing status
-                </h3>
-                <span
-                  className="badge-secondary"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    padding: '2px 8px',
-                    backgroundColor: isCompleted ? '#F0FDF4' : isBackgroundIndexing ? '#FEF9E7' : 'var(--canvas)',
-                    color: isCompleted ? '#059669' : isBackgroundIndexing ? '#D97706' : 'var(--muted)',
-                    borderColor: isCompleted ? 'rgba(5, 150, 105, 0.3)' : isBackgroundIndexing ? 'rgba(217, 119, 6, 0.3)' : 'var(--neutral-1)',
-                  }}
-                >
-                  <span
-                    style={{
-                      width: '6px',
-                      height: '6px',
-                      borderRadius: '50%',
-                      backgroundColor: isCompleted ? '#059669' : isBackgroundIndexing ? '#D97706' : 'var(--faint)',
-                    }}
-                  />
-                  {isCompleted
-                    ? 'Ready to search'
-                    : isBackgroundIndexing
-                      ? 'Indexing'
-                      : uploadStage || 'Idle'}
-                </span>
-              </div>
+              <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+                Indexing status
+              </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
                 Extracting text and preparing your files for instant search
               </p>
