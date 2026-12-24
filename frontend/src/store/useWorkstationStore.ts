@@ -273,6 +273,7 @@ interface WorkstationState {
   cancelBatchUpload: () => void;
   clearBatchUploadState: () => void;
   addAllSheetsToWorkPack: (docId: string) => Promise<void>;
+  removeAllSheetsFromWorkPack: (docId: string) => void;
   resetDocument: () => void;
   offloadActiveDocument: (purgeVault?: boolean) => Promise<void>;
   cancelIndexing: () => Promise<void>;
@@ -1677,6 +1678,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     } catch (err) {
       console.error('Failed to add all sheets to pack:', err);
     }
+  },
+
+  removeAllSheetsFromWorkPack: (docId: string) => {
+    const nextSheets = get().workpackSheets.filter((s) => s.documentId !== docId);
+    persistWorkpackSheets(nextSheets);
+    const activeDocId = get().document?.document_id;
+    const matching = activeDocId
+      ? nextSheets.filter((s) => s.documentId === activeDocId).map((s) => s.pageNumber)
+      : [];
+    set({
+      workpackSheets: nextSheets,
+      selectedPages: matching,
+    });
   },
 
 }));

@@ -919,4 +919,133 @@ body {
   min-width: 120px;
 }
 
+/* ==========================================================================
+   VAULT ROW ACTIONS MENU
+   ========================================================================== */
+
+@keyframes vaultMenuInDown {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vaultMenuInUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.vault-action-trigger {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-standard), border-color 140ms var(--ease-standard), color 140ms var(--ease-standard);
+}
+
+.vault-action-trigger:hover:not(:disabled) {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--neutral-1);
+  color: var(--ink);
+}
+
+.vault-action-trigger[aria-expanded="true"] {
+  background-color: var(--surface-alt);
+  border-color: var(--neutral-1);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.vault-action-menu {
+  position: fixed;
+  width: 224px;
+  padding: 5px;
+  background-color: var(--surface-alt);
+  border: 1px solid var(--neutral-1);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(22, 22, 22, 0.14), 0 2px 6px rgba(22, 22, 22, 0.06);
+  z-index: 1200;
+  font-family: var(--font-sans);
+  transform-origin: top right;
+  animation: vaultMenuInDown 150ms var(--ease-standard) forwards;
+}
+
+.vault-action-menu--up {
+  transform-origin: bottom right;
+  animation: vaultMenuInUp 150ms var(--ease-standard) forwards;
+}
+
+.vault-action-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  border-radius: 5px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard);
+}
+
+.vault-action-item:hover:not(:disabled) {
+  background-color: var(--canvas);
+}
+
+.vault-action-item:focus-visible {
+  outline: 2px solid rgba(229, 50, 45, 0.35);
+  outline-offset: -2px;
+  background-color: var(--canvas);
+}
+
+.vault-action-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vault-action-item--danger {
+  color: #B91C1C;
+}
+
+.vault-action-item--danger:hover:not(:disabled),
+.vault-action-item--danger:focus-visible {
+  background-color: #FEF2F2;
+  color: #991B1B;
+}
+
+.vault-action-divider {
+  height: 1px;
+  background-color: var(--neutral-1);
+  margin: 4px 6px;
+}
+
+.vault-action-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--faint);
+  font-weight: 500;
+}
+
+
 
