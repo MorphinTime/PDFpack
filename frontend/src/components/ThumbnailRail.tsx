@@ -65,16 +65,18 @@ export const ThumbnailRail: React.FC = () => {
     const card = pageCardRefs.current.get(activePageNumber);
     if (!container || !card) return;
 
-    // scrollIntoView with block:'center' handles the centering natively,
-    // but we scope it to the rail container so it never jolts the outer page.
-    const containerRect = container.getBoundingClientRect();
-    const cardRect = card.getBoundingClientRect();
-
-    const relativeTop = cardRect.top - containerRect.top + container.scrollTop;
+    // Use layout offsetTop rather than getBoundingClientRect so active enter/pop
+    // scale/translate animations never skew the scroll target.
     const targetScrollTop =
-      relativeTop - container.clientHeight / 2 + card.offsetHeight / 2;
+      card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+    const clampedTop = Math.max(
+      0,
+      Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
+    );
 
-    container.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
+    if (Math.abs(clampedTop - container.scrollTop) > 4) {
+      container.scrollTo({ top: clampedTop, behavior: 'smooth' });
+    }
   }, [activePageNumber]);
 
   // Map hits per page (filtered to active document in vault mode)
@@ -241,6 +243,7 @@ export const ThumbnailRail: React.FC = () => {
           ref={scrollContainerRef}
           data-pages-drop="list"
           style={{
+            position: 'relative',
             flex: 1,
             overflowY: 'auto',
             padding: '12px 10px',

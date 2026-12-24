@@ -218,7 +218,7 @@ interface WorkstationState {
   cancelPendingUpload: () => void;
 
   // Actions
-  loadDocumentById: (docId: string) => Promise<void>;
+  loadDocumentById: (docId: string, options?: { initialPage?: number }) => Promise<void>;
   refreshVaultDocuments: () => Promise<void>;
   setActivePage: (page: number) => void;
   setZoom: (zoom: number | ((prev: number) => number)) => void;
@@ -502,7 +502,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
-  loadDocumentById: async (docId: string) => {
+  loadDocumentById: async (docId: string, options?: { initialPage?: number }) => {
     clearActiveDocumentPoll();
     try {
       const doc = await getDocument(docId);
@@ -517,7 +517,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
       set({
         document: doc,
-        activePageNumber: 1,
+        activePageNumber: options?.initialPage ?? 1,
         selectedPages: matchingPages,
         uploadProgress: isExtracting ? initialPct : 100,
         uploadStage: isExtracting ? `INDEXING PAGES (${pagesIndexed}/${doc.total_pages})` : 'INDEXED',
@@ -889,13 +889,15 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     const { searchResponse, document } = get();
     if (index >= 0 && index < searchResponse.hits.length) {
       const hit = searchResponse.hits[index];
-      set({ activeHitIndex: index });
 
       if (hit.document_id && (!document || hit.document_id !== document.document_id)) {
-        await get().switchDocumentAndPage(hit.document_id, hit.page_number);
         set({ activeHitIndex: index });
+        await get().switchDocumentAndPage(hit.document_id, hit.page_number);
       } else {
-        set({ activePageNumber: hit.page_number });
+        set({
+          activeHitIndex: index,
+          activePageNumber: hit.page_number,
+        });
       }
     }
   },
@@ -1141,11 +1143,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   switchDocumentAndPage: async (documentId: string, pageNumber: number) => {
     if (get().document?.document_id === documentId) {
-      set({ activePageNumber: pageNumber });
+      if (get().activePageNumber !== pageNumber) {
+        set({ activePageNumber: pageNumber });
+      }
       return;
     }
-    await get().loadDocumentById(documentId);
-    set({ activePageNumber: pageNumber });
+    await get().loadDocumentById(documentId, { initialPage: pageNumber });
   },
 
   triggerExport: async (overrideOptions?: { reason?: string; authorizedBy?: string }) => {

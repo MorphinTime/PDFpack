@@ -137,18 +137,24 @@ export const PdfViewport: React.FC = () => {
   const [isZoomAnimating, setIsZoomAnimating] = useState(false);
   const zoomAnimTimerRef = useRef<number | null>(null);
   const scrollAnimRafRef = useRef<number | null>(null);
-  const prevPageRef = useRef<number>(activePageNumber);
-  const pageSwitchDirRef = useRef<'next' | 'prev'>('next');
-  const [pageSwitchKey, setPageSwitchKey] = useState(0);
+  const [pageSwitchState, setPageSwitchState] = useState<{
+    page: number;
+    dir: 'next' | 'prev';
+    key: number;
+  }>({ page: activePageNumber, dir: 'next', key: 0 });
 
-  // Track page-change direction for directional slide-in animation
-  useEffect(() => {
-    if (prevPageRef.current !== activePageNumber) {
-      pageSwitchDirRef.current = activePageNumber >= prevPageRef.current ? 'next' : 'prev';
-      prevPageRef.current = activePageNumber;
-      setPageSwitchKey((k) => k + 1);
-    }
-  }, [activePageNumber]);
+  // Update page-change direction and animation key synchronously during render
+  // so React commits the new sheet ONCE instead of remounting after a useEffect
+  // (which previously replayed hit-focus-halo / hit-focus-box / pill twice).
+  if (pageSwitchState.page !== activePageNumber) {
+    setPageSwitchState({
+      page: activePageNumber,
+      dir: activePageNumber >= pageSwitchState.page ? 'next' : 'prev',
+      key: pageSwitchState.key + 1,
+    });
+  }
+  const pageSwitchKey = pageSwitchState.key;
+  const pageSwitchDir = pageSwitchState.dir;
 
   const cancelScrollAnim = useCallback(() => {
     if (scrollAnimRafRef.current !== null) {
@@ -228,6 +234,7 @@ export const PdfViewport: React.FC = () => {
   const [hoveredGlobalHitIdx, setHoveredGlobalHitIdx] = useState<number | null>(null);
   const hitBadgeRef = useRef<HTMLDivElement>(null);
   const [hitBadgePos, setHitBadgePos] = useState<{
+    forKey: string;
     top: number;
     left: number;
     placeBelow: boolean;
@@ -395,10 +402,14 @@ export const PdfViewport: React.FC = () => {
       ? activeHitIndex
       : null;
   const badgeHit = badgeGlobalIdx !== null ? (searchResponse?.hits || [])[badgeGlobalIdx] : null;
+  const badgeKey =
+    showHighlights && badgeGlobalIdx !== null ? `${badgeGlobalIdx}-${activePageNumber}` : null;
+  const activeHitBadgePos =
+    hitBadgePos && badgeKey !== null && hitBadgePos.forKey === badgeKey ? hitBadgePos : null;
 
   // Keep the screen-space hit metadata pill aligned with the target box
   const updateHitBadgePosition = useCallback(() => {
-    if (!showHighlights || badgeGlobalIdx === null || !containerRef.current || !svgRef.current) {
+    if (!showHighlights || badgeGlobalIdx === null || badgeKey === null || !containerRef.current || !svgRef.current) {
       setHitBadgePos(null);
       return;
     }
@@ -433,8 +444,8 @@ export const PdfViewport: React.FC = () => {
     const rawLeft = hitRect.left - containerRect.left;
     const left = Math.max(12, Math.min(maxLeft, rawLeft));
 
-    setHitBadgePos({ top: rawTop, left, placeBelow });
-  }, [showHighlights, badgeGlobalIdx]);
+    setHitBadgePos({ forKey: badgeKey, top: rawTop, left, placeBelow });
+  }, [showHighlights, badgeGlobalIdx, badgeKey]);
 
   useEffect(() => {
     if (!showHighlights || badgeGlobalIdx === null) {
@@ -451,13 +462,15 @@ export const PdfViewport: React.FC = () => {
       });
     };
 
-    // Initial pass plus post-layout passes once pill width is measured and zoom settles
+    // Initial pass plus post-layout passes once pill width is measured and page switch (360ms) / zoom (280ms) settle
     scheduleUpdate();
     const timer = window.setTimeout(scheduleUpdate, 40);
-    const settleTimer = window.setTimeout(scheduleUpdate, 310);
+    const settleTimer = window.setTimeout(scheduleUpdate, 390);
 
     const container = containerRef.current;
+    const canvasOuter = canvasOuterRef.current;
     container?.addEventListener('scroll', scheduleUpdate, { passive: true });
+    canvasOuter?.addEventListener('animationend', scheduleUpdate);
     window.addEventListener('resize', scheduleUpdate);
 
     return () => {
@@ -465,6 +478,7 @@ export const PdfViewport: React.FC = () => {
       window.clearTimeout(timer);
       window.clearTimeout(settleTimer);
       container?.removeEventListener('scroll', scheduleUpdate);
+      canvasOuter?.removeEventListener('animationend', scheduleUpdate);
       window.removeEventListener('resize', scheduleUpdate);
     };
   }, [
@@ -476,6 +490,7 @@ export const PdfViewport: React.FC = () => {
     exportMarkupStyle,
     imageLoaded,
     activePageNumber,
+    pageSwitchKey,
     document?.document_id,
     isThumbnailRailCollapsed,
     isEvidenceMatrixCollapsed,
@@ -2050,7 +2065,7 @@ export const PdfViewport: React.FC = () => {
             className={[
               isZoomAnimating ? 'pdf-zoom-outer--animating' : '',
               pageSwitchKey > 0
-                ? pageSwitchDirRef.current === 'next'
+                ? pageSwitchDir === 'next'
                   ? 'pdf-page-switch-next'
                   : 'pdf-page-switch-prev'
                 : '',
@@ -2499,7 +2514,7 @@ export const PdfViewport: React.FC = () => {
       </div>
 
         {/* Screen-space Floating Match Metadata Pill (fixed size, upright, auto-flips, never overflows) */}
-        {showHighlights && badgeHit && badgeGlobalIdx !== null && hitBadgePos && !isDragging && (() => {
+        {showHighlights && badgeHit && badgeGlobalIdx !== null && activeHitBadgePos && !isDragging && (() => {
           const badgeColor = getTierColor(badgeHit.match_tier);
           const isExcluded = excludedHitIndicesForExport.includes(badgeGlobalIdx);
           const confidencePct = Math.round(badgeHit.confidence * 100);
@@ -2517,15 +2532,15 @@ export const PdfViewport: React.FC = () => {
               ref={hitBadgeRef}
               className="hit-focus-badge-anchor"
               style={{
-                top: `${hitBadgePos.top}px`,
-                left: `${hitBadgePos.left}px`,
-                transform: hitBadgePos.placeBelow ? 'none' : 'translateY(-100%)',
+                top: `${activeHitBadgePos.top}px`,
+                left: `${activeHitBadgePos.left}px`,
+                transform: activeHitBadgePos.placeBelow ? 'none' : 'translateY(-100%)',
               }}
             >
               <div
                 role="status"
                 aria-live="polite"
-                data-placement={hitBadgePos.placeBelow ? 'below' : 'above'}
+                data-placement={activeHitBadgePos.placeBelow ? 'below' : 'above'}
                 className="hit-focus-badge"
               >
                 <span
