@@ -216,16 +216,20 @@ export const ThumbnailRail: React.FC = () => {
             gap: '10px',
           }}
         >
-          {(document.pages || []).map((pg) => {
+          {(document.pages || []).map((pg, idx, arr) => {
             const isActive = pg.page_number === activePageNumber;
             const hitInfo = hitsByPage.get(pg.page_number);
             const isSelected = selectedPages.includes(pg.page_number);
             const hasWarning = pg.status === 'PARTIAL_WARNING';
             const thumbUrl = getPageThumbnailUrl(document.document_id, pg.page_number);
+            const visibleCount = Math.min(arr.length, 10);
+            const cardIdx = Math.min(idx, 9);
+            const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
 
             return (
               <div
-                key={pg.page_number}
+                key={`${document.document_id}-${pg.page_number}`}
+                className="pane-card-item"
                 ref={(el) => {
                   if (el) {
                     pageCardRefs.current.set(pg.page_number, el);
@@ -245,10 +249,11 @@ export const ThumbnailRail: React.FC = () => {
                     : '1px solid var(--neutral-1)',
                   boxShadow: isActive ? 'var(--shadow-card)' : 'none',
                   cursor: 'pointer',
-                  transition: 'border-color 150ms var(--ease-standard), box-shadow 150ms var(--ease-standard)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '8px',
+                  ['--card-i' as any]: cardIdx,
+                  ['--card-rev-i' as any]: revIdx,
                 }}
               >
                 {/* Card Header */}

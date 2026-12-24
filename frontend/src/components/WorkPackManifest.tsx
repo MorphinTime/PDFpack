@@ -439,10 +439,14 @@ export const WorkPackManifest: React.FC = () => {
             const isCurrentActivePage = isCurrentActiveDoc && activePageNumber === sheet.pageNumber;
 
             const thumbUrl = getPageThumbnailUrl(sheet.documentId, sheet.pageNumber);
+            const visibleCount = Math.min(workpackSheets.length, 10);
+            const cardIdx = Math.min(idx, 9);
+            const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
 
             return (
               <div
                 key={sheet.id}
+                className="pane-card-item"
                 draggable
                 onDragStart={(e) => handleDragStart(e, idx)}
                 onDragOver={(e) => handleDragOver(e, idx)}
@@ -474,7 +478,8 @@ export const WorkPackManifest: React.FC = () => {
                   alignItems: 'center',
                   gap: '8px',
                   cursor: 'pointer',
-                  transition: 'background-color 0.12s ease, border-color 0.12s ease',
+                  ['--card-i' as any]: cardIdx,
+                  ['--card-rev-i' as any]: revIdx,
                 }}
                 onMouseEnter={(e) => {
                   if (!isCurrentActivePage) {

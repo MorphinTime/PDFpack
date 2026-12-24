@@ -869,10 +869,14 @@ export const EvidenceMatrix: React.FC = () => {
 
             const isExcludedForExport = isExcluded && exportMarkupStyle !== 'NONE';
             const exportLabel = exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight';
+            const visibleCount = Math.min(searchResponse.hits.length, 10);
+            const cardIdx = Math.min(idx, 9);
+            const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
 
             return (
               <div
-                key={idx}
+                key={`${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${idx}`}
+                className="pane-card-item"
                 onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
                 style={{
                   borderRadius: '6px',
@@ -891,8 +895,9 @@ export const EvidenceMatrix: React.FC = () => {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '4px',
-                  transition: 'background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease',
                   position: 'relative',
+                  ['--card-i' as any]: cardIdx,
+                  ['--card-rev-i' as any]: revIdx,
                 }}
                 onMouseEnter={(e) => {
                   if (!isTarget) {
