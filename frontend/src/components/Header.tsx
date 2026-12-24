@@ -17,6 +17,7 @@ import {
   FolderOpen,
   Database,
   Zap,
+  MoreHorizontal,
 } from 'lucide-react';
 import { SlidingPill } from './SlidingIndicator';
 import { confirmDialog } from './ConfirmModal';
@@ -50,6 +51,7 @@ export const Header: React.FC = () => {
 
   const [inputVal, setInputVal] = useState(searchQuery);
   const [vaultDropdownOpen, setVaultDropdownOpen] = useState(false);
+  const [docActionsOpen, setDocActionsOpen] = useState(false);
   const [vaultReturnedPulse, setVaultReturnedPulse] = useState(false);
   const vaultPulseTimerRef = useRef<number | null>(null);
 
@@ -73,6 +75,9 @@ export const Header: React.FC = () => {
   }, []);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const docActionsRef = useRef<HTMLDivElement>(null);
+  const docActionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const docActionsMenuRef = useRef<HTMLDivElement>(null);
   const scopeGroupRef = useRef<HTMLDivElement>(null);
 
   // Sync input value when searchQuery changes externally
@@ -85,16 +90,75 @@ export const Header: React.FC = () => {
     refreshVaultDocuments();
   }, [document?.document_id, isUploading, refreshVaultDocuments]);
 
-  // Close vault selector dropdown when clicking outside
+  // Close document popovers when clicking outside or pressing Escape
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setVaultDropdownOpen(false);
       }
+      if (docActionsRef.current && !docActionsRef.current.contains(e.target as Node)) {
+        setDocActionsOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (docActionsOpen) {
+        e.preventDefault();
+        setDocActionsOpen(false);
+        docActionsTriggerRef.current?.focus();
+      } else if (vaultDropdownOpen) {
+        e.preventDefault();
+        setVaultDropdownOpen(false);
+      }
     };
     window.document.addEventListener('mousedown', handleClickOutside);
-    return () => window.document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    window.document.addEventListener('keydown', handleEscape);
+    return () => {
+      window.document.removeEventListener('mousedown', handleClickOutside);
+      window.document.removeEventListener('keydown', handleEscape);
+    };
+  }, [docActionsOpen, vaultDropdownOpen]);
+
+  // Move focus to the first item when document actions menu opens
+  useEffect(() => {
+    if (!docActionsOpen) return;
+    const firstItem = docActionsMenuRef.current?.querySelector<HTMLButtonElement>(
+      '[role="menuitem"]:not(:disabled)'
+    );
+    firstItem?.focus();
+  }, [docActionsOpen]);
+
+  const handleDocActionsMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      docActionsMenuRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]:not(:disabled)'
+      ) || []
+    );
+    if (items.length === 0) return;
+
+    const currentIndex = items.indexOf(window.document.activeElement as HTMLButtonElement);
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const next = currentIndex >= 0 ? (currentIndex + 1) % items.length : 0;
+      items[next]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const prev =
+        currentIndex >= 0
+          ? (currentIndex - 1 + items.length) % items.length
+          : items.length - 1;
+      items[prev]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1]?.focus();
+    } else if (e.key === 'Tab') {
+      setDocActionsOpen(false);
+    }
+  };
 
   const handleClear = () => {
     setInputVal('');
@@ -205,72 +269,125 @@ export const Header: React.FC = () => {
                 data-vault-drop="header-btn"
                 className={`header-doc-capsule${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
               >
-                <span className="header-doc-icon-tile" aria-hidden="true">
-                  <FileText size={13} color="var(--primary)" />
-                </span>
-                <span className="header-doc-name" title={document.filename}>
-                  {document.filename}
-                </span>
-
-                {/* Vault Switcher Toggle (if multiple docs in vault) */}
-                {vaultDocuments.length > 1 && (
+                {vaultDocuments.length > 1 ? (
                   <button
                     type="button"
-                    className={`btn-press header-doc-action ${vaultDropdownOpen ? 'header-doc-action--open' : ''}`}
-                    onClick={() => setVaultDropdownOpen(!vaultDropdownOpen)}
-                    title={`Switch document (${vaultDocuments.length} files in Vault)`}
+                    className={`header-doc-switcher${vaultDropdownOpen ? ' header-doc-switcher--open' : ''}`}
+                    onClick={() => {
+                      setDocActionsOpen(false);
+                      setVaultDropdownOpen(!vaultDropdownOpen);
+                    }}
+                    title={`${document.filename} — click to switch PDF (${vaultDocuments.length} in vault)`}
                     aria-expanded={vaultDropdownOpen}
                     aria-haspopup="menu"
                   >
-                    <span>Vault</span>
+                    <span className="header-doc-icon-tile" aria-hidden="true">
+                      <FileText size={13} color="var(--primary)" />
+                    </span>
+                    <span className="header-doc-name">{document.filename}</span>
                     <ChevronDown
                       size={12}
+                      className="header-doc-chevron"
+                      aria-hidden="true"
                       style={{
                         transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
                         transition: 'transform var(--dur-normal) var(--ease-spring-soft)',
                       }}
                     />
                   </button>
+                ) : (
+                  <div className="header-doc-identity" title={document.filename}>
+                    <span className="header-doc-icon-tile" aria-hidden="true">
+                      <FileText size={13} color="var(--primary)" />
+                    </span>
+                    <span className="header-doc-name">{document.filename}</span>
+                  </div>
                 )}
 
                 <div className="header-doc-divider" aria-hidden="true" />
 
-                {/* Action: Offload active memory */}
-                <button
-                  type="button"
-                  className="btn-press header-doc-action"
-                  onClick={() => offloadActiveDocument(false)}
-                  title="Free workstation memory while keeping the PDF in your vault"
-                >
-                  <LogOut size={12} aria-hidden="true" />
-                  <span>Offload</span>
-                </button>
+                {/* Overflow menu: separates safe Close PDF from destructive Delete */}
+                <div className="header-doc-menu-wrapper" ref={docActionsRef}>
+                  <button
+                    ref={docActionsTriggerRef}
+                    type="button"
+                    className={`btn-press header-doc-menu-trigger${docActionsOpen ? ' header-doc-menu-trigger--open' : ''}`}
+                    onClick={() => {
+                      setVaultDropdownOpen(false);
+                      setDocActionsOpen(!docActionsOpen);
+                    }}
+                    title="Document actions"
+                    aria-label="Document actions"
+                    aria-haspopup="menu"
+                    aria-expanded={docActionsOpen}
+                    aria-controls="header-doc-actions-menu"
+                  >
+                    <MoreHorizontal size={14} aria-hidden="true" />
+                  </button>
 
-                {/* Action: Purge master from vault */}
-                <button
-                  type="button"
-                  className="btn-press btn-danger-icon header-doc-delete"
-                  onClick={async () => {
-                    const sheetsInPack = workpackSheets.filter((s) => s.documentId === document.document_id).length;
-                    const confirmed = await confirmDialog({
-                      title: 'Delete PDF from vault?',
-                      message: `"${document.filename}" will be removed from the vault and disk storage.`,
-                      detail:
-                        sheetsInPack > 0
-                          ? `This also removes ${sheetsInPack} ${sheetsInPack === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
-                          : undefined,
-                      confirmLabel: 'Delete',
-                      variant: 'danger',
-                    });
-                    if (confirmed) {
-                      offloadActiveDocument(true);
-                    }
-                  }}
-                  title="Delete PDF from vault"
-                  aria-label={`Delete ${document.filename} from vault`}
-                >
-                  <Trash2 size={13} aria-hidden="true" />
-                </button>
+                  {docActionsOpen && (
+                    <div
+                      id="header-doc-actions-menu"
+                      ref={docActionsMenuRef}
+                      role="menu"
+                      aria-label="Document actions"
+                      className="header-doc-menu-popover motion-dropdown-tl"
+                      onKeyDown={handleDocActionsMenuKeyDown}
+                    >
+                      <div className="header-menu-list">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="header-menu-item"
+                          title="Close this PDF and keep it in your vault"
+                          onClick={() => {
+                            setDocActionsOpen(false);
+                            offloadActiveDocument(false);
+                          }}
+                        >
+                          <span className="header-menu-item-main">
+                            <LogOut size={14} aria-hidden="true" />
+                            <span>Close PDF</span>
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="header-menu-divider" role="separator" />
+
+                      <div className="header-menu-list">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="header-menu-item header-menu-item--danger"
+                          onClick={async () => {
+                            setDocActionsOpen(false);
+                            const sheetsInPack = workpackSheets.filter(
+                              (s) => s.documentId === document.document_id
+                            ).length;
+                            const confirmed = await confirmDialog({
+                              title: 'Delete PDF from vault?',
+                              message: `"${document.filename}" will be removed from the vault and disk storage.`,
+                              detail:
+                                sheetsInPack > 0
+                                  ? `This also removes ${sheetsInPack} ${sheetsInPack === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
+                                  : undefined,
+                              confirmLabel: 'Delete',
+                              variant: 'danger',
+                            });
+                            if (confirmed) {
+                              offloadActiveDocument(true);
+                            }
+                          }}
+                        >
+                          <span className="header-menu-item-main">
+                            <Trash2 size={14} aria-hidden="true" />
+                            <span>Delete from vault</span>
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             ) : vaultDocuments.length > 0 ? (
               /* No active document loaded, but vault documents exist */
@@ -778,7 +895,12 @@ export const Header: React.FC = () => {
         </SpringWidth>
 
         {/* Circular Workstation Menu Trigger & Popover */}
-        <HeaderMenu onOpen={() => setVaultDropdownOpen(false)} />
+        <HeaderMenu
+          onOpen={() => {
+            setVaultDropdownOpen(false);
+            setDocActionsOpen(false);
+          }}
+        />
       </div>
     </header>
   );
