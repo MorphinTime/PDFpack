@@ -1191,6 +1191,7 @@ export const PdfViewport: React.FC = () => {
                 {/* Batch Action: Batch Upload Multiple PDFs to Vault */}
                 <button
                   type="button"
+                  className="btn-ghost"
                   onClick={(e) => {
                     e.stopPropagation();
                     batchFileInputRef.current?.click();
@@ -1204,11 +1205,7 @@ export const PdfViewport: React.FC = () => {
                     alignItems: 'center',
                     gap: '8px',
                     borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--neutral-1)',
-                    backgroundColor: 'var(--surface-alt)',
-                    color: 'var(--ink)',
                     cursor: 'pointer',
-                    transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard)',
                   }}
                   title="Upload multiple PDFs to the vault"
                 >
@@ -1220,6 +1217,7 @@ export const PdfViewport: React.FC = () => {
                 {vaultDocuments.length > 0 && (
                   <button
                     type="button"
+                    className="btn-ghost"
                     onClick={(e) => {
                       e.stopPropagation();
                       setVaultModal(true);
@@ -1233,11 +1231,7 @@ export const PdfViewport: React.FC = () => {
                       alignItems: 'center',
                       gap: '7px',
                       borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--neutral-1)',
-                      backgroundColor: 'var(--canvas)',
-                      color: 'var(--body)',
                       cursor: 'pointer',
-                      transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard)',
                     }}
                     title="Open vault"
                   >
@@ -1254,6 +1248,7 @@ export const PdfViewport: React.FC = () => {
               {/* Compact Ingestion Status Capsule: Re-opens Batch Upload Modal */}
               {batchUploadState && (
                 <div
+                  className="btn-press-soft"
                   onClick={() => setBatchModal(true)}
                   style={{
                     marginTop: '16px',
@@ -1277,7 +1272,6 @@ export const PdfViewport: React.FC = () => {
                     cursor: 'pointer',
                     width: '100%',
                     boxSizing: 'border-box',
-                    transition: 'all 0.15s ease',
                   }}
                   title="Click to view full batch progress and item queue dialog"
                 >
@@ -2745,10 +2739,9 @@ export const PdfViewport: React.FC = () => {
                       backgroundColor: preset.color,
                       border: isSelected ? '2px solid var(--surface)' : '1px solid rgba(0,0,0,0.15)',
                       outline: isSelected ? `2px solid ${preset.color}` : 'none',
-                      transform: isSelected ? 'scale(1.12)' : 'scale(1)',
+                      scale: isSelected ? '1.12' : '1',
                       cursor: 'pointer',
                       padding: 0,
-                      transition: 'border-color var(--dur-fast) var(--ease-standard), outline-color var(--dur-fast) var(--ease-standard), transform var(--dur-normal) var(--ease-spring)',
                       flexShrink: 0,
                     }}
                     title={preset.title}
@@ -2910,6 +2903,7 @@ export const PdfViewport: React.FC = () => {
             {selectedAnnotation ? (
               <button
                 type="button"
+                className="btn-press btn-danger-icon"
                 onClick={() => deleteManualAnnotation(selectedAnnotation.id)}
                 style={{
                   width: '28px',
@@ -2918,12 +2912,11 @@ export const PdfViewport: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: '#FEF2F2',
-                  border: '1px solid rgba(229, 50, 45, 0.35)',
+                  backgroundColor: 'var(--danger-surface)',
+                  border: '1px solid var(--danger-border)',
                   color: 'var(--primary)',
                   cursor: 'pointer',
                   padding: 0,
-                  transition: 'all 0.15s ease',
                 }}
                 title="Delete Selected Markup (Delete / Backspace)"
               >
@@ -2932,6 +2925,7 @@ export const PdfViewport: React.FC = () => {
             ) : pageManualAnnotations.length > 0 ? (
               <button
                 type="button"
+                className="btn-press btn-danger-icon"
                 onClick={() => clearManualAnnotations(activePageNumber)}
                 style={{
                   width: '28px',
@@ -2945,7 +2939,6 @@ export const PdfViewport: React.FC = () => {
                   color: 'var(--muted)',
                   cursor: 'pointer',
                   padding: 0,
-                  transition: 'all 0.15s ease',
                 }}
                 title={`Clear all ${pageManualAnnotations.length} manual markup(s) on Page ${activePageNumber}`}
               >

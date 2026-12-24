@@ -203,6 +203,7 @@ export const CoverPageStudioModal: React.FC = () => {
   const [dropdownSearch, setDropdownSearch] = useState('');
   const presetMenuRef = useRef<HTMLDivElement | null>(null);
   const studioTabsRef = useRef<HTMLDivElement | null>(null);
+  const auditSortRef = useRef<HTMLDivElement | null>(null);
 
   // Quick save dialog state
   const [quickSaveModalOpen, setQuickSaveModalOpen] = useState(false);
@@ -1242,7 +1243,26 @@ export const CoverPageStudioModal: React.FC = () => {
                       {/* Sort Columns Grid */}
                       <div>
                         <label style={fieldLabelStyle}>Sort Primary Key</label>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '4px' }}>
+                        <div
+                          ref={auditSortRef}
+                          style={{
+                            position: 'relative',
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(4, 1fr)',
+                            gap: '4px',
+                            marginTop: '4px',
+                            padding: '3px',
+                            backgroundColor: 'var(--canvas)',
+                            border: '1px solid var(--neutral-1)',
+                            borderRadius: 'var(--radius-xs)',
+                          }}
+                        >
+                          <SlidingPill
+                            containerRef={auditSortRef}
+                            activeKey={coverPageConfig.audit_table_sort_by || 'idx'}
+                            variant="primary"
+                            borderRadius="var(--radius-xs)"
+                          />
                           {[
                             { key: 'idx' as const, label: 'Idx (#)' },
                             { key: 'doc_type' as const, label: 'Document Type' },
@@ -1254,18 +1274,21 @@ export const CoverPageStudioModal: React.FC = () => {
                               <button
                                 key={col.key}
                                 type="button"
+                                data-sliding-active={isSel ? 'true' : undefined}
+                                className="btn-press-soft"
                                 onClick={() => patchConfig({ audit_table_sort_by: col.key })}
                                 style={{
-                                  padding: '7px 4px',
+                                  position: 'relative',
+                                  zIndex: 1,
+                                  padding: '6px 4px',
                                   fontSize: '10.5px',
                                   fontWeight: isSel ? 700 : 500,
                                   borderRadius: 'var(--radius-xs)',
-                                  backgroundColor: isSel ? 'var(--primary)' : 'var(--canvas)',
-                                  color: isSel ? '#FFFFFF' : 'var(--muted)',
-                                  border: `1px solid ${isSel ? 'var(--primary)' : 'var(--neutral-1)'}`,
+                                  backgroundColor: 'transparent',
+                                  color: isSel ? 'var(--on-primary)' : 'var(--muted)',
+                                  border: '1px solid transparent',
                                   cursor: 'pointer',
                                   textAlign: 'center',
-                                  transition: 'all 0.15s ease',
                                 }}
                               >
                                 {col.label}

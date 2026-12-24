@@ -786,6 +786,7 @@ export const EvidenceMatrix: React.FC = () => {
                   >
                     <button
                       type="button"
+                      className="btn-press-soft"
                       onClick={clearSearch}
                       style={{
                         width: '100%',
@@ -801,7 +802,6 @@ export const EvidenceMatrix: React.FC = () => {
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '6px',
-                        transition: 'all 0.15s ease',
                       }}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.backgroundColor = 'var(--canvas)';

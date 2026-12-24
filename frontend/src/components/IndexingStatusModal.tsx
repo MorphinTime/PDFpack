@@ -187,11 +187,12 @@ export const IndexingStatusModal: React.FC = () => {
                   {document?.document_id && (
                     <button
                       type="button"
+                      className="btn-press btn-hit-expand"
                       onClick={handleCopyId}
                       style={{
                         background: 'transparent',
                         border: 'none',
-                        color: 'var(--muted)',
+                        color: copiedId ? 'var(--success-text)' : 'var(--muted)',
                         cursor: 'pointer',
                         fontSize: '11px',
                         fontFamily: 'var(--font-mono)',
@@ -203,7 +204,11 @@ export const IndexingStatusModal: React.FC = () => {
                       title="Copy Document UUID"
                     >
                       <span>UUID: {document.document_id.slice(0, 8)}...</span>
-                      {copiedId ? <Check size={12} color="#059669" /> : <Copy size={12} />}
+                      {copiedId ? (
+                        <Check key="check" size={12} color="var(--success-text)" className="motion-pop-check" />
+                      ) : (
+                        <Copy key="copy" size={12} />
+                      )}
                     </button>
                   )}
                   {document?.file_size_bytes ? (

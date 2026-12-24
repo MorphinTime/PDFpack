@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import packageJson from '../../package.json';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
+import { SpringWidth } from './SpringWidth';
 import {
   X,
   ShieldCheck,
@@ -394,22 +395,33 @@ export const AboutModal: React.FC = () => {
             justifyContent: 'space-between',
           }}
         >
-          {/* Action: Copy Diagnostic Info */}
-          <button
-            type="button"
-            onClick={handleCopyDiagnostics}
-            className="btn-ghost"
-            style={{
-              height: '32px',
-              padding: '0 12px',
-              fontSize: '12px',
-              borderRadius: 'var(--radius-sm)',
-            }}
-            title="Copy system and build diagnostics to clipboard"
-          >
-            {copied ? <Check size={13} color="#059669" /> : <Copy size={13} />}
-            <span>{copied ? 'Copied Diagnostics' : 'Copy System Info'}</span>
-          </button>
+          {/* Action: Copy Diagnostic Info (Copy-to-Check Morph + SpringWidth) */}
+          <SpringWidth>
+            <button
+              type="button"
+              onClick={handleCopyDiagnostics}
+              className="btn-ghost"
+              style={{
+                height: '32px',
+                padding: '0 12px',
+                fontSize: '12px',
+                borderRadius: 'var(--radius-sm)',
+                color: copied ? 'var(--success-text)' : undefined,
+                borderColor: copied ? 'var(--success-border)' : undefined,
+                backgroundColor: copied ? 'var(--success-surface)' : undefined,
+              }}
+              title="Copy system and build diagnostics to clipboard"
+            >
+              {copied ? (
+                <Check key="check" size={13} color="var(--success-text)" className="motion-pop-check" />
+              ) : (
+                <Copy key="copy" size={13} />
+              )}
+              <span key={copied ? 'copied-lbl' : 'copy-lbl'} className="motion-chip-swap">
+                {copied ? 'Copied Diagnostics' : 'Copy System Info'}
+              </span>
+            </button>
+          </SpringWidth>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <span style={{ fontSize: '12px', color: 'var(--faint)' }}>

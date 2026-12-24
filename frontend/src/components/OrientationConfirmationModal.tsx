@@ -459,7 +459,6 @@ export const OrientationConfirmationModal: React.FC = () => {
                 alignItems: 'center',
                 gap: '7px',
                 boxShadow: 'var(--shadow-sm)',
-                transition: 'all 0.15s ease',
                 whiteSpace: 'nowrap',
                 flexShrink: 0,
               }}
