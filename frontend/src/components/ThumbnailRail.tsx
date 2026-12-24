@@ -229,33 +229,39 @@ export const ThumbnailRail: React.FC = () => {
             return (
               <div
                 key={`${document.document_id}-${pg.page_number}`}
-                className="pane-card-item"
-                ref={(el) => {
-                  if (el) {
-                    pageCardRefs.current.set(pg.page_number, el);
-                  } else {
-                    pageCardRefs.current.delete(pg.page_number);
-                  }
-                }}
-                onClick={() => setActivePage(pg.page_number)}
+                className="pane-card-slot"
                 style={{
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '8px',
-                  backgroundColor: 'var(--surface-alt)',
-                  border: isActive
-                    ? '1.5px solid var(--primary)'
-                    : hasWarning
-                    ? '1px solid rgba(217, 119, 6, 0.5)'
-                    : '1px solid var(--neutral-1)',
-                  boxShadow: isActive ? 'var(--shadow-card)' : 'none',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
                   ['--card-i' as any]: cardIdx,
                   ['--card-rev-i' as any]: revIdx,
-                }}
+                } as React.CSSProperties}
               >
+                <div
+                  className={`pane-card-item${isActive ? ' pane-card-item--active' : ''}`}
+                  ref={(el) => {
+                    if (el) {
+                      pageCardRefs.current.set(pg.page_number, el);
+                    } else {
+                      pageCardRefs.current.delete(pg.page_number);
+                    }
+                  }}
+                  onClick={() => setActivePage(pg.page_number)}
+                  style={{
+                    position: 'relative',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '8px',
+                    backgroundColor: 'var(--surface-alt)',
+                    border: isActive
+                      ? '1.5px solid var(--primary)'
+                      : hasWarning
+                      ? '1px solid rgba(217, 119, 6, 0.5)'
+                      : '1px solid var(--neutral-1)',
+                    boxShadow: isActive ? 'var(--shadow-card)' : 'none',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
                 {/* Card Header */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -373,6 +379,7 @@ export const ThumbnailRail: React.FC = () => {
                   <span style={{ fontSize: '11px', color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>
                     {Math.round(pg.width_points)}×{Math.round(pg.height_points)} pt
                   </span>
+                </div>
                 </div>
               </div>
             );

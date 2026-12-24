@@ -446,41 +446,46 @@ export const WorkPackManifest: React.FC = () => {
             return (
               <div
                 key={sheet.id}
-                className="pane-card-item"
-                draggable
-                onDragStart={(e) => handleDragStart(e, idx)}
-                onDragOver={(e) => handleDragOver(e, idx)}
-                onDragLeave={handleDragLeave}
-                onDrop={(e) => handleDrop(e, idx)}
-                onDragEnd={handleDragEnd}
-                onClick={() => switchDocumentAndPage(sheet.documentId, sheet.pageNumber)}
-                title={
-                  isCurrentActiveDoc
-                    ? `${sheet.documentName} · Sheet ${sheet.pageNumber}`
-                    : `Switch to ${sheet.documentName} · Sheet ${sheet.pageNumber}`
-                }
+                className="pane-card-slot"
                 style={{
-                  position: 'relative',
-                  borderRadius: '6px',
-                  padding: '7px 8px 7px 9px',
-                  backgroundColor: isCurrentActivePage ? '#FFFFFF' : '#FAFAFC',
-                  border: isCurrentActivePage
-                    ? '1px solid rgba(229, 50, 45, 0.35)'
-                    : '1px solid var(--neutral-1)',
-                  boxShadow: isCurrentActivePage
-                    ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
-                    : isCurrentActiveDoc
-                      ? 'inset 2px 0 0 rgba(229, 50, 45, 0.35)'
-                      : 'none',
-                  opacity: isDraggingThis ? 0.3 : 1,
-                  transform: isDraggingThis ? 'scale(0.98)' : 'none',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  cursor: 'pointer',
                   ['--card-i' as any]: cardIdx,
                   ['--card-rev-i' as any]: revIdx,
-                }}
+                } as React.CSSProperties}
+              >
+                <div
+                  className={`pane-card-item${isCurrentActivePage ? ' pane-card-item--active' : ''}`}
+                  draggable
+                  onDragStart={(e) => handleDragStart(e, idx)}
+                  onDragOver={(e) => handleDragOver(e, idx)}
+                  onDragLeave={handleDragLeave}
+                  onDrop={(e) => handleDrop(e, idx)}
+                  onDragEnd={handleDragEnd}
+                  onClick={() => switchDocumentAndPage(sheet.documentId, sheet.pageNumber)}
+                  title={
+                    isCurrentActiveDoc
+                      ? `${sheet.documentName} · Sheet ${sheet.pageNumber}`
+                      : `Switch to ${sheet.documentName} · Sheet ${sheet.pageNumber}`
+                  }
+                  style={{
+                    position: 'relative',
+                    borderRadius: '6px',
+                    padding: '7px 8px 7px 9px',
+                    backgroundColor: isCurrentActivePage ? '#FFFFFF' : '#FAFAFC',
+                    border: isCurrentActivePage
+                      ? '1px solid rgba(229, 50, 45, 0.35)'
+                      : '1px solid var(--neutral-1)',
+                    boxShadow: isCurrentActivePage
+                      ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
+                      : isCurrentActiveDoc
+                        ? 'inset 2px 0 0 rgba(229, 50, 45, 0.35)'
+                        : 'none',
+                    opacity: isDraggingThis ? 0.3 : 1,
+                    transform: isDraggingThis ? 'scale(0.98)' : 'none',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    cursor: 'pointer',
+                  }}
                 onMouseEnter={(e) => {
                   if (!isCurrentActivePage) {
                     e.currentTarget.style.backgroundColor = '#FFFFFF';
@@ -832,6 +837,7 @@ export const WorkPackManifest: React.FC = () => {
                   >
                     <Trash2 size={12.5} />
                   </button>
+                </div>
                 </div>
               </div>
             );

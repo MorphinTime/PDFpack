@@ -876,29 +876,34 @@ export const EvidenceMatrix: React.FC = () => {
             return (
               <div
                 key={`${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${idx}`}
-                className="pane-card-item"
-                onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
+                className="pane-card-slot"
                 style={{
-                  borderRadius: '6px',
-                  padding: '8px 10px 8px 12px',
-                  backgroundColor: isTarget ? '#FFFFFF' : '#FAFAFC',
-                  border: isTarget
-                    ? '1px solid rgba(229, 50, 45, 0.35)'
-                    : isExcludedForExport
-                      ? '1px dashed var(--neutral-1)'
-                      : '1px solid var(--neutral-1)',
-                  boxShadow: isTarget
-                    ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
-                    : 'none',
-                  opacity: isExcludedForExport && !isTarget ? 0.6 : 1,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '4px',
-                  position: 'relative',
                   ['--card-i' as any]: cardIdx,
                   ['--card-rev-i' as any]: revIdx,
-                }}
+                } as React.CSSProperties}
+              >
+                <div
+                  className={`pane-card-item${isTarget ? ' pane-card-item--active' : ''}`}
+                  onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
+                  style={{
+                    borderRadius: '6px',
+                    padding: '8px 10px 8px 12px',
+                    backgroundColor: isTarget ? '#FFFFFF' : '#FAFAFC',
+                    border: isTarget
+                      ? '1px solid rgba(229, 50, 45, 0.35)'
+                      : isExcludedForExport
+                        ? '1px dashed var(--neutral-1)'
+                        : '1px solid var(--neutral-1)',
+                    boxShadow: isTarget
+                      ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
+                      : 'none',
+                    opacity: isExcludedForExport && !isTarget ? 0.6 : 1,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                    position: 'relative',
+                  }}
                 onMouseEnter={(e) => {
                   if (!isTarget) {
                     e.currentTarget.style.backgroundColor = '#FFFFFF';
@@ -1190,6 +1195,7 @@ export const EvidenceMatrix: React.FC = () => {
                     </button>
                   </div>
                 )}
+                </div>
               </div>
             );
           })
