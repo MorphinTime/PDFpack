@@ -123,17 +123,17 @@
   --left-rail-width: 240px;
   --right-panel-width: 360px;
 
-  /* Motion (Slightly Expressive workstation tuning — 100–340ms range) */
+  /* Motion (Expressive with lively spring bounce — 100–360ms range) */
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-spring-soft: cubic-bezier(0.28, 1.38, 0.56, 1);
+  --ease-spring: cubic-bezier(0.34, 1.72, 0.56, 1);
+  --ease-spring-soft: cubic-bezier(0.28, 1.48, 0.52, 1);
   --ease-press: cubic-bezier(0.2, 0, 0, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
   --dur-instant: 90ms;
   --dur-fast: 150ms;
-  --dur-normal: 220ms;
-  --dur-emphasis: 320ms;
+  --dur-normal: 250ms;
+  --dur-emphasis: 340ms;
 }
 
 /* ==========================================================================
@@ -317,13 +317,13 @@ body {
 .btn-primary:hover:not(:disabled) {
   background-color: var(--primary-hover);
   box-shadow: var(--shadow-btn-primary-hover);
-  transform: translateY(-1px);
+  transform: translateY(-1.5px) scale(1.015);
 }
 
 .btn-primary:active:not(:disabled) {
   background-color: var(--primary-active);
   box-shadow: var(--shadow-btn-primary-press);
-  transform: translateY(0.5px) scale(0.96, 0.94);
+  transform: translateY(1px) scale(0.935, 0.91);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -423,14 +423,14 @@ body {
   color: var(--primary-hover);
   background-color: var(--danger-surface-tint);
   box-shadow: var(--shadow-btn-hover);
-  transform: translateY(-1px);
+  transform: translateY(-1.5px) scale(1.01);
 }
 
 .btn-secondary:active:not(:disabled) {
   color: var(--ink);
   background-color: var(--canvas);
   box-shadow: none;
-  transform: translateY(0.5px) scale(0.96, 0.94);
+  transform: translateY(1px) scale(0.935, 0.91);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -636,7 +636,7 @@ body {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  animation: popIn 240ms var(--ease-spring-soft) both;
+  animation: popIn 300ms var(--ease-spring-soft) both;
 }
 
 .modal-surface--exiting {
@@ -658,7 +658,7 @@ body {
 @keyframes popIn {
   from {
     opacity: 0;
-    transform: translateY(12px) scale(0.94);
+    transform: translateY(16px) scale(0.92);
   }
   to {
     opacity: 1;
@@ -1340,8 +1340,9 @@ body {
 }
 
 @keyframes motionPopCheck {
-  0% { transform: scale(0.7); opacity: 0.6; }
-  55% { transform: scale(1.22); opacity: 1; }
+  0% { transform: scale(0.62); opacity: 0.5; }
+  55% { transform: scale(1.28); opacity: 1; }
+  78% { transform: scale(0.94); }
   100% { transform: scale(1); opacity: 1; }
 }
 
@@ -1409,11 +1410,11 @@ body {
 }
 
 .btn-press:hover:not(:disabled) {
-  transform: translateY(-0.5px);
+  transform: translateY(-1px) scale(1.02);
 }
 
 .btn-press:active:not(:disabled) {
-  transform: translateY(0.5px) scale(0.94, 0.92);
+  transform: translateY(0.5px) scale(0.91, 0.89);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -1525,18 +1526,18 @@ button:active:not(:disabled) .switch-thumb {
 
 .sliding-pill--ready {
   transition:
-    transform var(--dur-normal) var(--ease-spring-soft),
-    width var(--dur-normal) var(--ease-spring-soft),
-    height var(--dur-normal) var(--ease-spring-soft),
+    transform 280ms var(--ease-spring),
+    width 280ms var(--ease-spring-soft),
+    height 280ms var(--ease-spring),
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard);
 }
 
 .sliding-pill--fast.sliding-pill--ready {
   transition:
-    transform 130ms var(--ease-standard),
-    width 130ms var(--ease-standard),
-    height 130ms var(--ease-standard),
+    transform 180ms cubic-bezier(0.32, 1.32, 0.54, 1),
+    width 180ms var(--ease-standard),
+    height 180ms cubic-bezier(0.32, 1.32, 0.54, 1),
     background-color var(--dur-instant) var(--ease-standard),
     border-color var(--dur-instant) var(--ease-standard);
 }
@@ -1550,6 +1551,184 @@ button:active:not(:disabled) .switch-thumb {
 /* Rubber Banding boundary containment for scroll rails */
 .overscroll-contain {
   overscroll-behavior: contain;
+}
+
+/* ==========================================================================
+   COLLAPSIBLE SIDE PANES (Pages rail, Matches panel, WorkPack compiler)
+   ========================================================================== */
+
+.side-pane {
+  position: relative;
+  flex-shrink: 0;
+  height: calc(100vh - var(--header-height) - var(--footer-height));
+  overflow: hidden;
+  user-select: none;
+  transition:
+    width 340ms var(--ease-spring-soft),
+    min-width 340ms var(--ease-spring-soft),
+    background-color var(--dur-normal) var(--ease-standard);
+}
+
+.side-pane--collapsed {
+  transition:
+    width 240ms var(--ease-standard),
+    min-width 240ms var(--ease-standard),
+    background-color var(--dur-normal) var(--ease-standard);
+}
+
+.side-pane-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  opacity: 1;
+  transform: translateX(0) scale(1);
+  transition:
+    opacity 200ms var(--ease-standard) 70ms,
+    transform 320ms var(--ease-spring-soft) 30ms;
+}
+
+.side-pane--collapsed .side-pane-inner {
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 120ms var(--ease-exit),
+    transform 200ms var(--ease-exit);
+}
+
+.side-pane--left.side-pane--collapsed .side-pane-inner {
+  transform: translateX(-12px);
+}
+
+.side-pane--right.side-pane--collapsed .side-pane-inner {
+  transform: translateX(12px);
+}
+
+.side-pane-strip {
+  position: absolute;
+  inset: 0;
+  width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  background-color: var(--surface-alt);
+  border: none;
+  cursor: pointer;
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+
+.side-pane--collapsed .side-pane-strip {
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    opacity 200ms var(--ease-standard) 80ms,
+    background-color var(--dur-fast) var(--ease-standard);
+}
+
+.side-pane-strip:hover {
+  background-color: var(--canvas);
+}
+
+.side-pane-strip:focus-visible {
+  outline: 2px solid var(--danger-border-strong);
+  outline-offset: -2px;
+}
+
+.side-pane-strip:hover .pane-expand-icon {
+  background-color: var(--surface-alt);
+  border-color: var(--primary);
+  color: var(--primary);
+  box-shadow: var(--shadow-btn-hover);
+  transform: scale(1.06);
+}
+
+.side-pane-strip:active .pane-expand-icon {
+  transform: scale(0.92);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.pane-expand-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-xs);
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  color: var(--ink);
+  box-shadow: var(--shadow-btn-rest);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.pane-collapse-btn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-xs);
+  color: var(--ink);
+  box-shadow: var(--shadow-btn-rest);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.pane-collapse-btn svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
+}
+
+.pane-collapse-btn:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-hover);
+  color: var(--primary);
+  box-shadow: var(--shadow-btn-hover);
+  transform: translateY(-0.5px);
+}
+
+.pane-collapse-btn--left:hover svg {
+  transform: translateX(-2px);
+}
+
+.pane-collapse-btn--right:hover svg {
+  transform: translateX(2px);
+}
+
+.pane-collapse-btn:active {
+  background-color: var(--bg-surface-active);
+  box-shadow: none;
+  transform: scale(0.92);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.pane-collapse-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
 }
 
 /* Accessibility: honor reduced motion preference globally */

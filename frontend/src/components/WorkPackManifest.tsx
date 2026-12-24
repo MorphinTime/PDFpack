@@ -121,81 +121,64 @@ export const WorkPackManifest: React.FC = () => {
 
   return (
     <aside
+      className={`side-pane side-pane--right${isWorkPackManifestCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isWorkPackManifestCollapsed ? '36px' : '350px',
-        minWidth: isWorkPackManifestCollapsed ? '36px' : '350px',
-        flexShrink: 0,
-        height: 'calc(100vh - var(--header-height) - var(--footer-height))',
+        width: isWorkPackManifestCollapsed ? '44px' : '350px',
+        minWidth: isWorkPackManifestCollapsed ? '44px' : '350px',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        userSelect: 'none',
         fontFamily: 'var(--font-sans)',
       }}
     >
-      {/* Collapsed Vertical Strip */}
-      {isWorkPackManifestCollapsed && (
-        <button
-          type="button"
-          onClick={toggleWorkPackManifest}
-          title="Expand WorkPack Compiler"
-          aria-label="Expand WorkPack Compiler"
+      {/* Collapsed Vertical Strip (kept mounted for smooth crossfade) */}
+      <button
+        type="button"
+        className="side-pane-strip"
+        onClick={toggleWorkPackManifest}
+        tabIndex={isWorkPackManifestCollapsed ? 0 : -1}
+        aria-hidden={!isWorkPackManifestCollapsed}
+        title="Expand WorkPack Compiler"
+        aria-label="Expand WorkPack Compiler"
+      >
+        <span className="pane-expand-icon" aria-hidden="true">
+          <PanelRightOpen size={15} />
+        </span>
+        <span
           style={{
-            flex: 1,
-            width: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '12px 0',
-            background: 'transparent',
-            border: 'none',
-            cursor: 'pointer',
-            color: 'var(--muted)',
+            writingMode: 'vertical-rl',
+            fontSize: '11.5px',
+            fontWeight: 600,
+            color: 'var(--ink)',
           }}
         >
-          <PanelRightOpen size={15} color="var(--muted)" />
+          Work pack
+        </span>
+        {workpackSheets.length > 0 && (
           <span
             style={{
-              writingMode: 'vertical-rl',
               fontSize: '11px',
-              fontWeight: 500,
-              color: 'var(--ink)',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--primary)',
+              backgroundColor: 'var(--danger-surface)',
+              border: '1px solid var(--danger-border)',
+              borderRadius: 'var(--radius-xs)',
+              padding: '2px 5px',
+              lineHeight: 1.1,
             }}
+            title={`${workpackSheets.length} sheets queued`}
           >
-            Work pack
+            {workpackSheets.length}
           </span>
-          {workpackSheets.length > 0 && (
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 500,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--primary)',
-                backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.2)',
-                borderRadius: 'var(--radius-xs)',
-                padding: '2px 4px',
-                lineHeight: 1.1,
-              }}
-              title={`${workpackSheets.length} sheets queued`}
-            >
-              {workpackSheets.length}
-            </span>
-          )}
-        </button>
-      )}
+        )}
+      </button>
 
-      {/* Expanded Pane Content (kept mounted to preserve drag/drop & state) */}
+      {/* Expanded Pane Content (fixed inner width prevents squish during transition) */}
       <div
+        className="side-pane-inner"
+        aria-hidden={isWorkPackManifestCollapsed}
         style={{
-          display: isWorkPackManifestCollapsed ? 'none' : 'flex',
-          flexDirection: 'column',
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
+          width: '350px',
         }}
       >
       {/* Manifest Header */}
@@ -205,7 +188,7 @@ export const WorkPackManifest: React.FC = () => {
           minHeight: 'var(--pane-header-height)',
           flexShrink: 0,
           boxSizing: 'border-box',
-          padding: '0 12px 0 16px',
+          padding: '0 10px 0 16px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           flexDirection: 'column',
@@ -265,7 +248,7 @@ export const WorkPackManifest: React.FC = () => {
                 }}
                 className="btn-muted"
                 style={{
-                  height: '26px',
+                  height: '28px',
                   padding: '0 8px',
                   fontSize: '11px',
                   display: 'inline-flex',
@@ -281,35 +264,12 @@ export const WorkPackManifest: React.FC = () => {
             )}
             <button
               type="button"
+              className="pane-collapse-btn pane-collapse-btn--right"
               onClick={toggleWorkPackManifest}
               title="Collapse WorkPack Compiler"
               aria-label="Collapse WorkPack Compiler"
-              style={{
-                width: '26px',
-                height: '26px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'transparent',
-                border: '1px solid transparent',
-                borderRadius: 'var(--radius-xs)',
-                color: 'var(--muted)',
-                cursor: 'pointer',
-                padding: 0,
-                flexShrink: 0,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                e.currentTarget.style.color = 'var(--ink)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'transparent';
-                e.currentTarget.style.borderColor = 'transparent';
-                e.currentTarget.style.color = 'var(--muted)';
-              }}
             >
-              <PanelRightClose size={14} />
+              <PanelRightClose size={15} />
             </button>
           </div>
         </div>

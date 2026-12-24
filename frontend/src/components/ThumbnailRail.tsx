@@ -65,81 +65,64 @@ export const ThumbnailRail: React.FC = () => {
 
   return (
     <aside
+      className={`side-pane side-pane--left${isThumbnailRailCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isThumbnailRailCollapsed ? '36px' : 'var(--left-rail-width)',
-        minWidth: isThumbnailRailCollapsed ? '36px' : 'var(--left-rail-width)',
-        flexShrink: 0,
-        height: 'calc(100vh - var(--header-height) - var(--footer-height))',
+        width: isThumbnailRailCollapsed ? '44px' : 'var(--left-rail-width)',
+        minWidth: isThumbnailRailCollapsed ? '44px' : 'var(--left-rail-width)',
         backgroundColor: isThumbnailRailCollapsed ? 'var(--surface-alt)' : 'var(--canvas)',
         borderRight: '1px solid var(--neutral-1)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        userSelect: 'none',
       }}
     >
-      {/* Collapsed Vertical Strip */}
-      {isThumbnailRailCollapsed && (
-        <button
-          type="button"
-          onClick={toggleThumbnailRail}
-          title="Expand Pages rail"
-          aria-label="Expand Pages rail"
+      {/* Collapsed Vertical Strip (kept mounted for smooth crossfade) */}
+      <button
+        type="button"
+        className="side-pane-strip"
+        onClick={toggleThumbnailRail}
+        tabIndex={isThumbnailRailCollapsed ? 0 : -1}
+        aria-hidden={!isThumbnailRailCollapsed}
+        title="Expand Pages rail"
+        aria-label="Expand Pages rail"
+      >
+        <span className="pane-expand-icon" aria-hidden="true">
+          <PanelLeftOpen size={15} />
+        </span>
+        <span
           style={{
-            flex: 1,
-            width: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '12px 0',
-            background: 'transparent',
-            border: 'none',
-            cursor: 'pointer',
-            color: 'var(--muted)',
+            writingMode: 'vertical-rl',
+            transform: 'rotate(180deg)',
+            fontSize: '11.5px',
+            fontWeight: 600,
+            color: 'var(--ink)',
           }}
         >
-          <PanelLeftOpen size={15} color="var(--muted)" />
+          Pages
+        </span>
+        {document && selectedPages.length > 0 && (
           <span
             style={{
-              writingMode: 'vertical-rl',
-              transform: 'rotate(180deg)',
               fontSize: '11px',
-              fontWeight: 500,
-              color: 'var(--ink)',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--primary)',
+              backgroundColor: 'var(--danger-surface)',
+              border: '1px solid var(--danger-border)',
+              borderRadius: 'var(--radius-xs)',
+              padding: '2px 5px',
+              lineHeight: 1.1,
             }}
+            title={`${selectedPages.length} selected`}
           >
-            Pages
+            {selectedPages.length}
           </span>
-          {document && selectedPages.length > 0 && (
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 500,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--primary)',
-                backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.2)',
-                borderRadius: 'var(--radius-xs)',
-                padding: '2px 4px',
-                lineHeight: 1.1,
-              }}
-              title={`${selectedPages.length} selected`}
-            >
-              {selectedPages.length}
-            </span>
-          )}
-        </button>
-      )}
+        )}
+      </button>
 
-      {/* Expanded Pane Content (kept mounted to preserve scroll & state) */}
+      {/* Expanded Pane Content (fixed inner width prevents squish during transition) */}
       <div
+        className="side-pane-inner"
+        aria-hidden={isThumbnailRailCollapsed}
         style={{
-          display: isThumbnailRailCollapsed ? 'none' : 'flex',
-          flexDirection: 'column',
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
+          width: 'var(--left-rail-width)',
         }}
       >
       {/* Rail Header */}
@@ -149,7 +132,7 @@ export const ThumbnailRail: React.FC = () => {
           minHeight: 'var(--pane-header-height)',
           flexShrink: 0,
           boxSizing: 'border-box',
-          padding: '0 12px 0 16px',
+          padding: '0 10px 0 16px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           alignItems: 'center',
@@ -189,35 +172,12 @@ export const ThumbnailRail: React.FC = () => {
           )}
           <button
             type="button"
+            className="pane-collapse-btn pane-collapse-btn--left"
             onClick={toggleThumbnailRail}
             title="Collapse Pages rail"
             aria-label="Collapse Pages rail"
-            style={{
-              width: '26px',
-              height: '26px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: 'transparent',
-              border: '1px solid transparent',
-              borderRadius: 'var(--radius-xs)',
-              color: 'var(--muted)',
-              cursor: 'pointer',
-              padding: 0,
-              flexShrink: 0,
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-              e.currentTarget.style.borderColor = 'var(--neutral-1)';
-              e.currentTarget.style.color = 'var(--ink)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'transparent';
-              e.currentTarget.style.borderColor = 'transparent';
-              e.currentTarget.style.color = 'var(--muted)';
-            }}
           >
-            <PanelLeftClose size={14} />
+            <PanelLeftClose size={15} />
           </button>
         </div>
       </div>
