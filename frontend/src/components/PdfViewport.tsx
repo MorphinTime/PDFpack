@@ -1080,22 +1080,10 @@ export const PdfViewport: React.FC = () => {
   if (!document) {
     return (
       <main
+        className="viewport-empty-main"
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        style={{
-          flex: 1,
-          height: 'calc(100vh - var(--header-height) - var(--footer-height))',
-          backgroundColor: 'var(--canvas)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '24px 20px',
-          position: 'relative',
-          overflow: 'hidden',
-          fontFamily: 'var(--font-sans)',
-        }}
       >
         {/* Full Viewport Drag & Drop Overlay */}
         {isDragOver && (
@@ -1162,24 +1150,7 @@ export const PdfViewport: React.FC = () => {
         />
 
         <div
-          style={{
-            maxWidth: '640px',
-            width: '100%',
-            padding: '32px',
-            borderRadius: 'var(--radius-md)',
-            backgroundColor: 'var(--surface-alt)',
-            border: isDragOver
-              ? '1.5px dashed var(--primary)'
-              : '1px solid var(--neutral-1)',
-            boxShadow: 'var(--shadow-sm)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
-            transition: 'border-color 160ms var(--ease-standard)',
-            boxSizing: 'border-box',
-            position: 'relative',
-          }}
+          className={`viewport-empty-card${isDragOver ? ' viewport-empty-card--drag' : ''}`}
         >
           {isUploading ? (
             <div
@@ -1235,41 +1206,22 @@ export const PdfViewport: React.FC = () => {
             </div>
           ) : (
             <>
-              <div
-                style={{
-                  width: '64px',
-                  height: '64px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: '#FDF2F2',
-                  border: '1px solid rgba(229, 50, 45, 0.2)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginBottom: '18px',
-                  color: 'var(--primary)',
-                }}
-              >
-                <Upload size={28} />
+              <div className="ready-search-icon-wrap" aria-hidden="true" style={{ marginBottom: 0 }}>
+                <div className="ready-search-icon-badge viewport-empty-icon-badge">
+                  <Upload size={24} strokeWidth={1.9} />
+                </div>
               </div>
 
-              <h2 style={{ fontSize: '20px', fontWeight: 500, color: 'var(--ink)', margin: '0 0 8px 0' }}>
+              <h2 className="viewport-empty-title">
                 Open a PDF
               </h2>
-              <p style={{ fontSize: '14px', color: 'var(--muted)', maxWidth: '400px', lineHeight: '1.5', margin: '0 0 24px 0' }}>
+              <span className="viewport-empty-divider" aria-hidden="true" />
+              <p className="viewport-empty-subtitle">
                 Drop a file here, or pick one PDF or a batch to upload to the vault
               </p>
 
               {/* Action Buttons Bar: Select PDF File + Batch Upload PDFs */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '12px',
-                  flexWrap: 'wrap',
-                  width: '100%',
-                }}
-              >
+              <div className="viewport-empty-actions">
                 {/* Primary Action: Select Single Master PDF */}
                 <button
                   type="button"
@@ -1348,7 +1300,7 @@ export const PdfViewport: React.FC = () => {
                 )}
               </div>
 
-              <span style={{ fontSize: '12px', color: 'var(--faint)', marginTop: '12px', display: 'block' }}>
+              <span className="viewport-empty-meta">
                 PDF only · Up to 500 MB per file
               </span>
 
@@ -1455,21 +1407,7 @@ export const PdfViewport: React.FC = () => {
               )}
 
               {/* Local Session Privacy Note */}
-              <div
-                style={{
-                  marginTop: '24px',
-                  padding: '16px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: 'var(--canvas)',
-                  border: '1px solid var(--neutral-1)',
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '12px',
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  textAlign: 'left',
-                }}
-              >
+              <div className="viewport-empty-privacy">
                 <ShieldCheck size={16} color="var(--muted)" style={{ flexShrink: 0, marginTop: '2px' }} />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)' }}>
