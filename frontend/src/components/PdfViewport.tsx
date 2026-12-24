@@ -43,9 +43,6 @@ interface PreviewResolutionOption {
   dpi: number;
   label: string;
   tier: string;
-  description: string;
-  scaleText: string;
-  isDefault?: boolean;
 }
 
 const PREVIEW_RESOLUTIONS: PreviewResolutionOption[] = [
@@ -53,37 +50,26 @@ const PREVIEW_RESOLUTIONS: PreviewResolutionOption[] = [
     dpi: 72,
     label: '72 DPI',
     tier: 'Draft',
-    description: '1.0× Native PDF point scale. Lightest memory & instant render.',
-    scaleText: '1.0×',
   },
   {
     dpi: 100,
     label: '100 DPI',
     tier: 'Compact',
-    description: '1.39× scale. Lightweight preview for rapid multi-sheet paging.',
-    scaleText: '1.4×',
   },
   {
     dpi: 150,
     label: '150 DPI',
     tier: 'Default',
-    description: '2.08× scale. Balanced crispness and speed (Default).',
-    scaleText: '2.1×',
-    isDefault: true,
   },
   {
     dpi: 200,
     label: '200 DPI',
     tier: 'High Quality',
-    description: '2.78× scale. Enhanced clarity for dense technical schematics.',
-    scaleText: '2.8×',
   },
   {
     dpi: 300,
     label: '300 DPI',
     tier: 'Ultra CAD',
-    description: '4.17× scale. Full raster fidelity matching backend indexing sweep.',
-    scaleText: '4.2× CAD',
   },
 ];
 
@@ -1657,15 +1643,6 @@ export const PdfViewport: React.FC = () => {
                     >
                       Preview Resolution
                     </span>
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        fontFamily: 'var(--font-mono)',
-                        color: 'var(--faint)',
-                      }}
-                    >
-                      Raster DPI
-                    </span>
                   </div>
 
                   {/* Option Rows */}
@@ -1702,51 +1679,25 @@ export const PdfViewport: React.FC = () => {
                             if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
                           }}
                         >
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span
-                                style={{
-                                  fontFamily: 'var(--font-mono)',
-                                  fontSize: '12px',
-                                  fontWeight: isSelected ? 700 : 600,
-                                  color: isSelected ? 'var(--primary)' : 'var(--ink)',
-                                }}
-                              >
-                                {opt.label}
-                              </span>
-                              <span
-                                style={{
-                                  fontSize: '10px',
-                                  fontWeight: 500,
-                                  color: isSelected ? 'var(--primary)' : 'var(--muted)',
-                                }}
-                              >
-                                • {opt.tier}
-                              </span>
-                              {opt.isDefault && (
-                                <span
-                                  style={{
-                                    fontSize: '9px',
-                                    fontWeight: 700,
-                                    padding: '1px 5px',
-                                    borderRadius: '3px',
-                                    backgroundColor: isSelected ? 'var(--primary)' : 'rgba(100, 116, 139, 0.12)',
-                                    color: isSelected ? '#FFFFFF' : 'var(--muted)',
-                                    lineHeight: 1,
-                                  }}
-                                >
-                                  Default
-                                </span>
-                              )}
-                            </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <span
                               style={{
-                                fontSize: '10px',
-                                color: 'var(--muted)',
-                                lineHeight: '1.25',
+                                fontFamily: 'var(--font-mono)',
+                                fontSize: '12px',
+                                fontWeight: isSelected ? 700 : 600,
+                                color: isSelected ? 'var(--primary)' : 'var(--ink)',
                               }}
                             >
-                              {opt.description}
+                              {opt.label}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: '12px',
+                                fontWeight: 500,
+                                color: isSelected ? 'var(--primary)' : 'var(--muted)',
+                              }}
+                            >
+                              • {opt.tier}
                             </span>
                           </div>
 
@@ -1775,35 +1726,11 @@ export const PdfViewport: React.FC = () => {
                       padding: '7px 12px',
                       backgroundColor: '#FAF9FB',
                       borderTop: '1px solid var(--neutral-1)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
                       fontSize: '10.5px',
                       color: 'var(--muted)',
                     }}
                   >
                     <span>Preference auto-saved</span>
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        color: '#059669',
-                        fontWeight: 600,
-                        fontSize: '10px',
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: '6px',
-                          height: '6px',
-                          borderRadius: '50%',
-                          backgroundColor: '#059669',
-                          display: 'inline-block',
-                        }}
-                      />
-                      Active
-                    </span>
                   </div>
                 </div>,
                 window.document.body
