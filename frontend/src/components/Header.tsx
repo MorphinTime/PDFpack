@@ -10,7 +10,6 @@ import {
   FileText,
   ArrowRight,
   Loader2,
-  LogOut,
   Trash2,
   ChevronDown,
   Check,
@@ -254,142 +253,123 @@ export const Header: React.FC = () => {
         <div style={{ height: '20px', width: '1px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
         {/* Master Document Identity Capsule & Vault Selector */}
-        <div style={{ position: 'relative' }} ref={dropdownRef}>
-          <SpringWidth
-            contentKey={
-              document
-                ? `doc-${document.document_id}`
-                : vaultDocuments.length > 0
-                  ? 'vault-idle'
-                  : 'empty'
-            }
-          >
-            {document ? (
-              <div
-                data-vault-drop="header-btn"
-                className={`header-doc-capsule${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
-              >
-                {vaultDocuments.length > 1 ? (
-                  <button
-                    type="button"
-                    className={`header-doc-switcher${vaultDropdownOpen ? ' header-doc-switcher--open' : ''}`}
-                    onClick={() => {
-                      setDocActionsOpen(false);
-                      setVaultDropdownOpen(!vaultDropdownOpen);
-                    }}
-                    title={`${document.filename} — click to switch PDF (${vaultDocuments.length} in vault)`}
-                    aria-expanded={vaultDropdownOpen}
-                    aria-haspopup="menu"
-                  >
-                    <span className="header-doc-icon-tile" aria-hidden="true">
-                      <FileText size={13} color="var(--primary)" />
-                    </span>
-                    <span className="header-doc-name">{document.filename}</span>
-                    <ChevronDown
-                      size={12}
-                      className="header-doc-chevron"
-                      aria-hidden="true"
-                      style={{
-                        transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
-                        transition: 'transform var(--dur-normal) var(--ease-spring-soft)',
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+          <div style={{ position: 'relative', minWidth: 0 }} ref={dropdownRef}>
+            <SpringWidth
+              contentKey={
+                document
+                  ? `doc-${document.document_id}`
+                  : vaultDocuments.length > 0
+                    ? 'vault-idle'
+                    : 'empty'
+              }
+            >
+              {document ? (
+                <div
+                  data-vault-drop="header-btn"
+                  className={`header-doc-capsule${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
+                >
+                  {vaultDocuments.length > 1 ? (
+                    <button
+                      type="button"
+                      className={`header-doc-switcher${vaultDropdownOpen ? ' header-doc-switcher--open' : ''}`}
+                      onClick={() => {
+                        setDocActionsOpen(false);
+                        setVaultDropdownOpen(!vaultDropdownOpen);
                       }}
-                    />
-                  </button>
-                ) : (
-                  <div className="header-doc-identity" title={document.filename}>
-                    <span className="header-doc-icon-tile" aria-hidden="true">
-                      <FileText size={13} color="var(--primary)" />
-                    </span>
-                    <span className="header-doc-name">{document.filename}</span>
-                  </div>
-                )}
-
-                <div className="header-doc-divider" aria-hidden="true" />
-
-                {/* Overflow menu: separates safe Close PDF from destructive Delete */}
-                <div className="header-doc-menu-wrapper" ref={docActionsRef}>
-                  <button
-                    ref={docActionsTriggerRef}
-                    type="button"
-                    className={`btn-press header-doc-menu-trigger${docActionsOpen ? ' header-doc-menu-trigger--open' : ''}`}
-                    onClick={() => {
-                      setVaultDropdownOpen(false);
-                      setDocActionsOpen(!docActionsOpen);
-                    }}
-                    title="Document actions"
-                    aria-label="Document actions"
-                    aria-haspopup="menu"
-                    aria-expanded={docActionsOpen}
-                    aria-controls="header-doc-actions-menu"
-                  >
-                    <MoreHorizontal size={14} aria-hidden="true" />
-                  </button>
-
-                  {docActionsOpen && (
-                    <div
-                      id="header-doc-actions-menu"
-                      ref={docActionsMenuRef}
-                      role="menu"
-                      aria-label="Document actions"
-                      className="header-doc-menu-popover motion-dropdown-tl"
-                      onKeyDown={handleDocActionsMenuKeyDown}
+                      title={`${document.filename} — click to switch PDF (${vaultDocuments.length} in vault)`}
+                      aria-expanded={vaultDropdownOpen}
+                      aria-haspopup="menu"
                     >
-                      <div className="header-menu-list">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="header-menu-item"
-                          title="Close this PDF and keep it in your vault"
-                          onClick={() => {
-                            setDocActionsOpen(false);
-                            offloadActiveDocument(false);
-                          }}
-                        >
-                          <span className="header-menu-item-main">
-                            <LogOut size={14} aria-hidden="true" />
-                            <span>Close PDF</span>
-                          </span>
-                        </button>
-                      </div>
-
-                      <div className="header-menu-divider" role="separator" />
-
-                      <div className="header-menu-list">
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="header-menu-item header-menu-item--danger"
-                          onClick={async () => {
-                            setDocActionsOpen(false);
-                            const sheetsInPack = workpackSheets.filter(
-                              (s) => s.documentId === document.document_id
-                            ).length;
-                            const confirmed = await confirmDialog({
-                              title: 'Delete PDF from vault?',
-                              message: `"${document.filename}" will be removed from the vault and disk storage.`,
-                              detail:
-                                sheetsInPack > 0
-                                  ? `This also removes ${sheetsInPack} ${sheetsInPack === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
-                                  : undefined,
-                              confirmLabel: 'Delete',
-                              variant: 'danger',
-                            });
-                            if (confirmed) {
-                              offloadActiveDocument(true);
-                            }
-                          }}
-                        >
-                          <span className="header-menu-item-main">
-                            <Trash2 size={14} aria-hidden="true" />
-                            <span>Delete from vault</span>
-                          </span>
-                        </button>
-                      </div>
+                      <span className="header-doc-icon-tile" aria-hidden="true">
+                        <FileText size={13} color="var(--primary)" />
+                      </span>
+                      <span className="header-doc-name">{document.filename}</span>
+                      <ChevronDown
+                        size={12}
+                        className="header-doc-chevron"
+                        aria-hidden="true"
+                        style={{
+                          transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
+                          transition: 'transform var(--dur-normal) var(--ease-spring-soft)',
+                        }}
+                      />
+                    </button>
+                  ) : (
+                    <div className="header-doc-identity" title={document.filename}>
+                      <span className="header-doc-icon-tile" aria-hidden="true">
+                        <FileText size={13} color="var(--primary)" />
+                      </span>
+                      <span className="header-doc-name">{document.filename}</span>
                     </div>
                   )}
+
+                  <div className="header-doc-divider" aria-hidden="true" />
+
+                  {/* Overflow menu: isolates destructive Delete from everyday controls */}
+                  <div className="header-doc-menu-wrapper" ref={docActionsRef}>
+                    <button
+                      ref={docActionsTriggerRef}
+                      type="button"
+                      className={`btn-press header-doc-menu-trigger${docActionsOpen ? ' header-doc-menu-trigger--open' : ''}`}
+                      onClick={() => {
+                        setVaultDropdownOpen(false);
+                        setDocActionsOpen(!docActionsOpen);
+                      }}
+                      title="Document actions"
+                      aria-label="Document actions"
+                      aria-haspopup="menu"
+                      aria-expanded={docActionsOpen}
+                      aria-controls="header-doc-actions-menu"
+                    >
+                      <MoreHorizontal size={14} aria-hidden="true" />
+                    </button>
+
+                    {docActionsOpen && (
+                      <div
+                        id="header-doc-actions-menu"
+                        ref={docActionsMenuRef}
+                        role="menu"
+                        aria-label="Document actions"
+                        className="header-doc-menu-popover motion-dropdown-tl"
+                        onKeyDown={handleDocActionsMenuKeyDown}
+                      >
+                        <div className="header-menu-list">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="header-menu-item header-menu-item--danger"
+                            onClick={async () => {
+                              setDocActionsOpen(false);
+                              const sheetsInPack = workpackSheets.filter(
+                                (s) => s.documentId === document.document_id
+                              ).length;
+                              const confirmed = await confirmDialog({
+                                title: 'Delete PDF from vault?',
+                                message: `"${document.filename}" will be removed from the vault and disk storage.`,
+                                detail:
+                                  sheetsInPack > 0
+                                    ? `This also removes ${sheetsInPack} ${sheetsInPack === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
+                                    : undefined,
+                                confirmLabel: 'Delete',
+                                variant: 'danger',
+                              });
+                              if (confirmed) {
+                                offloadActiveDocument(true);
+                              }
+                            }}
+                          >
+                            <span className="header-menu-item-main">
+                              <Trash2 size={14} aria-hidden="true" />
+                              <span>Delete from vault</span>
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ) : vaultDocuments.length > 0 ? (
+              ) : vaultDocuments.length > 0 ? (
               /* No active document loaded, but vault documents exist */
               <div
                 data-vault-drop="header-btn"
@@ -613,6 +593,25 @@ export const Header: React.FC = () => {
             </div>
           )}
         </div>
+
+        {/* Standalone Close PDF button (outside document capsule) */}
+        {document && (
+          <button
+            type="button"
+            className="header-btn header-btn-close"
+            onClick={() => {
+              setVaultDropdownOpen(false);
+              setDocActionsOpen(false);
+              offloadActiveDocument(false);
+            }}
+            title="Close this PDF and keep it in your vault"
+            aria-label={`Close ${document.filename}`}
+          >
+            <X size={13} strokeWidth={2.2} aria-hidden="true" />
+            <span>Close PDF</span>
+          </button>
+        )}
+      </div>
       </div>
 
       {/* Center Search Console */}

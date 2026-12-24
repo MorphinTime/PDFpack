@@ -1023,6 +1023,19 @@ body {
   border-color: #B8B8C6;
 }
 
+.header-btn-close {
+  padding: 0 var(--space-sm);
+  gap: 5px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.header-btn-close:hover:not(:disabled) {
+  background-color: var(--canvas);
+  border-color: var(--border-hover);
+  color: var(--ink);
+}
+
 .header-btn-toggle {
   padding: 0 11px;
   gap: 6px;
@@ -1393,7 +1406,8 @@ body {
   font-size: 13px;
   font-weight: 500;
   color: var(--ink);
-  max-width: clamp(130px, 16vw, 230px);
+  min-width: 110px;
+  max-width: clamp(180px, 24vw, 360px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
