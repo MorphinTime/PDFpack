@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import {
   KeyRound,
   Eye,
@@ -30,8 +30,28 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
-  const [curtainState, setCurtainState] = useState<'idle' | 'open' | 'peek'>('idle');
+  const [curtainState, setCurtainState] = useState<'idle' | 'open' | 'closing' | 'peek'>('idle');
   const curtainTimerRef = useRef<number | null>(null);
+
+  // Play reverse curtain-close animation when arriving from Lock / logout
+  useLayoutEffect(() => {
+    try {
+      const shouldClose = window.sessionStorage.getItem('pdfpack_curtain_close') === '1';
+      if (!shouldClose) return;
+      window.sessionStorage.removeItem('pdfpack_curtain_close');
+
+      const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReducedMotion) return;
+
+      setCurtainState('closing');
+      curtainTimerRef.current = window.setTimeout(() => {
+        setCurtainState('idle');
+        curtainTimerRef.current = null;
+      }, 800);
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -107,6 +127,7 @@ export default function LoginPage() {
         className={[
           styles.revealBackdrop,
           curtainState === 'open' ? styles.revealBackdropOpen : '',
+          curtainState === 'closing' ? styles.revealBackdropClosing : '',
           curtainState === 'peek' ? styles.revealBackdropPeek : '',
         ]
           .filter(Boolean)
@@ -122,6 +143,7 @@ export default function LoginPage() {
         className={[
           styles.visualPane,
           curtainState === 'open' ? styles.curtainOpenLeft : '',
+          curtainState === 'closing' ? styles.curtainCloseLeft : '',
           curtainState === 'peek' ? styles.curtainPeekLeft : '',
         ]
           .filter(Boolean)
@@ -149,6 +171,7 @@ export default function LoginPage() {
         className={[
           styles.authPane,
           curtainState === 'open' ? styles.curtainOpenRight : '',
+          curtainState === 'closing' ? styles.curtainCloseRight : '',
           curtainState === 'peek' ? styles.curtainPeekRight : '',
         ]
           .filter(Boolean)

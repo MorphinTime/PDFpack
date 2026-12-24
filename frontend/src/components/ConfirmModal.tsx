@@ -89,12 +89,12 @@ const VARIANT_STYLES: Record<
     Icon: Trash2,
   },
   warning: {
-    iconBg: '#FEF9E7',
-    iconBorder: 'rgba(217, 119, 6, 0.3)',
-    iconColor: '#D97706',
-    detailBg: '#FEF9E7',
-    detailBorder: 'rgba(217, 119, 6, 0.3)',
-    detailColor: '#78350F',
+    iconBg: 'var(--danger-surface)',
+    iconBorder: 'var(--danger-border)',
+    iconColor: 'var(--primary)',
+    detailBg: 'var(--danger-surface-soft)',
+    detailBorder: 'var(--danger-border)',
+    detailColor: 'var(--danger-text)',
     Icon: AlertTriangle,
   },
   default: {
@@ -314,11 +314,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
                 ? {
                     backgroundColor: 'var(--ink)',
                   }
-                : variant === 'warning'
-                  ? {
-                      backgroundColor: '#D97706',
-                    }
-                  : {}),
+                : {}),
             }}
           >
             {resolvedConfirmLabel}

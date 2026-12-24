@@ -38,6 +38,24 @@
   background-color: var(--canvas);
 }
 
+.revealBackdropClosing {
+  opacity: 1;
+  background-color: var(--canvas);
+  animation: backdropFadeOut 780ms var(--ease-standard) forwards;
+}
+
+@keyframes backdropFadeOut {
+  0% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
 .revealBackdropPeek {
   opacity: 1;
   background: linear-gradient(
@@ -265,6 +283,90 @@
 .curtainOpenRight {
   pointer-events: none;
   animation: curtainOpenRight 620ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+@keyframes curtainCloseLeft {
+  0% {
+    transform: translateX(-104%) scaleX(1.015);
+    box-shadow: 20px 0 48px rgba(22, 22, 22, 0.24);
+    animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0);
+  }
+  42% {
+    /* First collision at exact center seam — zero overlap, subtle impact compression */
+    transform: translateX(0) scaleX(0.985);
+    box-shadow: 4px 0 18px rgba(22, 22, 22, 0.16);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  62% {
+    /* Primary recoil bouncing outward apart from the seam */
+    transform: translateX(-26px) scaleX(1.006);
+    box-shadow: 10px 0 28px rgba(22, 22, 22, 0.14);
+    animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0);
+  }
+  76% {
+    /* Second softer tap at center seam */
+    transform: translateX(0) scaleX(0.996);
+    box-shadow: 2px 0 10px rgba(22, 22, 22, 0.09);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  88% {
+    /* Micro-recoil */
+    transform: translateX(-6px) scaleX(1.001);
+    box-shadow: 4px 0 12px rgba(22, 22, 22, 0.06);
+    animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0);
+  }
+  100% {
+    transform: translateX(0) scaleX(1);
+    box-shadow: 0 0 0 rgba(22, 22, 22, 0);
+  }
+}
+
+@keyframes curtainCloseRight {
+  0% {
+    transform: translateX(104%) scaleX(1.015);
+    box-shadow: -20px 0 48px rgba(22, 22, 22, 0.22);
+    animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0);
+  }
+  42% {
+    /* First collision at exact center seam — zero overlap, subtle impact compression */
+    transform: translateX(0) scaleX(0.985);
+    box-shadow: -4px 0 18px rgba(22, 22, 22, 0.14);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  62% {
+    /* Primary recoil bouncing outward apart from the seam */
+    transform: translateX(26px) scaleX(1.006);
+    box-shadow: -10px 0 28px rgba(22, 22, 22, 0.12);
+    animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0);
+  }
+  76% {
+    /* Second softer tap at center seam */
+    transform: translateX(0) scaleX(0.996);
+    box-shadow: -2px 0 10px rgba(22, 22, 22, 0.07);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  88% {
+    /* Micro-recoil */
+    transform: translateX(6px) scaleX(1.001);
+    box-shadow: -4px 0 12px rgba(22, 22, 22, 0.05);
+    animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0);
+  }
+  100% {
+    transform: translateX(0) scaleX(1);
+    box-shadow: 0 0 0 rgba(22, 22, 22, 0);
+  }
+}
+
+.curtainCloseLeft {
+  pointer-events: none;
+  transform-origin: right center;
+  animation: curtainCloseLeft 780ms linear both;
+}
+
+.curtainCloseRight {
+  pointer-events: none;
+  transform-origin: left center;
+  animation: curtainCloseRight 780ms linear both;
 }
 
 .curtainPeekLeft {

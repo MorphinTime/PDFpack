@@ -957,6 +957,11 @@ export async function logoutWorkstation(): Promise<void> {
     console.error('Logout error', e);
   } finally {
     if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem('pdfpack_curtain_close', '1');
+      } catch {
+        // Ignore storage restrictions
+      }
       window.location.href = '/login';
     }
   }
