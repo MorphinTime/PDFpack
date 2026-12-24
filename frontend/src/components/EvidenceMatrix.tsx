@@ -875,34 +875,130 @@ export const EvidenceMatrix: React.FC = () => {
                 }}
                 title={`${docName} · Sheet ${hit.page_number}`}
               >
-                {/* Row 1: Matched Text + Tier Indicator + Export Toggle */}
+                {/* Main Row: Card text (left) + Centered Tier Indicator & Export Toggle (right) */}
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: '8px',
+                    gap: '10px',
                     minWidth: 0,
                   }}
                 >
-                  <span
+                  {/* Left: Matched Text + Source File/Sheet */}
+                  <div
                     style={{
-                      fontSize: '13.5px',
-                      fontWeight: 600,
-                      color: isExcludedForExport ? 'var(--muted)' : 'var(--ink)',
-                      textDecoration: isExcludedForExport ? 'line-through' : 'none',
-                      letterSpacing: '-0.01em',
-                      lineHeight: 1.25,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px',
                       minWidth: 0,
+                      flex: 1,
                     }}
-                    title={hit.matched_text}
                   >
-                    {hit.matched_text}
-                  </span>
+                    <span
+                      style={{
+                        fontSize: '13.5px',
+                        fontWeight: 600,
+                        color: isExcludedForExport ? 'var(--muted)' : 'var(--ink)',
+                        textDecoration: isExcludedForExport ? 'line-through' : 'none',
+                        letterSpacing: '-0.01em',
+                        lineHeight: 1.25,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        minWidth: 0,
+                      }}
+                      title={hit.matched_text}
+                    >
+                      {hit.matched_text}
+                    </span>
 
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        fontSize: '11px',
+                        lineHeight: 1.25,
+                        color: 'var(--muted)',
+                        minWidth: 0,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          minWidth: 0,
+                          flex: 1,
+                        }}
+                      >
+                        {isVaultMode && (
+                          <>
+                            <FileText
+                              size={11}
+                              color={isTarget ? 'var(--ink)' : 'var(--faint)'}
+                              style={{ flexShrink: 0 }}
+                            />
+                            <span
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                minWidth: 0,
+                              }}
+                              title={docName}
+                            >
+                              {docName}
+                            </span>
+                            <span style={{ color: 'var(--faint)', flexShrink: 0 }}>·</span>
+                          </>
+                        )}
+                        <span
+                          style={{
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: '10.5px',
+                            fontWeight: 500,
+                            color: isTarget ? 'var(--ink)' : 'var(--muted)',
+                            whiteSpace: 'nowrap',
+                            flexShrink: 0,
+                          }}
+                        >
+                          Sheet {hit.page_number}
+                        </span>
+                      </div>
+
+                      {(isDifferentDoc || !isCurrentSheet) && (
+                        <span
+                          style={{
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: '10px',
+                            color: 'var(--faint)',
+                            whiteSpace: 'nowrap',
+                            flexShrink: 0,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                          }}
+                        >
+                          {isDifferentDoc ? (
+                            <>
+                              <span>Open PDF</span>
+                              <ArrowRight size={10} />
+                            </>
+                          ) : (
+                            <>
+                              <span>Go to p.{hit.page_number}</span>
+                              <ArrowRight size={10} />
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right: Vertically centered Tier Label & Export Checkbox */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                     {/* Quiet tier dot + label + confidence */}
                     <span
@@ -940,10 +1036,11 @@ export const EvidenceMatrix: React.FC = () => {
                       </span>
                     </span>
 
-                    {/* Compact export include/exclude toggle */}
+                    {/* Export include/exclude checkbox (Success Tick 470ms + Sink-then-spring press) */}
                     {exportMarkupStyle !== 'NONE' && (
                       <button
                         type="button"
+                        className={`export-check-btn${exportMarkupStyle !== 'CALLOUT_BOX' ? ' export-check-btn--highlight' : ''}`}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (globalIndex >= 0) {
@@ -963,119 +1060,28 @@ export const EvidenceMatrix: React.FC = () => {
                             ? `Excluded from ${exportLabel} export — click to include`
                             : `Included in ${exportLabel} export — click to exclude`
                         }
-                        style={{
-                          width: '20px',
-                          height: '20px',
-                          padding: 0,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          borderRadius: '4px',
-                          border: 'none',
-                          backgroundColor: !isExcluded
-                            ? (exportMarkupStyle === 'CALLOUT_BOX' ? 'rgba(229, 50, 45, 0.08)' : 'rgba(217, 119, 6, 0.1)')
-                            : 'transparent',
-                          color: !isExcluded
-                            ? (exportMarkupStyle === 'CALLOUT_BOX' ? 'var(--primary)' : '#D97706')
-                            : 'var(--faint)',
-                          cursor: 'pointer',
-                          flexShrink: 0,
-                          transition: 'background-color 0.12s ease, color 0.12s ease',
-                        }}
                       >
-                        {!isExcluded ? (
-                          <CheckSquare size={14} strokeWidth={2.2} />
-                        ) : (
-                          <Square size={14} strokeWidth={1.8} />
-                        )}
+                        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                          <rect
+                            className="export-check-box"
+                            x="1.75"
+                            y="1.75"
+                            width="16.5"
+                            height="16.5"
+                            rx="4.25"
+                            strokeWidth="1.75"
+                          />
+                          <path
+                            className="export-check-tick"
+                            d="M5.75 10.25L8.75 13.25L14.25 7"
+                            strokeWidth="2.1"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
                       </button>
                     )}
                   </div>
-                </div>
-
-                {/* Row 2: Source File, Sheet & Quiet Coordinates */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                    fontSize: '11px',
-                    lineHeight: 1.25,
-                    color: 'var(--muted)',
-                    minWidth: 0,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      minWidth: 0,
-                      flex: 1,
-                    }}
-                  >
-                    {isVaultMode && (
-                      <>
-                        <FileText
-                          size={11}
-                          color={isTarget ? 'var(--ink)' : 'var(--faint)'}
-                          style={{ flexShrink: 0 }}
-                        />
-                        <span
-                          style={{
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            minWidth: 0,
-                          }}
-                          title={docName}
-                        >
-                          {docName}
-                        </span>
-                        <span style={{ color: 'var(--faint)', flexShrink: 0 }}>·</span>
-                      </>
-                    )}
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '10.5px',
-                        fontWeight: 500,
-                        color: isTarget ? 'var(--ink)' : 'var(--muted)',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                      }}
-                    >
-                      Sheet {hit.page_number}
-                    </span>
-                  </div>
-
-                  {(isDifferentDoc || !isCurrentSheet) && (
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '10px',
-                        color: 'var(--faint)',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '3px',
-                      }}
-                    >
-                      {isDifferentDoc ? (
-                        <>
-                          <span>Open PDF</span>
-                          <ArrowRight size={10} />
-                        </>
-                      ) : (
-                        <>
-                          <span>Go to p.{hit.page_number}</span>
-                          <ArrowRight size={10} />
-                        </>
-                      )}
-                    </span>
-                  )}
                 </div>
 
                 {/* Real Surrounding Context (only when actual sentence/table text exists) */}

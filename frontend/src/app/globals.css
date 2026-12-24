@@ -2098,5 +2098,91 @@ button:active:not(:disabled) .switch-thumb {
   }
 }
 
+/* EvidenceMatrix export checkbox: Button Press ("Sink, then spring") + Success Tick ("Draw the win", 470ms total) */
+.export-check-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: none;
+  background-color: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  color: var(--faint);
+  --check-accent: var(--primary);
+  --check-tint: rgba(229, 50, 45, 0.1);
+  transition:
+    scale 220ms var(--ease-spring),
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.export-check-btn--highlight {
+  --check-accent: #D97706;
+  --check-tint: rgba(217, 119, 6, 0.12);
+}
+
+.export-check-btn:hover {
+  background-color: rgba(22, 22, 22, 0.045);
+}
+
+.export-check-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+.export-check-btn--highlight:focus-visible {
+  box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.24);
+}
+
+.export-check-btn:active {
+  scale: 0.95;
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.export-check-btn .export-check-box {
+  fill: transparent;
+  stroke: #B8B8C6;
+  transition:
+    fill 180ms var(--ease-standard),
+    stroke 180ms var(--ease-standard);
+}
+
+.export-check-btn:hover .export-check-box {
+  stroke: #8E8E9E;
+}
+
+.export-check-btn .export-check-tick {
+  stroke: var(--check-accent);
+  stroke-dasharray: 16;
+  stroke-dashoffset: 16;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 140ms var(--ease-exit) 0ms,
+    opacity 100ms var(--ease-exit) 0ms;
+}
+
+.export-check-btn[aria-pressed='true'] .export-check-box {
+  fill: var(--check-tint);
+  stroke: var(--check-accent);
+}
+
+.export-check-btn[aria-pressed='true']:hover {
+  background-color: var(--check-tint);
+}
+
+.export-check-btn[aria-pressed='true'] .export-check-tick {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset 380ms var(--ease-standard) 90ms,
+    opacity 90ms var(--ease-standard) 90ms;
+}
+
+
 
 
