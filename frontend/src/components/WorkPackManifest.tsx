@@ -20,6 +20,7 @@ import {
   Settings2,
   Maximize2,
   ExternalLink,
+  ArrowRight,
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react';
@@ -46,6 +47,7 @@ export const WorkPackManifest: React.FC = () => {
     setCoverPageConfig,
     resetCoverPageConfig,
     setCoverPageModal,
+    setVaultModal,
     isWorkPackManifestCollapsed,
     toggleWorkPackManifest,
   } = useWorkstationStore();
@@ -385,56 +387,31 @@ export const WorkPackManifest: React.FC = () => {
         }}
       >
         {workpackSheets.length === 0 ? (
-          <div
-            style={{
-              margin: '20px 4px',
-              padding: '36px 16px',
-              textAlign: 'center',
-              backgroundColor: 'var(--surface-alt)',
-              border: '1.5px dashed var(--neutral-1)',
-              borderRadius: 'var(--radius-sm)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '12px',
-            }}
-          >
-            <div
-              style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Layers size={22} color="var(--primary)" />
+          <div key="workpack-empty" className="ready-search-state ready-search-state--centered">
+            <div className="ready-search-icon-wrap" aria-hidden="true">
+              <div className="ready-search-icon-badge">
+                <Layers size={24} strokeWidth={1.9} />
+              </div>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--ink)' }}>
-                WorkPack Binder Empty
-              </span>
-              <span style={{ fontSize: '11.5px', color: 'var(--muted)', lineHeight: '1.5', maxWidth: '240px' }}>
-                Check boxes on page thumbnails or press{' '}
-                <kbd
-                  style={{
-                    padding: '2px 6px',
-                    fontSize: '10.5px',
-                    fontWeight: 600,
-                    backgroundColor: 'var(--canvas)',
-                    border: '1px solid var(--neutral-1)',
-                    borderRadius: '3px',
-                    color: 'var(--ink)',
-                  }}
-                >
-                  Space
-                </kbd>{' '}
-                to compile sheets across documents into your work pack.
-              </span>
-            </div>
+            <span className="ready-search-title">
+              WorkPack Binder Empty
+            </span>
+            <span className="ready-search-divider" aria-hidden="true" />
+            <span className="ready-search-subtitle">
+              Check boxes on page thumbnails or press{' '}
+              <kbd className="ready-search-kbd">Space</kbd>{' '}
+              to compile sheets across documents into your work pack.
+            </span>
+            {!document && (
+              <button
+                type="button"
+                onClick={() => setVaultModal(true)}
+                className="btn-muted ready-search-cta"
+              >
+                <span>Open vault</span>
+                <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            )}
           </div>
         ) : (
           workpackSheets.map((sheet, idx) => {

@@ -10,6 +10,7 @@ import {
   FileImage,
   Layers,
   FileText,
+  ArrowRight,
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ export const ThumbnailRail: React.FC = () => {
     togglePageSelection,
     isThumbnailRailCollapsed,
     toggleThumbnailRail,
+    setVaultModal,
   } = useWorkstationStore();
 
   // Ref for the scrollable list container
@@ -184,25 +186,27 @@ export const ThumbnailRail: React.FC = () => {
 
       {/* Content */}
       {!document ? (
-        <div
-          style={{
-            flex: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px 16px',
-            textAlign: 'center',
-            color: 'var(--muted)',
-          }}
-        >
-          <FileText size={28} style={{ marginBottom: '12px', color: 'var(--faint)' }} />
-          <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--ink)' }}>
-            No document open
+        <div key="rail-empty" className="ready-search-state ready-search-state--centered">
+          <div className="ready-search-icon-wrap" aria-hidden="true">
+            <div className="ready-search-icon-badge">
+              <FileText size={24} strokeWidth={1.9} />
+            </div>
+          </div>
+          <span className="ready-search-title">
+            No Document Open
           </span>
-          <span style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px', lineHeight: '1.4' }}>
-            Upload a PDF to browse its pages
+          <span className="ready-search-divider" aria-hidden="true" />
+          <span className="ready-search-subtitle">
+            Upload a PDF to browse its pages.
           </span>
+          <button
+            type="button"
+            onClick={() => setVaultModal(true)}
+            className="btn-muted ready-search-cta"
+          >
+            <span>Open vault</span>
+            <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+          </button>
         </div>
       ) : (
         <div

@@ -28,6 +28,7 @@ export const EvidenceMatrix: React.FC = () => {
     activePageNumber,
     searchQuery,
     searchScope,
+    setSearchScope,
     searchResponse,
     activeHitIndex,
     setActiveHit,
@@ -439,24 +440,27 @@ export const EvidenceMatrix: React.FC = () => {
         }}
       >
         {!document && searchScope !== 'ALL_VAULT' && searchResponse.hits.length === 0 ? (
-          <div
-            style={{
-              padding: '36px 16px',
-              textAlign: 'center',
-              color: 'var(--muted)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '10px',
-            }}
-          >
-            <Search size={28} color="var(--faint)" />
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
+          <div key="no-doc" className="ready-search-state">
+            <div className="ready-search-icon-wrap" aria-hidden="true">
+              <div className="ready-search-icon-badge">
+                <Search size={24} strokeWidth={1.9} />
+              </div>
+            </div>
+            <span className="ready-search-title">
               No Document Active
             </span>
-            <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
+            <span className="ready-search-divider" aria-hidden="true" />
+            <span className="ready-search-subtitle">
               Upload an engineering drawing book or switch search mode to &quot;All Vault PDFs&quot; to search across all drawings.
             </span>
+            <button
+              type="button"
+              onClick={() => setSearchScope('ALL_VAULT')}
+              className="btn-muted ready-search-cta"
+            >
+              <span>Search entire vault</span>
+              <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+            </button>
           </div>
         ) : searchResponse.hits.length === 0 ? (
           isSearching ? (
@@ -728,22 +732,17 @@ export const EvidenceMatrix: React.FC = () => {
             })()
           ) : (
             // Ready to search state (no query entered yet)
-            <div
-              style={{
-                padding: '36px 16px',
-                textAlign: 'center',
-                color: 'var(--muted)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '10px',
-              }}
-            >
-              <Search size={28} color="var(--faint)" />
-              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
+            <div key={searchScope} className="ready-search-state">
+              <div className="ready-search-icon-wrap" aria-hidden="true">
+                <div className="ready-search-icon-badge">
+                  <Search size={24} strokeWidth={1.9} />
+                </div>
+              </div>
+              <span className="ready-search-title">
                 {searchScope === 'ALL_VAULT' ? 'Ready to Search Entire Vault' : 'Ready to Search Document'}
               </span>
-              <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
+              <span className="ready-search-divider" aria-hidden="true" />
+              <span className="ready-search-subtitle">
                 {searchScope === 'ALL_VAULT'
                   ? `Enter a tag, word, or pattern above to search across all ${vaultDocuments.length} drawings in your vault.`
                   : 'Enter an equipment tag or query string above to search across all sheets.'}
@@ -751,15 +750,10 @@ export const EvidenceMatrix: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setTutorialModal(true, 2)}
-                className="btn-muted"
-                style={{
-                  height: '28px',
-                  fontSize: '12px',
-                  color: 'var(--primary)',
-                  marginTop: '2px',
-                }}
+                className="btn-muted ready-search-cta"
               >
-                See search syntax
+                <span>See search syntax</span>
+                <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
               </button>
             </div>
           )
