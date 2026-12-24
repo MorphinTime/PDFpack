@@ -181,10 +181,6 @@ export const EvidenceMatrix: React.FC = () => {
     (idx) => !excludedHitIndicesForExport.includes(idx)
   ).length;
 
-  const uniqueDocsCount = new Set(
-    searchResponse.hits.map((h) => h.document_id || h.filename).filter(Boolean)
-  ).size;
-
   const formatSearchType = (value?: string) => {
     if (!value) return 'Auto';
     const map: Record<string, string> = {
@@ -199,12 +195,6 @@ export const EvidenceMatrix: React.FC = () => {
     const key = value.toUpperCase();
     return map[key] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replace(/_/g, ' ');
   };
-
-  const hasSearchTypeBadge = Boolean(
-    searchResponse.search_type_applied &&
-      !['WORD', 'AUTO'].includes(searchResponse.search_type_applied)
-  );
-  const hasHeaderBadges = searchScope === 'ALL_VAULT' || hasSearchTypeBadge;
 
   return (
     <section
@@ -281,7 +271,6 @@ export const EvidenceMatrix: React.FC = () => {
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
-          gap: '3px',
           backgroundColor: 'var(--surface-alt)',
         }}
       >
@@ -324,63 +313,6 @@ export const EvidenceMatrix: React.FC = () => {
             </button>
           </div>
         </div>
-
-        {/* Row 2: Scope & Search Type Badges */}
-        {hasHeaderBadges && (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-              minWidth: 0,
-              overflow: 'hidden',
-            }}
-          >
-            {searchScope === 'ALL_VAULT' && (
-              <span
-                style={{
-                  fontSize: '10.5px',
-                  fontWeight: 500,
-                  lineHeight: 1.2,
-                  padding: '2px 6px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                  color: 'var(--primary)',
-                  border: '1px solid rgba(229, 50, 45, 0.2)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '3px',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-                title={`Vault search across ${uniqueDocsCount} PDFs`}
-              >
-                <Database size={10} />
-                <span>{uniqueDocsCount > 1 ? `${uniqueDocsCount} PDFs` : 'Vault'}</span>
-              </span>
-            )}
-
-            {hasSearchTypeBadge && (
-              <span
-                style={{
-                  fontSize: '10px',
-                  fontWeight: 500,
-                  lineHeight: 1.2,
-                  padding: '2px 5px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'var(--surface)',
-                  border: '1px solid var(--neutral-1)',
-                  color: 'var(--muted)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {searchResponse.search_type_applied}
-              </span>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Export Markup Batch Actions Bar (Compact Single-Line Toolbar) */}
