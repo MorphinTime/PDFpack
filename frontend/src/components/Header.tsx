@@ -206,23 +206,6 @@ export const Header: React.FC = () => {
               >
                 {document.filename}
               </span>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: 'var(--muted)',
-                  backgroundColor: 'var(--surface-alt)',
-                  padding: '2px 7px',
-                  borderRadius: '4px',
-                  border: '1px solid var(--neutral-1)',
-                  lineHeight: 1,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                {document.total_pages} pgs
-              </span>
 
               {/* Vault Switcher Toggle (if multiple docs in vault) */}
               {vaultDocuments.length > 1 && (
