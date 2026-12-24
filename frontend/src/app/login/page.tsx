@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   KeyRound,
   Eye,
@@ -30,6 +30,16 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
+  const [curtainState, setCurtainState] = useState<'idle' | 'open' | 'peek'>('idle');
+  const curtainTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (curtainTimerRef.current !== null) {
+        window.clearTimeout(curtainTimerRef.current);
+      }
+    };
+  }, []);
 
   const handlePasswordKeyEvent = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (typeof e.getModifierState === 'function') {
@@ -53,14 +63,31 @@ export default function LoginPage() {
       await loginWithPassword(password.trim(), rememberMe);
       const params = new URLSearchParams(window.location.search);
       const returnUrl = sanitizeReturnUrl(params.get('from'));
-      // Hard navigation to trigger clean Next.js hydration and state initialization
-      window.location.href = returnUrl;
+      setCurtainState('open');
+      // Wait for curtain split animation before navigating into workspace
+      const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      const delayMs = prefersReducedMotion ? 0 : 620;
+      curtainTimerRef.current = window.setTimeout(() => {
+        window.location.href = returnUrl;
+      }, delayMs);
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Wrong password. Please try again.';
       setError(message || 'Wrong password. Please try again.');
       setShakeCount((c) => c + 1);
       setLoading(false);
+      // Replay peek-and-bounce-shut curtain animation even on repeated wrong attempts
+      if (curtainTimerRef.current !== null) {
+        window.clearTimeout(curtainTimerRef.current);
+      }
+      setCurtainState('idle');
+      window.requestAnimationFrame(() => {
+        setCurtainState('peek');
+        curtainTimerRef.current = window.setTimeout(() => {
+          setCurtainState('idle');
+          curtainTimerRef.current = null;
+        }, 600);
+      });
     }
   };
 
@@ -75,8 +102,32 @@ export default function LoginPage() {
 
   return (
     <div className={styles.shell}>
+      {/* Center Backdrop Revealed Behind Split Curtains */}
+      <div
+        className={[
+          styles.revealBackdrop,
+          curtainState === 'open' ? styles.revealBackdropOpen : '',
+          curtainState === 'peek' ? styles.revealBackdropPeek : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        aria-hidden="true"
+      >
+        <div className={styles.revealMark}>P</div>
+        <span className={styles.revealText}>Opening workspace…</span>
+      </div>
+
       {/* Left Zone: Full-bleed Studio P&ID Visual */}
-      <section className={styles.visualPane} aria-hidden="true">
+      <section
+        className={[
+          styles.visualPane,
+          curtainState === 'open' ? styles.curtainOpenLeft : '',
+          curtainState === 'peek' ? styles.curtainPeekLeft : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        aria-hidden="true"
+      >
         <img
           src="/login-hero.jpg"
           alt=""
@@ -94,7 +145,16 @@ export default function LoginPage() {
       </section>
 
       {/* Right Zone: Pure Gallery-White Sign-in Pane */}
-      <main className={styles.authPane} aria-label="Sign in">
+      <main
+        className={[
+          styles.authPane,
+          curtainState === 'open' ? styles.curtainOpenRight : '',
+          curtainState === 'peek' ? styles.curtainPeekRight : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        aria-label="Sign in"
+      >
         <div className={styles.brandRow}>
           <div className={styles.logoMark} aria-hidden="true">
             P
