@@ -482,6 +482,113 @@ export const PdfViewport: React.FC = () => {
     isWorkPackManifestCollapsed,
   ]);
 
+  // Continuously map cursor distance to pill opacity:
+  // touching/too close to the pill -> 100% transparent (opacity: 0)
+  // at any edge of the visible PDF sheet (or outside it) -> 0% transparent (opacity: 1)
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !showHighlights || badgeGlobalIdx === null || !hitBadgePos || isDragging) {
+      if (hitBadgeRef.current) {
+        hitBadgeRef.current.style.opacity = '1';
+      }
+      return;
+    }
+
+    let rafId: number | null = null;
+    let lastClientX: number | null = null;
+    let lastClientY: number | null = null;
+    const TOUCH_BUFFER_PX = 2;
+
+    const applyOpacity = (clientX: number, clientY: number) => {
+      const badgeEl = hitBadgeRef.current;
+      const canvasEl = canvasOuterRef.current;
+      if (!badgeEl || !canvasEl) return;
+
+      const pillRect = badgeEl.getBoundingClientRect();
+      const rawPdfRect = canvasEl.getBoundingClientRect();
+      const viewRect = container.getBoundingClientRect();
+
+      // Intersect rendered PDF bounds with visible viewport so zoomed-in sheets still hit 0% transparency at visible edges
+      const boundLeft = Math.max(rawPdfRect.left, viewRect.left);
+      const boundRight = Math.min(rawPdfRect.right, viewRect.right);
+      const boundTop = Math.max(rawPdfRect.top, viewRect.top);
+      const boundBottom = Math.min(rawPdfRect.bottom, viewRect.bottom);
+
+      if (
+        boundRight <= boundLeft ||
+        boundBottom <= boundTop ||
+        clientX <= boundLeft ||
+        clientX >= boundRight ||
+        clientY <= boundTop ||
+        clientY >= boundBottom
+      ) {
+        badgeEl.style.opacity = '1';
+        return;
+      }
+
+      // Closest point on the pill rect to the pointer
+      const nearestX = Math.max(pillRect.left, Math.min(clientX, pillRect.right));
+      const nearestY = Math.max(pillRect.top, Math.min(clientY, pillRect.bottom));
+      const vx = clientX - nearestX;
+      const vy = clientY - nearestY;
+      const dist = Math.hypot(vx, vy);
+
+      if (dist <= TOUCH_BUFFER_PX) {
+        badgeEl.style.opacity = '0';
+        return;
+      }
+
+      // Ray distance from the pill's nearest point along the pointer direction to the PDF boundary
+      const tx =
+        vx > 0
+          ? (boundRight - nearestX) / vx
+          : vx < 0
+            ? (boundLeft - nearestX) / vx
+            : Number.POSITIVE_INFINITY;
+      const ty =
+        vy > 0
+          ? (boundBottom - nearestY) / vy
+          : vy < 0
+            ? (boundTop - nearestY) / vy
+            : Number.POSITIVE_INFINITY;
+      const tEdge = Math.min(tx, ty);
+      const edgeDist = Number.isFinite(tEdge) ? tEdge * dist : dist;
+
+      const denominator = Math.max(1, edgeDist - TOUCH_BUFFER_PX);
+      const ratio = Math.max(0, Math.min(1, (dist - TOUCH_BUFFER_PX) / denominator));
+      badgeEl.style.opacity = ratio.toFixed(3);
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      lastClientX = e.clientX;
+      lastClientY = e.clientY;
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (lastClientX !== null && lastClientY !== null) {
+          applyOpacity(lastClientX, lastClientY);
+        }
+      });
+    };
+
+    const handleMouseLeave = () => {
+      lastClientX = null;
+      lastClientY = null;
+      if (hitBadgeRef.current) {
+        hitBadgeRef.current.style.opacity = '1';
+      }
+    };
+
+    container.addEventListener('mousemove', handleMouseMove, { passive: true });
+    container.addEventListener('mouseleave', handleMouseLeave);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      container.removeEventListener('mousemove', handleMouseMove);
+      container.removeEventListener('mouseleave', handleMouseLeave);
+    };
+  }, [showHighlights, badgeGlobalIdx, hitBadgePos, isDragging]);
+
   const getTierColor = (tier: MatchTier): string => {
     switch (tier) {
       case 'EXACT_NATIVE':
@@ -2470,44 +2577,48 @@ export const PdfViewport: React.FC = () => {
             <div
               key={`badge-${badgeGlobalIdx}-${activePageNumber}`}
               ref={hitBadgeRef}
-              role="status"
-              aria-live="polite"
-              data-placement={hitBadgePos.placeBelow ? 'below' : 'above'}
-              className="hit-focus-badge"
+              className="hit-focus-badge-anchor"
               style={{
                 top: `${hitBadgePos.top}px`,
                 left: `${hitBadgePos.left}px`,
                 transform: hitBadgePos.placeBelow ? 'none' : 'translateY(-100%)',
               }}
             >
-              <span
-                aria-hidden="true"
-                className="hit-focus-badge-dot"
-                style={{ backgroundColor: badgeColor }}
-              />
-              <span className="hit-focus-badge-text">
-                {badgeHit.matched_text}
-              </span>
-              <span className="hit-focus-badge-meta">
-                {confidencePct}%
-              </span>
-              <span aria-hidden="true" className="hit-focus-badge-divider" />
-              <span className="hit-focus-badge-tier">
-                {getTierLabel(badgeHit.match_tier)}
-              </span>
-              {markupLabel && (
+              <div
+                role="status"
+                aria-live="polite"
+                data-placement={hitBadgePos.placeBelow ? 'below' : 'above'}
+                className="hit-focus-badge"
+              >
                 <span
-                  className={`hit-focus-badge-chip ${
-                    isExcluded
-                      ? 'hit-focus-badge-chip--excluded'
-                      : exportMarkupStyle === 'CALLOUT_BOX'
-                        ? 'hit-focus-badge-chip--box'
-                        : 'hit-focus-badge-chip--hl'
-                  }`}
-                >
-                  {markupLabel}
+                  aria-hidden="true"
+                  className="hit-focus-badge-dot"
+                  style={{ backgroundColor: badgeColor }}
+                />
+                <span className="hit-focus-badge-text">
+                  {badgeHit.matched_text}
                 </span>
-              )}
+                <span className="hit-focus-badge-meta">
+                  {confidencePct}%
+                </span>
+                <span aria-hidden="true" className="hit-focus-badge-divider" />
+                <span className="hit-focus-badge-tier">
+                  {getTierLabel(badgeHit.match_tier)}
+                </span>
+                {markupLabel && (
+                  <span
+                    className={`hit-focus-badge-chip ${
+                      isExcluded
+                        ? 'hit-focus-badge-chip--excluded'
+                        : exportMarkupStyle === 'CALLOUT_BOX'
+                          ? 'hit-focus-badge-chip--box'
+                          : 'hit-focus-badge-chip--hl'
+                    }`}
+                  >
+                    {markupLabel}
+                  </span>
+                )}
+              </div>
             </div>
           );
         })()}
