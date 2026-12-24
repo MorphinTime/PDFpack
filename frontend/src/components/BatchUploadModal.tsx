@@ -11,10 +11,8 @@ import {
   Clock,
   XCircle,
   Eye,
-  UploadCloud,
   Plus,
   ShieldCheck,
-  Check,
 } from 'lucide-react';
 
 export const BatchUploadModal: React.FC = () => {
@@ -136,13 +134,12 @@ export const BatchUploadModal: React.FC = () => {
                   : batchUploadState.failedCount > 0
                     ? 'rgba(217, 119, 6, 0.12)'
                     : 'rgba(5, 150, 105, 0.12)',
-                border: `1px solid ${
-                  batchUploadState.isActive
-                    ? 'rgba(229, 50, 45, 0.25)'
-                    : batchUploadState.failedCount > 0
-                      ? 'rgba(217, 119, 6, 0.3)'
-                      : 'rgba(5, 150, 105, 0.3)'
-                }`,
+                border: `1px solid ${batchUploadState.isActive
+                  ? 'rgba(229, 50, 45, 0.25)'
+                  : batchUploadState.failedCount > 0
+                    ? 'rgba(217, 119, 6, 0.3)'
+                    : 'rgba(5, 150, 105, 0.3)'
+                  }`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -164,70 +161,22 @@ export const BatchUploadModal: React.FC = () => {
             </div>
 
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2
-                  id="batch-modal-title"
-                  style={{
-                    fontSize: '16px',
-                    fontWeight: 700,
-                    color: 'var(--ink)',
-                    margin: 0,
-                    letterSpacing: '-0.02em',
-                  }}
-                >
-                  {batchUploadState.isActive
-                    ? `Batch PDF Ingestion (${batchUploadState.current} of ${batchUploadState.total})`
-                    : batchUploadState.failedCount > 0
-                      ? `Batch Ingestion Finished (${batchUploadState.completedCount}/${batchUploadState.total} Succeeded)`
-                      : `Batch Ingestion Complete (${batchUploadState.completedCount} Files Verified)`}
-                </h2>
-
-                {batchUploadState.isActive ? (
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 500,
-                      padding: '2px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                      color: 'var(--primary)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: '6px',
-                        height: '6px',
-                        borderRadius: '50%',
-                        backgroundColor: 'var(--primary)',
-                        display: 'inline-block',
-                      }}
-                    />
-                    Uploading
-                  </span>
-                ) : (
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 500,
-                      padding: '2px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor:
-                        batchUploadState.failedCount > 0 ? '#FEF3C7' : '#DCFCE7',
-                      color:
-                        batchUploadState.failedCount > 0 ? '#92400E' : '#166534',
-                    }}
-                  >
-                    {batchUploadState.failedCount > 0 ? 'Finished with errors' : 'Done'}
-                  </span>
-                )}
-              </div>
-
-              <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                SHA-256 cryptographic verification & vector index extraction directly into your private session Vault.
-              </p>
+              <h2
+                id="batch-modal-title"
+                style={{
+                  fontSize: '16px',
+                  fontWeight: 700,
+                  color: 'var(--ink)',
+                  margin: 0,
+                  letterSpacing: '-0.02em',
+                }}
+              >
+                {batchUploadState.isActive
+                  ? `Batch PDF Ingestion (${batchUploadState.current} of ${batchUploadState.total})`
+                  : batchUploadState.failedCount > 0
+                    ? `Batch Ingestion Finished (${batchUploadState.completedCount}/${batchUploadState.total} Succeeded)`
+                    : `Batch Ingestion Complete (${batchUploadState.completedCount} Files Verified)`}
+              </h2>
             </div>
           </div>
 
@@ -341,7 +290,7 @@ export const BatchUploadModal: React.FC = () => {
             ) : (
               <span>
                 {batchUploadState.failedCount === 0
-                  ? 'All documents successfully indexed and ready for deterministic CAD search.'
+                  ? 'All documents successfully indexed and ready for search.'
                   : `${batchUploadState.failedCount} drawing(s) encountered errors during ingestion. See details below.`}
               </span>
             )}
@@ -515,47 +464,30 @@ export const BatchUploadModal: React.FC = () => {
                     </div>
                   )}
 
-                  {item.status === 'completed' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span
-                        style={{
-                          fontSize: '10.5px',
-                          fontWeight: 600,
-                          color: '#059669',
-                          backgroundColor: '#DCFCE7',
-                          padding: '2px 8px',
-                          borderRadius: '4px',
-                        }}
-                      >
-                        READY
-                      </span>
-
-                      {item.documentId && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDocument(item.documentId!)}
-                          style={{
-                            height: '26px',
-                            padding: '0 10px',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            color: 'var(--surface-alt)',
-                            backgroundColor: 'var(--primary)',
-                            borderRadius: '4px',
-                            border: 'none',
-                            cursor: 'pointer',
-                            boxShadow: '0 1px 3px rgba(229, 50, 45, 0.2)',
-                          }}
-                          title="Open document immediately in workstation viewport"
-                        >
-                          <Eye size={12} />
-                          <span>Open</span>
-                        </button>
-                      )}
-                    </div>
+                  {item.status === 'completed' && item.documentId && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDocument(item.documentId!)}
+                      style={{
+                        height: '26px',
+                        padding: '0 10px',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        color: 'var(--surface-alt)',
+                        backgroundColor: 'var(--primary)',
+                        borderRadius: '4px',
+                        border: 'none',
+                        cursor: 'pointer',
+                        boxShadow: '0 1px 3px rgba(229, 50, 45, 0.2)',
+                      }}
+                      title="Open document immediately in workstation viewport"
+                    >
+                      <Eye size={12} />
+                      <span>Open</span>
+                    </button>
                   )}
 
                   {item.status === 'error' && (
