@@ -8,11 +8,9 @@ import {
   Search,
   Download,
   Trash2,
-  CheckCircle2,
   ShieldAlert,
   Layers,
   FileText,
-  AlertTriangle,
   Loader2,
   HardDrive,
   CheckSquare,
@@ -942,11 +940,6 @@ export const VaultManagerModal: React.FC = () => {
                     SHEETS
                   </th>
 
-                  {/* Audit Health */}
-                  <th style={{ width: '150px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
-                    AUDIT INTEGRITY
-                  </th>
-
                   {/* WorkPack Binder Status */}
                   <th style={{ width: '140px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
                     WORKPACK BINDER
@@ -962,7 +955,6 @@ export const VaultManagerModal: React.FC = () => {
                 {filteredDocuments.map((doc) => {
                   const isSelected = selectedIds.includes(doc.document_id);
                   const isCurrent = activeDoc?.document_id === doc.document_id;
-                  const hasWarnings = (doc.unindexed_pages?.length || 0) > 0;
                   const packSheetsCount = workpackSheets.filter((s) => s.documentId === doc.document_id).length;
                   const isHovered = hoveredRowId === doc.document_id;
 
@@ -1132,48 +1124,6 @@ export const VaultManagerModal: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Audit Health Pill */}
-                      <td style={{ padding: '12px 14px' }}>
-                        {hasWarnings ? (
-                          <div
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontSize: '11.5px',
-                              fontWeight: 600,
-                              color: '#B45309',
-                              backgroundColor: '#FEF3C7',
-                              padding: '3px 8px',
-                              borderRadius: '4px',
-                              border: '1px solid #FDE68A',
-                            }}
-                            title={`Pages with unindexed raster warnings: ${doc.unindexed_pages.join(', ')}`}
-                          >
-                            <AlertTriangle size={12} />
-                            <span>{doc.unindexed_pages?.length} Warning{doc.unindexed_pages?.length === 1 ? '' : 's'}</span>
-                          </div>
-                        ) : (
-                          <div
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontSize: '11.5px',
-                              fontWeight: 600,
-                              color: '#047857',
-                              backgroundColor: '#ECFDF5',
-                              padding: '3px 8px',
-                              borderRadius: '4px',
-                              border: '1px solid #A7F3D0',
-                            }}
-                          >
-                            <CheckCircle2 size={12} />
-                            <span>100% Audited</span>
-                          </div>
-                        )}
-                      </td>
-
                       {/* WorkPack Presence */}
                       <td style={{ padding: '12px 14px' }}>
                         {packSheetsCount > 0 ? (
@@ -1195,7 +1145,7 @@ export const VaultManagerModal: React.FC = () => {
                             <span>{packSheetsCount} in Binder</span>
                           </div>
                         ) : (
-                          <span style={{ fontSize: '11.5px', color: 'var(--faint)' }}>Not in binder</span>
+                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>Not in binder</span>
                         )}
                       </td>
 
