@@ -635,6 +635,7 @@ export const CoverPageStudioModal: React.FC = () => {
             <button
               type="button"
               id="cover-page-master-toggle-btn"
+              className={`btn-press${coverPageConfig.enabled ? ' motion-pop-check' : ''}`}
               onClick={() => patchConfig({ enabled: !coverPageConfig.enabled })}
               style={{
                 display: 'flex',
@@ -642,13 +643,12 @@ export const CoverPageStudioModal: React.FC = () => {
                 gap: '8px',
                 padding: '6px 14px',
                 borderRadius: 'var(--radius-sm)',
-                backgroundColor: coverPageConfig.enabled ? '#059669' : 'var(--surface-alt)',
-                border: `1px solid ${coverPageConfig.enabled ? '#059669' : 'var(--neutral-1)'}`,
-                color: coverPageConfig.enabled ? '#FFFFFF' : 'var(--muted)',
+                backgroundColor: coverPageConfig.enabled ? 'var(--status-success)' : 'var(--surface-alt)',
+                border: `1px solid ${coverPageConfig.enabled ? 'var(--status-success)' : 'var(--neutral-1)'}`,
+                color: coverPageConfig.enabled ? 'var(--on-primary)' : 'var(--muted)',
                 cursor: 'pointer',
                 fontSize: '12px',
                 fontWeight: 600,
-                transition: 'all 0.15s ease',
               }}
               title="Toggle inclusion of Cover Page in the exported Work Pack"
             >
@@ -662,6 +662,7 @@ export const CoverPageStudioModal: React.FC = () => {
               <button
                 type="button"
                 id="cover-page-templates-btn"
+                className="btn-press"
                 onClick={() => setPresetMenuOpen((p) => !p)}
                 style={{
                   display: 'flex',
@@ -675,7 +676,6 @@ export const CoverPageStudioModal: React.FC = () => {
                   cursor: 'pointer',
                   fontSize: '12px',
                   fontWeight: 600,
-                  transition: 'border-color 0.15s ease',
                 }}
                 onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
                 onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
@@ -704,6 +704,7 @@ export const CoverPageStudioModal: React.FC = () => {
 
               {presetMenuOpen && (
                 <div
+                  className="motion-dropdown-tr"
                   style={{
                     position: 'absolute',
                     top: '100%',
@@ -711,9 +712,9 @@ export const CoverPageStudioModal: React.FC = () => {
                     marginTop: '6px',
                     width: '360px',
                     backgroundColor: 'var(--surface-alt)',
-                    borderRadius: '8px',
+                    borderRadius: 'var(--radius-sm)',
                     border: '1px solid var(--neutral-1)',
-                    boxShadow: 'var(--shadow-lg)',
+                    boxShadow: 'var(--shadow-popover)',
                     padding: '8px',
                     zIndex: 40,
                     display: 'flex',

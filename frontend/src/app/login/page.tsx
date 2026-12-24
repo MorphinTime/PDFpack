@@ -29,6 +29,7 @@ export default function LoginPage() {
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [shakeCount, setShakeCount] = useState(0);
 
   const handlePasswordKeyEvent = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (typeof e.getModifierState === 'function') {
@@ -58,6 +59,7 @@ export default function LoginPage() {
       const message =
         err instanceof Error ? err.message : 'Wrong password. Please try again.';
       setError(message || 'Wrong password. Please try again.');
+      setShakeCount((c) => c + 1);
       setLoading(false);
     }
   };
@@ -133,6 +135,7 @@ export default function LoginPage() {
                 className={[
                   styles.inputWrap,
                   error ? styles.inputWrapError : '',
+                  error && shakeCount > 0 ? 'motion-shake' : '',
                   loading ? styles.inputWrapDisabled : '',
                 ]
                   .filter(Boolean)

@@ -339,6 +339,7 @@ export const WorkPackManifest: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <button
                 type="button"
+                className="btn-press"
                 onClick={() => sortSelectedPages('asc')}
                 style={{
                   height: '24px',
@@ -353,7 +354,6 @@ export const WorkPackManifest: React.FC = () => {
                   borderRadius: 'var(--radius-xs)',
                   color: 'var(--ink)',
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.borderColor = 'var(--primary)';
@@ -371,6 +371,7 @@ export const WorkPackManifest: React.FC = () => {
 
               <button
                 type="button"
+                className="btn-press"
                 onClick={() => reverseSelectedPages()}
                 style={{
                   height: '24px',
@@ -385,7 +386,6 @@ export const WorkPackManifest: React.FC = () => {
                   borderRadius: 'var(--radius-xs)',
                   color: 'var(--ink)',
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.borderColor = 'var(--primary)';
@@ -752,6 +752,7 @@ export const WorkPackManifest: React.FC = () => {
                     <>
                       <button
                         type="button"
+                        className="btn-press btn-reorder-up btn-hit-expand"
                         onClick={(e) => {
                           e.stopPropagation();
                           moveSelectedPage(idx, 'up');
@@ -764,13 +765,12 @@ export const WorkPackManifest: React.FC = () => {
                           padding: 0,
                           backgroundColor: 'transparent',
                           border: '1px solid transparent',
-                          borderRadius: '4px',
+                          borderRadius: 'var(--radius-xs)',
                           color: isFirst ? 'var(--neutral-1)' : 'var(--muted)',
                           cursor: isFirst ? 'not-allowed' : 'pointer',
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          transition: 'all 0.12s ease',
                           opacity: isFirst ? 0.35 : 1,
                         }}
                         onMouseEnter={(e) => {
@@ -792,6 +792,7 @@ export const WorkPackManifest: React.FC = () => {
 
                       <button
                         type="button"
+                        className="btn-press btn-reorder-down btn-hit-expand"
                         onClick={(e) => {
                           e.stopPropagation();
                           moveSelectedPage(idx, 'down');
@@ -804,13 +805,12 @@ export const WorkPackManifest: React.FC = () => {
                           padding: 0,
                           backgroundColor: 'transparent',
                           border: '1px solid transparent',
-                          borderRadius: '4px',
+                          borderRadius: 'var(--radius-xs)',
                           color: isLast ? 'var(--neutral-1)' : 'var(--muted)',
                           cursor: isLast ? 'not-allowed' : 'pointer',
                           display: 'inline-flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          transition: 'all 0.12s ease',
                           opacity: isLast ? 0.35 : 1,
                         }}
                         onMouseEnter={(e) => {
@@ -834,6 +834,7 @@ export const WorkPackManifest: React.FC = () => {
 
                   <button
                     type="button"
+                    className="btn-press btn-danger-icon btn-hit-expand"
                     onClick={(e) => {
                       e.stopPropagation();
                       removeWorkpackSheet(sheet.id);
@@ -845,17 +846,16 @@ export const WorkPackManifest: React.FC = () => {
                       padding: 0,
                       backgroundColor: 'transparent',
                       border: '1px solid transparent',
-                      borderRadius: '4px',
+                      borderRadius: 'var(--radius-xs)',
                       color: 'var(--faint)',
                       cursor: 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      transition: 'all 0.12s ease',
                     }}
                     onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = 'rgba(229, 50, 45, 0.08)';
-                      e.currentTarget.style.borderColor = 'rgba(229, 50, 45, 0.2)';
+                      e.currentTarget.style.backgroundColor = 'var(--danger-surface-soft)';
+                      e.currentTarget.style.borderColor = 'var(--danger-border)';
                       e.currentTarget.style.color = 'var(--primary)';
                     }}
                     onMouseLeave={(e) => {
@@ -890,6 +890,7 @@ export const WorkPackManifest: React.FC = () => {
           <button
             type="button"
             id="open-cover-page-studio-btn"
+            className="btn-press btn-expand-icon"
             onClick={() => setCoverPageModal(true)}
             style={{
               flex: 1,
@@ -905,7 +906,6 @@ export const WorkPackManifest: React.FC = () => {
               fontSize: '11.5px',
               fontWeight: 600,
               cursor: 'pointer',
-              transition: 'all 0.15s ease',
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
@@ -929,6 +929,7 @@ export const WorkPackManifest: React.FC = () => {
             type="button"
             role="switch"
             id="toggle-cover-page-btn"
+            className="btn-press"
             aria-checked={coverPageConfig.enabled}
             aria-label={coverPageConfig.enabled ? 'Disable Cover Page' : 'Enable Cover Page'}
             title={coverPageConfig.enabled ? 'Cover Page: ON (Click to turn off)' : 'Cover Page: OFF (Click to turn on)'}
@@ -939,45 +940,44 @@ export const WorkPackManifest: React.FC = () => {
               padding: 0,
               borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--canvas)',
-              border: `1px solid ${coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.35)' : 'var(--neutral-1)'}`,
+              border: `1px solid ${coverPageConfig.enabled ? 'var(--success-border)' : 'var(--neutral-1)'}`,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
-              transition: 'all 0.15s ease',
               flexShrink: 0,
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-              e.currentTarget.style.borderColor = coverPageConfig.enabled ? '#059669' : 'var(--primary)';
+              e.currentTarget.style.borderColor = coverPageConfig.enabled ? 'var(--status-success)' : 'var(--primary)';
             }}
             onMouseLeave={(e) => {
               e.currentTarget.style.backgroundColor = 'var(--canvas)';
-              e.currentTarget.style.borderColor = coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.35)' : 'var(--neutral-1)';
+              e.currentTarget.style.borderColor = coverPageConfig.enabled ? 'var(--success-border)' : 'var(--neutral-1)';
             }}
           >
             <div
+              className="switch-track"
               style={{
                 width: '28px',
                 height: '16px',
-                borderRadius: '9999px',
-                backgroundColor: coverPageConfig.enabled ? '#059669' : '#D1D5DB',
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: coverPageConfig.enabled ? 'var(--status-success)' : 'var(--switch-track-off)',
                 position: 'relative',
-                transition: 'background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                 boxShadow: coverPageConfig.enabled ? 'inset 0 1px 2px rgba(0, 0, 0, 0.12)' : 'inset 0 1px 2px rgba(0, 0, 0, 0.08)',
               }}
             >
               <div
+                className="switch-thumb"
                 style={{
                   width: '12px',
                   height: '12px',
-                  borderRadius: '50%',
-                  backgroundColor: '#FFFFFF',
+                  borderRadius: 'var(--radius-full)',
+                  backgroundColor: 'var(--surface)',
                   position: 'absolute',
                   top: '2px',
                   left: '2px',
                   transform: coverPageConfig.enabled ? 'translateX(12px)' : 'translateX(0px)',
-                  transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                   boxShadow: '0 1px 2.5px rgba(0, 0, 0, 0.25)',
                 }}
               />
@@ -990,7 +990,7 @@ export const WorkPackManifest: React.FC = () => {
           type="button"
           onClick={() => triggerExport()}
           disabled={workpackSheets.length === 0 || isExporting}
-          className="btn-primary"
+          className="btn-primary btn-download"
           style={{
             width: '100%',
             height: '44px',

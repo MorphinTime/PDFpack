@@ -46,6 +46,7 @@ const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label
 }) => (
   <button
     type="button"
+    className="btn-press"
     onClick={() => onChange(!checked)}
     title={label}
     style={{
@@ -54,6 +55,7 @@ const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label
       gap: '5px',
       background: 'transparent',
       border: 'none',
+      borderRadius: 'var(--radius-xs)',
       padding: 0,
       cursor: 'pointer',
       color: checked ? 'var(--primary)' : 'var(--faint)',
@@ -78,6 +80,7 @@ const SectionHeader: React.FC<{
 }> = ({ icon, title, open, onToggle, badge }) => (
   <button
     type="button"
+    className="btn-press-soft"
     onClick={onToggle}
     style={{
       width: '100%',
@@ -89,7 +92,6 @@ const SectionHeader: React.FC<{
       border: 'none',
       borderRadius: 'var(--radius-sm)',
       cursor: 'pointer',
-      transition: 'background 0.15s',
     }}
     onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--surface-alt)')}
     onMouseLeave={(e) => (e.currentTarget.style.background = open ? 'var(--surface-alt)' : 'transparent')}

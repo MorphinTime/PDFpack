@@ -88,7 +88,7 @@ export function DesktopOnlyGate({ children }: DesktopOnlyGateProps) {
         <div className="desktop-only-actions">
           <button
             type="button"
-            className="btn-primary desktop-only-btn"
+            className={`btn-primary desktop-only-btn${copied ? ' motion-pop-check' : ''}`}
             onClick={handleCopyLink}
           >
             {copied ? (
@@ -106,7 +106,7 @@ export function DesktopOnlyGate({ children }: DesktopOnlyGateProps) {
 
           <button
             type="button"
-            className="btn-ghost desktop-only-btn"
+            className="btn-ghost desktop-only-btn btn-danger-icon"
             onClick={handleSignOut}
             disabled={signingOut}
           >

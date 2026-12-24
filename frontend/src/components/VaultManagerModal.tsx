@@ -569,6 +569,7 @@ export const VaultManagerModal: React.FC = () => {
             >
               <button
                 type="button"
+                className="btn-press-soft"
                 onClick={() => setActiveTab('ALL')}
                 style={{
                   height: '28px',
@@ -605,6 +606,7 @@ export const VaultManagerModal: React.FC = () => {
 
               <button
                 type="button"
+                className="btn-press-soft"
                 onClick={() => setActiveTab('AUDITED')}
                 style={{
                   height: '28px',
@@ -614,7 +616,7 @@ export const VaultManagerModal: React.FC = () => {
                   padding: '0 12px',
                   fontSize: '12.5px',
                   fontWeight: activeTab === 'AUDITED' ? 600 : 500,
-                  color: activeTab === 'AUDITED' ? '#047857' : 'var(--muted)',
+                  color: activeTab === 'AUDITED' ? 'var(--success-text)' : 'var(--muted)',
                   cursor: 'pointer',
                   boxShadow: activeTab === 'AUDITED' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                   display: 'inline-flex',
@@ -633,7 +635,7 @@ export const VaultManagerModal: React.FC = () => {
                     padding: '1px 6px',
                     borderRadius: '10px',
                     backgroundColor: activeTab === 'AUDITED' ? '#ECFDF5' : 'rgba(0,0,0,0.05)',
-                    color: activeTab === 'AUDITED' ? '#047857' : 'var(--muted)',
+                    color: activeTab === 'AUDITED' ? 'var(--success-text)' : 'var(--muted)',
                   }}
                 >
                   {tabCounts.audited}
@@ -642,6 +644,7 @@ export const VaultManagerModal: React.FC = () => {
 
               <button
                 type="button"
+                className="btn-press-soft"
                 onClick={() => setActiveTab('WARNINGS')}
                 style={{
                   height: '28px',
@@ -679,6 +682,7 @@ export const VaultManagerModal: React.FC = () => {
 
               <button
                 type="button"
+                className="btn-press-soft"
                 onClick={() => setActiveTab('IN_PACK')}
                 style={{
                   height: '28px',
@@ -1464,8 +1468,8 @@ export const VaultManagerModal: React.FC = () => {
                 You are about to permanently delete <strong>ALL {vaultDocuments.length} master PDFs</strong>, their cryptographic hashes, OCR text indices, and all compiled WorkPack binder sheets. This action cannot be undone.
               </p>
 
-              <div style={{ marginBottom: '20px', backgroundColor: '#FEF2F2', padding: '12px', borderRadius: '6px', border: '1px solid #FECACA' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#991B1B', marginBottom: '8px' }}>
+              <div style={{ marginBottom: '20px', backgroundColor: 'var(--danger-surface)', padding: '12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--danger-border)' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--danger-text-strong)', marginBottom: '8px' }}>
                   To confirm destruction, type <strong>PURGE ALL</strong> below:
                 </label>
                 <input
@@ -1478,13 +1482,13 @@ export const VaultManagerModal: React.FC = () => {
                     width: '100%',
                     padding: '9px 12px',
                     fontSize: '13px',
-                    border: '1.5px solid #F87171',
-                    borderRadius: '5px',
+                    border: '1.5px solid var(--primary)',
+                    borderRadius: 'var(--radius-xs)',
                     outline: 'none',
                     fontWeight: 700,
                     letterSpacing: '0.05em',
-                    backgroundColor: '#FFFFFF',
-                    color: '#991B1B',
+                    backgroundColor: 'var(--surface)',
+                    color: 'var(--danger-text-strong)',
                   }}
                 />
               </div>

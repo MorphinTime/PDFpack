@@ -211,6 +211,7 @@ export const Header: React.FC = () => {
               {vaultDocuments.length > 1 && (
                 <button
                   type="button"
+                  className="btn-press btn-hit-expand"
                   onClick={() => setVaultDropdownOpen(!vaultDropdownOpen)}
                   title={`Switch document (${vaultDocuments.length} files in Vault)`}
                   style={{
@@ -226,7 +227,6 @@ export const Header: React.FC = () => {
                     gap: '3px',
                     fontSize: '11px',
                     fontWeight: 500,
-                    transition: 'background-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.color = 'var(--ink)';
@@ -242,7 +242,7 @@ export const Header: React.FC = () => {
                     size={11}
                     style={{
                       transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
-                      transition: 'transform 0.15s ease',
+                      transition: 'transform var(--dur-normal) var(--ease-spring-soft)',
                     }}
                   />
                 </button>
@@ -254,6 +254,7 @@ export const Header: React.FC = () => {
               {/* Action: Offload active memory */}
               <button
                 type="button"
+                className="btn-press btn-hit-expand"
                 onClick={() => offloadActiveDocument(false)}
                 title="Offload Document: Instantly frees workstation RAM and backend memory while preserving vault cache"
                 style={{
@@ -269,12 +270,11 @@ export const Header: React.FC = () => {
                   gap: '4px',
                   fontSize: '11px',
                   fontWeight: 500,
-                  transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.color = 'var(--ink)';
                   e.currentTarget.style.backgroundColor = 'var(--canvas)';
-                  e.currentTarget.style.borderColor = '#B8B8C6';
+                  e.currentTarget.style.borderColor = 'var(--border-hover)';
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.color = 'var(--muted)';
@@ -289,6 +289,7 @@ export const Header: React.FC = () => {
               {/* Action: Purge master from vault */}
               <button
                 type="button"
+                className="btn-press btn-danger-icon btn-hit-expand"
                 onClick={() => {
                   const sheetsInPack = workpackSheets.filter((s) => s.documentId === document.document_id).length;
                   const confirmMsg =
@@ -311,12 +312,11 @@ export const Header: React.FC = () => {
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.color = 'var(--primary)';
-                  e.currentTarget.style.backgroundColor = 'rgba(229, 50, 45, 0.08)';
-                  e.currentTarget.style.borderColor = 'rgba(229, 50, 45, 0.2)';
+                  e.currentTarget.style.backgroundColor = 'var(--danger-surface-soft)';
+                  e.currentTarget.style.borderColor = 'var(--danger-border)';
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.color = 'var(--faint)';
@@ -400,6 +400,7 @@ export const Header: React.FC = () => {
           {/* Vault Dropdown Menu */}
           {vaultDropdownOpen && vaultDocuments.length > 0 && (
             <div
+              className="motion-dropdown-tl"
               style={{
                 position: 'absolute',
                 top: 'calc(100% + 6px)',
@@ -408,7 +409,7 @@ export const Header: React.FC = () => {
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
                 borderRadius: 'var(--radius-sm)',
-                boxShadow: '0 8px 24px rgba(0,0,0,0.12)',
+                boxShadow: 'var(--shadow-popover)',
                 zIndex: 100,
                 overflow: 'hidden',
               }}
@@ -620,6 +621,7 @@ export const Header: React.FC = () => {
           >
             <button
               type="button"
+              className="btn-press-soft"
               onClick={() => setSearchScope('ACTIVE_DOC')}
               style={{
                 height: '22px',
@@ -634,7 +636,6 @@ export const Header: React.FC = () => {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '4px',
-                transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                 whiteSpace: 'nowrap',
               }}
               title="Search only the open PDF"
@@ -645,6 +646,7 @@ export const Header: React.FC = () => {
 
             <button
               type="button"
+              className="btn-press-soft"
               onClick={() => setSearchScope('ALL_VAULT')}
               style={{
                 height: '22px',
@@ -653,13 +655,12 @@ export const Header: React.FC = () => {
                 fontWeight: searchScope === 'ALL_VAULT' ? 600 : 400,
                 color: searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'var(--muted)',
                 backgroundColor: searchScope === 'ALL_VAULT' ? 'var(--canvas)' : 'transparent',
-                border: searchScope === 'ALL_VAULT' ? '1px solid rgba(229, 50, 45, 0.28)' : '1px solid transparent',
+                border: searchScope === 'ALL_VAULT' ? '1px solid var(--danger-border)' : '1px solid transparent',
                 borderRadius: 'var(--radius-xs)',
                 cursor: 'pointer',
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '4px',
-                transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
                 whiteSpace: 'nowrap',
               }}
               title={`Search all ${vaultDocuments.length || ''} PDFs in the vault`}

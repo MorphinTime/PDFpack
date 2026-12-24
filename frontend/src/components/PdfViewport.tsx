@@ -1359,6 +1359,7 @@ export const PdfViewport: React.FC = () => {
           >
             <button
               type="button"
+              className="btn-instant"
               onClick={() => setZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25))}
               style={{
                 height: '100%',
@@ -1371,7 +1372,6 @@ export const PdfViewport: React.FC = () => {
                 border: 'none',
                 color: 'var(--body)',
                 cursor: 'pointer',
-                transition: 'background-color 0.15s ease',
               }}
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -1382,6 +1382,7 @@ export const PdfViewport: React.FC = () => {
 
             <button
               type="button"
+              className="btn-instant"
               onClick={() => setZoom(100)}
               style={{
                 height: '100%',
@@ -1392,7 +1393,7 @@ export const PdfViewport: React.FC = () => {
                 color: 'var(--ink)',
                 borderLeft: '1px solid var(--neutral-1)',
                 borderRight: '1px solid var(--neutral-1)',
-                backgroundColor: '#FFFFFF',
+                backgroundColor: 'var(--surface)',
                 borderTop: 'none',
                 borderBottom: 'none',
                 cursor: 'pointer',
@@ -1401,10 +1402,9 @@ export const PdfViewport: React.FC = () => {
                 justifyContent: 'center',
                 minWidth: '46px',
                 userSelect: 'none',
-                transition: 'background-color 0.15s ease',
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#FAFAFD')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#FFFFFF')}
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-subtle)')}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface)')}
               title="Current Zoom Level (Click to reset 100%)"
             >
               {zoom}%
@@ -1412,6 +1412,7 @@ export const PdfViewport: React.FC = () => {
 
             <button
               type="button"
+              className="btn-instant"
               onClick={() => setZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25))}
               style={{
                 height: '100%',
@@ -1424,7 +1425,6 @@ export const PdfViewport: React.FC = () => {
                 border: 'none',
                 color: 'var(--body)',
                 cursor: 'pointer',
-                transition: 'background-color 0.15s ease',
               }}
               onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -1561,15 +1561,16 @@ export const PdfViewport: React.FC = () => {
                   ref={resolutionMenuRef}
                   role="listbox"
                   aria-label="Select Preview Resolution"
+                  className="motion-dropdown-tr"
                   style={{
                     position: 'fixed',
                     top: `${dropdownCoords.top}px`,
                     left: `${dropdownCoords.left}px`,
                     width: '280px',
-                    backgroundColor: '#FFFFFF',
+                    backgroundColor: 'var(--surface)',
                     border: '1px solid var(--neutral-1)',
                     borderRadius: 'var(--radius-sm)',
-                    boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16), 0 4px 8px rgba(15, 23, 42, 0.06)',
+                    boxShadow: 'var(--shadow-popover)',
                     zIndex: 99999,
                     overflow: 'hidden',
                   }}
@@ -2488,6 +2489,7 @@ export const PdfViewport: React.FC = () => {
               {/* Select Tool (V) */}
               <button
                 type="button"
+                className="btn-instant"
                 onClick={() => {
                   setCanvasTool('select');
                 }}
@@ -2497,14 +2499,13 @@ export const PdfViewport: React.FC = () => {
                   borderRadius: 'var(--radius-xs)',
                   background: canvasTool === 'select' ? 'var(--surface-alt)' : 'transparent',
                   border: canvasTool === 'select' ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                  boxShadow: canvasTool === 'select' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  boxShadow: canvasTool === 'select' ? 'var(--shadow-sm)' : 'none',
                   color: canvasTool === 'select' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   padding: 0,
-                  transition: 'all 0.15s ease',
                 }}
                 title="Pointer / Selection Tool (V)"
               >
@@ -2514,6 +2515,7 @@ export const PdfViewport: React.FC = () => {
               {/* Pan Hand Tool (H) */}
               <button
                 type="button"
+                className="btn-instant"
                 onClick={() => {
                   setCanvasTool('pan');
                 }}
@@ -2523,14 +2525,13 @@ export const PdfViewport: React.FC = () => {
                   borderRadius: 'var(--radius-xs)',
                   background: canvasTool === 'pan' ? 'var(--surface-alt)' : 'transparent',
                   border: canvasTool === 'pan' ? '1px solid var(--neutral-1)' : '1px solid transparent',
-                  boxShadow: canvasTool === 'pan' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  boxShadow: canvasTool === 'pan' ? 'var(--shadow-sm)' : 'none',
                   color: canvasTool === 'pan' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   padding: 0,
-                  transition: 'all 0.15s ease',
                 }}
                 title="Pan Hand Tool (H)"
               >
@@ -2540,6 +2541,7 @@ export const PdfViewport: React.FC = () => {
               {/* Markup Box Tool (B) */}
               <button
                 type="button"
+                className="btn-instant"
                 onClick={() => {
                   setCanvasTool('box');
                 }}
@@ -2547,16 +2549,15 @@ export const PdfViewport: React.FC = () => {
                   width: '26px',
                   height: '26px',
                   borderRadius: 'var(--radius-xs)',
-                  background: canvasTool === 'box' ? '#FEF2F2' : 'transparent',
-                  border: canvasTool === 'box' ? '1px solid rgba(229, 50, 45, 0.35)' : '1px solid transparent',
-                  boxShadow: canvasTool === 'box' ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+                  background: canvasTool === 'box' ? 'var(--danger-surface)' : 'transparent',
+                  border: canvasTool === 'box' ? '1px solid var(--danger-border)' : '1px solid transparent',
+                  boxShadow: canvasTool === 'box' ? 'var(--shadow-sm)' : 'none',
                   color: canvasTool === 'box' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   padding: 0,
-                  transition: 'all 0.15s ease',
                 }}
                 title="Draw Manual CAD Markup Box (B) - Click & drag on drawing"
               >

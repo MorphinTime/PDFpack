@@ -56,6 +56,7 @@ export const FooterStatusBar: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
         <button
           type="button"
+          className={document || isBackgroundIndexing ? 'btn-press-soft' : undefined}
           onClick={() => {
             if (document || isBackgroundIndexing) {
               setIndexingModal(true);
@@ -67,7 +68,9 @@ export const FooterStatusBar: React.FC = () => {
             gap: '8px',
             background: 'transparent',
             border: 'none',
-            padding: 0,
+            borderRadius: 'var(--radius-xs)',
+            padding: '2px 6px',
+            margin: '-2px -6px',
             cursor: document || isBackgroundIndexing ? 'pointer' : 'default',
           }}
           title={document || isBackgroundIndexing ? 'Click to open indexing and pipeline diagnostics' : undefined}
@@ -77,12 +80,12 @@ export const FooterStatusBar: React.FC = () => {
               width: '8px',
               height: '8px',
               borderRadius: 'var(--radius-full)',
-              backgroundColor: isUploading || isBackgroundIndexing ? '#D97706' : document ? '#059669' : 'var(--faint)',
+              backgroundColor: isUploading || isBackgroundIndexing ? 'var(--status-warning)' : document ? 'var(--status-success)' : 'var(--faint)',
             }}
           />
           <span
             style={{
-              color: isUploading || isBackgroundIndexing ? '#D97706' : 'var(--body)',
+              color: isUploading || isBackgroundIndexing ? 'var(--status-warning)' : 'var(--body)',
               fontWeight: isUploading || isBackgroundIndexing ? 600 : 500,
             }}
           >

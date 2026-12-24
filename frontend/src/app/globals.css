@@ -44,14 +44,41 @@
   /* Borders & Dividers */
   --border-hairline: var(--neutral-1);
   --border-subtle: #D6D6DF;
+  --border-hover: #B8B8C6;
   --border-focus: var(--primary);
   --border-active: var(--primary);
 
-  /* Shadows (subtle neutral light-theme depth) */
+  /* Semantic Feedback & Surface Tokens (use tokens, avoid hardcoded hexes) */
+  --surface-subtle: #FAF9FB;
+  --border-disabled: #E2E2EA;
+  --text-disabled: #9E9EA8;
+  --danger-surface: #FEF2F2;
+  --danger-surface-soft: #FFF5F5;
+  --danger-surface-tint: #FFF9F9;
+  --danger-border: rgba(229, 50, 45, 0.3);
+  --danger-border-strong: rgba(229, 50, 45, 0.45);
+  --danger-text: #B91C1C;
+  --danger-text-strong: #991B1B;
+  --success-surface: #ECFDF5;
+  --success-border: rgba(5, 150, 105, 0.35);
+  --success-text: #047857;
+  --switch-track-off: #D1D5DB;
+
+  /* Shadows (subtle neutral light-theme depth + Solid Drawing button elevation) */
   --shadow-sm: 0 1px 2px rgba(22, 22, 22, 0.05);
   --shadow-md: 0 8px 24px rgba(22, 22, 22, 0.08);
   --shadow-card: 0 1px 3px rgba(22, 22, 22, 0.06);
   --shadow-hover: 0 4px 12px rgba(22, 22, 22, 0.08);
+  --shadow-popover: 0 10px 30px rgba(22, 22, 22, 0.14), 0 2px 6px rgba(22, 22, 22, 0.06);
+  --shadow-btn-rest: 0 1px 2px rgba(22, 22, 22, 0.04);
+  --shadow-btn-hover: 0 4px 10px rgba(22, 22, 22, 0.09);
+  --shadow-btn-primary: 0 1px 2px rgba(22, 22, 22, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-btn-primary-hover: 0 5px 14px rgba(229, 50, 45, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  --shadow-btn-primary-press: 0 1px 2px rgba(22, 22, 22, 0.20), inset 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-btn-accent: 0 1px 2px rgba(22, 22, 22, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --shadow-btn-accent-hover: 0 5px 14px rgba(239, 158, 2, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  --focus-ring-primary: 0 0 0 3px rgba(229, 50, 45, 0.22);
+  --focus-ring-ink: 0 0 0 2px rgba(22, 22, 22, 0.18);
 
   /* Border Radii (consistent nested scale) */
   --radius-none: 0px;
@@ -96,8 +123,17 @@
   --left-rail-width: 240px;
   --right-panel-width: 360px;
 
-  /* Motion */
+  /* Motion (Slightly Expressive workstation tuning — 100–340ms range) */
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring-soft: cubic-bezier(0.28, 1.38, 0.56, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --dur-instant: 90ms;
+  --dur-fast: 150ms;
+  --dur-normal: 220ms;
+  --dur-emphasis: 320ms;
 }
 
 /* ==========================================================================
@@ -267,20 +303,40 @@ body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: background-color 0.15s ease, transform 0.1s ease;
+  box-shadow: var(--shadow-btn-primary);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.btn-primary svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
 }
 
 .btn-primary:hover:not(:disabled) {
   background-color: var(--primary-hover);
+  box-shadow: var(--shadow-btn-primary-hover);
+  transform: translateY(-1px);
 }
 
 .btn-primary:active:not(:disabled) {
   background-color: var(--primary-active);
+  box-shadow: var(--shadow-btn-primary-press);
+  transform: translateY(0.5px) scale(0.96, 0.94);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.btn-primary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary), var(--shadow-btn-primary);
 }
 
 .btn-primary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 /* Filled Yellow Button: #FFC233, 8px radius, dark text */
@@ -299,16 +355,38 @@ body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: background-color 0.15s ease;
+  box-shadow: var(--shadow-btn-accent);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.btn-filled svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
 }
 
 .btn-filled:hover:not(:disabled) {
   background-color: var(--accent-hover);
+  box-shadow: var(--shadow-btn-accent-hover);
+  transform: translateY(-1px);
+}
+
+.btn-filled:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.96, 0.94);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.btn-filled:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-ink), var(--shadow-btn-accent);
 }
 
 .btn-filled:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 /* Secondary Button: White background, primary red text, 8px radius */
@@ -327,18 +405,45 @@ body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+  box-shadow: var(--shadow-btn-rest);
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.btn-secondary svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
 }
 
 .btn-secondary:hover:not(:disabled) {
   border-color: var(--primary-hover);
   color: var(--primary-hover);
-  background-color: #FFF9F9;
+  background-color: var(--danger-surface-tint);
+  box-shadow: var(--shadow-btn-hover);
+  transform: translateY(-1px);
 }
 
 .btn-secondary:active:not(:disabled) {
   color: var(--ink);
   background-color: var(--canvas);
+  box-shadow: none;
+  transform: translateY(0.5px) scale(0.96, 0.94);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.btn-secondary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 
 /* Ghost / Tertiary Button: Transparent, ink text, 1px border */
@@ -356,12 +461,40 @@ body {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.btn-ghost svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
 }
 
 .btn-ghost:hover:not(:disabled) {
   background-color: var(--canvas);
-  border-color: var(--faint);
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-btn-rest);
+  transform: translateY(-0.5px);
+}
+
+.btn-ghost:active:not(:disabled) {
+  background-color: var(--bg-surface-active);
+  transform: translateY(0.5px) scale(0.96, 0.94);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.btn-ghost:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+.btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Muted Button: Transparent, muted text */
@@ -379,12 +512,36 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.btn-muted svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
 }
 
 .btn-muted:hover:not(:disabled) {
   background-color: var(--canvas);
   color: var(--ink);
+}
+
+.btn-muted:active:not(:disabled) {
+  background-color: var(--bg-surface-active);
+  transform: scale(0.95);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.btn-muted:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-ink);
+}
+
+.btn-muted:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* ==========================================================================
@@ -546,30 +703,49 @@ body {
   color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
+  box-shadow: var(--shadow-btn-rest);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
   line-height: 1;
   text-decoration: none;
   box-sizing: border-box;
 }
 
+.header-btn svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
+}
+
 .header-btn:hover:not(:disabled) {
   background-color: var(--canvas);
-  border-color: #B8B8C6;
+  border-color: var(--border-hover);
   color: var(--ink);
+  box-shadow: var(--shadow-btn-hover);
+  transform: translateY(-0.5px);
+}
+
+.header-btn:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.955, 0.94);
+  box-shadow: none;
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .header-btn:focus-visible,
 .header-status-pill:focus-visible,
 .header-doc-placeholder:focus-visible,
 .header-search-btn:focus-visible {
-  outline: 2px solid rgba(229, 50, 45, 0.45);
+  outline: 2px solid var(--danger-border-strong);
   outline-offset: 1px;
 }
 
 .header-btn:disabled {
-  background-color: #FAF9FB;
-  border: 1px solid #E2E2EA;
-  color: #9E9EA8;
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border-disabled);
+  color: var(--text-disabled);
   cursor: not-allowed;
   box-shadow: none;
   opacity: 1;
@@ -603,9 +779,13 @@ body {
 }
 
 .header-btn-lock:hover:not(:disabled) {
-  background-color: #FFF5F5;
-  border-color: rgba(229, 50, 45, 0.4);
+  background-color: var(--danger-surface-soft);
+  border-color: var(--danger-border-strong);
   color: var(--primary);
+}
+
+.header-btn-lock:hover:not(:disabled) svg {
+  transform: rotate(-8deg) scale(1.06);
 }
 
 .header-btn-toggle-active {
@@ -695,8 +875,17 @@ body {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  transition: background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
   box-sizing: border-box;
+}
+
+.header-search-btn svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
 }
 
 .header-search-btn:disabled {
@@ -710,13 +899,26 @@ body {
 .header-search-btn:not(:disabled) {
   background-color: var(--primary);
   border-color: var(--primary);
-  color: #FFFFFF;
+  color: var(--on-primary);
   cursor: pointer;
+  box-shadow: var(--shadow-btn-primary);
 }
 
 .header-search-btn:not(:disabled):hover {
   background-color: var(--primary-hover);
   border-color: var(--primary-hover);
+  box-shadow: var(--shadow-btn-primary-hover);
+}
+
+.header-search-btn:not(:disabled):hover svg {
+  transform: translateX(3px);
+}
+
+.header-search-btn:not(:disabled):active {
+  transform: scale(0.94, 0.92);
+  box-shadow: var(--shadow-btn-primary-press);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .header-doc-capsule {
@@ -770,13 +972,29 @@ body {
   gap: 7px;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
   line-height: 1;
   box-sizing: border-box;
 }
 
+.header-status-pill:hover {
+  transform: translateY(-0.5px);
+  box-shadow: var(--shadow-btn-rest);
+}
+
+.header-status-pill:active {
+  transform: translateY(0.5px) scale(0.955, 0.94);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
 .header-status-pill-awaiting {
-  background-color: #FAF9FB;
+  background-color: var(--surface-subtle);
   border: 1px solid var(--neutral-1);
   color: var(--muted);
   font-weight: 500;
@@ -785,7 +1003,7 @@ body {
 
 .header-status-pill-awaiting:hover {
   background-color: var(--surface-alt);
-  border-color: #B8B8C6;
+  border-color: var(--border-hover);
   color: var(--ink);
 }
 
@@ -956,13 +1174,23 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 140ms var(--ease-standard), border-color 140ms var(--ease-standard), color 140ms var(--ease-standard);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
 }
 
 .vault-action-trigger:hover:not(:disabled) {
   background-color: var(--bg-surface-hover);
   border-color: var(--neutral-1);
   color: var(--ink);
+}
+
+.vault-action-trigger:active:not(:disabled) {
+  transform: scale(0.9);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .vault-action-trigger[aria-expanded="true"] {
@@ -978,17 +1206,17 @@ body {
   padding: 5px;
   background-color: var(--surface-alt);
   border: 1px solid var(--neutral-1);
-  border-radius: 8px;
-  box-shadow: 0 10px 30px rgba(22, 22, 22, 0.14), 0 2px 6px rgba(22, 22, 22, 0.06);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popover);
   z-index: 1200;
   font-family: var(--font-sans);
   transform-origin: top right;
-  animation: vaultMenuInDown 150ms var(--ease-standard) forwards;
+  animation: vaultMenuInDown var(--dur-normal) var(--ease-spring-soft) forwards;
 }
 
 .vault-action-menu--up {
   transform-origin: bottom right;
-  animation: vaultMenuInUp 150ms var(--ease-standard) forwards;
+  animation: vaultMenuInUp var(--dur-normal) var(--ease-spring-soft) forwards;
 }
 
 .vault-action-item {
@@ -1006,15 +1234,36 @@ body {
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  transition: background-color 120ms var(--ease-standard), color 120ms var(--ease-standard);
+  animation: menuItemIn var(--dur-normal) var(--ease-standard) both;
+  transition:
+    background-color var(--dur-instant) var(--ease-standard),
+    color var(--dur-instant) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.vault-action-item:nth-of-type(1) { animation-delay: 15ms; }
+.vault-action-item:nth-of-type(2) { animation-delay: 35ms; }
+.vault-action-item:nth-of-type(3) { animation-delay: 55ms; }
+.vault-action-item:nth-of-type(4) { animation-delay: 75ms; }
+.vault-action-item:nth-of-type(5) { animation-delay: 95ms; }
+
+.vault-action-item svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
 }
 
 .vault-action-item:hover:not(:disabled) {
   background-color: var(--canvas);
+  transform: translateX(2px);
+}
+
+.vault-action-item:active:not(:disabled) {
+  transform: scale(0.975);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .vault-action-item:focus-visible {
-  outline: 2px solid rgba(229, 50, 45, 0.35);
+  outline: 2px solid var(--danger-border-strong);
   outline-offset: -2px;
   background-color: var(--canvas);
 }
@@ -1025,13 +1274,17 @@ body {
 }
 
 .vault-action-item--danger {
-  color: #B91C1C;
+  color: var(--danger-text);
 }
 
 .vault-action-item--danger:hover:not(:disabled),
 .vault-action-item--danger:focus-visible {
-  background-color: #FEF2F2;
-  color: #991B1B;
+  background-color: var(--danger-surface);
+  color: var(--danger-text-strong);
+}
+
+.vault-action-item--danger:hover:not(:disabled) svg {
+  transform: rotate(-10deg) scale(1.08);
 }
 
 .vault-action-divider {
@@ -1045,6 +1298,207 @@ body {
   font-size: 11px;
   color: var(--faint);
   font-weight: 500;
+}
+
+/* ==========================================================================
+   MOTION & INTERACTION UTILITIES (19 UI Animation Rules)
+   ========================================================================== */
+
+@keyframes motionShake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-6px); }
+  36% { transform: translateX(6px); }
+  54% { transform: translateX(-4px); }
+  72% { transform: translateX(4px); }
+  88% { transform: translateX(-1.5px); }
+}
+
+@keyframes motionPopCheck {
+  0% { transform: scale(0.7); opacity: 0.6; }
+  55% { transform: scale(1.22); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes motionSpinOnce {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes menuItemIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dropdownOriginIn {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.motion-shake {
+  animation: motionShake var(--dur-emphasis) var(--ease-standard);
+}
+
+.motion-pop-check {
+  animation: motionPopCheck var(--dur-emphasis) var(--ease-spring);
+}
+
+.motion-spin-once {
+  animation: motionSpinOnce 420ms var(--ease-standard);
+}
+
+.motion-dropdown-tl {
+  transform-origin: top left;
+  animation: dropdownOriginIn var(--dur-normal) var(--ease-spring-soft) both;
+}
+
+.motion-dropdown-tr {
+  transform-origin: top right;
+  animation: dropdownOriginIn var(--dur-normal) var(--ease-spring-soft) both;
+}
+
+/* Squash & Stretch + Solid Drawing press utility for inline-styled buttons */
+.btn-press {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.btn-press svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
+}
+
+.btn-press:hover:not(:disabled) {
+  transform: translateY(-0.5px);
+}
+
+.btn-press:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.94, 0.92);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.btn-press:focus-visible {
+  outline: 2px solid var(--danger-border-strong);
+  outline-offset: 1px;
+}
+
+/* Soft press for wide rows/tabs */
+.btn-press-soft {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring-soft);
+}
+
+.btn-press-soft:active:not(:disabled) {
+  transform: scale(0.985);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.btn-press-soft:focus-visible {
+  outline: 2px solid var(--danger-border-strong);
+  outline-offset: -1px;
+}
+
+/* Frequency of Use rule: instant feedback, zero bounce/delay for 100+/day tools */
+.btn-instant {
+  transition:
+    background-color var(--dur-instant) var(--ease-press),
+    border-color var(--dur-instant) var(--ease-press),
+    color var(--dur-instant) var(--ease-press);
+}
+
+.btn-instant:active:not(:disabled) {
+  opacity: 0.82;
+}
+
+.btn-instant:focus-visible {
+  outline: 2px solid var(--danger-border-strong);
+  outline-offset: 1px;
+}
+
+/* Fitts's Law: expand clickable hit target without altering visual box */
+.btn-hit-expand {
+  position: relative;
+}
+
+.btn-hit-expand::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+/* Secondary Action & Arc icon flourishes */
+.btn-arrow-right:hover:not(:disabled) svg:last-child {
+  transform: translateX(3px);
+}
+
+.btn-download:hover:not(:disabled) svg {
+  transform: translateY(2px) scale(1.06);
+}
+
+.btn-danger-icon:hover:not(:disabled) svg {
+  transform: rotate(-10deg) scale(1.1);
+}
+
+.btn-reorder-up:hover:not(:disabled) svg {
+  transform: translateY(-2px);
+}
+
+.btn-reorder-down:hover:not(:disabled) svg {
+  transform: translateY(2px);
+}
+
+.btn-expand-icon:hover:not(:disabled) svg {
+  transform: scale(1.12);
+}
+
+/* Follow-through spring toggle switch */
+.switch-track {
+  transition: background-color var(--dur-normal) var(--ease-standard), box-shadow var(--dur-normal) var(--ease-standard);
+}
+
+.switch-thumb {
+  transition: transform var(--dur-emphasis) var(--ease-spring), width var(--dur-fast) var(--ease-standard);
+}
+
+button:active:not(:disabled) .switch-thumb {
+  width: 14px;
+}
+
+/* Rubber Banding boundary containment for scroll rails */
+.overscroll-contain {
+  overscroll-behavior: contain;
+}
+
+/* Accessibility: honor reduced motion preference globally */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 

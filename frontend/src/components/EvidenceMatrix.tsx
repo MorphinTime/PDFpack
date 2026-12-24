@@ -507,6 +507,7 @@ export const EvidenceMatrix: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
             <button
               type="button"
+              className="btn-press"
               onClick={() => includeAllHitsForExport(allHitIndices)}
               disabled={includedHitsCount === searchResponse.hits.length}
               style={{
@@ -524,7 +525,6 @@ export const EvidenceMatrix: React.FC = () => {
                 color:
                   includedHitsCount === searchResponse.hits.length ? 'var(--faint)' : 'var(--primary)',
                 cursor: includedHitsCount === searchResponse.hits.length ? 'default' : 'pointer',
-                transition: 'all 0.15s ease',
               }}
               title="Include all visible matches in PDF export markup"
             >
@@ -534,6 +534,7 @@ export const EvidenceMatrix: React.FC = () => {
 
             <button
               type="button"
+              className="btn-press"
               onClick={() => excludeAllHitsForExport(allHitIndices)}
               disabled={includedHitsCount === 0}
               style={{
@@ -550,7 +551,6 @@ export const EvidenceMatrix: React.FC = () => {
                 border: '1px solid var(--neutral-1)',
                 color: includedHitsCount === 0 ? 'var(--faint)' : 'var(--muted)',
                 cursor: includedHitsCount === 0 ? 'default' : 'pointer',
-                transition: 'all 0.15s ease',
               }}
               title="Exclude all visible matches from PDF export markup"
             >

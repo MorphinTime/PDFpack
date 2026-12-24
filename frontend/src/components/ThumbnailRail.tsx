@@ -296,6 +296,7 @@ export const ThumbnailRail: React.FC = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <button
                       type="button"
+                      className={`btn-press btn-hit-expand${isSelected ? ' motion-pop-check' : ''}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         togglePageSelection(pg.page_number);
@@ -303,6 +304,7 @@ export const ThumbnailRail: React.FC = () => {
                       style={{
                         background: 'transparent',
                         border: 'none',
+                        borderRadius: 'var(--radius-xs)',
                         cursor: 'pointer',
                         padding: 0,
                         display: 'flex',

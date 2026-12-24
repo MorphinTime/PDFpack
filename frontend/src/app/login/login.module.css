@@ -160,9 +160,9 @@
   gap: 10px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background-color: #FDF2F2;
-  border: 1px solid rgba(229, 50, 45, 0.28);
-  color: #B4231E;
+  background-color: var(--danger-surface);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-text);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
@@ -277,12 +277,29 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: color 150ms var(--ease-standard), background-color 150ms var(--ease-standard);
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.toggleBtn svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
 }
 
 .toggleBtn:hover:not(:disabled) {
   color: var(--ink);
   background-color: var(--canvas);
+}
+
+.toggleBtn:active:not(:disabled) {
+  transform: scale(0.88);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.toggleBtn:hover:not(:disabled) svg {
+  transform: scale(1.08);
 }
 
 .toggleBtn:focus-visible {
@@ -353,31 +370,47 @@
   justify-content: center;
   gap: 8px;
   cursor: pointer;
+  box-shadow: var(--shadow-btn-primary);
   transition:
-    background-color 150ms var(--ease-standard),
-    color 150ms var(--ease-standard),
-    transform 100ms var(--ease-standard);
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
+}
+
+.submitBtn svg {
+  transition: transform var(--dur-normal) var(--ease-spring);
 }
 
 .submitBtn:hover:not(:disabled) {
   background-color: var(--primary-hover);
+  box-shadow: var(--shadow-btn-primary-hover);
+  transform: translateY(-1px);
+}
+
+.submitBtn:hover:not(:disabled) svg:last-child {
+  transform: translateX(4px);
 }
 
 .submitBtn:active:not(:disabled) {
   background-color: var(--primary-active);
-  transform: translateY(1px);
+  box-shadow: var(--shadow-btn-primary-press);
+  transform: translateY(1px) scale(0.975, 0.955);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .submitBtn:focus-visible {
-  outline: 2px solid var(--accent-1);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring-primary), var(--shadow-btn-primary);
 }
 
 .submitBtn:disabled {
-  background-color: #E7E7EE;
+  background-color: var(--border-disabled);
   color: var(--faint);
   cursor: not-allowed;
   opacity: 1;
+  box-shadow: none;
 }
 
 .securityNote {

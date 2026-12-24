@@ -522,13 +522,14 @@ export const ExportResultModal: React.FC = () => {
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                       <button
                         type="button"
+                        className={`btn-press${copiedField === 'filename' ? ' motion-pop-check' : ''}`}
                         onClick={() => copyToClipboard(finalFilename, 'filename')}
                         title="Copy filename"
                         style={{
                           background: 'none',
-                          border: '1px solid var(--neutral-1)',
+                          border: `1px solid ${copiedField === 'filename' ? 'var(--success-border)' : 'var(--neutral-1)'}`,
                           cursor: 'pointer',
-                          color: copiedField === 'filename' ? '#059669' : 'var(--muted)',
+                          color: copiedField === 'filename' ? 'var(--status-success)' : 'var(--muted)',
                           padding: '2px 6px',
                           borderRadius: 'var(--radius-xs)',
                           display: 'inline-flex',
@@ -536,13 +537,13 @@ export const ExportResultModal: React.FC = () => {
                           gap: '4px',
                           fontSize: '11px',
                           fontWeight: 500,
-                          backgroundColor: 'var(--surface-alt)',
+                          backgroundColor: copiedField === 'filename' ? 'var(--success-surface)' : 'var(--surface-alt)',
                         }}
                       >
                         {copiedField === 'filename' ? (
                           <>
-                            <Check size={12} style={{ color: '#059669' }} />
-                            <span style={{ color: '#059669', fontWeight: 600 }}>Copied</span>
+                            <Check size={12} style={{ color: 'var(--status-success)' }} />
+                            <span style={{ color: 'var(--status-success)', fontWeight: 600 }}>Copied</span>
                           </>
                         ) : (
                           <>
@@ -555,6 +556,7 @@ export const ExportResultModal: React.FC = () => {
                       {customStem !== defaultStem && (
                         <button
                           type="button"
+                          className="btn-press"
                           onClick={handleResetToOriginal}
                           title={`Reset to original: ${defaultStem}.pdf`}
                           style={{
@@ -956,7 +958,7 @@ export const ExportResultModal: React.FC = () => {
               id="download-workpack-btn"
               onClick={handleDownload}
               disabled={isDownloading}
-              className="btn-primary"
+              className={`btn-primary btn-download${downloadSuccess ? ' motion-pop-check' : ''}`}
               style={{
                 height: '38px',
                 padding: '0 20px',
