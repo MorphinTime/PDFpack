@@ -2472,108 +2472,38 @@ export const PdfViewport: React.FC = () => {
               ref={hitBadgeRef}
               role="status"
               aria-live="polite"
+              data-placement={hitBadgePos.placeBelow ? 'below' : 'above'}
               className="hit-focus-badge"
               style={{
-                position: 'absolute',
                 top: `${hitBadgePos.top}px`,
                 left: `${hitBadgePos.left}px`,
                 transform: hitBadgePos.placeBelow ? 'none' : 'translateY(-100%)',
-                zIndex: 20,
-                pointerEvents: 'none',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                height: '24px',
-                maxWidth: 'min(320px, calc(100% - 66px))',
-                padding: '0 8px',
-                borderRadius: '6px',
-                backgroundColor: 'rgba(255, 255, 255, 0.94)',
-                backdropFilter: 'blur(8px)',
-                WebkitBackdropFilter: 'blur(8px)',
-                border: '1px solid var(--neutral-1)',
-                boxShadow: '0 4px 14px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.06)',
-                color: 'var(--ink)',
-                fontSize: '11px',
-                lineHeight: 1,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                boxSizing: 'border-box',
               }}
             >
               <span
-                style={{
-                  width: '7px',
-                  height: '7px',
-                  borderRadius: '50%',
-                  backgroundColor: badgeColor,
-                  flexShrink: 0,
-                }}
+                aria-hidden="true"
+                className="hit-focus-badge-dot"
+                style={{ backgroundColor: badgeColor }}
               />
-              <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontWeight: 600,
-                  color: 'var(--ink)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  maxWidth: '140px',
-                }}
-              >
+              <span className="hit-focus-badge-text">
                 {badgeHit.matched_text}
               </span>
-              <span
-                style={{
-                  fontFamily: 'var(--font-mono)',
-                  fontWeight: 500,
-                  color: 'var(--muted)',
-                  flexShrink: 0,
-                }}
-              >
+              <span className="hit-focus-badge-meta">
                 {confidencePct}%
               </span>
-              <span
-                style={{
-                  width: '1px',
-                  height: '11px',
-                  backgroundColor: 'var(--neutral-1)',
-                  flexShrink: 0,
-                }}
-              />
-              <span
-                style={{
-                  fontSize: '10px',
-                  fontWeight: 600,
-                  color: 'var(--muted)',
-                  flexShrink: 0,
-                }}
-              >
+              <span aria-hidden="true" className="hit-focus-badge-divider" />
+              <span className="hit-focus-badge-tier">
                 {getTierLabel(badgeHit.match_tier)}
               </span>
               {markupLabel && (
                 <span
-                  style={{
-                    fontSize: '9.5px',
-                    fontWeight: 700,
-                    fontFamily: 'var(--font-mono)',
-                    padding: '2px 5px',
-                    borderRadius: '4px',
-                    flexShrink: 0,
-                    backgroundColor: isExcluded
-                      ? 'var(--canvas)'
+                  className={`hit-focus-badge-chip ${
+                    isExcluded
+                      ? 'hit-focus-badge-chip--excluded'
                       : exportMarkupStyle === 'CALLOUT_BOX'
-                        ? '#FEF2F2'
-                        : '#FFFBEB',
-                    color: isExcluded
-                      ? 'var(--muted)'
-                      : exportMarkupStyle === 'CALLOUT_BOX'
-                        ? 'var(--primary)'
-                        : '#B45309',
-                    border: isExcluded
-                      ? '1px solid var(--neutral-1)'
-                      : exportMarkupStyle === 'CALLOUT_BOX'
-                        ? '1px solid rgba(229, 50, 45, 0.25)'
-                        : '1px solid rgba(217, 119, 6, 0.3)',
-                  }}
+                        ? 'hit-focus-badge-chip--box'
+                        : 'hit-focus-badge-chip--hl'
+                  }`}
                 >
                   {markupLabel}
                 </span>
