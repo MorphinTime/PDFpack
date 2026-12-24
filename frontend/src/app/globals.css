@@ -747,20 +747,40 @@ body {
   animation: hit-focus-badge 260ms var(--ease-spring) both;
 }
 
-@keyframes pdf-page-switch {
+@keyframes pdf-page-switch-next {
   0% {
-    opacity: 0.4;
-    scale: 0.985;
+    opacity: 0.35;
+    translate: 0 28px;
+    scale: 0.965;
   }
   100% {
     opacity: 1;
+    translate: 0 0;
     scale: 1;
   }
 }
 
-.pdf-page-switch {
+@keyframes pdf-page-switch-prev {
+  0% {
+    opacity: 0.35;
+    translate: 0 -28px;
+    scale: 0.965;
+  }
+  100% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+.pdf-page-switch-next {
   transform-origin: center center;
-  animation: pdf-page-switch 240ms var(--ease-standard) both;
+  animation: pdf-page-switch-next 360ms var(--ease-spring-soft) both;
+}
+
+.pdf-page-switch-prev {
+  transform-origin: center center;
+  animation: pdf-page-switch-prev 360ms var(--ease-spring-soft) both;
 }
 
 .live-beacon {

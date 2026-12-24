@@ -136,9 +136,68 @@ export const PdfViewport: React.FC = () => {
   } | null>(null);
   const [isZoomAnimating, setIsZoomAnimating] = useState(false);
   const zoomAnimTimerRef = useRef<number | null>(null);
+  const scrollAnimRafRef = useRef<number | null>(null);
+  const prevPageRef = useRef<number>(activePageNumber);
+  const pageSwitchDirRef = useRef<'next' | 'prev'>('next');
+  const [pageSwitchKey, setPageSwitchKey] = useState(0);
+
+  // Track page-change direction for directional slide-in animation
+  useEffect(() => {
+    if (prevPageRef.current !== activePageNumber) {
+      pageSwitchDirRef.current = activePageNumber >= prevPageRef.current ? 'next' : 'prev';
+      prevPageRef.current = activePageNumber;
+      setPageSwitchKey((k) => k + 1);
+    }
+  }, [activePageNumber]);
+
+  const cancelScrollAnim = useCallback(() => {
+    if (scrollAnimRafRef.current !== null) {
+      window.cancelAnimationFrame(scrollAnimRafRef.current);
+      scrollAnimRafRef.current = null;
+    }
+  }, []);
+
+  const animateScrollTo = useCallback(
+    (container: HTMLDivElement, targetLeft: number, targetTop: number, duration = 460) => {
+      cancelScrollAnim();
+      const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+      const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+      const clampedLeft = Math.max(0, Math.min(maxLeft, targetLeft));
+      const clampedTop = Math.max(0, Math.min(maxTop, targetTop));
+
+      const startLeft = container.scrollLeft;
+      const startTop = container.scrollTop;
+      const deltaLeft = clampedLeft - startLeft;
+      const deltaTop = clampedTop - startTop;
+
+      if (Math.abs(deltaLeft) < 2 && Math.abs(deltaTop) < 2) return;
+
+      const startTime = performance.now();
+      const easeOutQuart = (t: number) => 1 - Math.pow(1 - t, 4);
+
+      const step = (now: number) => {
+        const elapsed = now - startTime;
+        const progress = Math.min(1, elapsed / duration);
+        const eased = easeOutQuart(progress);
+
+        container.scrollLeft = startLeft + deltaLeft * eased;
+        container.scrollTop = startTop + deltaTop * eased;
+
+        if (progress < 1) {
+          scrollAnimRafRef.current = window.requestAnimationFrame(step);
+        } else {
+          scrollAnimRafRef.current = null;
+        }
+      };
+
+      scrollAnimRafRef.current = window.requestAnimationFrame(step);
+    },
+    [cancelScrollAnim]
+  );
 
   const triggerAnimatedZoom = useCallback(
     (nextZoom: number | ((prev: number) => number)) => {
+      cancelScrollAnim();
       if (zoomAnimTimerRef.current !== null) {
         window.clearTimeout(zoomAnimTimerRef.current);
       }
@@ -149,16 +208,17 @@ export const PdfViewport: React.FC = () => {
         setIsZoomAnimating(false);
       }, 300);
     },
-    [setZoom]
+    [setZoom, cancelScrollAnim]
   );
 
   useEffect(() => {
     return () => {
+      cancelScrollAnim();
       if (zoomAnimTimerRef.current !== null) {
         window.clearTimeout(zoomAnimTimerRef.current);
       }
     };
-  }, []);
+  }, [cancelScrollAnim]);
   const singleFileInputRef = useRef<HTMLInputElement>(null);
   const batchFileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -479,7 +539,8 @@ export const PdfViewport: React.FC = () => {
 
       e.preventDefault();
 
-      // Cancel any button-triggered zoom animation so wheel/pinch stays crisp and pointer-anchored
+      // Cancel any button-triggered zoom or hit-focus scroll animation so wheel/pinch stays crisp
+      cancelScrollAnim();
       if (zoomAnimTimerRef.current !== null) {
         window.clearTimeout(zoomAnimTimerRef.current);
         zoomAnimTimerRef.current = null;
@@ -519,7 +580,7 @@ export const PdfViewport: React.FC = () => {
 
     container.addEventListener('wheel', handleWheel, { passive: false });
     return () => container.removeEventListener('wheel', handleWheel);
-  }, [setZoom, document?.document_id]);
+  }, [setZoom, document?.document_id, cancelScrollAnim]);
 
   // Keep the zoomed point anchored directly under the pointer
   useLayoutEffect(() => {
@@ -540,42 +601,47 @@ export const PdfViewport: React.FC = () => {
     container.scrollTop = canvasOffsetTop + anchor.fracY * canvasRect.height - anchor.pointerY;
   }, [zoom]);
 
-  // Auto-center active search hit in viewport when activeHitIndex changes or page loads
+  // Auto-center active search hit in viewport with smooth eased scroll glide
   useEffect(() => {
     if (activeHitIndex < 0 || !activeHit) return;
     if (activeHit.page_number !== activePageNumber) return;
     if (activeHit.document_id && document && activeHit.document_id !== document.document_id) return;
 
     // Small delay to allow SVG re-render and DOM layout stabilization
-    const timer = setTimeout(() => {
+    const timer = window.setTimeout(() => {
       const el = window.document.getElementById('active-search-hit');
-      if (el && containerRef.current) {
-        const containerRect = containerRef.current.getBoundingClientRect();
-        const elRect = el.getBoundingClientRect();
+      const container = containerRef.current;
+      if (!el || !container) return;
 
-        const isVisible =
-          elRect.top >= containerRect.top + 60 &&
-          elRect.bottom <= containerRect.bottom - 60 &&
-          elRect.left >= containerRect.left + 60 &&
-          elRect.right <= containerRect.right - 60;
+      const containerRect = container.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
 
-        if (!isVisible) {
-          const scrollDeltaX =
-            elRect.left + elRect.width / 2 - (containerRect.left + containerRect.width / 2);
-          const scrollDeltaY =
-            elRect.top + elRect.height / 2 - (containerRect.top + containerRect.height / 2);
+      const scrollDeltaX =
+        elRect.left + elRect.width / 2 - (containerRect.left + containerRect.width / 2);
+      const scrollDeltaY =
+        elRect.top + elRect.height / 2 - (containerRect.top + containerRect.height / 2);
 
-          containerRef.current.scrollBy({
-            left: scrollDeltaX,
-            top: scrollDeltaY,
-            behavior: 'smooth',
-          });
-        }
+      // Animate page glide smoothly to center the target hit
+      if (Math.abs(scrollDeltaX) > 12 || Math.abs(scrollDeltaY) > 12) {
+        animateScrollTo(
+          container,
+          container.scrollLeft + scrollDeltaX,
+          container.scrollTop + scrollDeltaY,
+          460
+        );
       }
-    }, 80);
+    }, 60);
 
-    return () => clearTimeout(timer);
-  }, [activeHitIndex, activeHit, activePageNumber, document?.document_id, zoom, rotation]);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeHitIndex,
+    activeHit,
+    activePageNumber,
+    document?.document_id,
+    zoom,
+    rotation,
+    animateScrollTo,
+  ]);
 
   // Precision coordinate projection from screen client pixels directly to PDF/SVG points
   const getSvgCoordinates = useCallback(
@@ -636,6 +702,7 @@ export const PdfViewport: React.FC = () => {
 
   // Mouse drag panning handlers & canvas tool integration
   const handleMouseDown = (e: React.MouseEvent) => {
+    cancelScrollAnim();
     if (canvasTool === 'box' && e.button === 0) {
       e.preventDefault();
       const pt = getSvgCoordinates(e.clientX, e.clientY);
@@ -1919,10 +1986,20 @@ export const PdfViewport: React.FC = () => {
             position: 'relative',
           }}
         >
-          {/* Outer Visual Boundary */}
+          {/* Outer Visual Boundary (animates directional slide-in on page switch & spring size on zoom) */}
           <div
+            key={`page-sheet-${document?.document_id || 'none'}-${pageSwitchKey}`}
             ref={canvasOuterRef}
-            className={isZoomAnimating ? 'pdf-zoom-outer--animating' : undefined}
+            className={[
+              isZoomAnimating ? 'pdf-zoom-outer--animating' : '',
+              pageSwitchKey > 0
+                ? pageSwitchDirRef.current === 'next'
+                  ? 'pdf-page-switch-next'
+                  : 'pdf-page-switch-prev'
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined}
             style={{
               width: `${visualWidth}px`,
               height: `${visualHeight}px`,
@@ -1983,12 +2060,10 @@ export const PdfViewport: React.FC = () => {
 
               {/* Real PDF Page Render & Focus Highlight Overlay */}
               <svg
-                key={`page-svg-${document?.document_id || 'none'}-${activePageNumber}`}
                 ref={svgRef}
                 width="100%"
                 height="100%"
                 viewBox={`0 0 ${currentPage.width_points} ${currentPage.height_points}`}
-                className="pdf-page-switch"
                 style={{ display: 'block' }}
               >
                 <image
