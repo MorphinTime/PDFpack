@@ -1,7 +1,10 @@
 /* ==========================================================================
-   WorkstationTheatre — Realistic Cursor-Interactive PDFpack Preview
-   Matches uploaded workstation & WorkPack Cover Sheet screenshots 1:1
-   Fast GPU-only motion (transform, opacity) · zero bottom step bar
+   WorkstationTheatre — Continuous Left → Center → Right PDFpack Pipeline
+   1. Multi-PDFs fly in from 3 directions → stack into left Pages rail
+   2. Search tag types + red scan line → cards cascade into Evidence Matrix
+   3. Virtual cursor clicks card → red CAD box stamps onto PdfViewport
+   4. Marked sheets arc across via flight motion → WorkPack compiler pane
+   5. Navy-header WorkPack Cover Sheet glides straight linearly out right side
    ========================================================================== */
 
 .stage {
@@ -12,8 +15,8 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 24px;
-  padding: 36px 36px 36px;
+  gap: 28px;
+  padding: 36px 28px;
   background-color: var(--canvas);
   background-image: radial-gradient(rgba(22, 22, 22, 0.085) 1px, transparent 1px);
   background-size: 24px 24px;
@@ -21,19 +24,21 @@
   overflow: hidden;
 }
 
-/* Crisp, minimal editorial headline */
+/* Crisp headline */
 .header {
-  max-width: 780px;
+  max-width: 740px;
   width: 100%;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  position: relative;
+  z-index: 3;
 }
 
 .headline {
   margin: 0;
-  font-size: clamp(26px, 2.3vw, 34px);
+  font-size: clamp(25px, 2.25vw, 33px);
   font-weight: 600;
   line-height: 1.18;
   letter-spacing: -0.028em;
@@ -56,11 +61,11 @@
   border-style: solid;
   border-width: 0;
   opacity: 0;
-  animation: cornerSnap 260ms var(--ease-standard) 100ms forwards;
+  animation: cornerSnap 240ms var(--ease-standard) 80ms forwards;
 }
 
 @keyframes cornerSnap {
-  from { opacity: 0; transform: scale(1.35); }
+  from { opacity: 0; transform: scale(1.32); }
   to { opacity: 1; transform: scale(1); }
 }
 
@@ -74,58 +79,164 @@
   font-size: 14px;
   font-weight: 500;
   color: var(--muted);
-  letter-spacing: -0.005em;
 }
 
 /* ==========================================================================
-   3D-TILTING MINIATURE WORKSTATION WINDOW
+   PIPELINE TRACK & 3D-TILTING RIG
+   ========================================================================== */
+
+.pipelineTrack {
+  position: relative;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Subtle horizontal guide rails entering left & exiting straight right */
+.flowLineLeft,
+.flowLineRight {
+  position: absolute;
+  top: 50%;
+  height: 1px;
+  width: 90px;
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(200, 40, 35, 0.32) 0px,
+    rgba(200, 40, 35, 0.32) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.flowLineLeft { right: 100%; margin-right: 4px; }
+.flowLineRight { left: 100%; margin-left: 4px; }
+
+.rig {
+  position: relative;
+  width: 100%;
+  z-index: 2;
+  transform: perspective(1200px) rotateX(0deg) rotateY(0deg);
+  transition: transform 200ms var(--ease-standard);
+  will-change: transform;
+}
+
+/* ==========================================================================
+   BEAT 1: MULTI-PDF FILES FLYING IN FROM MULTIPLE DIRECTIONS → PAGES RAIL
+   ========================================================================== */
+
+.incomingLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.flyInPdf {
+  position: absolute;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background-color: var(--surface);
+  border: 1px solid var(--border-hover);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.redIcon {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.flyInTop {
+  top: 76px;
+  animation: flyFromTopLeft 920ms var(--ease-standard) 0ms both;
+}
+
+.flyInMid {
+  top: 164px;
+  animation: flyFromLeft 920ms var(--ease-standard) 140ms both;
+}
+
+.flyInBot {
+  top: 256px;
+  animation: flyFromBotLeft 920ms var(--ease-standard) 280ms both;
+}
+
+@keyframes flyFromTopLeft {
+  0% { opacity: 0; transform: translate3d(-230px, -110px, 0) rotate(-14deg) scale(1.06); }
+  22% { opacity: 1; }
+  80% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(0.76); }
+  100% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0deg) scale(0.68); }
+}
+
+@keyframes flyFromLeft {
+  0% { opacity: 0; transform: translate3d(-250px, 8px, 0) rotate(10deg) scale(1.06); }
+  22% { opacity: 1; }
+  80% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(0.76); }
+  100% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0deg) scale(0.68); }
+}
+
+@keyframes flyFromBotLeft {
+  0% { opacity: 0; transform: translate3d(-220px, 118px, 0) rotate(-11deg) scale(1.06); }
+  22% { opacity: 1; }
+  80% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(0.76); }
+  100% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0deg) scale(0.68); }
+}
+
+/* ==========================================================================
+   CENTERED 4-PANE PDFPACK APP WINDOW
    ========================================================================== */
 
 .windowShell {
   position: relative;
   width: 100%;
-  max-width: 780px;
-  margin: 0 auto;
   background-color: var(--surface);
   border: 1px solid var(--neutral-1);
   border-radius: var(--radius-md);
-  box-shadow: 0 18px 44px rgba(22, 22, 22, 0.1), 0 2px 8px rgba(22, 22, 22, 0.05);
+  box-shadow: 0 18px 42px rgba(22, 22, 22, 0.1), 0 2px 8px rgba(22, 22, 22, 0.05);
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transform: perspective(1200px) rotateX(0deg) rotateY(0deg);
-  transition: transform 220ms var(--ease-standard);
-  will-change: transform;
 }
 
 .cursorSpotlight {
   position: absolute;
   top: 0;
   left: 0;
-  width: 280px;
-  height: 280px;
+  width: 260px;
+  height: 260px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(200, 40, 35, 0.07) 0%, rgba(200, 40, 35, 0) 68%);
+  background: radial-gradient(circle, rgba(200, 40, 35, 0.075) 0%, rgba(200, 40, 35, 0) 68%);
   pointer-events: none;
-  z-index: 10;
+  z-index: 12;
   opacity: 0;
-  transition: opacity 200ms var(--ease-standard);
+  transition: opacity 180ms var(--ease-standard);
   will-change: transform, opacity;
 }
 
-/* ==========================================================================
-   1. REAL APP HEADER
-   ========================================================================== */
-
+/* Header */
 .appHeader {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 44px;
+  height: 42px;
   padding: 0 10px;
   background-color: var(--bg-header);
   border-bottom: 1px solid var(--neutral-1);
-  flex-shrink: 0;
 }
 
 .appBrand {
@@ -154,31 +265,10 @@
   color: var(--ink);
 }
 
-.appDocChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background-color: var(--danger-surface-tint);
-  border: 1px solid var(--danger-border);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--ink);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.appDocIcon {
-  color: var(--primary);
-  flex-shrink: 0;
-}
-
 .appSearchBox {
   flex: 1 1 auto;
-  min-width: 90px;
-  height: 28px;
+  min-width: 80px;
+  height: 27px;
   padding: 0 9px;
   border-radius: 6px;
   border: 1px solid var(--neutral-1);
@@ -186,10 +276,9 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  overflow: hidden;
 }
 
-.appSearchIcon {
+.mutedIcon {
   color: var(--muted);
   flex-shrink: 0;
 }
@@ -210,7 +299,7 @@
   height: 12px;
   margin-left: 1px;
   background-color: var(--primary);
-  animation: blink 540ms steps(2) infinite;
+  animation: blink 480ms steps(2) infinite;
 }
 
 @keyframes blink {
@@ -218,29 +307,10 @@
   50%, 100% { opacity: 0; }
 }
 
-.appScopeToggle {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 2px;
+.scopePill {
+  height: 25px;
+  padding: 0 8px;
   border-radius: 6px;
-  border: 1px solid var(--neutral-1);
-  background-color: var(--surface);
-  flex-shrink: 0;
-}
-
-.scopeItem {
-  padding: 0 6px;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.scopeItemActive {
-  height: 100%;
-  padding: 0 7px;
-  border-radius: 4px;
   background-color: var(--primary);
   color: var(--on-primary);
   font-size: 11px;
@@ -249,10 +319,11 @@
   align-items: center;
   gap: 4px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.appSearchBtn {
-  height: 26px;
+.searchBtn {
+  height: 25px;
   padding: 0 9px;
   border-radius: 6px;
   background-color: var(--primary);
@@ -263,51 +334,82 @@
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  white-space: nowrap;
+  transition: transform 140ms var(--ease-standard), background-color 140ms var(--ease-standard);
 }
 
-/* ==========================================================================
-   2. REAL 4-PANE WORKSTATION BODY
-   ========================================================================== */
+.searchBtnPulse {
+  background-color: var(--primary-hover);
+  transform: scale(0.96);
+}
 
-.appBody {
+/* 4-Pane Body: Pages | PdfViewport | Evidence Matrix | WorkPack Compiler */
+.fourPanes {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) 196px;
-  height: 360px;
+  grid-template-columns: 76px minmax(0, 1.4fr) 136px 96px;
+  height: 318px;
   background-color: var(--canvas);
 }
 
-/* Pane 1: Pages Rail */
-.pagesRail {
-  background-color: var(--surface);
-  border-right: 1px solid var(--neutral-1);
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  overflow: hidden;
-}
-
-.railTitle {
+.paneHead {
   font-size: 11px;
   font-weight: 600;
   color: var(--ink);
-  padding-bottom: 4px;
+  padding-bottom: 5px;
   border-bottom: 1px solid var(--neutral-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
 }
 
-.thumbCard {
+.paneCount {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* PANE 1: Pages Rail */
+.pagesPane {
+  background-color: var(--surface);
+  border-right: 1px solid var(--neutral-1);
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pagesStack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pageThumb {
   border: 1px solid var(--neutral-1);
-  border-radius: 6px;
-  padding: 5px;
+  border-radius: 5px;
+  padding: 4px;
   background-color: var(--surface);
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  transition: border-color 180ms var(--ease-standard), background-color 180ms var(--ease-standard);
+  gap: 4px;
+  transition:
+    opacity 220ms var(--ease-standard),
+    transform 260ms var(--ease-standard),
+    border-color 180ms var(--ease-standard);
 }
 
-.thumbCardActive {
+.pageThumbWaiting {
+  opacity: 0.25;
+  transform: translateX(-10px);
+}
+
+.pageThumbIn {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.pageThumbHit {
   border-color: var(--primary);
   background-color: var(--danger-surface-tint);
 }
@@ -316,258 +418,116 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 2px;
-}
-
-.thumbLabel {
   font-size: 11px;
-  font-weight: 500;
   color: var(--ink);
   white-space: nowrap;
 }
 
-.thumbHitPill {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--primary);
-  transform: scale(0.84);
-  transform-origin: right center;
-  white-space: nowrap;
+.thumbTop span {
+  transform: scale(0.88);
+  transform-origin: left center;
 }
 
-.thumbPreview {
+.thumbTop i {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+  transform: scale(0.86);
+}
+
+.thumbBody {
   position: relative;
-  height: 54px;
+  height: 44px;
   border-radius: 3px;
   background-color: var(--canvas);
   border: 1px solid var(--border-disabled);
-  padding: 6px;
+  padding: 5px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.thumbLine {
+.thumbBody span {
   display: block;
-  width: 80%;
-  height: 4px;
-  border-radius: 2px;
+  height: 3px;
+  width: 78%;
   background-color: var(--neutral-1);
-}
-
-.thumbLineShort {
-  display: block;
-  width: 55%;
-  height: 4px;
   border-radius: 2px;
-  background-color: var(--border-disabled);
 }
 
-.thumbHitDot {
+.thumbBody span:nth-child(2) {
+  width: 52%;
+}
+
+.thumbBody em {
   position: absolute;
-  right: 8px;
-  bottom: 10px;
-  width: 12px;
-  height: 8px;
+  right: 5px;
+  bottom: 7px;
+  width: 11px;
+  height: 7px;
   border-radius: 1.5px;
   border: 1.5px solid var(--primary);
   background-color: rgba(200, 40, 35, 0.14);
 }
 
-/* Pane 2: Center PDF Viewport + Markup Tool Rail */
+/* PANE 2: PdfViewport */
 .viewportPane {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px;
-  grid-template-rows: 30px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   border-right: 1px solid var(--neutral-1);
   background-color: var(--canvas);
   overflow: hidden;
 }
 
-.vpToolbar {
-  grid-column: 1 / -1;
+.vpTopBar {
+  height: 28px;
+  padding: 0 8px;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--neutral-1);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background-color: var(--surface);
-  border-bottom: 1px solid var(--neutral-1);
-  padding: 0 8px;
+  flex-shrink: 0;
 }
 
-.vpChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-  padding: 0 7px;
+.vpTopBar span {
+  height: 19px;
+  padding: 0 6px;
   border-radius: 4px;
   border: 1px solid var(--neutral-1);
   background-color: var(--canvas);
   font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 500;
   color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
-.vpChipActive {
-  border-color: var(--danger-border);
-  background-color: var(--danger-surface-tint);
-  color: var(--primary);
+.vpTagOn {
+  border-color: var(--danger-border) !important;
+  background-color: var(--danger-surface-tint) !important;
+  color: var(--primary) !important;
 }
 
-.vpCanvas {
-  position: relative;
-  overflow: hidden;
-  padding: 12px;
+.vpStage {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.overlayScene {
-  position: absolute;
-  inset: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    opacity 220ms var(--ease-standard),
-    transform 260ms var(--ease-standard);
-  will-change: opacity, transform;
-}
-
-.sceneOn {
-  opacity: 1;
-  transform: scale(1) translateY(0);
-  pointer-events: auto;
-}
-
-.sceneOff {
-  opacity: 0;
-  transform: scale(0.97) translateY(6px);
-  pointer-events: none;
-}
-
-/* Vertical Markup Tool Rail (matching Screenshot 1) */
-.toolRail {
-  background-color: var(--surface);
-  border-left: 1px solid var(--neutral-1);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 0;
-  color: var(--muted);
-}
-
-.toolDivider {
-  width: 14px;
-  height: 1px;
-  background-color: var(--neutral-1);
-}
-
-.colorDot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-
-.colorDotActive {
-  box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px var(--primary);
-}
-
-/* ==========================================================================
-   ACT 1: UPLOAD STACK
-   ========================================================================== */
-
-.uploadStack {
-  position: relative;
-  width: 240px;
-  height: 158px;
-}
-
-.uSheet {
-  position: absolute;
-  inset: 0;
-  border-radius: 8px;
-  border: 1px solid var(--neutral-1);
-  background-color: var(--surface);
-  box-shadow: var(--shadow-card);
   padding: 12px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted);
+  position: relative;
 }
 
-.uSheet3 {
-  transform: translate(-22px, -10px) rotate(-5deg) scale(0.93);
-  display: flex;
-  align-items: flex-end;
-}
-
-.uSheet2 {
-  transform: translate(20px, -6px) rotate(4deg) scale(0.96);
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-}
-
-.uSheet1 {
-  transform: translate(0, 8px);
-  box-shadow: var(--shadow-md);
-  border-color: var(--border-hover);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  color: var(--ink);
-}
-
-.uSheetHead {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-}
-
-.uBarTrack {
-  height: 4px;
-  border-radius: 99px;
-  background-color: var(--canvas);
-  overflow: hidden;
-}
-
-.uBarFill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background-color: var(--primary);
-  transform-origin: left center;
-  animation: fillFast 980ms var(--ease-standard) forwards;
-}
-
-@keyframes fillFast {
-  from { transform: scaleX(0.08); }
-  to { transform: scaleX(1); }
-}
-
-.uSheetMeta {
-  font-size: 11px;
-  color: var(--success-text);
-  font-weight: 500;
-}
-
-/* ==========================================================================
-   ACT 2 & 3: INTERACTIVE VECTOR P&ID VIEWPORT
-   ========================================================================== */
-
-.pidCard {
+.pidSheet {
   position: relative;
   width: 100%;
   aspect-ratio: 420 / 248;
-  max-height: 298px;
-  background-color: var(--surface);
+  max-height: 262px;
+  background-color: #FFFFFF;
   border: 1px solid var(--neutral-1);
   border-radius: 4px;
   box-shadow: var(--shadow-card);
@@ -591,43 +551,35 @@
   top: 0;
   height: 2px;
   background-color: var(--primary);
-  box-shadow: 0 8px 18px rgba(200, 40, 35, 0.25);
-  pointer-events: none;
-  animation: fastScan 760ms var(--ease-standard) 1 both;
+  box-shadow: 0 6px 16px rgba(200, 40, 35, 0.25);
+  animation: fastScan 640ms var(--ease-standard) 1 both;
 }
 
 @keyframes fastScan {
   0% { opacity: 0; transform: translateY(10px); }
   12% { opacity: 0.9; }
-  85% { opacity: 0.9; transform: translateY(234px); }
-  100% { opacity: 0; transform: translateY(234px); }
+  85% { opacity: 0.9; transform: translateY(236px); }
+  100% { opacity: 0; transform: translateY(236px); }
 }
 
 .calloutGroup {
   opacity: 0;
-  transition:
-    transform 240ms var(--ease-standard),
-    opacity 160ms var(--ease-standard);
+  transition: transform 200ms var(--ease-standard), opacity 140ms var(--ease-standard);
 }
 
-.calloutHint {
-  opacity: 0.6;
-}
-
-.calloutBoxOn {
-  opacity: 1;
-}
+.calloutHint { opacity: 0.58; }
+.calloutOn { opacity: 1; }
 
 .cadRect {
-  fill: rgba(200, 40, 35, 0.08);
+  fill: rgba(200, 40, 35, 0.09);
   stroke: var(--primary);
-  stroke-width: 1.8px;
+  stroke-width: 1.9px;
 }
 
 .bracket {
   fill: none;
   stroke: var(--primary);
-  stroke-width: 1.8px;
+  stroke-width: 1.9px;
 }
 
 .stampHalo {
@@ -636,12 +588,12 @@
   stroke-width: 2px;
   transform-box: fill-box;
   transform-origin: center;
-  animation: haloPop 360ms var(--ease-standard) forwards;
+  animation: haloPop 300ms var(--ease-standard) forwards;
 }
 
 @keyframes haloPop {
-  0% { opacity: 0.72; transform: scale(0.95); }
-  100% { opacity: 0; transform: scale(1.14); }
+  0% { opacity: 0.72; transform: scale(0.94); }
+  100% { opacity: 0; transform: scale(1.16); }
 }
 
 .hitBadge {
@@ -649,238 +601,85 @@
   transform: translate(-50%, 0);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 21px;
-  padding: 0 8px;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
   border-radius: var(--radius-full);
   background-color: var(--primary);
   border: 1px solid rgba(255, 255, 255, 0.3);
   box-shadow: 0 3px 10px rgba(22, 22, 22, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.9);
   color: var(--on-primary);
   font-size: 11px;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
   transition:
-    opacity 150ms var(--ease-standard),
-    left 240ms var(--ease-standard),
-    top 240ms var(--ease-standard);
+    opacity 130ms var(--ease-standard),
+    left 200ms var(--ease-standard),
+    top 200ms var(--ease-standard);
 }
 
-.hitBadgeOn {
-  opacity: 1;
-}
+.hitBadgeOn { opacity: 1; }
 
 .hitBadgeDot {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
 }
 
-.hitBadgeText {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-size: 11px;
-}
+.hitBadgeText { font-family: var(--font-mono); }
 
 .hitBadgeDiv {
   width: 1px;
-  height: 10px;
-  background-color: rgba(255, 255, 255, 0.35);
+  height: 9px;
+  background-color: rgba(255, 255, 255, 0.34);
 }
 
-.hitBadgeTier {
-  font-size: 11px;
-  font-weight: 600;
-}
-
-/* ==========================================================================
-   ACT 4: REAL WORKPACK COVER SHEET (exact replica of uploaded PNG)
-   ========================================================================== */
-
-.realCoverSheet {
-  width: 100%;
-  max-width: 286px;
-  background-color: #FFFFFF;
-  border: 1.5px solid #1E293B;
-  box-shadow: var(--shadow-md);
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.coverNavyHeader {
-  background-color: #0F172A;
-  color: #FFFFFF;
-  padding: 10px 12px;
-}
-
-.coverNavyTitle {
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-
-.coverNavySub {
-  font-size: 11px;
-  color: #CBD5E1;
-  margin-top: 2px;
-}
-
-.coverVerified {
-  border: 1px solid #22C55E;
-  background-color: #ECFDF5;
-  color: #047857;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 5px 8px;
-}
-
-.coverMetaGrid {
-  display: grid;
-  grid-template-columns: 78px minmax(0, 1fr);
-  gap: 3px 8px;
-  font-size: 11px;
-  line-height: 1.25;
-}
-
-.coverMetaGrid span {
-  color: #64748B;
-  font-weight: 600;
-}
-
-.coverMetaGrid strong {
-  color: #0F172A;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.coverTableLabel {
-  font-size: 11px;
-  font-weight: 700;
-  color: #0F172A;
-  margin-top: 2px;
-}
-
-.coverTable {
-  border: 1px solid #CBD5E1;
-  display: flex;
-  flex-direction: column;
-}
-
-.coverRow {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 32px;
-  padding: 3px 6px;
-  font-size: 11px;
-  border-top: 1px solid #E2E8F0;
-  color: #334155;
-}
-
-.coverRowHead {
-  border-top: none;
-  background-color: #EFF4F9;
-  font-weight: 600;
-  color: #475569;
-}
-
-.coverRow strong {
-  text-align: right;
-  font-family: var(--font-mono);
-  color: #0F172A;
-}
-
-.coverSignRow {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-  margin-top: 2px;
-}
-
-.coverSignBox {
-  border: 1px solid #CBD5E1;
-  padding: 5px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.coverSignBox span {
-  font-size: 11px;
-  font-weight: 600;
-  color: #334155;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.coverSignBox i {
-  display: block;
-  height: 1px;
-  background-color: #94A3B8;
-}
-
-/* ==========================================================================
-   PANE 3: REAL MATCHES & WORKPACK MANIFEST
-   ========================================================================== */
-
+/* PANE 3: Evidence Matrix */
 .matchesPane {
   position: relative;
   background-color: var(--surface);
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow: hidden;
-}
-
-.matchesHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink);
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--neutral-1);
-}
-
-.matchesCount {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.matchesList,
-.manifestList {
+  border-right: 1px solid var(--neutral-1);
+  padding: 8px 7px;
   display: flex;
   flex-direction: column;
   gap: 7px;
-  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.matchList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .matchCard {
   border: 1px solid var(--neutral-1);
-  border-radius: 7px;
-  padding: 8px;
+  border-radius: 6px;
+  padding: 6px;
   background-color: var(--surface);
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  transition: opacity 180ms var(--ease-standard), border-color 180ms var(--ease-standard);
+  gap: 3px;
+  transition:
+    opacity 200ms var(--ease-standard),
+    transform 240ms var(--ease-standard);
 }
 
-.matchCardDim {
-  opacity: 0.55;
+.matchWait {
+  opacity: 0;
+  transform: translateY(8px);
 }
 
-.matchCardExpanded {
+.matchIn {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.matchCardActive {
   border: 1.5px solid var(--primary);
   box-shadow: var(--shadow-sm);
 }
@@ -888,42 +687,36 @@
 .matchTop {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
-.matchTerm {
+.matchTop strong {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.tierDot {
+.matchTop i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
-.matchChip {
+.matchTop em {
   margin-left: auto;
-  font-size: 11px;
-  color: var(--muted);
-  background-color: var(--canvas);
-  padding: 1px 5px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
-.lookalikeBadge {
-  margin-left: auto;
+  font-style: normal;
   font-size: 11px;
   font-weight: 600;
   color: var(--tier-4-conf);
-  white-space: nowrap;
+  transform: scale(0.9);
 }
 
-.matchSrc {
+.matchCard > span {
   font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
@@ -931,18 +724,17 @@
   text-overflow: ellipsis;
 }
 
-.matchActions {
+.miniActRow {
   display: flex;
-  align-items: center;
-  gap: 5px;
+  gap: 4px;
   margin-top: 3px;
 }
 
-.actAddBtn,
-.actCadBtn {
-  height: 24px;
-  padding: 0 7px;
-  border-radius: 5px;
+.miniAdd,
+.miniCad {
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
   border: 1px solid var(--neutral-1);
   background-color: var(--surface);
   font-size: 11px;
@@ -950,145 +742,142 @@
   color: var(--ink);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  white-space: nowrap;
-}
-
-.actAddBtn {
-  flex: 1 1 auto;
+  gap: 2px;
+  flex: 1 1 0;
   justify-content: center;
 }
 
-.actCadBtnOn {
+.miniCadOn {
   border-color: var(--primary);
   background-color: var(--danger-surface-tint);
   color: var(--primary);
 }
 
-/* Virtual animated cursor clicking CAD Box button during Markup */
 .virtualCursor {
   position: absolute;
-  left: 146px;
-  top: 192px;
+  left: 98px;
+  top: 146px;
   pointer-events: none;
   filter: drop-shadow(0 2px 4px rgba(22, 22, 22, 0.25));
-  animation: cursorGlide 920ms var(--ease-standard) both;
+  animation: clickCad 760ms var(--ease-standard) both;
 }
 
-@keyframes cursorGlide {
-  0% {
-    opacity: 0;
-    transform: translate(-110px, -40px) scale(1);
-  }
-  25% {
-    opacity: 1;
-  }
-  62% {
-    opacity: 1;
-    transform: translate(0px, 0px) scale(1);
-  }
-  74% {
-    opacity: 1;
-    transform: translate(0px, 0px) scale(0.84);
-  }
-  88% {
-    opacity: 1;
-    transform: translate(0px, 0px) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(0px, 0px) scale(1);
-  }
+@keyframes clickCad {
+  0% { opacity: 0; transform: translate(-70px, -28px) scale(1); }
+  25% { opacity: 1; }
+  62% { opacity: 1; transform: translate(0, 0) scale(1); }
+  74% { opacity: 1; transform: translate(0, 0) scale(0.84); }
+  90% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(0, 0) scale(1); }
 }
 
-.manifestItem {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px;
-  border: 1px solid var(--neutral-1);
-  border-radius: 6px;
-  background-color: var(--canvas);
-}
-
-.manifestIdx {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.manifestText {
+/* PANE 4: WorkPack Compiler */
+.workpackPane {
+  background-color: var(--surface);
+  padding: 8px 6px;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.manifestText strong {
-  font-size: 11px;
-  color: var(--ink);
-  white-space: nowrap;
+  gap: 7px;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.manifestText span {
+.wpTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wpSlotList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 auto;
+}
+
+.wpSlot {
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px dashed var(--neutral-1);
+  background-color: var(--canvas);
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--muted);
+  color: var(--faint);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  opacity: 0.45;
+  transform: scale(0.95);
+  transition:
+    opacity 200ms var(--ease-standard),
+    transform 240ms var(--ease-standard),
+    border-color 180ms var(--ease-standard),
+    background-color 180ms var(--ease-standard),
+    color 180ms var(--ease-standard);
 }
 
-.exportMiniBtn {
-  margin-top: auto;
-  height: 30px;
+.wpSlotFilled {
+  opacity: 1;
+  transform: scale(1);
+  border-style: solid;
+  border-color: var(--success-border);
+  background-color: var(--success-surface);
+  color: var(--ink);
+}
+
+.wpCheck {
+  color: var(--success-text);
+  flex-shrink: 0;
+  opacity: 0;
+}
+
+.wpSlotFilled .wpCheck {
+  opacity: 1;
+}
+
+.wpExportBtn {
+  height: 26px;
   border-radius: 6px;
-  background-color: var(--primary);
-  color: var(--on-primary);
+  background-color: var(--border-disabled);
+  color: var(--muted);
   font-size: 11px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
+  transition: background-color 200ms var(--ease-standard), color 200ms var(--ease-standard);
 }
 
-/* ==========================================================================
-   3. REAL BOTTOM STATUS BAR
-   ========================================================================== */
+.wpExportBtnReady {
+  background-color: var(--primary);
+  color: var(--on-primary);
+}
 
+/* Status Bar */
 .statusBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 28px;
+  height: 26px;
   padding: 0 10px;
   background-color: var(--surface);
   border-top: 1px solid var(--neutral-1);
-  font-size: 11px;
-  flex-shrink: 0;
-}
-
-.statusLeft {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
 }
 
 .indexedPill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   height: 18px;
   padding: 0 7px;
   border-radius: var(--radius-full);
   background-color: var(--success-surface);
   border: 1px solid var(--success-border);
   color: var(--success-text);
-  font-weight: 600;
   font-size: 11px;
-  white-space: nowrap;
+  font-weight: 600;
 }
 
 .statusMeta {
@@ -1100,32 +889,226 @@
   text-overflow: ellipsis;
 }
 
-.statusKeys {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
+/* ==========================================================================
+   BEAT 4: CURVED SHEET FLIGHT → WORKPACK COMPILER PANE
+   ========================================================================== */
+
+.sheetFlightLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
 }
 
-.kbd {
-  height: 17px;
-  min-width: 17px;
-  padding: 0 4px;
-  border-radius: 3px;
-  border: 1px solid var(--neutral-1);
-  background-color: var(--canvas);
+.flyingSheet {
+  position: absolute;
+  left: 34%;
+  top: 44%;
+  width: 68px;
+  height: 52px;
+  border-radius: 5px;
+  background-color: var(--surface);
+  border: 1.5px solid var(--primary);
+  box-shadow: 0 12px 26px rgba(22, 22, 22, 0.22);
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  animation: sheetArcRight 780ms var(--ease-standard) 0ms both;
+  will-change: transform, opacity;
+}
+
+.flyingSheet2 {
+  border-color: var(--border-hover);
+  animation-delay: 130ms;
+}
+
+.flyingSheet3 {
+  border-color: var(--border-hover);
+  animation-delay: 260ms;
+}
+
+.flyingSheetHead {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  font-weight: 600;
+  color: var(--ink);
+  transform: scale(0.84);
+  transform-origin: left top;
+  white-space: nowrap;
 }
 
-.keyLabel {
-  color: var(--faint);
+.flyingSheetBox {
+  width: 18px;
+  height: 11px;
+  border: 1.5px solid var(--primary);
+  background-color: rgba(200, 40, 35, 0.14);
+  border-radius: 1.5px;
+  align-self: flex-end;
+}
+
+@keyframes sheetArcRight {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(-4deg) scale(1);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(60px, -44px, 0) rotate(5deg) scale(1.06);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(240px, -58px, 0) rotate(7deg) scale(0.96);
+  }
+  92% {
+    opacity: 0.95;
+    transform: translate3d(380px, -22px, 0) rotate(0deg) scale(0.76);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(390px, -20px, 0) rotate(0deg) scale(0.62);
+  }
+}
+
+/* ==========================================================================
+   BEAT 5: COMPILED WORKPACK COVER SHEET EXITS STRAIGHT LINEARLY RIGHT
+   ========================================================================== */
+
+.exportExitLayer {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 25;
+}
+
+.exportPack {
+  position: relative;
+  width: 186px;
+  height: 224px;
+  animation: exitStraightRight 1950ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes exitStraightRight {
+  0% {
+    opacity: 0;
+    transform: translate3d(-44px, 0, 0) scale(0.84);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(20px, 0, 0) scale(1);
+  }
+  62% {
+    opacity: 1;
+    transform: translate3d(66px, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(280px, 0, 0) scale(0.98);
+  }
+}
+
+.exportBackSheet2,
+.exportBackSheet1 {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-card);
+}
+
+.exportBackSheet2 {
+  transform: translate(10px, 7px);
+}
+
+.exportBackSheet1 {
+  transform: translate(5px, 3.5px);
+}
+
+.realCoverCard {
+  position: absolute;
+  inset: 0;
+  background-color: #FFFFFF;
+  border: 1.5px solid #1E293B;
+  border-radius: 4px;
+  box-shadow: 0 18px 36px rgba(15, 23, 42, 0.24);
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coverNavy {
+  background-color: #0F172A;
+  color: #FFFFFF;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.coverNavy strong {
   font-size: 11px;
-  margin-right: 4px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.coverNavy span {
+  font-size: 11px;
+  color: #CBD5E1;
+  transform: scale(0.86);
+  transform-origin: left center;
+}
+
+.coverVerified {
+  border: 1px solid #22C55E;
+  background-color: #ECFDF5;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 6px;
+}
+
+.coverTable {
+  border: 1px solid #CBD5E1;
+  display: flex;
+  flex-direction: column;
+}
+
+.coverTable div {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 6px;
+  font-size: 11px;
+  border-top: 1px solid #E2E8F0;
+  color: #334155;
+  font-family: var(--font-mono);
+}
+
+.coverTable div:first-child {
+  border-top: none;
+}
+
+.coverTable strong {
+  color: #0F172A;
+  font-weight: 600;
+}
+
+.coverSigs {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.coverSigs i {
+  display: block;
+  height: 22px;
+  border: 1px solid #CBD5E1;
+  background-color: #F8FAFC;
 }
 
 /* ==========================================================================
@@ -1143,16 +1126,14 @@
   .stampHalo,
   .caret,
   .virtualCursor,
-  .cursorSpotlight {
+  .cursorSpotlight,
+  .incomingLayer,
+  .sheetFlightLayer,
+  .exportExitLayer {
     display: none;
   }
 
-  .uBarFill {
-    animation: none;
-    transform: scaleX(1);
-  }
-
-  .windowShell {
+  .rig {
     transform: none !important;
     transition: none;
   }
@@ -1162,30 +1143,28 @@
    RESPONSIVE
    ========================================================================== */
 
-@media (max-width: 1160px) {
-  .stage {
-    padding: 28px 24px;
+@media (max-width: 1180px) {
+  .fourPanes {
+    grid-template-columns: 64px minmax(0, 1.3fr) 128px;
   }
 
-  .appBody {
-    grid-template-columns: minmax(0, 1fr) 186px;
-  }
-
-  .pagesRail {
+  .workpackPane {
     display: none;
   }
 
-  .appScopeToggle {
+  .flowLineLeft,
+  .flowLineRight {
     display: none;
   }
 }
 
 @media (max-width: 980px) {
-  .appBody {
+  .fourPanes {
     grid-template-columns: minmax(0, 1fr);
-    height: 300px;
+    height: 270px;
   }
 
+  .pagesPane,
   .matchesPane {
     display: none;
   }
