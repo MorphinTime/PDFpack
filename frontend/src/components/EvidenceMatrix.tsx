@@ -64,56 +64,146 @@ export const EvidenceMatrix: React.FC = () => {
 
   const hitListContainerRef = React.useRef<HTMLDivElement>(null);
   const hitCardRefs = React.useRef<Map<number, HTMLDivElement>>(new Map());
-  const prevActiveHitRef = React.useRef<number>(activeHitIndex);
 
   // Auto-scroll the active match card to the vertical center of the pane
-  // whenever activeHitIndex changes (driven by Page Rail, PDF Viewport, WorkPack, or keyboard nav).
+  // whenever activeHitIndex changes (click, Page Rail, PDF Viewport, WorkPack, or keyboard nav).
+  // Predicts the exact post-transition geometry of collapsing/expanding drawers so a single
+  // smooth scroll lands squarely on center without double-jumps or overshoot.
   React.useEffect(() => {
-    const prevIdx = prevActiveHitRef.current;
-    prevActiveHitRef.current = activeHitIndex;
     if (isEvidenceMatrixCollapsed || activeHitIndex < 0) return;
+
+    const container = hitListContainerRef.current;
+    const card = hitCardRefs.current.get(activeHitIndex);
+    if (!container || !card) return;
 
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const scrollToCard = (behavior: ScrollBehavior) => {
-      const container = hitListContainerRef.current;
-      const card = hitCardRefs.current.get(activeHitIndex);
-      if (!container || !card) return;
+    const getCardOffsetTop = (el: HTMLElement): number => {
+      if (el.offsetParent === container) return el.offsetTop;
+      const containerRect = container.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      return elRect.top - containerRect.top + container.scrollTop;
+    };
 
-      // Use layout offsetTop rather than getBoundingClientRect so active expand/pop
-      // animations never skew the scroll target (matches ThumbnailRail.tsx).
-      const targetScrollTop =
-        card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
-      const clampedTop = Math.max(
-        0,
-        Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
+    const getInnerFullHeight = (el: HTMLElement): number => {
+      const inner = el.querySelector<HTMLElement>('.hit-card-expand-inner');
+      if (!inner) return 0;
+      const style = window.getComputedStyle(inner);
+      return (
+        inner.offsetHeight +
+        (parseFloat(style.marginTop) || 0) +
+        (parseFloat(style.marginBottom) || 0)
       );
+    };
 
-      if (Math.abs(clampedTop - container.scrollTop) > 4) {
-        container.scrollTo({ top: clampedTop, behavior });
+    const computeFinalGeometry = () => {
+      const liveContainer = hitListContainerRef.current;
+      const liveCard = hitCardRefs.current.get(activeHitIndex);
+      if (!liveContainer || !liveCard || !liveContainer.contains(liveCard)) return null;
+
+      let openHeightAbove = 0;
+      let openHeightBelow = 0;
+      hitCardRefs.current.forEach((otherCard, idx) => {
+        if (idx === activeHitIndex || !liveContainer.contains(otherCard)) return;
+        const drawer = otherCard.querySelector<HTMLElement>('.hit-card-expand');
+        const currentH = drawer ? drawer.offsetHeight : 0;
+        if (currentH <= 0) return;
+        if (idx < activeHitIndex) {
+          openHeightAbove += currentH;
+        } else {
+          openHeightBelow += currentH;
+        }
+      });
+
+      const targetDrawer = liveCard.querySelector<HTMLElement>('.hit-card-expand');
+      const targetDrawerCurrentH = targetDrawer ? targetDrawer.offsetHeight : 0;
+      const targetDrawerFinalH = getInnerFullHeight(liveCard);
+      const targetExpandDelta = targetDrawerFinalH - targetDrawerCurrentH;
+
+      const finalCardTop = getCardOffsetTop(liveCard) - openHeightAbove;
+      const finalCardHeight = liveCard.offsetHeight + targetExpandDelta;
+      const finalScrollHeight =
+        liveContainer.scrollHeight - openHeightAbove - openHeightBelow + targetExpandDelta;
+      const currentMaxScrollTop = Math.max(
+        0,
+        liveContainer.scrollHeight - liveContainer.clientHeight
+      );
+      const finalMaxScrollTop = Math.max(0, finalScrollHeight - liveContainer.clientHeight);
+
+      const rawTargetTop =
+        finalCardHeight >= liveContainer.clientHeight - 24
+          ? finalCardTop - 12
+          : finalCardTop - liveContainer.clientHeight / 2 + finalCardHeight / 2;
+
+      return {
+        container: liveContainer,
+        targetDrawer,
+        currentMaxScrollTop,
+        clampedTop: Math.max(0, Math.min(finalMaxScrollTop, rawTargetTop)),
+      };
+    };
+
+    let cancelledByUser = false;
+    let clampedRetryArmed = false;
+    const targetDrawer = card.querySelector<HTMLElement>('.hit-card-expand');
+
+    const onUserScrollIntent = () => {
+      cancelledByUser = true;
+      clampedRetryArmed = false;
+    };
+
+    const onDrawerTransitionEnd = (e: TransitionEvent) => {
+      if (
+        !clampedRetryArmed ||
+        cancelledByUser ||
+        e.target !== targetDrawer ||
+        e.propertyName !== 'grid-template-rows'
+      ) {
+        return;
+      }
+      clampedRetryArmed = false;
+      const geom = computeFinalGeometry();
+      if (!geom) return;
+      if (Math.abs(geom.clampedTop - geom.container.scrollTop) > 4) {
+        geom.container.scrollTo({
+          top: geom.clampedTop,
+          behavior: prefersReduced ? 'auto' : 'smooth',
+        });
       }
     };
 
-    const rafId = window.requestAnimationFrame(() => {
-      scrollToCard(prefersReduced ? 'auto' : 'smooth');
-    });
+    container.addEventListener('wheel', onUserScrollIntent, { passive: true });
+    container.addEventListener('touchstart', onUserScrollIntent, { passive: true });
+    container.addEventListener('pointerdown', onUserScrollIntent, { passive: true });
+    targetDrawer?.addEventListener('transitionend', onDrawerTransitionEnd);
 
-    // If a previously open card sits ABOVE the new target, its 350ms collapse shifts
-    // offsetTop upward — settle cleanly right after the Card Expand transition completes.
-    let settleTimer: number | null = null;
-    if (prevIdx >= 0 && prevIdx < activeHitIndex && !prefersReduced) {
-      settleTimer = window.setTimeout(() => {
-        scrollToCard('smooth');
-      }, 360);
-    }
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelledByUser) return;
+      const geom = computeFinalGeometry();
+      if (!geom) return;
+
+      // Only arm a post-expand follow-up if the final scroll target exceeds the
+      // container's current maxScrollTop (e.g., expanding the last card in the list).
+      clampedRetryArmed = geom.clampedTop > geom.currentMaxScrollTop + 2;
+
+      if (Math.abs(geom.clampedTop - geom.container.scrollTop) > 4) {
+        geom.container.scrollTo({
+          top: geom.clampedTop,
+          behavior: prefersReduced ? 'auto' : 'smooth',
+        });
+      }
+    });
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      container.removeEventListener('wheel', onUserScrollIntent);
+      container.removeEventListener('touchstart', onUserScrollIntent);
+      container.removeEventListener('pointerdown', onUserScrollIntent);
+      targetDrawer?.removeEventListener('transitionend', onDrawerTransitionEnd);
     };
-  }, [activeHitIndex, searchResponse.hits, isEvidenceMatrixCollapsed]);
+  }, [activeHitIndex, searchResponse.search_run_id, isEvidenceMatrixCollapsed]);
 
   // Smart zero-result diagnostics helper
   const getZeroResultConfig = () => {
@@ -425,6 +515,7 @@ export const EvidenceMatrix: React.FC = () => {
           position: 'relative',
           flex: 1,
           overflowY: 'auto',
+          overflowAnchor: 'none',
           padding: '12px 10px',
           display: 'flex',
           flexDirection: 'column',
