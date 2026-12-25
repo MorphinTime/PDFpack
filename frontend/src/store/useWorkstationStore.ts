@@ -40,7 +40,21 @@ import {
 } from '../lib/api';
 
 let activeDocumentPollTimer: ReturnType<typeof setInterval> | null = null;
+let activeDocumentLoadRequestId = 0;
+let activeSearchRequestId = 0;
 let batchAbortRequested = false;
+
+function isSameSearchHit(a: SearchHit, b: SearchHit): boolean {
+  return (
+    (a.document_id || '') === (b.document_id || '') &&
+    a.page_number === b.page_number &&
+    a.matched_text === b.matched_text &&
+    Math.abs(a.bbox.x - b.bbox.x) < 0.01 &&
+    Math.abs(a.bbox.y - b.bbox.y) < 0.01 &&
+    Math.abs(a.bbox.width - b.bbox.width) < 0.01 &&
+    Math.abs(a.bbox.height - b.bbox.height) < 0.01
+  );
+}
 
 function clearActiveDocumentPoll() {
   if (activeDocumentPollTimer) {
@@ -218,7 +232,10 @@ interface WorkstationState {
   cancelPendingUpload: () => void;
 
   // Actions
-  loadDocumentById: (docId: string, options?: { initialPage?: number }) => Promise<void>;
+  loadDocumentById: (
+    docId: string,
+    options?: { initialPage?: number; preserveSearch?: boolean }
+  ) => Promise<void>;
   refreshVaultDocuments: () => Promise<void>;
   setActivePage: (page: number) => void;
   setZoom: (zoom: number | ((prev: number) => number)) => void;
@@ -231,12 +248,20 @@ interface WorkstationState {
   toggleExactOnly: () => void;
   toggleHighlights: () => void;
   setShowHighlights: (show: boolean) => void;
-  runSearch: (scopeOverride?: SearchScope) => Promise<void>;
+  runSearch: (
+    scopeOverride?: SearchScope,
+    options?: { preserveActiveHit?: boolean }
+  ) => Promise<void>;
   uploadFile: (file: File, options?: UploadOptions) => Promise<void>;
   setActiveHit: (index: number) => Promise<void> | void;
   jumpToNextHit: () => void;
   jumpToPrevHit: () => void;
   togglePageSelection: (page: number) => void;
+  toggleWorkpackSheetForDoc: (
+    docId: string,
+    pageNumber: number,
+    fallback?: { filename?: string; totalPages?: number; sha256?: string }
+  ) => Promise<'added' | 'removed' | null>;
   removeSelectedPage: (page: number) => void;
   removeWorkpackSheet: (id: string) => void;
   updateWorkpackSheet: (id: string, patch: Partial<WorkPackSheetItem>) => void;
@@ -502,10 +527,16 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
-  loadDocumentById: async (docId: string, options?: { initialPage?: number }) => {
+  loadDocumentById: async (
+    docId: string,
+    options?: { initialPage?: number; preserveSearch?: boolean }
+  ) => {
+    const requestId = ++activeDocumentLoadRequestId;
     clearActiveDocumentPoll();
     try {
       const doc = await getDocument(docId);
+      if (requestId !== activeDocumentLoadRequestId) return;
+
       const isExtracting = doc.status === 'EXTRACTING' || doc.status === 'INVENTORYING' || doc.status === 'VALIDATING';
       const pagesIndexed = (doc.pages || []).filter((p: any) => p.status === 'INDEXED').length;
       const initialPct = doc.total_pages > 0 ? Math.min(99, Math.round((pagesIndexed / doc.total_pages) * 100)) : 50;
@@ -537,7 +568,15 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         // Poll status until pipeline completes
         activeDocumentPollTimer = setInterval(async () => {
           try {
+            if (get().document?.document_id !== docId) {
+              clearActiveDocumentPoll();
+              return;
+            }
             const updated = await getDocument(docId);
+            if (get().document?.document_id !== docId) {
+              clearActiveDocumentPoll();
+              return;
+            }
             const stillBusy = updated.status === 'EXTRACTING' || updated.status === 'INVENTORYING' || updated.status === 'VALIDATING';
             const donePages = (updated.pages || []).filter((p: any) => p.status === 'INDEXED').length;
             const pct = updated.total_pages > 0 ? Math.min(99, Math.round((donePages / updated.total_pages) * 100)) : 50;
@@ -552,7 +591,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
             if (!stillBusy) {
               clearActiveDocumentPoll();
               if (get().searchQuery.trim()) {
-                await get().runSearch();
+                await get().runSearch(undefined, { preserveActiveHit: true });
               }
             }
           } catch (_) {
@@ -560,11 +599,18 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
           }
         }, 800);
       } else {
-        if (get().searchQuery.trim()) {
+        // In ALL_VAULT mode (or when preserveSearch is requested), switching the viewer PDF
+        // must not re-run search and reset activeHitIndex / activePageNumber.
+        if (
+          !options?.preserveSearch &&
+          get().searchScope === 'ACTIVE_DOC' &&
+          get().searchQuery.trim()
+        ) {
           await get().runSearch();
         }
       }
     } catch (err: any) {
+      if (requestId !== activeDocumentLoadRequestId) return;
       clearActiveDocumentPoll();
       console.warn(`Failed to auto-restore document ${docId}:`, err);
 
@@ -612,10 +658,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   setIsSearching: (searching) => set({ isSearching: searching }),
 
   clearSearch: () => {
+    activeSearchRequestId++;
     set({
       searchQuery: '',
       searchResponse: EMPTY_SEARCH_RESPONSE,
       activeHitIndex: -1,
+      excludedHitIndicesForExport: [],
       isSearching: false,
       lastSearchQuery: '',
     });
@@ -634,32 +682,57 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({ showHighlights: show });
   },
 
-  runSearch: async (scopeOverride?: SearchScope) => {
-    const { document, searchQuery, exactOnly } = get();
+  runSearch: async (
+    scopeOverride?: SearchScope,
+    options?: { preserveActiveHit?: boolean }
+  ) => {
+    const requestId = ++activeSearchRequestId;
+    const {
+      document: docAtStart,
+      searchQuery,
+      exactOnly,
+      searchResponse: prevResponse,
+      activeHitIndex: prevActiveHitIndex,
+      excludedHitIndicesForExport: prevExcluded,
+    } = get();
     const scope = scopeOverride || get().searchScope;
     const q = searchQuery.trim();
+    const preserveActiveHit = Boolean(options?.preserveActiveHit);
+    const prevActiveHit =
+      preserveActiveHit && prevActiveHitIndex >= 0
+        ? prevResponse.hits[prevActiveHitIndex]
+        : undefined;
+    const prevExcludedHits = preserveActiveHit
+      ? prevExcluded.map((i) => prevResponse.hits[i]).filter(Boolean)
+      : [];
 
     if (!q) {
       set({
         searchResponse: EMPTY_SEARCH_RESPONSE,
         activeHitIndex: -1,
+        excludedHitIndicesForExport: [],
         isSearching: false,
         lastSearchQuery: '',
       });
       return;
     }
 
-    if (scope === 'ACTIVE_DOC' && !document) {
+    if (scope === 'ACTIVE_DOC' && !docAtStart) {
       set({
         searchResponse: EMPTY_SEARCH_RESPONSE,
         activeHitIndex: -1,
+        excludedHitIndicesForExport: [],
         isSearching: false,
         lastSearchQuery: '',
       });
       return;
     }
 
-    set({ isSearching: true, lastSearchQuery: q });
+    set({
+      isSearching: true,
+      lastSearchQuery: q,
+      ...(preserveActiveHit ? {} : { excludedHitIndicesForExport: [] }),
+    });
 
     const modes: MatchTier[] = exactOnly
       ? ['EXACT_NATIVE', 'EXACT_OCR']
@@ -669,14 +742,30 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const res =
         scope === 'ALL_VAULT'
           ? await searchVault(q, modes, false)
-          : await searchDocument(document!.document_id, q, modes, false);
+          : await searchDocument(docAtStart!.document_id, q, modes, false);
 
-      const targetHitIdx = res.hits.length > 0 ? 0 : -1;
+      if (requestId !== activeSearchRequestId) return;
+
+      const currentDoc = get().document;
+      let targetHitIdx = res.hits.length > 0 ? 0 : -1;
       let nextActivePage = get().activePageNumber;
+      let nextExcluded: number[] = [];
 
-      if (res.hits.length > 0) {
+      if (preserveActiveHit && prevActiveHit) {
+        const matchedIdx = res.hits.findIndex((h) => isSameSearchHit(h, prevActiveHit));
+        if (matchedIdx >= 0) {
+          targetHitIdx = matchedIdx;
+        } else if (scope === 'ALL_VAULT') {
+          targetHitIdx = -1;
+        }
+        if (prevExcludedHits.length > 0) {
+          nextExcluded = res.hits
+            .map((h, i) => (prevExcludedHits.some((ex) => isSameSearchHit(h, ex)) ? i : -1))
+            .filter((i) => i >= 0);
+        }
+      } else if (res.hits.length > 0) {
         const firstHit = res.hits[0];
-        if (!firstHit.document_id || firstHit.document_id === document?.document_id) {
+        if (!firstHit.document_id || firstHit.document_id === currentDoc?.document_id) {
           nextActivePage = firstHit.page_number;
         }
       }
@@ -685,14 +774,17 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         searchResponse: res,
         activeHitIndex: targetHitIdx,
         activePageNumber: nextActivePage,
+        excludedHitIndicesForExport: nextExcluded,
         isSearching: false,
         lastSearchQuery: q,
       });
     } catch (err) {
+      if (requestId !== activeSearchRequestId) return;
       console.error('Search query failed:', err);
       set({
         searchResponse: EMPTY_SEARCH_RESPONSE,
         activeHitIndex: -1,
+        excludedHitIndicesForExport: [],
         isSearching: false,
         lastSearchQuery: q,
       });
@@ -737,7 +829,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
           if (!stillBusy) {
             clearActiveDocumentPoll();
             if (get().searchQuery.trim()) {
-              await get().runSearch();
+              await get().runSearch(undefined, { preserveActiveHit: true });
             }
           }
         } catch (_) {
@@ -868,7 +960,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       }
 
       if (get().searchQuery.trim()) {
-        await get().runSearch();
+        await get().runSearch(undefined, {
+          preserveActiveHit: get().searchScope === 'ALL_VAULT',
+        });
       }
     } catch (err: any) {
       console.error('Document upload failed:', err);
@@ -894,6 +988,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         set({ activeHitIndex: index });
         await get().switchDocumentAndPage(hit.document_id, hit.page_number);
       } else {
+        // Cancel any stale in-flight load from a previous vault card click
+        activeDocumentLoadRequestId++;
         set({
           activeHitIndex: index,
           activePageNumber: hit.page_number,
@@ -965,6 +1061,72 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         .filter((s) => s.documentId === doc.document_id)
         .map((s) => s.pageNumber),
     });
+  },
+
+  toggleWorkpackSheetForDoc: async (docId, pageNumber, fallback) => {
+    const currentSheets = get().workpackSheets;
+    const exists = currentSheets.some(
+      (s) => s.documentId === docId && s.pageNumber === pageNumber
+    );
+
+    let nextSheets: WorkPackSheetItem[];
+    let outcome: 'added' | 'removed';
+
+    if (exists) {
+      nextSheets = currentSheets.filter(
+        (s) => !(s.documentId === docId && s.pageNumber === pageNumber)
+      );
+      outcome = 'removed';
+    } else {
+      const activeDoc = get().document;
+      let docMeta =
+        activeDoc && activeDoc.document_id === docId
+          ? activeDoc
+          : get().vaultDocuments.find((d) => d.document_id === docId);
+
+      if (!docMeta || !docMeta.total_pages) {
+        try {
+          docMeta = await getDocument(docId);
+        } catch {
+          // Fall back to caller-supplied metadata if document lookup fails
+        }
+      }
+
+      const documentName = docMeta?.filename || fallback?.filename;
+      if (!documentName) return null;
+
+      const pageHits = (get().searchResponse?.hits || []).filter(
+        (h) =>
+          (h.document_id || activeDoc?.document_id) === docId &&
+          h.page_number === pageNumber
+      );
+
+      const newItem: WorkPackSheetItem = {
+        id: `${docId}_p${pageNumber}`,
+        documentId: docId,
+        documentName,
+        pageNumber,
+        totalDocumentPages: docMeta?.total_pages || fallback?.totalPages || pageNumber,
+        sha256: docMeta?.sha256 || fallback?.sha256,
+        addedAt: Date.now(),
+        highlightHits: pageHits.length > 0 ? pageHits : undefined,
+        documentType: inferDocumentType(documentName),
+      };
+      nextSheets = [...currentSheets, newItem];
+      outcome = 'added';
+    }
+
+    persistWorkpackSheets(nextSheets);
+    const activeDocId = get().document?.document_id;
+    set({
+      workpackSheets: nextSheets,
+      selectedPages: activeDocId
+        ? nextSheets
+            .filter((s) => s.documentId === activeDocId)
+            .map((s) => s.pageNumber)
+        : [],
+    });
+    return outcome;
   },
 
   removeWorkpackSheet: (id: string) => {
@@ -1143,12 +1305,16 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   switchDocumentAndPage: async (documentId: string, pageNumber: number) => {
     if (get().document?.document_id === documentId) {
+      activeDocumentLoadRequestId++;
       if (get().activePageNumber !== pageNumber) {
         set({ activePageNumber: pageNumber });
       }
       return;
     }
-    await get().loadDocumentById(documentId, { initialPage: pageNumber });
+    await get().loadDocumentById(documentId, {
+      initialPage: pageNumber,
+      preserveSearch: get().searchScope === 'ALL_VAULT',
+    });
   },
 
   triggerExport: async (overrideOptions?: { reason?: string; authorizedBy?: string }) => {
@@ -1278,6 +1444,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       tutorialInitialStep: typeof step === 'number' ? step : open ? state.tutorialInitialStep : 0,
     })),
   resetDocument: () => {
+    activeDocumentLoadRequestId++;
+    activeSearchRequestId++;
     clearActiveDocumentPoll();
     abortActivePipeline();
     if (typeof window !== 'undefined') {
@@ -1291,8 +1459,10 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       activePageNumber: 1,
       selectedPages: [],
       searchQuery: '',
+      lastSearchQuery: '',
       searchResponse: EMPTY_SEARCH_RESPONSE,
       activeHitIndex: -1,
+      excludedHitIndicesForExport: [],
       exportResult: null,
       uploadError: null,
       isUploading: false,
@@ -1384,6 +1554,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         workpackSheets: remaining,
         vaultDocuments: state.vaultDocuments.filter((d) => d.document_id !== docId),
       }));
+      if (get().searchScope === 'ALL_VAULT' && get().searchQuery.trim()) {
+        await get().runSearch(undefined, { preserveActiveHit: true });
+      }
       await get().refreshVaultDocuments();
       await get().refreshVaultStats();
     } catch (err) {
@@ -1405,6 +1578,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         workpackSheets: remaining,
         vaultDocuments: state.vaultDocuments.filter((d) => !docIds.includes(d.document_id)),
       }));
+      if (get().searchScope === 'ALL_VAULT' && get().searchQuery.trim()) {
+        await get().runSearch(undefined, { preserveActiveHit: true });
+      }
       await get().refreshVaultDocuments();
       await get().refreshVaultStats();
     } catch (err) {

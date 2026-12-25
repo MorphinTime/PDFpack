@@ -3,12 +3,16 @@
 import React from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
+import { getPageThumbnailUrl } from '../lib/api';
+import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay';
 import {
   Target,
   Search,
   FileQuestion,
   ArrowRight,
   X,
+  Plus,
+  Check,
   Square,
   CheckSquare,
   AlertCircle,
@@ -25,7 +29,6 @@ import {
 export const EvidenceMatrix: React.FC = () => {
   const {
     document,
-    activePageNumber,
     searchQuery,
     searchScope,
     setSearchScope,
@@ -45,6 +48,7 @@ export const EvidenceMatrix: React.FC = () => {
     isEvidenceMatrixCollapsed,
     toggleEvidenceMatrix,
     workpackSheets,
+    toggleWorkpackSheetForDoc,
   } = useWorkstationStore();
 
   // Smart zero-result diagnostics helper
@@ -143,36 +147,41 @@ export const EvidenceMatrix: React.FC = () => {
       case 'EXACT_NATIVE':
         return {
           label: 'Native',
-          bg: '#F0FDF4',
-          color: '#059669',
-          border: '1px solid rgba(5, 150, 105, 0.3)',
+          bg: 'var(--success-surface)',
+          color: 'var(--success-text)',
+          dotColor: '#059669',
+          border: '1px solid var(--success-border)',
         };
       case 'EXACT_OCR':
         return {
           label: 'OCR',
           bg: '#F0F9FF',
-          color: '#0284C7',
+          color: '#0369A1',
+          dotColor: '#0284C7',
           border: '1px solid rgba(2, 132, 199, 0.3)',
         };
       case 'NORMALIZED_VARIANT':
         return {
           label: 'Variant',
           bg: '#FEF9E7',
-          color: '#D97706',
+          color: '#B45309',
+          dotColor: '#D97706',
           border: '1px solid rgba(217, 119, 6, 0.3)',
         };
       case 'OCR_CONFUSION':
         return {
           label: 'Lookalike',
           bg: '#F5F3FF',
-          color: '#7C3AED',
+          color: '#6D28D9',
+          dotColor: '#7C3AED',
           border: '1px solid rgba(124, 58, 237, 0.3)',
         };
       case 'FUZZY_CANDIDATE':
         return {
           label: 'Fuzzy',
           bg: '#FFF7ED',
-          color: '#EA580C',
+          color: '#C2410C',
+          dotColor: '#EA580C',
           border: '1px solid rgba(234, 88, 12, 0.3)',
         };
     }
@@ -182,6 +191,9 @@ export const EvidenceMatrix: React.FC = () => {
   const includedHitsCount = allHitIndices.filter(
     (idx) => !excludedHitIndicesForExport.includes(idx)
   ).length;
+  const workpackPageSet = new Set(
+    workpackSheets.map((s) => `${s.documentId}::${s.pageNumber}`)
+  );
 
   const formatSearchType = (value?: string) => {
     if (!value) return 'Auto';
@@ -774,12 +786,6 @@ export const EvidenceMatrix: React.FC = () => {
             const isExcluded = globalIndex >= 0 && excludedHitIndicesForExport.includes(globalIndex);
             const isVaultMode = searchScope === 'ALL_VAULT' || Boolean(hit.filename);
             const docName = hit.filename || document?.filename || 'Document';
-            const isDifferentDoc = Boolean(hit.document_id && document && hit.document_id !== document.document_id);
-            const isCurrentSheet = Boolean(
-              document &&
-              (!hit.document_id || hit.document_id === document.document_id) &&
-              hit.page_number === activePageNumber
-            );
 
             // Filter out synthetic fallback snippets that repeat the matched token and sheet
             const isSyntheticSnippet =
@@ -790,11 +796,10 @@ export const EvidenceMatrix: React.FC = () => {
 
             const targetDocId = hit.document_id || document?.document_id;
             const isInWorkPack = Boolean(
-              targetDocId &&
-              workpackSheets.some(
-                (s) => s.documentId === targetDocId && s.pageNumber === hit.page_number
-              )
+              targetDocId && workpackPageSet.has(`${targetDocId}::${hit.page_number}`)
             );
+            const confidencePct = Math.round(hit.confidence * 100);
+            const isNotableTier = hit.match_tier !== 'EXACT_NATIVE' || confidencePct < 100;
             const isExcludedForExport = isExcluded && exportMarkupStyle !== 'NONE';
             const exportLabel = exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight';
             const visibleCount = Math.min(searchResponse.hits.length, 10);
@@ -815,7 +820,7 @@ export const EvidenceMatrix: React.FC = () => {
                   onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
                   style={{
                     borderRadius: '6px',
-                    padding: '8px 10px 8px 12px',
+                    padding: '9px 10px 9px 12px',
                     backgroundColor: isTarget ? '#FFFFFF' : '#FAFAFC',
                     border: isTarget
                       ? '1px solid rgba(229, 50, 45, 0.35)'
@@ -825,7 +830,7 @@ export const EvidenceMatrix: React.FC = () => {
                     boxShadow: isTarget
                       ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
                       : 'none',
-                    opacity: isExcludedForExport && !isTarget ? 0.6 : 1,
+                    opacity: isExcludedForExport && !isTarget ? 0.72 : 1,
                     cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
@@ -845,22 +850,21 @@ export const EvidenceMatrix: React.FC = () => {
                   }
                 }}
               >
-                {/* Main Row: Card text (left) + Centered Tier Indicator & Export Toggle (right) */}
+                {/* Row 1: Matched text (+ non-native dot) and read-only status chips when collapsed */}
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    gap: '10px',
+                    gap: '8px',
                     minWidth: 0,
                   }}
                 >
-                  {/* Left: Matched Text + Source File/Sheet */}
                   <div
                     style={{
                       display: 'flex',
-                      flexDirection: 'column',
-                      gap: '4px',
+                      alignItems: 'center',
+                      gap: '6px',
                       minWidth: 0,
                       flex: 1,
                     }}
@@ -881,94 +885,52 @@ export const EvidenceMatrix: React.FC = () => {
                     >
                       {hit.matched_text}
                     </span>
+                    {isNotableTier && (
+                      <span
+                        title={`${badge.label} ${confidencePct}%`}
+                        aria-label={`${badge.label} match, ${confidencePct}% confidence`}
+                        style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          backgroundColor: badge.dotColor,
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                  </div>
 
+                  {/* Read-only status tags on unselected cards; interactive toggles live inside the expanded drawer */}
+                  {!isTarget ? (
                     <div
                       style={{
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        fontSize: '11px',
-                        lineHeight: 1.25,
-                        color: 'var(--muted)',
-                        minWidth: 0,
+                        gap: '4px',
+                        flexShrink: 0,
                       }}
                     >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          minWidth: 0,
-                          flex: 1,
-                        }}
+                      <span
+                        className={`hit-status-chip${isInWorkPack ? ' hit-status-chip--pack' : ' hit-status-chip--neutral'}`}
                       >
-                        {isVaultMode && (
-                          <>
-                            <FileText
-                              size={11}
-                              color={isTarget ? 'var(--ink)' : 'var(--faint)'}
-                              style={{ flexShrink: 0 }}
-                            />
-                            <span
-                              style={{
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                                minWidth: 0,
-                              }}
-                            >
-                              {docName}
-                            </span>
-                            <span style={{ color: 'var(--faint)', flexShrink: 0 }}>·</span>
-                          </>
-                        )}
+                        {isInWorkPack && <Check size={10} strokeWidth={2.8} aria-hidden="true" />}
+                        <span>{isInWorkPack ? 'In pack' : 'Not in pack'}</span>
+                      </span>
+                      {exportMarkupStyle !== 'NONE' && (
                         <span
-                          style={{
-                            fontFamily: 'var(--font-mono)',
-                            fontSize: '10.5px',
-                            fontWeight: 500,
-                            color: isTarget ? 'var(--ink)' : 'var(--muted)',
-                            whiteSpace: 'nowrap',
-                            flexShrink: 0,
-                          }}
+                          className={`hit-status-chip${
+                            isExcluded
+                              ? ' hit-status-chip--off'
+                              : exportMarkupStyle === 'CALLOUT_BOX'
+                                ? ' hit-status-chip--cad'
+                                : ' hit-status-chip--highlight'
+                          }`}
                         >
-                          Sheet {hit.page_number}
-                        </span>
-                      </div>
-
-                      {(isDifferentDoc || !isCurrentSheet) && (
-                        <span
-                          style={{
-                            fontFamily: 'var(--font-mono)',
-                            fontSize: '10px',
-                            color: 'var(--faint)',
-                            whiteSpace: 'nowrap',
-                            flexShrink: 0,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '3px',
-                          }}
-                        >
-                          {isDifferentDoc ? (
-                            <>
-                              <span>Open PDF</span>
-                              <ArrowRight size={10} />
-                            </>
-                          ) : (
-                            <>
-                              <span>Go to p.{hit.page_number}</span>
-                              <ArrowRight size={10} />
-                            </>
-                          )}
+                          <span>{isExcluded ? 'No markup' : exportLabel}</span>
                         </span>
                       )}
                     </div>
-                  </div>
-
-                  {/* Right: Vertically centered Tier Label & Export Checkbox */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    {/* Quiet tier dot + label + confidence */}
+                  ) : isNotableTier ? (
                     <span
                       style={{
                         display: 'inline-flex',
@@ -976,82 +938,71 @@ export const EvidenceMatrix: React.FC = () => {
                         gap: '4px',
                         fontSize: '10.5px',
                         fontWeight: 500,
-                        lineHeight: 1.2,
-                        color: 'var(--muted)',
+                        color: badge.color,
                         whiteSpace: 'nowrap',
+                        flexShrink: 0,
                       }}
                     >
-                      <span
-                        style={{
-                          width: '6px',
-                          height: '6px',
-                          borderRadius: '50%',
-                          backgroundColor: badge.color,
-                          flexShrink: 0,
-                        }}
-                      />
                       <span>{badge.label}</span>
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '10.5px',
-                          fontWeight: 600,
-                          color: badge.color,
-                        }}
-                      >
-                        {Math.round(hit.confidence * 100)}%
+                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+                        {confidencePct}%
                       </span>
                     </span>
-
-                    {/* Export include/exclude checkbox (Success Tick 470ms + Sink-then-spring press) */}
-                    {exportMarkupStyle !== 'NONE' && (
-                      <button
-                        type="button"
-                        className={`export-check-btn${exportMarkupStyle !== 'CALLOUT_BOX' ? ' export-check-btn--highlight' : ''}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (globalIndex >= 0) {
-                            toggleHitExclusionForExport(globalIndex);
-                          } else {
-                            toggleHitExclusionForExport(idx);
-                          }
-                        }}
-                        aria-label={
-                          isExcluded
-                            ? `Include in ${exportLabel} export`
-                            : `Exclude from ${exportLabel} export`
-                        }
-                        aria-pressed={!isExcluded}
-                        title={
-                          isExcluded
-                            ? `Excluded from ${exportLabel} export — click to include`
-                            : `Included in ${exportLabel} export — click to exclude`
-                        }
-                      >
-                        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                          <rect
-                            className="export-check-box"
-                            x="1.75"
-                            y="1.75"
-                            width="16.5"
-                            height="16.5"
-                            rx="4.25"
-                            strokeWidth="1.75"
-                          />
-                          <path
-                            className="export-check-tick"
-                            d="M5.75 10.25L8.75 13.25L14.25 7"
-                            strokeWidth="2.1"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </button>
-                    )}
-                  </div>
+                  ) : null}
                 </div>
 
-                {/* Expandable Card Details (Card Expand 350ms ease-out + Accordion Reveal) */}
+                {/* Row 2: Dedicated full-width filename + sheet number in both collapsed and selected states */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontSize: '11px',
+                    lineHeight: 1.3,
+                    color: 'var(--muted)',
+                    minWidth: 0,
+                  }}
+                >
+                  {isVaultMode && (
+                    <>
+                      <FileText
+                        size={11}
+                        color={isTarget ? 'var(--ink)' : 'var(--faint)'}
+                        style={{ flexShrink: 0 }}
+                        aria-hidden="true"
+                      />
+                      <span
+                        title={docName}
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          minWidth: 0,
+                          flex: '0 1 auto',
+                        }}
+                      >
+                        {docName}
+                      </span>
+                      <span style={{ color: 'var(--faint)', flexShrink: 0 }} aria-hidden="true">
+                        ·
+                      </span>
+                    </>
+                  )}
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '10.5px',
+                      fontWeight: 500,
+                      color: isTarget ? 'var(--ink)' : 'var(--muted)',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
+                  >
+                    Sheet {hit.page_number}
+                  </span>
+                </div>
+
+                {/* Expandable Card Details: metadata diagnostics + labeled interactive toggles */}
                 <div
                   className="hit-card-expand"
                   data-open={isTarget ? 'true' : 'false'}
@@ -1059,106 +1010,215 @@ export const EvidenceMatrix: React.FC = () => {
                 >
                   <div className="hit-card-expand-clip">
                     <div className="hit-card-expand-inner">
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                        <span
-                          style={{
-                            fontSize: '10.5px',
-                            fontWeight: 500,
-                            color: 'var(--faint)',
-                            lineHeight: 1.2,
-                          }}
-                        >
-                          Type
-                        </span>
-                        <span
-                          style={{
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            color: 'var(--ink)',
-                            lineHeight: 1.3,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {hit.is_phrase ? 'Phrase' : 'Single term'}
-                        </span>
-                      </div>
-
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                        <span
-                          style={{
-                            fontSize: '10.5px',
-                            fontWeight: 500,
-                            color: 'var(--faint)',
-                            lineHeight: 1.2,
-                          }}
-                        >
-                          Search mode
-                        </span>
-                        <span
-                          style={{
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            fontFamily: 'var(--font-mono)',
-                            color: 'var(--ink)',
-                            lineHeight: 1.3,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {formatSearchType(searchResponse.search_type_applied)}
-                        </span>
-                      </div>
-
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'flex-end',
-                          gap: '2px',
-                          minWidth: 0,
-                          textAlign: 'right',
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: '10.5px',
-                            fontWeight: 500,
-                            color: 'var(--faint)',
-                            lineHeight: 1.2,
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          WorkPack
-                        </span>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontSize: '12px',
-                            fontWeight: isInWorkPack ? 600 : 500,
-                            color: isInWorkPack ? '#059669' : 'var(--muted)',
-                            lineHeight: 1.3,
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {isInWorkPack && (
+                      <div className="hit-card-meta-grid">
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 500,
+                              color: 'var(--faint)',
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            Match
+                          </span>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: badge.color,
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
                             <span
                               style={{
                                 width: '6px',
                                 height: '6px',
                                 borderRadius: '50%',
-                                backgroundColor: '#059669',
+                                backgroundColor: badge.dotColor,
                                 flexShrink: 0,
                               }}
                               aria-hidden="true"
                             />
+                            <span>{badge.label}</span>
+                            <span style={{ fontFamily: 'var(--font-mono)' }}>
+                              {confidencePct}%
+                            </span>
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 500,
+                              color: 'var(--faint)',
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            Type
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: 'var(--ink)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {hit.is_phrase ? 'Phrase' : 'Single term'}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'flex-end',
+                            gap: '2px',
+                            minWidth: 0,
+                            textAlign: 'right',
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 500,
+                              color: 'var(--faint)',
+                              lineHeight: 1.2,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            Search mode
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              fontFamily: 'var(--font-mono)',
+                              color: 'var(--ink)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {formatSearchType(searchResponse.search_type_applied)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="hit-card-actions-row">
+                        <button
+                          type="button"
+                          className="workpack-toggle-btn"
+                          tabIndex={isTarget ? 0 : -1}
+                          aria-pressed={isInWorkPack}
+                          aria-label={
+                            isInWorkPack
+                              ? `Sheet ${hit.page_number} is in WorkPack. Remove from WorkPack`
+                              : `Add Sheet ${hit.page_number} to WorkPack`
+                          }
+                          title={
+                            isInWorkPack
+                              ? 'In WorkPack — click to remove this sheet'
+                              : 'Add this sheet to WorkPack'
+                          }
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            if (!targetDocId) return;
+                            const btnRect = e.currentTarget.getBoundingClientRect();
+                            const thumbUrl = getPageThumbnailUrl(targetDocId, hit.page_number);
+                            const wpThumbRect = isInWorkPack
+                              ? window.document
+                                  .querySelector<HTMLElement>(
+                                    `[data-workpack-sheet-thumb="${targetDocId}_p${hit.page_number}"], [data-workpack-sheet-thumb="${targetDocId}_pg${hit.page_number}"]`
+                                  )
+                                  ?.getBoundingClientRect() ?? null
+                              : null;
+                            const outcome = await toggleWorkpackSheetForDoc(
+                              targetDocId,
+                              hit.page_number,
+                              { filename: docName }
+                            );
+                            if (outcome === 'added') {
+                              launchSheetFlight({
+                                documentId: targetDocId,
+                                pageNumber: hit.page_number,
+                                sourceRect: btnRect,
+                                thumbnailUrl: thumbUrl,
+                              });
+                            } else if (outcome === 'removed') {
+                              launchSheetReturnFlight({
+                                documentId: targetDocId,
+                                pageNumber: hit.page_number,
+                                sourceRect: wpThumbRect || btnRect,
+                                thumbnailUrl: thumbUrl,
+                              });
+                            }
+                          }}
+                        >
+                          {isInWorkPack ? (
+                            <Check size={12} strokeWidth={2.6} aria-hidden="true" />
+                          ) : (
+                            <Plus size={12} strokeWidth={2.5} aria-hidden="true" />
                           )}
-                          <span>{isInWorkPack ? 'Added' : 'Not added'}</span>
-                        </span>
+                          <span>{isInWorkPack ? 'In WorkPack' : 'Add to WorkPack'}</span>
+                        </button>
+
+                        {exportMarkupStyle !== 'NONE' && (
+                          <button
+                            type="button"
+                            className={`hit-card-markup-btn${exportMarkupStyle !== 'CALLOUT_BOX' ? ' hit-card-markup-btn--highlight' : ''}`}
+                            tabIndex={isTarget ? 0 : -1}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (globalIndex >= 0) {
+                                toggleHitExclusionForExport(globalIndex);
+                              } else {
+                                toggleHitExclusionForExport(idx);
+                              }
+                            }}
+                            aria-label={
+                              isExcluded
+                                ? `Include this match in ${exportLabel} export`
+                                : `Exclude this match from ${exportLabel} export`
+                            }
+                            aria-pressed={!isExcluded}
+                            title={
+                              isExcluded
+                                ? `Excluded from ${exportLabel} export — click to include`
+                                : `Included in ${exportLabel} export — click to exclude`
+                            }
+                          >
+                            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                              <rect
+                                className="export-check-box"
+                                x="1.75"
+                                y="1.75"
+                                width="16.5"
+                                height="16.5"
+                                rx="4.25"
+                                strokeWidth="1.9"
+                              />
+                              <path
+                                className="export-check-tick"
+                                d="M5.75 10.25L8.75 13.25L14.25 7"
+                                strokeWidth="2.3"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                            <span>{exportLabel}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
