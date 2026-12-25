@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import type { WorkflowStepId } from './WorkflowDock';
 import styles from './login.module.css';
 
 // Measured directly from frontend/public/login-hero.jpg (864 × 1152)
@@ -42,6 +43,10 @@ function projectCoverPoint(
   };
 }
 
+interface DraftingHeroOverlayProps {
+  highlightedStep?: WorkflowStepId | null;
+}
+
 /**
  * Interactive drafting-table overlay for the login hero photo.
  * - Locks a precision SVG leader line & callout tag onto the real red box in login-hero.jpg
@@ -50,7 +55,7 @@ function projectCoverPoint(
  * - Tracks desktop pointer hover with a GPU-composited hairline crosshair + X/Y readout
  *   (React Bits Crosshair pattern) with zero React re-renders per frame.
  */
-export function DraftingHeroOverlay() {
+export function DraftingHeroOverlay({ highlightedStep = null }: DraftingHeroOverlayProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const polygonRef = useRef<SVGPolygonElement | null>(null);
@@ -211,6 +216,11 @@ export function DraftingHeroOverlay() {
 
     const handleMove = (e: PointerEvent) => {
       if (reducedMotionRef.current) return;
+      if ((e.target as Element | null)?.closest?.('[data-workflow-dock="true"]')) {
+        delete root.dataset.inspecting;
+        pendingPointerRef.current = null;
+        return;
+      }
       const rect = host.getBoundingClientRect();
       const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
       const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
@@ -238,8 +248,18 @@ export function DraftingHeroOverlay() {
     };
   }, []);
 
+  const stepHighlight =
+    highlightedStep === 'search' || highlightedStep === 'markup'
+      ? highlightedStep
+      : undefined;
+
   return (
-    <div ref={rootRef} className={styles.heroOverlay} aria-hidden="true">
+    <div
+      ref={rootRef}
+      className={styles.heroOverlay}
+      data-step-highlight={stepHighlight}
+      aria-hidden="true"
+    >
       {/* Subtle top drafting registration ticks */}
       <span className={`${styles.regTick} ${styles.regTickTL}`} />
       <span className={`${styles.regTick} ${styles.regTickTR}`} />

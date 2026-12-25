@@ -15,6 +15,7 @@ import { loginWithPassword } from '../../lib/api';
 import packageJson from '../../../package.json';
 import { BrandMark } from './BrandMark';
 import { DraftingHeroOverlay } from './DraftingHeroOverlay';
+import { WorkflowDock, type WorkflowStepId } from './WorkflowDock';
 import styles from './login.module.css';
 
 function sanitizeReturnUrl(from: string | null): string {
@@ -34,6 +35,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
   const [curtainState, setCurtainState] = useState<'idle' | 'open' | 'closing' | 'peek'>('idle');
+  const [highlightedStep, setHighlightedStep] = useState<WorkflowStepId | null>(null);
   const curtainTimerRef = useRef<number | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const visualPaneRef = useRef<HTMLElement | null>(null);
@@ -162,7 +164,7 @@ export default function LoginPage() {
         <span className={styles.revealText}>Opening workspace</span>
       </div>
 
-      {/* Left Zone: Precision Drafting Table Hero Photo */}
+      {/* Left Zone: Precision Drafting Table Hero Photo + Workflow Dock */}
       <section
         ref={visualPaneRef}
         className={[
@@ -173,7 +175,6 @@ export default function LoginPage() {
         ]
           .filter(Boolean)
           .join(' ')}
-        aria-hidden="true"
       >
         <Image
           src="/login-hero.jpg"
@@ -181,32 +182,17 @@ export default function LoginPage() {
           fill
           priority
           unoptimized
+          aria-hidden="true"
           sizes="(max-width: 900px) 100vw, 60vw"
           className={styles.heroImage}
         />
-        <div className={styles.heroGrain} />
-        <div className={styles.visualScrim} />
+        <div className={styles.heroGrain} aria-hidden="true" />
+        <div className={styles.visualScrim} aria-hidden="true" />
 
-        <DraftingHeroOverlay />
+        <DraftingHeroOverlay highlightedStep={highlightedStep} />
 
-        {/* Engineering Drawing Title-Block Plate */}
-        <div className={styles.visualTitleBlock}>
-          <div className={styles.titleBlockMeta}>
-            <span>Drawing search</span>
-            <span className={styles.titleBlockRule} />
-            <span>Local workspace</span>
-            <span className={styles.titleBlockRule} />
-            <span className={styles.titleBlockRev}>Rev {packageJson.version}</span>
-          </div>
-          <div className={styles.titleBlockBody}>
-            <h1 className={styles.visualHeadline}>
-              Search large engineering PDFs locally.
-            </h1>
-            <p className={styles.visualSubline}>
-              Find exact tags in drawings, manuals, and P&amp;IDs.
-            </p>
-          </div>
-        </div>
+        {/* Flush full-width bottom engineering dock: hook + 4-step workflow rail */}
+        <WorkflowDock onHighlightStep={setHighlightedStep} />
       </section>
 
       {/* Right Zone: Vellum Sign-in Sheet with Ruler Seam */}

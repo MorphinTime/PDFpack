@@ -125,13 +125,13 @@
   mix-blend-mode: overlay;
 }
 
-/* Localized corner vignette only — keeps vellum sheets crisp and bright */
+/* Subtle edge darkening only — keeps vellum sheets crisp and bright */
 .visualScrim {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(ellipse at 14% 92%, rgba(16, 16, 18, 0.56) 0%, rgba(16, 16, 18, 0) 50%),
-    linear-gradient(to left, rgba(16, 16, 18, 0.16) 0%, rgba(16, 16, 18, 0) 8%);
+    linear-gradient(to left, rgba(16, 16, 18, 0.16) 0%, rgba(16, 16, 18, 0) 8%),
+    linear-gradient(to top, rgba(16, 16, 18, 0.22) 0%, rgba(16, 16, 18, 0) 20%);
   pointer-events: none;
 }
 
@@ -224,6 +224,17 @@
   stroke: rgba(200, 40, 35, 0.55);
 }
 
+.heroOverlay[data-step-highlight='search'] .calloutPolygon,
+.heroOverlay[data-step-highlight='markup'] .calloutPolygon {
+  fill: rgba(200, 40, 35, 0.14);
+  stroke: rgba(200, 40, 35, 0.85);
+}
+
+.heroOverlay[data-step-highlight='search'] .calloutBadge,
+.heroOverlay[data-step-highlight='markup'] .calloutBadge {
+  border-color: rgba(200, 40, 35, 0.78);
+}
+
 .calloutLeader {
   fill: none;
   stroke: var(--primary);
@@ -303,18 +314,18 @@
   color: rgba(247, 246, 242, 0.82);
 }
 
-/* Live coordinate readout chip (bottom-right, desktop hover only) */
+/* Live coordinate readout chip (bottom-right above the dock, desktop hover only) */
 .coordChip {
   position: absolute;
-  right: 28px;
-  bottom: 28px;
+  right: 24px;
+  bottom: 122px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
   height: 26px;
   padding: 0 10px;
   border-radius: var(--radius-xs);
-  background-color: rgba(20, 20, 23, 0.88);
+  background-color: rgba(20, 20, 23, 0.9);
   border: 1px solid rgba(247, 246, 242, 0.16);
   color: rgba(247, 246, 242, 0.9);
   opacity: 0;
@@ -336,67 +347,225 @@
   white-space: pre;
 }
 
-/* Engineering Drawing Title-Block Plate (bottom-left desk space) */
-.visualTitleBlock {
+/* ==========================================================================
+   FULL-WIDTH BOTTOM ENGINEERING DOCK (Hook + 4-Step Workflow Stepper)
+   Zero collision over the diagonal sheet edge; GPU scaleX() "Draw, fill, wake"
+   ========================================================================== */
+
+.workflowDock {
   position: absolute;
-  left: 32px;
-  bottom: 32px;
-  z-index: 3;
-  width: min(368px, calc(100% - 64px));
-  background-color: rgba(18, 18, 21, 0.88);
-  border: 1px solid rgba(247, 246, 242, 0.18);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
-  overflow: hidden;
-  animation: fadeRise 280ms var(--ease-standard) 100ms both;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 28px 20px;
+  background-color: #141417;
+  border-top: 1px solid rgba(247, 246, 242, 0.14);
+  animation: dockSlideIn 280ms var(--ease-standard) 60ms both;
 }
 
-.titleBlockMeta {
+@keyframes dockSlideIn {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.dockTopRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+}
+
+.dockHeadline {
+  margin: 0;
+  font-size: clamp(18px, 1.45vw, 21px);
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: #F7F6F2;
+  white-space: nowrap;
+}
+
+.dockSubline {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: rgba(247, 246, 242, 0.72);
+  animation: fadeIn 180ms var(--ease-standard) both;
+}
+
+.dockRail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
-  border-bottom: 1px solid rgba(247, 246, 242, 0.12);
+  width: 100%;
+}
+
+.dockStepItem {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.dockStepItemLast {
+  flex: 0 0 auto;
+}
+
+.dockStepBtn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid rgba(247, 246, 242, 0.16);
+  border-radius: var(--radius-xs);
+  height: 30px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: rgba(247, 246, 242, 0.78);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+.dockStepBtn:hover {
+  border-color: rgba(247, 246, 242, 0.36);
+  background-color: rgba(247, 246, 242, 0.08);
+  color: #FFFFFF;
+}
+
+.dockStepBtn:active {
+  scale: 0.96;
+}
+
+.dockStepBtn:focus-visible {
+  outline: 2px solid #F7F6F2;
+  outline-offset: 2px;
+}
+
+.dockStepBtnReached {
+  border-color: rgba(200, 40, 35, 0.62);
+  color: #FFFFFF;
+}
+
+.dockStepBtnActive {
+  border-color: var(--primary);
+  background-color: rgba(200, 40, 35, 0.22);
+  color: #FFFFFF;
+}
+
+.dockStepNum {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
-  color: rgba(247, 246, 242, 0.72);
-  line-height: 1;
-}
-
-.titleBlockRule {
-  width: 1px;
-  height: 10px;
-  background-color: rgba(247, 246, 242, 0.2);
-  flex-shrink: 0;
-}
-
-.titleBlockRev {
-  margin-left: auto;
   font-variant-numeric: tabular-nums;
-  color: rgba(247, 246, 242, 0.88);
+  color: rgba(247, 246, 242, 0.48);
+  transition: color var(--dur-fast) var(--ease-standard);
 }
 
-.titleBlockBody {
-  padding: 14px 16px 16px;
+.dockStepBtnReached .dockStepNum,
+.dockStepBtnActive .dockStepNum {
+  color: #FF8E8A;
 }
 
-.visualHeadline {
-  margin: 0;
-  font-size: clamp(20px, 1.85vw, 25px);
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-  color: #F7F6F2;
-  text-wrap: balance;
+.dockStepLabel {
+  letter-spacing: -0.005em;
 }
 
-.visualSubline {
-  margin: 6px 0 0;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.45;
-  color: rgba(247, 246, 242, 0.78);
+/* One-shot step "wake" cascade matching ui-effect-skill Checkout Steps */
+@keyframes dockStepWake {
+  from {
+    opacity: 0.35;
+    border-color: rgba(247, 246, 242, 0.08);
+  }
+  to {
+    opacity: 1;
+    border-color: rgba(247, 246, 242, 0.18);
+  }
+}
+
+.dockRail:not([data-interacting='true']) .dockWake1 {
+  animation: dockStepWake 240ms var(--ease-standard) 120ms both;
+}
+
+.dockRail:not([data-interacting='true']) .dockWake2 {
+  animation: dockStepWake 240ms var(--ease-standard) 260ms both;
+}
+
+.dockRail:not([data-interacting='true']) .dockWake3 {
+  animation: dockStepWake 240ms var(--ease-standard) 400ms both;
+}
+
+.dockRail:not([data-interacting='true']) .dockWake4 {
+  animation: dockStepWake 240ms var(--ease-standard) 540ms both;
+}
+
+.dockConnector {
+  position: relative;
+  flex: 1 1 auto;
+  height: 1px;
+  margin: 0 10px;
+  background-color: rgba(247, 246, 242, 0.14);
+  overflow: hidden;
+  min-width: 12px;
+}
+
+.dockConnectorFill {
+  position: absolute;
+  inset: 0;
+  background-color: var(--primary);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 240ms var(--ease-standard);
+  will-change: transform;
+}
+
+.dockConnectorFillOn {
+  transform: scaleX(1);
+}
+
+/* One-shot GPU scaleX() "Draw, fill, wake" sweep across the 3 connectors on mount */
+@keyframes dockConnectorSweep {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.dockRail:not([data-interacting='true']) .dockFill1 {
+  animation: dockConnectorSweep 400ms var(--ease-standard) 180ms both;
+}
+
+.dockRail:not([data-interacting='true']) .dockFill2 {
+  animation: dockConnectorSweep 400ms var(--ease-standard) 320ms both;
+}
+
+.dockRail:not([data-interacting='true']) .dockFill3 {
+  animation: dockConnectorSweep 400ms var(--ease-standard) 460ms both;
 }
 
 /* ==========================================================================
@@ -1022,7 +1191,8 @@
    ========================================================================== */
 
 @media (prefers-reduced-motion: reduce) {
-  .visualTitleBlock,
+  .workflowDock,
+  .dockSubline,
   .stagger1,
   .stagger2,
   .stagger3,
@@ -1031,6 +1201,21 @@
   .capsHint {
     animation: fadeIn 150ms ease-out both;
     translate: none;
+  }
+
+  .dockRail:not([data-interacting='true']) .dockWake1,
+  .dockRail:not([data-interacting='true']) .dockWake2,
+  .dockRail:not([data-interacting='true']) .dockWake3,
+  .dockRail:not([data-interacting='true']) .dockWake4 {
+    animation: none;
+    opacity: 1;
+  }
+
+  .dockRail:not([data-interacting='true']) .dockFill1,
+  .dockRail:not([data-interacting='true']) .dockFill2,
+  .dockRail:not([data-interacting='true']) .dockFill3 {
+    animation: none;
+    transform: scaleX(1);
   }
 
   .calloutLeader {
@@ -1050,7 +1235,8 @@
   }
 
   .submitBtn:active:not(:disabled),
-  .toggleBtn:active:not(:disabled) {
+  .toggleBtn:active:not(:disabled),
+  .dockStepBtn:active {
     scale: 1;
   }
 }
@@ -1058,6 +1244,16 @@
 /* ==========================================================================
    RESPONSIVE: Auth-first stack on tablets & phones
    ========================================================================== */
+
+@media (max-width: 1180px) {
+  .workflowDock {
+    padding: 16px 22px 18px;
+  }
+
+  .dockHeadline {
+    white-space: normal;
+  }
+}
 
 @media (max-width: 1080px) {
   .authPane {
@@ -1068,10 +1264,17 @@
     padding: 32px 20px;
   }
 
-  .visualTitleBlock {
-    left: 24px;
-    bottom: 24px;
-    width: min(380px, calc(100% - 48px));
+  .dockRail {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .dockStepItem {
+    flex: 0 0 auto;
+  }
+
+  .dockConnector {
+    display: none;
   }
 }
 
@@ -1103,7 +1306,7 @@
   }
 
   .visualPane {
-    height: 360px;
+    height: 400px;
     flex-shrink: 0;
   }
 
@@ -1111,11 +1314,8 @@
     display: none;
   }
 
-  .visualTitleBlock {
-    left: 20px;
-    bottom: 20px;
-    width: calc(100% - 40px);
-    max-width: 440px;
+  .workflowDock {
+    padding: 16px 20px 18px;
   }
 }
 
