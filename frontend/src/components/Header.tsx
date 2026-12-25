@@ -64,6 +64,7 @@ export const Header: React.FC = () => {
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const suggestAbortRef = useRef<AbortController | null>(null);
   const suggestRequestSeqRef = useRef(0);
+  const suppressSuggestValueRef = useRef<string | null>(null);
   const suggestCacheRef = useRef<
     Map<string, { items: SuggestItem[]; total: number; effectiveToken: string }>
   >(new Map());
@@ -128,6 +129,7 @@ export const Header: React.FC = () => {
   const handleClear = () => {
     suggestRequestSeqRef.current += 1;
     suggestAbortRef.current?.abort();
+    suppressSuggestValueRef.current = null;
     setInputVal('');
     setSuggestions([]);
     setSuggestTotalCandidates(0);
@@ -160,6 +162,17 @@ export const Header: React.FC = () => {
     }
 
     const { token } = getEffectiveSuggestToken(inputVal);
+    const trimmedInput = inputVal.trim();
+    if (suppressSuggestValueRef.current !== null) {
+      if (suppressSuggestValueRef.current === trimmedInput) {
+        suggestAbortRef.current?.abort();
+        setSuggestLoading(false);
+        setSuggestOpen(false);
+        return;
+      }
+      suppressSuggestValueRef.current = null;
+    }
+
     if (token.length < 2) {
       suggestRequestSeqRef.current += 1;
       suggestAbortRef.current?.abort();
@@ -268,17 +281,20 @@ export const Header: React.FC = () => {
       item.term_kind === 'PHRASE'
         ? item.display_term
         : applySuggestionToQuery(inputVal, item.display_term);
+    const trimmed = nextVal.trim();
     suggestRequestSeqRef.current += 1;
     suggestAbortRef.current?.abort();
-    setInputVal(nextVal);
-    setSuggestActiveIndex(-1);
-    if (executeSearch) {
-      setSuggestOpen(false);
-      setSearchQuery(nextVal.trim());
-      runSearch();
-    } else {
-      setSuggestOpen(false);
+    if (!executeSearch) {
       inputRef.current?.focus();
+    }
+    suppressSuggestValueRef.current = trimmed;
+    setInputVal(executeSearch ? trimmed : nextVal);
+    setSuggestActiveIndex(-1);
+    setSuggestLoading(false);
+    setSuggestOpen(false);
+    if (executeSearch) {
+      setSearchQuery(trimmed);
+      runSearch();
     }
   };
 
@@ -342,10 +358,15 @@ export const Header: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (isSearchDisabled) return;
+    const trimmed = inputVal.trim();
+    suggestRequestSeqRef.current += 1;
+    suggestAbortRef.current?.abort();
+    suppressSuggestValueRef.current = trimmed;
     setSuggestOpen(false);
+    setSuggestLoading(false);
     setSuggestActiveIndex(-1);
-    if (inputVal.trim()) {
-      setSearchQuery(inputVal.trim());
+    if (trimmed) {
+      setSearchQuery(trimmed);
       runSearch();
     } else {
       handleClear();
@@ -713,6 +734,7 @@ export const Header: React.FC = () => {
               value={inputVal}
               disabled={isSearchDisabled}
               onFocus={() => {
+                suppressSuggestValueRef.current = null;
                 setIsSearchFocused(true);
                 const { token } = getEffectiveSuggestToken(inputVal);
                 if (token.length >= 2 && !isSearchDisabled) {
@@ -723,6 +745,7 @@ export const Header: React.FC = () => {
                 setIsSearchFocused(false);
               }}
               onChange={(e) => {
+                suppressSuggestValueRef.current = null;
                 setInputVal(e.target.value);
                 setSuggestActiveIndex(-1);
               }}
