@@ -990,6 +990,139 @@ export const EvidenceMatrix: React.FC = () => {
                         </div>
                       )}
 
+                      {/* Attached Markups inside the Sheet Details card */}
+                      {pageAttachedMarkups.length > 0 && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '5px',
+                            marginTop: '2px',
+                            paddingTop: '8px',
+                            borderTop: '1px solid var(--neutral-1)',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: '10.5px',
+                                fontWeight: 500,
+                                color: 'var(--faint)',
+                                lineHeight: 1.2,
+                              }}
+                            >
+                              Attached markups (<RollingNumber value={pageAttachedMarkups.length} ariaLive="off" />)
+                            </span>
+                            {pageAttachedMarkups.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  clearAttachedMarkupsForSheet(document.document_id, activePageNumber)
+                                }
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  padding: '0 2px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 500,
+                                  color: 'var(--faint)',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Clear all
+                              </button>
+                            )}
+                          </div>
+
+                          {pageAttachedMarkups.map((markup) => {
+                            const isCad = markup.style === 'CALLOUT_BOX';
+                            return (
+                              <div
+                                key={markup.id}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '6px',
+                                  padding: '5px 6px 5px 8px',
+                                  borderRadius: '5px',
+                                  backgroundColor: 'var(--canvas)',
+                                  border: '1px solid var(--neutral-1)',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    minWidth: 0,
+                                    flex: 1,
+                                  }}
+                                >
+                                  <span
+                                    title={markup.matchedText}
+                                    style={{
+                                      fontSize: '12px',
+                                      fontWeight: 600,
+                                      color: 'var(--ink)',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                      minWidth: 0,
+                                    }}
+                                  >
+                                    {markup.matchedText}
+                                  </span>
+                                  <span
+                                    className={`hit-status-chip${
+                                      isCad ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
+                                    }`}
+                                    title={
+                                      markup.query &&
+                                      markup.query.toLowerCase() !== markup.matchedText.toLowerCase()
+                                        ? `From search: ${markup.query}`
+                                        : undefined
+                                    }
+                                  >
+                                    <span>{isCad ? 'CAD Box' : 'Highlight'}</span>
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  className="btn-press"
+                                  aria-label={`Remove ${isCad ? 'CAD Box' : 'Highlight'} from ${markup.matchedText}`}
+                                  title="Remove this markup"
+                                  onClick={() => removeAttachedMarkup(markup.id)}
+                                  style={{
+                                    width: '22px',
+                                    height: '22px',
+                                    padding: 0,
+                                    borderRadius: 'var(--radius-xs)',
+                                    border: '1px solid transparent',
+                                    backgroundColor: 'transparent',
+                                    color: 'var(--faint)',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <X size={12} strokeWidth={2} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       {/* Primary Action Row */}
                       <div className="hit-card-actions-row">
                         <button
@@ -1066,139 +1199,6 @@ export const EvidenceMatrix: React.FC = () => {
                       </div>
                     </div>
                   </div>
-
-                  {/* Attached Markups Ledger for this sheet (persists across file switches & clears) */}
-                  {pageAttachedMarkups.length > 0 && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px',
-                        marginTop: '4px',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '0 2px',
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            color: 'var(--muted)',
-                          }}
-                        >
-                          Attached markups (<RollingNumber value={pageAttachedMarkups.length} ariaLive="off" />)
-                        </span>
-                        {pageAttachedMarkups.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              clearAttachedMarkupsForSheet(document.document_id, activePageNumber)
-                            }
-                            style={{
-                              background: 'transparent',
-                              border: 'none',
-                              padding: '2px 4px',
-                              fontSize: '11px',
-                              fontWeight: 500,
-                              color: 'var(--faint)',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            Clear sheet
-                          </button>
-                        )}
-                      </div>
-
-                      {pageAttachedMarkups.map((markup) => {
-                        const isCad = markup.style === 'CALLOUT_BOX';
-                        return (
-                          <div
-                            key={markup.id}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: '8px',
-                              padding: '7px 9px',
-                              borderRadius: '6px',
-                              backgroundColor: '#FFFFFF',
-                              border: '1px solid var(--neutral-1)',
-                            }}
-                          >
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
-                              <span
-                                title={markup.matchedText}
-                                style={{
-                                  fontSize: '12.5px',
-                                  fontWeight: 600,
-                                  color: 'var(--ink)',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {markup.matchedText}
-                              </span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
-                                <span
-                                  className={`hit-status-chip${
-                                    isCad ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
-                                  }`}
-                                >
-                                  <span>{isCad ? 'CAD Box' : 'Highlight'}</span>
-                                </span>
-                                {markup.query && markup.query.toLowerCase() !== markup.matchedText.toLowerCase() && (
-                                  <span
-                                    title={`From search: ${markup.query}`}
-                                    style={{
-                                      fontSize: '10.5px',
-                                      color: 'var(--faint)',
-                                      fontFamily: 'var(--font-mono)',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    &ldquo;{markup.query}&rdquo;
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              className="btn-press"
-                              aria-label={`Remove ${isCad ? 'CAD Box' : 'Highlight'} from ${markup.matchedText}`}
-                              title="Remove this markup"
-                              onClick={() => removeAttachedMarkup(markup.id)}
-                              style={{
-                                width: '24px',
-                                height: '24px',
-                                padding: 0,
-                                borderRadius: 'var(--radius-xs)',
-                                border: '1px solid transparent',
-                                backgroundColor: 'transparent',
-                                color: 'var(--faint)',
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                              }}
-                            >
-                              <X size={13} strokeWidth={2} />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
 
                   {/* Quiet Search Prompt below the active sheet card */}
                   <div
