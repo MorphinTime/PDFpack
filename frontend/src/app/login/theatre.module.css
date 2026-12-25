@@ -85,8 +85,9 @@
 .pipelineTrack {
   position: relative;
   width: 100%;
-  max-width: 790px;
+  max-width: 810px;
   margin: 0 auto;
+  padding-right: 112px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -97,7 +98,7 @@
   position: absolute;
   top: 50%;
   height: 1px;
-  width: 110px;
+  width: 104px;
   background-image: repeating-linear-gradient(
     to right,
     rgba(200, 40, 35, 0.34) 0px,
@@ -110,7 +111,7 @@
 }
 
 .flowLineLeft { right: 100%; margin-right: 4px; }
-.flowLineRight { left: 100%; margin-left: 4px; }
+.flowLineRight { left: calc(100% - 112px); margin-left: 4px; }
 
 .rig {
   position: relative;
@@ -394,12 +395,12 @@
   z-index: 0;
 }
 
-/* Crisp desk shelf line nudged slightly left to stay well inside the ruler seam */
+/* Crisp desk shelf line positioned cleanly inside the ruler seam */
 .dropShelf {
   position: absolute;
-  left: 8px;
+  left: 6px;
   bottom: 0;
-  width: 102px;
+  width: 104px;
   height: 1.5px;
   background-color: var(--neutral-1);
   border-radius: 99px;
@@ -408,31 +409,156 @@
 /* Soft grounded contact shadow beneath the growing stack (synced to 24s comedy loop) */
 .dropShadow {
   position: absolute;
-  left: 14px;
+  left: 12px;
   bottom: -4px;
-  width: 90px;
+  width: 92px;
   height: 7px;
   border-radius: 50%;
-  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.2) 0%, rgba(22, 22, 22, 0) 72%);
+  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.22) 0%, rgba(22, 22, 22, 0) 72%);
   opacity: 0;
   animation: stackShadowCycle 24s ease-out infinite;
 }
 
 @keyframes stackShadowCycle {
-  0%, 10% { opacity: 0; transform: scaleX(0.4); }
-  14% { opacity: 0.7; transform: scaleX(0.95); }
-  33% { opacity: 0.85; transform: scaleX(1.05); }
-  36%, 100% { opacity: 0; transform: scaleX(0.5); }
+  0%, 17% { opacity: 0; transform: scaleX(0.4); }
+  21.5% { opacity: 0.72; transform: scaleX(0.95); }
+  33% { opacity: 0.88; transform: scaleX(1.06); }
+  35.5%, 100% { opacity: 0; transform: scaleX(0.5); }
 }
 
 .exportPack {
   position: absolute;
   top: 148px;
-  left: -10px;
-  width: 94px;
-  height: 114px;
+  left: 8px;
+  width: 92px;
+  height: 112px;
   transform-origin: center bottom;
   will-change: transform, opacity;
+}
+
+/* Layered paper backing sheet behind each WorkPack cover card */
+.exportBackSheet {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-sm);
+  transform: translate(3px, -3px) rotate(2deg);
+}
+
+/* Crisp miniature WorkPack Cover Sheet card (exact 112px height budget) */
+.realCoverCard {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #1E293B;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14), 0 2px 5px rgba(15, 23, 42, 0.08);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow: hidden;
+}
+
+.coverNavy {
+  background-color: #0F172A;
+  color: #FFFFFF;
+  border-radius: 2.5px;
+  padding: 3.5px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.coverNavy strong {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  color: #FFFFFF;
+  white-space: nowrap;
+}
+
+.coverNavy span {
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: #94A3B8;
+  white-space: nowrap;
+}
+
+.coverVerified {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 13px;
+  padding: 0 4px;
+  border-radius: 2.5px;
+  background-color: #ECFDF5;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  color: #047857;
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.coverTable {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 1px;
+}
+
+.coverTable > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 1.5px 3px;
+  border-radius: 2px;
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  line-height: 1.1;
+}
+
+.coverTable span {
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  font-weight: 600;
+  color: #64748B;
+  white-space: nowrap;
+}
+
+.coverTable strong {
+  font-family: var(--font-mono);
+  font-size: 7px;
+  font-weight: 700;
+  color: #0F172A;
+  white-space: nowrap;
+}
+
+.coverSigs {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding-top: 3px;
+}
+
+.coverSigs i {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background-color: #CBD5E1;
 }
 
 .dropPack1 {
@@ -450,99 +576,99 @@
   animation: dropStack3 24s linear infinite;
 }
 
-/* Pack #1 lands flush at y = 138px; grabbed seamlessly at 35% */
+/* Pack #1 slides out from behind app & lands flush at y = 143px; grabbed seamlessly at 35% */
 @keyframes dropStack1 {
   0%, 16% {
     opacity: 0;
-    transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
+    transform: translate3d(-44px, 0px, 0) rotate(0deg) scale(0.92);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   18.5% {
     opacity: 1;
-    transform: translate3d(20px, 0px, 0) rotate(0deg) scale(1);
+    transform: translate3d(2px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
   21.5% {
     opacity: 1;
-    transform: translate3d(22px, 138px, 0) rotate(1.5deg) scale(1.03, 0.94);
+    transform: translate3d(4px, 143px, 0) rotate(1.5deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   23.5% {
     opacity: 1;
-    transform: translate3d(22px, 128px, 0) rotate(0deg) scale(0.99, 1.02);
+    transform: translate3d(4px, 133px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
   25%, 34.5% {
     opacity: 1;
-    transform: translate3d(22px, 138px, 0) rotate(0deg) scale(1, 1);
+    transform: translate3d(4px, 143px, 0) rotate(0deg) scale(1, 1);
   }
   35%, 100% {
     opacity: 0;
-    transform: translate3d(22px, 138px, 0) scale(0.95);
+    transform: translate3d(4px, 143px, 0) scale(0.95);
   }
 }
 
-/* Pack #2 lands on top of Pack #1 (y = 126px) */
+/* Pack #2 lands on top of Pack #1 (y = 130px) */
 @keyframes dropStack2 {
   0%, 21% {
     opacity: 0;
-    transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
+    transform: translate3d(-44px, 0px, 0) rotate(0deg) scale(0.92);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   23.5% {
     opacity: 1;
-    transform: translate3d(21px, 0px, 0) rotate(0deg) scale(1);
+    transform: translate3d(4px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
   26.5% {
     opacity: 1;
-    transform: translate3d(24px, 126px, 0) rotate(-1.4deg) scale(1.03, 0.94);
+    transform: translate3d(6px, 130px, 0) rotate(-1.4deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   28.5% {
     opacity: 1;
-    transform: translate3d(24px, 117px, 0) rotate(0deg) scale(0.99, 1.02);
+    transform: translate3d(6px, 121px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
   30%, 34.5% {
     opacity: 1;
-    transform: translate3d(24px, 126px, 0) rotate(0deg) scale(1, 1);
+    transform: translate3d(6px, 130px, 0) rotate(0deg) scale(1, 1);
   }
   35%, 100% {
     opacity: 0;
-    transform: translate3d(24px, 126px, 0) scale(0.95);
+    transform: translate3d(6px, 130px, 0) scale(0.95);
   }
 }
 
-/* Pack #3 lands on top of Pack #2 (y = 114px) */
+/* Pack #3 lands on top of Pack #2 (y = 117px) */
 @keyframes dropStack3 {
   0%, 26% {
     opacity: 0;
-    transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
+    transform: translate3d(-44px, 0px, 0) rotate(0deg) scale(0.92);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   28.5% {
     opacity: 1;
-    transform: translate3d(22px, 0px, 0) rotate(0deg) scale(1);
+    transform: translate3d(6px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
   31.2% {
     opacity: 1;
-    transform: translate3d(26px, 114px, 0) rotate(1.2deg) scale(1.03, 0.94);
+    transform: translate3d(8px, 117px, 0) rotate(1.2deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   32.8% {
     opacity: 1;
-    transform: translate3d(26px, 106px, 0) rotate(0deg) scale(0.99, 1.02);
+    transform: translate3d(8px, 109px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
   33.8%, 34.5% {
     opacity: 1;
-    transform: translate3d(26px, 114px, 0) rotate(0deg) scale(1, 1);
+    transform: translate3d(8px, 117px, 0) rotate(0deg) scale(1, 1);
   }
   35%, 100% {
     opacity: 0;
-    transform: translate3d(26px, 114px, 0) scale(0.95);
+    transform: translate3d(8px, 117px, 0) scale(0.95);
   }
 }
 
@@ -727,10 +853,10 @@
   transform: scale(0.95);
 }
 
-/* 4-Pane Proportions — zero clipping on Pages, Matches, or WorkPack */
+/* 4-Pane Proportions — zero clipping on Pages, Matches, or WorkPack even with right stack gutter */
 .fourPanes {
   display: grid;
-  grid-template-columns: 94px minmax(0, 1fr) 152px 124px;
+  grid-template-columns: 84px minmax(0, 1fr) 136px 116px;
   height: 332px;
   background-color: var(--canvas);
 }
@@ -1264,7 +1390,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 6px;
+  gap: 4px;
+  padding: 5px 5px;
   border-radius: 5px;
   border: 1px solid var(--neutral-1);
   background-color: var(--surface);
@@ -1444,10 +1571,10 @@
 
 @keyframes sheetArcBounce {
   0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-6deg) scale(0.6); }
-  22% { opacity: 1; transform: translate3d(70px, -46px, 0) rotate(6deg) scale(1.12); }
-  58% { opacity: 1; transform: translate3d(250px, -52px, 0) rotate(5deg) scale(0.96); }
-  88% { opacity: 1; transform: translate3d(386px, -18px, 0) rotate(-1deg) scale(0.84); }
-  100% { opacity: 0; transform: translate3d(398px, -14px, 0) rotate(0deg) scale(0.62); }
+  22% { opacity: 1; transform: translate3d(62px, -46px, 0) rotate(6deg) scale(1.12); }
+  58% { opacity: 1; transform: translate3d(220px, -52px, 0) rotate(5deg) scale(0.96); }
+  88% { opacity: 1; transform: translate3d(338px, -18px, 0) rotate(-1deg) scale(0.84); }
+  100% { opacity: 0; transform: translate3d(350px, -14px, 0) rotate(0deg) scale(0.62); }
 }
 
 /* ==========================================================================
@@ -1484,6 +1611,10 @@
 
 /* Keep outer left/right animation lanes visible even on slightly tighter desktops */
 @media (max-width: 1220px) {
+  .pipelineTrack {
+    padding-right: 0;
+  }
+
   .fourPanes {
     grid-template-columns: 88px minmax(0, 1fr) 144px;
   }

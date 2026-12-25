@@ -27,32 +27,19 @@ const TOSSED_PAPERS: PaperSpec[] = [
  * 24-second animated field technician comedy sequence anchored on the bottom edge
  * of the login showcase stage:
  *  - Peeks from the right edge ("Kitna time lagega?")
- *  - Slips & falls out of sight, climbs back up, dusts off & stretches
- *  - Jumps to grab the stacked WorkPacks, reads them seriously
- *  - Gives a sarcastic look ("Yeh kaam bhi main hi karu?")
- *  - Walks left -> "Salary Credited!" bank notification pops up
- *  - Evil mischievous grin -> throws all papers sky-high -> runs off happily left
+ *  - Slips & visibly tumbles onto the floor inside the frame (dust + pebbles + bonk rays)
+ *  - Stands up, dusts off & stretches
+ *  - Jumps (takeoff puffs + speed lines) to grab the stacked WorkPacks, lands with dust
+ *  - Reads them seriously -> sarcastic look ("Yeh kaam bhi main hi karu?")
+ *  - Walks left (synced 8-step stride, exact joint pivots) -> pulls out phone
+ *  - "Salary Credited!" bank bubble pops right above him while checking his phone
+ *  - Evil mischievous grin -> throws all 10 papers sky-high -> runs off happily left
  *  - All 10 papers keep fluttering & falling under gravity after he disappears!
  */
 export function TechnicianComedy() {
   return (
     <div className={styles.comedyStage} aria-hidden="true">
-      {/* 1. Realistic Mobile Banking Notification Pop-Up ("Salary Credited!") */}
-      <div className={styles.bankNotif}>
-        <div className={styles.bankIconWrap}>
-          <Landmark size={15} strokeWidth={2} />
-        </div>
-        <div className={styles.bankText}>
-          <div className={styles.bankTopRow}>
-            <strong>Salary Credited!</strong>
-            <span>now</span>
-          </div>
-          <p>Bank Alert · A/C ••4821 credited. Enjoy!</p>
-        </div>
-        <span className={styles.bankPing} />
-      </div>
-
-      {/* 2. Falling Papers Layer (independent of technician exit so papers keep falling!) */}
+      {/* 1. Falling Papers Layer (independent of technician exit so papers keep falling!) */}
       <div className={styles.papersLayer}>
         {TOSSED_PAPERS.map((p) => (
           <div
@@ -89,7 +76,7 @@ export function TechnicianComedy() {
         ))}
       </div>
 
-      {/* 3. Right-Edge Peeking Cameo (ONLY face + both gripping hands visible; body hidden behind edge!) */}
+      {/* 2. Right-Edge Peeking Cameo -> Visible Tumble Fall Inside Frame */}
       <div className={styles.peekActor}>
         <div className={styles.bubblePeek}>
           <span>Kitna time lagega?</span>
@@ -150,21 +137,74 @@ export function TechnicianComedy() {
         </svg>
       </div>
 
-      {/* 4. Right-Side Dust Puffs (slip fall + dust off + jump land) */}
-      <div className={styles.dustCluster}>
-        <i className={`${styles.dustPuff} ${styles.dust1}`} />
-        <i className={`${styles.dustPuff} ${styles.dust2}`} />
-        <i className={`${styles.dustPuff} ${styles.dust3}`} />
+      {/* 3A. Fall Impact Particle Burst (dust clouds + pebbles + shock ring + bonk rays) */}
+      <div className={styles.fallFx}>
+        <span className={styles.fallRing} />
+        <i className={`${styles.cloudPuff} ${styles.fallCloud1}`} />
+        <i className={`${styles.cloudPuff} ${styles.fallCloud2}`} />
+        <i className={`${styles.cloudPuff} ${styles.fallCloud3}`} />
+        <i className={`${styles.cloudPuff} ${styles.fallCloud4}`} />
+        <i className={`${styles.cloudPuff} ${styles.fallCloud5}`} />
+        <i className={`${styles.pebble} ${styles.fallPeb1}`} />
+        <i className={`${styles.pebble} ${styles.fallPeb2}`} />
+        <i className={`${styles.pebble} ${styles.fallPeb3}`} />
+        <i className={`${styles.pebble} ${styles.fallPeb4}`} />
+        <i className={`${styles.bonkRay} ${styles.bonkRayL}`} />
+        <i className={`${styles.bonkRay} ${styles.bonkRayR}`} />
       </div>
 
-      {/* 5. Main Articulated Male Field Technician (feet flush on bottom edge!) */}
+      {/* 3B. Jump Takeoff Particle Burst (puffs + upward velocity streaks) */}
+      <div className={styles.jumpTakeoffFx}>
+        <i className={`${styles.cloudPuff} ${styles.takeoffCloud1}`} />
+        <i className={`${styles.cloudPuff} ${styles.takeoffCloud2}`} />
+        <i className={`${styles.cloudPuff} ${styles.takeoffCloud3}`} />
+        <i className={`${styles.cloudPuff} ${styles.takeoffCloud4}`} />
+        <i className={`${styles.speedLine} ${styles.speedLine1}`} />
+        <i className={`${styles.speedLine} ${styles.speedLine2}`} />
+        <i className={`${styles.speedLine} ${styles.speedLine3}`} />
+      </div>
+
+      {/* 3C. Jump Landing Particle Burst (heavier dust clouds + bounce pebbles + ring) */}
+      <div className={styles.landFx}>
+        <span className={styles.landRing} />
+        <i className={`${styles.cloudPuff} ${styles.landCloud1}`} />
+        <i className={`${styles.cloudPuff} ${styles.landCloud2}`} />
+        <i className={`${styles.cloudPuff} ${styles.landCloud3}`} />
+        <i className={`${styles.cloudPuff} ${styles.landCloud4}`} />
+        <i className={`${styles.cloudPuff} ${styles.landCloud5}`} />
+        <i className={`${styles.pebble} ${styles.landPeb1}`} />
+        <i className={`${styles.pebble} ${styles.landPeb2}`} />
+        <i className={`${styles.pebble} ${styles.landPeb3}`} />
+        <i className={`${styles.pebble} ${styles.landPeb4}`} />
+      </div>
+
+      {/* 4. Main Articulated Male Field Technician (feet flush on bottom edge!) */}
       <div className={styles.techTrack}>
         <span className={styles.techShadow} />
+
+        {/* Sprint trailing dust puffs kicking behind boots */}
+        <div className={styles.sprintDust}>
+          <i className={`${styles.sprintPuff} ${styles.sprintPuff1}`} />
+          <i className={`${styles.sprintPuff} ${styles.sprintPuff2}`} />
+          <i className={`${styles.sprintPuff} ${styles.sprintPuff3}`} />
+        </div>
 
         <div className={styles.techBody}>
           {/* Speech Bubble 2 ("Yeh kaam bhi main hi karu?") */}
           <div className={styles.bubbleSarcastic}>
             <span>Yeh kaam bhi main hi karu?</span>
+          </div>
+
+          {/* Speech/Alert Bubble 3: "Salary Credited!" right ABOVE technician while checking phone */}
+          <div className={styles.bankNotif}>
+            <div className={styles.bankIconWrap}>
+              <Landmark size={13} strokeWidth={2.1} />
+            </div>
+            <div className={styles.bankText}>
+              <strong>Salary Credited!</strong>
+              <span>A/C ••4821 · Enjoy!</span>
+            </div>
+            <span className={styles.bankPing} />
           </div>
 
           {/* Sparkle glint particles on evil smile */}
@@ -174,7 +214,7 @@ export function TechnicianComedy() {
             <i className={styles.spark3} />
           </div>
 
-          {/* Carried WorkPack stack (appears on grab apex, lowers to reading pose, vanishes on throw!) */}
+          {/* Carried WorkPack stack (snaps in at grab apex, tucked during phone check, vanishes on throw!) */}
           <div className={styles.carriedStack}>
             <span className={styles.carriedBack} />
             <div className={styles.carriedFront}>
@@ -191,7 +231,7 @@ export function TechnicianComedy() {
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
           >
-            {/* Back leg */}
+            {/* Back leg — exact hip pivot (55, 76) */}
             <g className={styles.legR}>
               <path d="M55 76 L62 102 L65 123" stroke="#1E293B" strokeWidth="11.5" strokeLinecap="round" strokeLinejoin="round" />
               <path
@@ -204,14 +244,14 @@ export function TechnicianComedy() {
               <path d="M49 129.2 H72" stroke="#57534E" strokeWidth="1.5" strokeLinecap="round" />
             </g>
 
-            {/* Back arm */}
+            {/* Back arm — exact shoulder pivot (54, 53) */}
             <g className={styles.armR}>
               <path d="M54 53 L43 60" stroke="#E2E2EA" strokeWidth="8.5" strokeLinecap="round" />
               <path d="M43 60 L28 56.5" stroke="#DCAC8C" strokeWidth="6.4" strokeLinecap="round" />
               <circle cx="26.5" cy="56.2" r="4.3" fill="#DCAC8C" stroke="#161616" strokeWidth="1.5" />
             </g>
 
-            {/* Front leg */}
+            {/* Front leg — exact hip pivot (52, 76) */}
             <g className={styles.legL}>
               <path d="M52 76 L46 103 L44 123" stroke="#334155" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
               <rect x="44" y="88" width="9" height="10" rx="1.5" fill="#273446" stroke="#161616" strokeWidth="1" opacity="0.7" />
@@ -254,7 +294,7 @@ export function TechnicianComedy() {
               <rect x="44.2" y="52.5" width="4.2" height="5.2" rx="1" fill="#18181C" />
             </g>
 
-            {/* Head with 3 Swappable Expressions: Normal / Sarcastic / Evil Smile */}
+            {/* Head — exact neck pivot (54, 40) */}
             <g className={styles.techHead}>
               <rect x="49.2" y="34" width="9.8" height="9" rx="2.8" fill="#E4B290" stroke="#161616" strokeWidth="1.7" />
               <path d="M58 21 H67.2 C67.6 26.5 66 31.8 61.5 33.8 L57.5 31 Z" fill="#2B2625" stroke="#161616" strokeWidth="1.4" strokeLinejoin="round" />
@@ -279,24 +319,18 @@ export function TechnicianComedy() {
               {/* Expression 2: Frustrated / Sarcastic Side-Eye */}
               <g className={styles.faceSarcastic}>
                 <path d="M43.2 23.4 L50.4 22.2" stroke="#2B2625" strokeWidth="2.2" strokeLinecap="round" />
-                {/* Half-lidded unimpressed eye */}
                 <path d="M44.6 25.8 H49.6" stroke="#161616" strokeWidth="1.8" strokeLinecap="round" />
                 <path d="M45.2 26 A2 2.2 0 0 0 49.2 26 Z" fill="#161616" />
-                {/* Wry flat sarcastic mouth */}
                 <path d="M43.5 32.2 Q47 30.8 51.2 31.8" stroke="#7A3E30" strokeWidth="1.8" strokeLinecap="round" />
-                {/* Tiny sweat drop */}
                 <path d="M55 21 C56.2 22.8 56.2 24.4 55 24.6 C53.8 24.4 53.8 22.8 55 21 Z" fill="#38BDF8" stroke="#0284C7" strokeWidth="0.6" />
               </g>
 
               {/* Expression 3: Mischievous Exaggerated EVIL Smile! */}
               <g className={styles.faceEvil}>
-                {/* Sharp V-angled mischievous eyebrow */}
                 <path d="M43 21.2 L51 24.2" stroke="#2B2625" strokeWidth="2.5" strokeLinecap="round" />
-                {/* Wide gleeful eye with bright glint */}
                 <ellipse cx="47.2" cy="26.4" rx="2.3" ry="2.6" fill="#FFFFFF" stroke="#161616" strokeWidth="1.3" />
                 <circle cx="46.8" cy="26.4" r="1.4" fill="#161616" />
                 <circle cx="46.2" cy="25.6" r="0.6" fill="#FFC233" />
-                {/* Huge toothy evil grin */}
                 <path
                   d="M42.2 30.2 C44.5 36.2 52.8 36 54.6 29.8 C50.5 31.8 45.8 31.8 42.2 30.2 Z"
                   fill="#FFFFFF"
@@ -322,7 +356,7 @@ export function TechnicianComedy() {
               <path d="M42 22.4 H63.8" stroke="#161616" strokeWidth="1" opacity="0.16" />
             </g>
 
-            {/* Front arm */}
+            {/* Front arm — exact shoulder pivot (52, 51) + glowing phone during salary check */}
             <g className={styles.armL}>
               <path d="M52 51 L46 58.5" stroke="#FFFFFF" strokeWidth="9.5" strokeLinecap="round" />
               <path d="M52 51 L46 58.5" stroke="#161616" strokeWidth="1.8" strokeLinecap="round" />
@@ -331,6 +365,16 @@ export function TechnicianComedy() {
               <path d="M45 59.5 L28 58.8" stroke="#161616" strokeWidth="1.6" strokeLinecap="round" opacity="0.22" />
               <line x1="43.8" y1="55.6" x2="46.2" y2="62.2" stroke="#161616" strokeWidth="1.6" strokeLinecap="round" />
               <circle cx="25.5" cy="58.5" r="4.8" fill="#F1C3A2" stroke="#161616" strokeWidth="1.6" />
+
+              {/* Smartphone held in hand during Salary Credited check (67.5%–78.2%) */}
+              <g className={styles.phoneProp}>
+                <rect x="14" y="42" width="13" height="21" rx="2.5" fill="#18181C" stroke="#161616" strokeWidth="1.4" />
+                <rect x="15.8" y="44.2" width="9.4" height="15.2" rx="1.2" fill="#ECFDF5" />
+                <rect x="17" y="46.5" width="7" height="3.2" rx="0.8" fill="#059669" />
+                <line x1="17.2" y1="52.5" x2="23.8" y2="52.5" stroke="#34D399" strokeWidth="1.1" strokeLinecap="round" />
+                <line x1="17.2" y1="55.2" x2="22" y2="55.2" stroke="#6EE7B7" strokeWidth="1.1" strokeLinecap="round" />
+                <circle cx="20.5" cy="61" r="0.8" fill="#52525B" />
+              </g>
             </g>
           </svg>
         </div>
