@@ -5,8 +5,9 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import {
-  fetchQuickPreviewMeta,
-  generateQuickPreview,
+  createQuickPreviewSession,
+  deleteQuickPreviewSession,
+  getQuickPreviewSessionPageUrl,
   type QuickPreviewMeta,
 } from '../lib/api';
 import {
@@ -110,18 +111,17 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   const [imageReady, setImageReady] = useState(false);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
 
-  // Multi-page metadata & per-page overrides
+  // Multi-page metadata, fast single-upload preview session & per-page overrides
   const [docMeta, setDocMeta] = useState<QuickPreviewMeta | null>(null);
+  const [previewSessionId, setPreviewSessionId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [rotationScope, setRotationScope] = useState<'all' | 'page'>('all');
   const [defaultAngle, setDefaultAngle] = useState<number>(0);
   const [pageOverrides, setPageOverrides] = useState<Record<number, number>>({});
   const [stripFilter, setStripFilter] = useState<'all' | 'mixed'>('all');
-  const [thumbUrls, setThumbUrls] = useState<Record<number, string>>({});
-  const previewCacheRef = useRef<Map<number, string>>(new Map());
-  const thumbQueueRef = useRef<number[]>([]);
-  const thumbInFlightRef = useRef<Set<number>>(new Set());
+  const [visibleThumbPages, setVisibleThumbPages] = useState<Record<number, boolean>>({});
   const thumbTrackRef = useRef<HTMLDivElement | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
 
   // Continuous visual angle prevents awkward 270° -> 0° reverse spinning
@@ -191,128 +191,90 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   const normalizedRotation = normalizeAngle(visualAngle);
   const activeSegmentIdx = ANGLE_OPTIONS.indexOf(normalizedRotation as (typeof ANGLE_OPTIONS)[number]);
 
-  // Revoke all cached object URLs on unmount
+  // Create ONE preview session per file and clean it up on unmount
   useEffect(() => {
     mountedRef.current = true;
-    const cache = previewCacheRef.current;
-    return () => {
-      mountedRef.current = false;
-      cache.forEach((url) => URL.revokeObjectURL(url));
-      cache.clear();
-    };
-  }, []);
-
-  // Fetch page geometry metadata once per file
-  useEffect(() => {
     let active = true;
-    fetchQuickPreviewMeta(file)
-      .then((meta) => {
-        if (active) setDocMeta(meta);
+
+    createQuickPreviewSession(file)
+      .then((session) => {
+        if (!active || !mountedRef.current) {
+          deleteQuickPreviewSession(session.session_id);
+          return;
+        }
+        sessionIdRef.current = session.session_id;
+        setDocMeta({ page_count: session.page_count, pages: session.pages });
+        setPreviewSessionId(session.session_id);
+        setPreviewUrl(getQuickPreviewSessionPageUrl(session.session_id, 1));
+        setLoadingPreview(false);
       })
-      .catch(() => {
-        // Metadata is optional; modal still works with page 1 preview
+      .catch((err) => {
+        if (active && mountedRef.current) {
+          setLoadingPreview(false);
+          setPreviewError(err.message || 'Unable to render page 1 preview.');
+        }
       });
+
     return () => {
       active = false;
+      mountedRef.current = false;
+      if (sessionIdRef.current) {
+        deleteQuickPreviewSession(sessionIdRef.current);
+        sessionIdRef.current = null;
+      }
     };
   }, [file]);
 
-  // Fetch requested page preview (cached per page & shared with filmstrip)
-  useEffect(() => {
-    let isMounted = true;
-    const cached = previewCacheRef.current.get(currentPage);
-    if (cached) {
-      return;
-    }
-
-    generateQuickPreview(file, currentPage)
-      .then((url) => {
-        if (isMounted && mountedRef.current) {
-          previewCacheRef.current.set(currentPage, url);
-          setThumbUrls((prev) => (prev[currentPage] ? prev : { ...prev, [currentPage]: url }));
-          setPreviewUrl(url);
-          setLoadingPreview(false);
-        } else {
-          URL.revokeObjectURL(url);
-        }
-      })
-      .catch((err) => {
-        if (isMounted && mountedRef.current) {
-          setLoadingPreview(false);
-          setPreviewError(err.message || `Unable to render page ${currentPage} preview.`);
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [file, currentPage]);
-
-  // Lazy-load visible filmstrip thumbnails (concurrency capped at 2)
+  // Mark filmstrip thumbnails visible as the user scrolls so only needed pages load
   useEffect(() => {
     const track = thumbTrackRef.current;
-    if (!track || stripPages.length === 0) return;
-
-    let cancelled = false;
-
-    function drain() {
-      if (cancelled) return;
-      while (thumbInFlightRef.current.size < 2 && thumbQueueRef.current.length > 0) {
-        const nextPage = thumbQueueRef.current.shift()!;
-        if (thumbInFlightRef.current.has(nextPage) || previewCacheRef.current.has(nextPage)) {
-          continue;
-        }
-        thumbInFlightRef.current.add(nextPage);
-        generateQuickPreview(file, nextPage)
-          .then((url) => {
-            thumbInFlightRef.current.delete(nextPage);
-            if (!mountedRef.current) {
-              URL.revokeObjectURL(url);
-              return;
-            }
-            previewCacheRef.current.set(nextPage, url);
-            setThumbUrls((prev) => (prev[nextPage] ? prev : { ...prev, [nextPage]: url }));
-            drain();
-          })
-          .catch(() => {
-            thumbInFlightRef.current.delete(nextPage);
-            if (mountedRef.current) {
-              drain();
-            }
-          });
-      }
-    }
+    if (!track || !previewSessionId || stripPages.length === 0) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        let queued = false;
+        const newlyVisible: number[] = [];
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
           const pageAttr = (entry.target as HTMLElement).dataset.page;
           const pageNum = pageAttr ? Number(pageAttr) : NaN;
-          if (!Number.isFinite(pageNum)) continue;
-          if (
-            !previewCacheRef.current.has(pageNum) &&
-            !thumbInFlightRef.current.has(pageNum) &&
-            !thumbQueueRef.current.includes(pageNum)
-          ) {
-            thumbQueueRef.current.push(pageNum);
-            queued = true;
+          if (Number.isFinite(pageNum)) {
+            newlyVisible.push(pageNum);
           }
         }
-        if (queued) drain();
+        if (newlyVisible.length > 0) {
+          setVisibleThumbPages((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            for (const p of newlyVisible) {
+              if (!next[p]) {
+                next[p] = true;
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        }
       },
-      { root: track, rootMargin: '0px 140px 0px 140px', threshold: 0.05 }
+      { root: track, rootMargin: '0px 220px 0px 220px', threshold: 0.01 }
     );
 
     const nodes = track.querySelectorAll('[data-page]');
     nodes.forEach((n) => observer.observe(n));
 
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-    };
-  }, [file, stripPages]);
+    return () => observer.disconnect();
+  }, [previewSessionId, stripPages]);
+
+  // Preload adjacent pages (prev/next) into browser cache for instant stepping
+  useEffect(() => {
+    if (!previewSessionId || pageCount <= 1) return;
+    const neighbors = [currentPage - 1, currentPage + 1].filter(
+      (p) => p >= 1 && p <= pageCount
+    );
+    for (const p of neighbors) {
+      const img = new window.Image();
+      img.src = getQuickPreviewSessionPageUrl(previewSessionId, p);
+    }
+  }, [previewSessionId, currentPage, pageCount]);
 
   // Keep active thumbnail visible in filmstrip
   useEffect(() => {
@@ -357,7 +319,6 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
         ? overridesMap[clamped]
         : defaultAngle;
 
-      const cached = previewCacheRef.current.get(clamped);
       setCurrentPage(clamped);
       setPreviewError(null);
       setPan({ x: 0, y: 0 });
@@ -366,17 +327,12 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
       setVisualAngle(targetAngle);
       setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(targetAngle as (typeof ANGLE_OPTIONS)[number]));
 
-      if (cached) {
-        setPreviewUrl(cached);
+      if (previewSessionId) {
+        setPreviewUrl(getQuickPreviewSessionPageUrl(previewSessionId, clamped));
         setLoadingPreview(false);
-        setImageReady(true);
-      } else {
-        setPreviewUrl(null);
-        setLoadingPreview(true);
-        setImageReady(false);
       }
     },
-    [pageCount, currentPage, pageOverrides, defaultAngle]
+    [pageCount, currentPage, pageOverrides, defaultAngle, previewSessionId]
   );
 
   const commitAngle = useCallback(
@@ -1036,7 +992,10 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   const isMixed = mixedPageSet.has(p.page);
                   const hasOverride = Object.prototype.hasOwnProperty.call(pageOverrides, p.page);
                   const effAngle = hasOverride ? pageOverrides[p.page] : defaultAngle;
-                  const thumbUrl = thumbUrls[p.page];
+                  const thumbUrl =
+                    previewSessionId && visibleThumbPages[p.page]
+                      ? getQuickPreviewSessionPageUrl(previewSessionId, p.page, { thumb: true })
+                      : null;
 
                   return (
                     <button

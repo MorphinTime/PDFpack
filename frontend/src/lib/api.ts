@@ -522,6 +522,45 @@ export interface QuickPreviewMeta {
   pages: QuickPreviewPageMeta[];
 }
 
+export interface QuickPreviewSession extends QuickPreviewMeta {
+  session_id: string;
+}
+
+export async function createQuickPreviewSession(file: File): Promise<QuickPreviewSession> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await apiFetch(`${API_BASE}/documents/quick-preview-session`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to create preview session' }));
+    throw new Error(err.detail || 'Failed to create preview session');
+  }
+  return (await res.json()) as QuickPreviewSession;
+}
+
+export function getQuickPreviewSessionPageUrl(
+  sessionId: string,
+  page: number,
+  options?: { thumb?: boolean }
+): string {
+  const thumbParam = options?.thumb ? '?thumb=true' : '';
+  return `${API_BASE}/documents/quick-preview-session/${encodeURIComponent(sessionId)}/page/${Math.max(1, page)}${thumbParam}`;
+}
+
+export function deleteQuickPreviewSession(sessionId: string): void {
+  const url = `${API_BASE}/documents/quick-preview-session/${encodeURIComponent(sessionId)}`;
+  fetch(url, {
+    method: 'DELETE',
+    credentials: 'include',
+    keepalive: true,
+    headers: { 'X-Workstation-Session': getWorkstationSessionId() },
+  }).catch(() => {
+    // Best-effort cleanup; server also sweeps stale sessions by TTL
+  });
+}
+
 export async function fetchQuickPreviewMeta(file: File): Promise<QuickPreviewMeta> {
   const formData = new FormData();
   formData.append('file', file);
