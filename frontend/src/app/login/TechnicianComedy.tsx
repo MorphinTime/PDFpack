@@ -75,7 +75,63 @@ export function TechnicianComedy() {
         ))}
       </div>
 
-      {/* 2. Fall Impact Particle Burst (dust clouds + pebbles + shock ring + bonk rays) */}
+      {/* 2. Right-Edge Head + Palm Peek (exact 1:1 head & hand scale from .techSvg, zero body/legs) */}
+      <div className={styles.peekActor}>
+        <div className={styles.bubblePeek}>
+          <span>Aur kitna time lagega?</span>
+        </div>
+
+        <svg
+          viewBox="0 0 84 96"
+          className={styles.peekSvg}
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          {/* Exact 1:1 head & hard hat copied from .techSvg */}
+          <g className={styles.peekHeadGroup}>
+            <g transform="translate(13, 20)">
+              <rect x="49.2" y="34" width="9.8" height="9" rx="2.8" fill="#E4B290" stroke="#161616" strokeWidth="1.7" />
+              <path d="M58 21 H67.2 C67.6 26.5 66 31.8 61.5 33.8 L57.5 31 Z" fill="#2B2625" stroke="#161616" strokeWidth="1.4" strokeLinejoin="round" />
+              <path
+                d="M42 22 C42 14.5 64.2 14.5 64.2 24.5 C64.2 31.8 59 37.8 52 37.8 C46.4 37.8 42.4 34.4 42.2 29.2 L40 27.1 C39.3 26.4 39.7 25.2 40.7 24.8 L42 24.2 Z"
+                fill="#F1C3A2"
+                stroke="#161616"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+              <path d="M56.2 21.8 H61.8 V28.5 C61.2 29.4 59.5 29.4 58.6 28.2 L56.8 25 Z" fill="#2B2625" />
+              <circle cx="59.4" cy="27.2" r="2.7" fill="#E5B594" stroke="#161616" strokeWidth="1.4" />
+              {/* Curious / impatient expression matching .techSvg scale */}
+              <path d="M43.8 23.2 Q46.6 22.0 49.8 23.2" stroke="#2B2625" strokeWidth="2" strokeLinecap="round" />
+              <ellipse cx="47" cy="25.8" rx="1.8" ry="2.1" fill="#161616" />
+              <circle cx="46.4" cy="25.1" r="0.6" fill="#FFFFFF" />
+              <path d="M44.2 32.0 Q47.4 31.0 50.8 32.4" stroke="#7A3E30" strokeWidth="1.6" strokeLinecap="round" />
+              {/* Exact Yellow Safety Hard Hat from .techSvg */}
+              <path d="M38.2 20.2 C38.2 9.2 66.8 9.2 66.8 20.2 Z" fill="#FFC233" stroke="#161616" strokeWidth="1.9" strokeLinejoin="round" />
+              <path d="M49.2 10.6 C51 9.1 54.4 9.1 56.2 10.6 L56.8 19.6 H48.6 Z" fill="#FFD15C" stroke="#161616" strokeWidth="1.2" />
+              <path d="M43.5 15.2 C45.5 12.6 47.8 12.1 48.8 12.1" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.72" />
+              <path
+                d="M32.2 20.2 C34.8 18.8 39.5 19.2 41.8 19.6 H67.2 C68.6 19.6 69.2 20.9 68.1 21.9 H32.6 C31.4 21.9 31.1 20.8 32.2 20.2 Z"
+                fill="#EF9E02"
+                stroke="#161616"
+                strokeWidth="1.75"
+                strokeLinejoin="round"
+              />
+              <path d="M42 22.4 H63.8" stroke="#161616" strokeWidth="1" opacity="0.16" />
+            </g>
+          </g>
+
+          {/* Single gripping palm wrapping the right steel-ruler edge (1:1 hand scale) */}
+          <g className={styles.peekPalm}>
+            <rect x="70" y="59" width="13" height="10.4" rx="5" fill="#F1C3A2" stroke="#161616" strokeWidth="1.6" />
+            <line x1="74" y1="61.5" x2="74" y2="67" stroke="#C79070" strokeWidth="1" strokeLinecap="round" />
+            <line x1="77.2" y1="61.5" x2="77.2" y2="67" stroke="#C79070" strokeWidth="1" strokeLinecap="round" />
+            <line x1="80.2" y1="62" x2="80.2" y2="66.6" stroke="#C79070" strokeWidth="1" strokeLinecap="round" />
+          </g>
+        </svg>
+      </div>
+
+      {/* 3A. Fall Impact Particle Burst (dust clouds + pebbles + shock ring + bonk rays) */}
       <div className={styles.fallFx}>
         <span className={styles.fallRing} />
         <i className={`${styles.cloudPuff} ${styles.fallCloud1}`} />
@@ -128,11 +184,6 @@ export function TechnicianComedy() {
         </div>
 
         <div className={styles.techBody}>
-          {/* Speech Bubble 1 ("Aur kitna time lagega?") — attached directly to technician head! */}
-          <div className={styles.bubblePeek}>
-            <span>Aur kitna time lagega?</span>
-          </div>
-
           {/* Speech Bubble 2 ("Yeh kaam bhi main hi karu?") */}
           <div className={styles.bubbleSarcastic}>
             <span>Yeh kaam bhi main hi karu?</span>
