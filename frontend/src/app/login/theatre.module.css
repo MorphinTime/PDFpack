@@ -405,7 +405,7 @@
   border-radius: 99px;
 }
 
-/* Soft grounded contact shadow beneath the growing stack */
+/* Soft grounded contact shadow beneath the growing stack (synced to 24s comedy loop) */
 .dropShadow {
   position: absolute;
   left: 14px;
@@ -415,14 +415,14 @@
   border-radius: 50%;
   background: radial-gradient(ellipse, rgba(22, 22, 22, 0.2) 0%, rgba(22, 22, 22, 0) 72%);
   opacity: 0;
-  animation: stackShadowCycle 11.5s ease-out infinite;
+  animation: stackShadowCycle 24s ease-out infinite;
 }
 
 @keyframes stackShadowCycle {
-  0%, 9% { opacity: 0; transform: scaleX(0.4); }
+  0%, 10% { opacity: 0; transform: scaleX(0.4); }
   14% { opacity: 0.7; transform: scaleX(0.95); }
-  52% { opacity: 0.85; transform: scaleX(1.05); }
-  55%, 100% { opacity: 0; transform: scaleX(0.5); }
+  33% { opacity: 0.85; transform: scaleX(1.05); }
+  36%, 100% { opacity: 0; transform: scaleX(0.5); }
 }
 
 .exportPack {
@@ -437,56 +437,46 @@
 
 .dropPack1 {
   z-index: 1;
-  animation: dropStack1 11.5s linear infinite;
+  animation: dropStack1 24s linear infinite;
 }
 
 .dropPack2 {
   z-index: 2;
-  animation: dropStack2 11.5s linear infinite;
+  animation: dropStack2 24s linear infinite;
 }
 
 .dropPack3 {
   z-index: 3;
-  animation: dropStack3 11.5s linear infinite;
+  animation: dropStack3 24s linear infinite;
 }
 
-/* Pack #1 lands flush on bottom shelf (y = 138px); vanishes seamlessly on grab at 54% */
+/* Pack #1 lands flush at y = 138px; grabbed seamlessly at 35% */
 @keyframes dropStack1 {
-  0% {
+  0%, 16% {
     opacity: 0;
     transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  4.5% {
+  18.5% {
     opacity: 1;
     transform: translate3d(20px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  10% {
+  21.5% {
     opacity: 1;
     transform: translate3d(22px, 138px, 0) rotate(1.5deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  12.5% {
+  23.5% {
     opacity: 1;
-    transform: translate3d(22px, 127px, 0) rotate(0deg) scale(0.99, 1.02);
+    transform: translate3d(22px, 128px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  14.5% {
-    opacity: 1;
-    transform: translate3d(22px, 138px, 0) rotate(0deg) scale(1.01, 0.985);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  16.5% {
-    opacity: 1;
-    transform: translate3d(22px, 134px, 0) rotate(0deg) scale(1, 1);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  18%, 53.5% {
+  25%, 34.5% {
     opacity: 1;
     transform: translate3d(22px, 138px, 0) rotate(0deg) scale(1, 1);
   }
-  54%, 100% {
+  35%, 100% {
     opacity: 0;
     transform: translate3d(22px, 138px, 0) scale(0.95);
   }
@@ -494,41 +484,31 @@
 
 /* Pack #2 lands on top of Pack #1 (y = 126px) */
 @keyframes dropStack2 {
-  0%, 13% {
+  0%, 21% {
     opacity: 0;
     transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  17.5% {
+  23.5% {
     opacity: 1;
     transform: translate3d(21px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  23% {
+  26.5% {
     opacity: 1;
     transform: translate3d(24px, 126px, 0) rotate(-1.4deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  25.5% {
+  28.5% {
     opacity: 1;
-    transform: translate3d(24px, 115px, 0) rotate(0deg) scale(0.99, 1.02);
+    transform: translate3d(24px, 117px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  27.5% {
-    opacity: 1;
-    transform: translate3d(24px, 126px, 0) rotate(0deg) scale(1.01, 0.985);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  29.5% {
-    opacity: 1;
-    transform: translate3d(24px, 122px, 0) rotate(0deg) scale(1, 1);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  31%, 53.5% {
+  30%, 34.5% {
     opacity: 1;
     transform: translate3d(24px, 126px, 0) rotate(0deg) scale(1, 1);
   }
-  54%, 100% {
+  35%, 100% {
     opacity: 0;
     transform: translate3d(24px, 126px, 0) scale(0.95);
   }
@@ -541,469 +521,29 @@
     transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  30.5% {
+  28.5% {
     opacity: 1;
     transform: translate3d(22px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  36% {
+  31.2% {
     opacity: 1;
     transform: translate3d(26px, 114px, 0) rotate(1.2deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  38.5% {
+  32.8% {
     opacity: 1;
-    transform: translate3d(26px, 104px, 0) rotate(0deg) scale(0.99, 1.02);
+    transform: translate3d(26px, 106px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  40.5% {
-    opacity: 1;
-    transform: translate3d(26px, 114px, 0) rotate(0deg) scale(1.01, 0.985);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  42.5% {
-    opacity: 1;
-    transform: translate3d(26px, 111px, 0) rotate(0deg) scale(1, 1);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  44%, 53.5% {
+  33.8%, 34.5% {
     opacity: 1;
     transform: translate3d(26px, 114px, 0) rotate(0deg) scale(1, 1);
   }
-  54%, 100% {
+  35%, 100% {
     opacity: 0;
     transform: translate3d(26px, 114px, 0) scale(0.95);
   }
-}
-
-/* ==========================================================================
-   LARGER CARTOON ENGINEER — Feet flush on bottom edge of .stage
-   Jump grab → gravity land → slow calm walk left while reading & nodding
-   ========================================================================== */
-
-.engineerFloor {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  pointer-events: none;
-  z-index: 10;
-}
-
-.engineerTrack {
-  position: absolute;
-  right: 40px;
-  bottom: 0;
-  width: 112px;
-  height: 136px;
-  will-change: transform, opacity;
-  animation: engHorizontalWalk 11.5s linear infinite;
-}
-
-/* Calm, unhurried stroll across the full bottom floor of the stage */
-@keyframes engHorizontalWalk {
-  0%, 59.5% {
-    opacity: 1;
-    transform: translate3d(0px, 0px, 0);
-    animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
-  }
-  63% {
-    opacity: 1;
-    transform: translate3d(-24px, 0px, 0);
-    animation-timing-function: linear;
-  }
-  94% {
-    opacity: 1;
-    transform: translate3d(-940px, 0px, 0);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(-1020px, 0px, 0);
-  }
-}
-
-/* Vertical anticipation crouch + gravity jump + soft landing + gentle walk bob */
-.engBody {
-  position: relative;
-  width: 112px;
-  height: 136px;
-  transform-origin: center bottom;
-  will-change: transform;
-  animation: engJumpGravity 11.5s linear infinite;
-}
-
-@keyframes engJumpGravity {
-  0%, 22% { transform: translate3d(0, 0, 0) scale(1, 1); }
-  25% { transform: translate3d(0, -3px, 0) scale(0.99, 1.02); }
-  29%, 44% { transform: translate3d(0, 0, 0) scale(1, 1); }
-
-  /* Anticipation crouch */
-  48% {
-    transform: translate3d(0, 4px, 0) scale(1.1, 0.85);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  /* Parabolic jump UP to snatch WorkPack stack */
-  54% {
-    transform: translate3d(0, -108px, 0) scale(0.95, 1.06);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  /* Gravity drop back DOWN to the bottom floor edge */
-  58.5% {
-    transform: translate3d(0, 0px, 0) scale(1.1, 0.88);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  /* Gentle settle */
-  60.5% { transform: translate3d(0, -4px, 0) scale(0.99, 1.01); }
-  /* Slow, calm walking step bob */
-  63%   { transform: translate3d(0, 0px, 0); }
-  66%   { transform: translate3d(0, -4px, 0); }
-  69%   { transform: translate3d(0, 0px, 0); }
-  72%   { transform: translate3d(0, -4px, 0); }
-  75%   { transform: translate3d(0, 0px, 0); }
-  78%   { transform: translate3d(0, -4px, 0); }
-  81%   { transform: translate3d(0, 0px, 0); }
-  84%   { transform: translate3d(0, -4px, 0); }
-  87%   { transform: translate3d(0, 0px, 0); }
-  90%   { transform: translate3d(0, -4px, 0); }
-  93%   { transform: translate3d(0, 0px, 0); }
-  100%  { transform: translate3d(0, 0px, 0); }
-}
-
-.engShadow {
-  position: absolute;
-  left: 22px;
-  bottom: 0;
-  width: 68px;
-  height: 8px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.24) 0%, rgba(22, 22, 22, 0) 75%);
-  animation: engShadowPulse 11.5s ease-out infinite;
-}
-
-@keyframes engShadowPulse {
-  0%, 47% { transform: scale(1); opacity: 0.9; }
-  54% { transform: scale(0.42); opacity: 0.28; }
-  58.5% { transform: scale(1.15); opacity: 0.95; }
-  100% { transform: scale(0.95); opacity: 0.8; }
-}
-
-.engSvg {
-  width: 112px;
-  height: 136px;
-  display: block;
-  overflow: visible;
-}
-
-/* Head tilts down to read the WorkPack & nods 3 thoughtful times */
-.engHead {
-  transform-box: fill-box;
-  transform-origin: center bottom;
-  animation: headReadAndNod 11.5s ease-in-out infinite;
-}
-
-@keyframes headReadAndNod {
-  0%, 46% { transform: rotate(8deg); }      /* Watching packs drop above */
-  54% { transform: rotate(12deg); }          /* Looking up at grab */
-  60% { transform: rotate(-10deg); }         /* Tilts down to read WorkPack */
-  66% { transform: rotate(-20deg); }         /* Nod 1 down */
-  70% { transform: rotate(-8deg); }          /* Nod 1 up */
-  75% { transform: rotate(-21deg); }         /* Nod 2 down */
-  79% { transform: rotate(-9deg); }          /* Nod 2 up */
-  84% { transform: rotate(-20deg); }         /* Nod 3 down */
-  88% { transform: rotate(-8deg); }          /* Nod 3 up */
-  95%, 100% { transform: rotate(-10deg); }
-}
-
-/* Calm alternating walk stride */
-.engLegL,
-.engLegR {
-  transform-box: fill-box;
-  transform-origin: center top;
-}
-
-.engLegL { animation: legWalkL 11.5s ease-in-out infinite; }
-.engLegR { animation: legWalkR 11.5s ease-in-out infinite; }
-
-@keyframes legWalkL {
-  0%, 48% { transform: rotate(0deg); }
-  54% { transform: rotate(14deg); }
-  59% { transform: rotate(0deg); }
-  63% { transform: rotate(-16deg); }
-  66% { transform: rotate(16deg); }
-  69% { transform: rotate(-16deg); }
-  72% { transform: rotate(16deg); }
-  75% { transform: rotate(-16deg); }
-  78% { transform: rotate(16deg); }
-  81% { transform: rotate(-16deg); }
-  84% { transform: rotate(16deg); }
-  87% { transform: rotate(-16deg); }
-  90% { transform: rotate(16deg); }
-  93% { transform: rotate(-14deg); }
-  100% { transform: rotate(0deg); }
-}
-
-@keyframes legWalkR {
-  0%, 48% { transform: rotate(0deg); }
-  54% { transform: rotate(-14deg); }
-  59% { transform: rotate(0deg); }
-  63% { transform: rotate(16deg); }
-  66% { transform: rotate(-16deg); }
-  69% { transform: rotate(16deg); }
-  72% { transform: rotate(-16deg); }
-  75% { transform: rotate(16deg); }
-  78% { transform: rotate(-16deg); }
-  81% { transform: rotate(16deg); }
-  84% { transform: rotate(-16deg); }
-  87% { transform: rotate(16deg); }
-  90% { transform: rotate(-16deg); }
-  93% { transform: rotate(14deg); }
-  100% { transform: rotate(0deg); }
-}
-
-/* Arms reach up to grab, then lower smoothly to cradle the WorkPack in front */
-.engArmL {
-  transform-box: fill-box;
-  transform-origin: right top;
-  animation: armReadL 11.5s ease-out infinite;
-}
-
-.engArmR {
-  transform-box: fill-box;
-  transform-origin: right top;
-  animation: armReadR 11.5s ease-out infinite;
-}
-
-@keyframes armReadL {
-  0%, 46% { transform: rotate(36deg); }
-  51%, 55% { transform: rotate(106deg); }
-  61%, 95% { transform: rotate(-6deg); }
-  100% { transform: rotate(36deg); }
-}
-
-@keyframes armReadR {
-  0%, 46% { transform: rotate(32deg); }
-  51%, 55% { transform: rotate(102deg); }
-  61%, 95% { transform: rotate(-10deg); }
-  100% { transform: rotate(32deg); }
-}
-
-/* Carried WorkPack: snaps in overhead at 54% grab, lowers to chest reading position by 61% */
-.carriedStack {
-  position: absolute;
-  left: -26px;
-  top: 34px;
-  width: 52px;
-  height: 62px;
-  opacity: 0;
-  transform-origin: center center;
-  animation: carriedReadPose 11.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-@keyframes carriedReadPose {
-  0%, 53.5% {
-    opacity: 0;
-    transform: translate3d(52px, -74px, 0) rotate(0deg) scale(0.85);
-  }
-  54% {
-    opacity: 1;
-    transform: translate3d(52px, -74px, 0) rotate(0deg) scale(1.04);
-  }
-  61%, 95% {
-    opacity: 1;
-    transform: translate3d(0px, 0px, 0) rotate(-14deg) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(0px, 0px, 0) rotate(-14deg) scale(0.9);
-  }
-}
-
-.carriedBack {
-  position: absolute;
-  inset: 0;
-  border-radius: 3px;
-  background-color: var(--surface);
-  border: 1px solid var(--neutral-1);
-  transform: translate(4px, -3px) rotate(4deg);
-  box-shadow: var(--shadow-sm);
-}
-
-.carriedFront {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: 3px;
-  background-color: #FFFFFF;
-  border: 1.5px solid #1E293B;
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.18);
-  padding: 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.carriedNavy {
-  display: block;
-  height: 12px;
-  border-radius: 1.5px;
-  background-color: #0F172A;
-}
-
-.carriedGreen {
-  display: block;
-  height: 7px;
-  border-radius: 1.5px;
-  background-color: #ECFDF5;
-  border: 1px solid #22C55E;
-}
-
-.carriedLines {
-  display: block;
-  flex: 1 1 auto;
-  border-radius: 1.5px;
-  background: repeating-linear-gradient(
-    to bottom,
-    #CBD5E1 0px,
-    #CBD5E1 2px,
-    transparent 2px,
-    transparent 5px
-  );
-}
-
-/* Minimal crisp approval thought bubble while she nods */
-.thoughtBubble {
-  position: absolute;
-  left: 16px;
-  top: -16px;
-  width: 28px;
-  height: 23px;
-  border-radius: 99px;
-  background-color: var(--surface);
-  border: 1.5px solid var(--neutral-1);
-  box-shadow: var(--shadow-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0;
-  animation: thoughtPop 11.5s ease-out infinite;
-}
-
-.thoughtCheck {
-  color: var(--success-text);
-}
-
-.thoughtDot1,
-.thoughtDot2 {
-  position: absolute;
-  border-radius: 50%;
-  background-color: var(--surface);
-  border: 1px solid var(--neutral-1);
-}
-
-.thoughtDot1 { width: 6px; height: 6px; bottom: -7px; right: 6px; }
-.thoughtDot2 { width: 4px; height: 4px; bottom: -12px; right: 2px; }
-
-@keyframes thoughtPop {
-  0%, 66% { opacity: 0; transform: scale(0.5) translateY(6px); }
-  71%, 88% { opacity: 1; transform: scale(1) translateY(0); }
-  94%, 100% { opacity: 0; transform: scale(0.8) translateY(-4px); }
-}
-
-.exportBackSheet {
-  position: absolute;
-  inset: 0;
-  border-radius: 4px;
-  background-color: var(--surface);
-  border: 1px solid var(--neutral-1);
-  box-shadow: var(--shadow-card);
-  transform: translate(5px, 4px) rotate(3deg);
-}
-
-.realCoverCard {
-  position: absolute;
-  inset: 0;
-  background-color: #FFFFFF;
-  border: 1.5px solid #1E293B;
-  border-radius: 4px;
-  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.2);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  overflow: hidden;
-}
-
-.coverNavy {
-  background-color: #0F172A;
-  color: #FFFFFF;
-  padding: 5px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.coverNavy strong {
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.05;
-  white-space: nowrap;
-}
-
-.coverNavy span {
-  font-size: 11px;
-  color: #CBD5E1;
-  line-height: 1.05;
-  transform: scale(0.8);
-  transform-origin: left center;
-  white-space: nowrap;
-}
-
-.coverVerified {
-  border: 1px solid #22C55E;
-  background-color: #ECFDF5;
-  color: #047857;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 4px;
-  line-height: 1.1;
-  transform: scale(0.88);
-  transform-origin: left center;
-  white-space: nowrap;
-}
-
-.coverTable {
-  border: 1px solid #CBD5E1;
-  display: flex;
-  flex-direction: column;
-}
-
-.coverTable div {
-  display: flex;
-  justify-content: space-between;
-  padding: 2px 4px;
-  font-size: 11px;
-  line-height: 1.15;
-  border-top: 1px solid #E2E8F0;
-  color: #334155;
-  font-family: var(--font-mono);
-}
-
-.coverTable div:first-child { border-top: none; }
-.coverTable strong { color: #0F172A; font-weight: 600; }
-
-.coverSigs {
-  margin-top: auto;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 3px;
-}
-
-.coverSigs i {
-  display: block;
-  height: 12px;
-  border: 1px solid #CBD5E1;
-  background-color: #F8FAFC;
 }
 
 /* ==========================================================================

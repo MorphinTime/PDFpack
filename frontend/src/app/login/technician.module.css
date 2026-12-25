@@ -1,0 +1,811 @@
+/* ==========================================================================
+   TechnicianComedy — 24.0s Synchronized Slapstick Story Loop
+   All motion GPU-composited (transform & opacity) · Zero React re-renders
+   Key Timeline (24s total):
+     0%–14%:   Peek right edge + "Kitna time lagega?" bubble
+     14%–18%:  Slip & fall down out of sight + dust puff
+     18%–24%:  Climb back up, dust off, stretch arms/legs
+     24%–31%:  Look upward waiting for WorkPacks
+     31%–38%:  Crouch -> Jump grab stack (35%) -> Gravity land
+     38%–48%:  Stand in spot pretending to read very seriously
+     48%–59%:  Frustrated sarcastic look + "Yeh kaam bhi main hi karu?"
+     59%–68%:  Walk left to center stage holding documents
+     68%–73%:  Realistic mobile "Salary Credited!" bank notification
+     73%–78%:  Pause -> Exaggerated evil mischievous smile + glints
+     78%–81%:  Throws ALL 10 documents sky-high into the air!
+     81%–90%:  Happy joyous sprint off LEFT edge
+     79%–99%:  Papers keep fluttering, spinning & falling under gravity!
+   ========================================================================== */
+
+.comedyStage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 16;
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   1. REALISTIC MOBILE BANKING NOTIFICATION ("Salary Credited!")
+   ========================================================================== */
+
+.bankNotif {
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  transform: translate3d(-50%, -120px, 0) scale(0.92);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 286px;
+  max-width: 340px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background-color: #FFFFFF;
+  border: 1px solid #D6D6DF;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16), 0 3px 10px rgba(15, 23, 42, 0.08);
+  opacity: 0;
+  z-index: 30;
+  will-change: transform, opacity;
+  animation: bankPop 24s linear infinite;
+}
+
+@keyframes bankPop {
+  0%, 67.5% {
+    opacity: 0;
+    transform: translate3d(-50%, -90px, 0) scale(0.88);
+    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(-50%, 0px, 0) scale(1);
+    animation-timing-function: ease-out;
+  }
+  84% {
+    opacity: 1;
+    transform: translate3d(-50%, 0px, 0) scale(1);
+    animation-timing-function: ease-in;
+  }
+  87%, 100% {
+    opacity: 0;
+    transform: translate3d(-50%, -70px, 0) scale(0.94);
+  }
+}
+
+.bankIconWrap {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background-color: #ECFDF5;
+  border: 1px solid rgba(5, 150, 105, 0.3);
+  color: #047857;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bankText {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bankTopRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bankTopRow strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #161616;
+  line-height: 1.2;
+}
+
+.bankTopRow span {
+  font-size: 11px;
+  color: #707078;
+}
+
+.bankText p {
+  margin: 0;
+  font-size: 12px;
+  color: #47474F;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bankPing {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background-color: #059669;
+  border: 2px solid #FFFFFF;
+}
+
+/* ==========================================================================
+   2. RIGHT-EDGE PEEKING CAMEO (Only face + gripping hands visible)
+   ========================================================================== */
+
+.peekActor {
+  position: absolute;
+  right: -2px;
+  bottom: 92px;
+  width: 84px;
+  height: 96px;
+  z-index: 25;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: peekSequence 24s linear infinite;
+}
+
+@keyframes peekSequence {
+  0% {
+    opacity: 0;
+    transform: translate3d(78px, 0, 0) rotate(6deg);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  2.8% {
+    opacity: 1;
+    transform: translate3d(2px, 0, 0) rotate(-3deg);
+    animation-timing-function: ease-in-out;
+  }
+  12.5% {
+    opacity: 1;
+    transform: translate3d(2px, 0, 0) rotate(-3deg);
+    animation-timing-function: ease-in;
+  }
+  /* Loses grip, tips backwards & comically falls straight down out of sight! */
+  14.2% {
+    opacity: 1;
+    transform: translate3d(6px, -6px, 0) rotate(8deg);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  17.5% {
+    opacity: 0;
+    transform: translate3d(38px, 190px, 0) rotate(42deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(78px, 0, 0);
+  }
+}
+
+.peekSvg {
+  width: 84px;
+  height: 96px;
+  display: block;
+  overflow: visible;
+}
+
+.peekHeadGroup {
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: peekWiggle 24s ease-in-out infinite;
+}
+
+@keyframes peekWiggle {
+  0%, 3% { transform: rotate(0deg); }
+  5% { transform: rotate(-4deg); }
+  7% { transform: rotate(2deg); }
+  10% { transform: rotate(-3deg); }
+  13%, 100% { transform: rotate(0deg); }
+}
+
+/* Speech Bubble 1: "Kitna time lagega?" */
+.bubblePeek {
+  position: absolute;
+  right: 36px;
+  top: -34px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #161616;
+  box-shadow: 0 6px 16px rgba(22, 22, 22, 0.14);
+  white-space: nowrap;
+  opacity: 0;
+  transform-origin: right bottom;
+  animation: bubblePeekPop 24s linear infinite;
+}
+
+.bubblePeek::after {
+  content: '';
+  position: absolute;
+  right: 14px;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background-color: #FFFFFF;
+  border-right: 1.5px solid #161616;
+  border-bottom: 1.5px solid #161616;
+  transform: rotate(45deg);
+}
+
+.bubblePeek span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #161616;
+}
+
+@keyframes bubblePeekPop {
+  0%, 3% { opacity: 0; transform: scale(0.45) translateY(8px); }
+  5% { opacity: 1; transform: scale(1.06) translateY(0); }
+  6%, 12.6% { opacity: 1; transform: scale(1) translateY(0); }
+  14.2%, 100% { opacity: 0; transform: scale(0.7) translateY(-6px); }
+}
+
+/* ==========================================================================
+   3. DUST PUFF PARTICLES (Fall impact + dust-off + jump landing)
+   ========================================================================== */
+
+.dustCluster {
+  position: absolute;
+  right: 54px;
+  bottom: 6px;
+  width: 80px;
+  height: 40px;
+  pointer-events: none;
+  z-index: 19;
+}
+
+.dustPuff {
+  position: absolute;
+  bottom: 0;
+  border-radius: 50%;
+  background-color: rgba(112, 112, 120, 0.34);
+  opacity: 0;
+  animation: dustBurst 24s ease-out infinite;
+}
+
+.dust1 { left: 10px; width: 16px; height: 16px; --dx: -24px; --dy: -16px; }
+.dust2 { left: 32px; width: 20px; height: 20px; --dx: 4px; --dy: -24px; }
+.dust3 { left: 52px; width: 14px; height: 14px; --dx: 26px; --dy: -12px; }
+
+@keyframes dustBurst {
+  0%, 16.5% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.4); }
+  18% { opacity: 0.7; transform: translate3d(var(--dx), var(--dy), 0) scale(1.1); }
+  21% { opacity: 0; transform: translate3d(calc(var(--dx) * 1.4), calc(var(--dy) * 1.3), 0) scale(1.4); }
+  21.5%, 36% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.4); }
+  37.2% { opacity: 0.65; transform: translate3d(var(--dx), var(--dy), 0) scale(1.05); }
+  40%, 100% { opacity: 0; transform: translate3d(calc(var(--dx) * 1.3), calc(var(--dy) * 1.2), 0) scale(1.3); }
+}
+
+/* ==========================================================================
+   4. MAIN ARTICULATED TECHNICIAN (Grounded flush at bottom: 0!)
+   ========================================================================== */
+
+.techTrack {
+  position: absolute;
+  right: 40px;
+  bottom: 0;
+  width: 112px;
+  height: 136px;
+  z-index: 20;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: techHorizontal 24s linear infinite;
+}
+
+@keyframes techHorizontal {
+  /* Hidden while peeking & falling */
+  0%, 17.8% {
+    opacity: 0;
+    transform: translate3d(0px, 90px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Climbs back up into view right below the WorkPack shelf */
+  20% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0);
+  }
+  /* Stays on right: dusts off, stretches, looks up, jumps, reads seriously, sarcastic bubble */
+  59% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0);
+    animation-timing-function: linear;
+  }
+  /* Walks calmly left to center stage */
+  68% {
+    opacity: 1;
+    transform: translate3d(-340px, 0px, 0);
+  }
+  /* Pauses at center for "Salary Credited!", evil smile, and paper throw! */
+  81% {
+    opacity: 1;
+    transform: translate3d(-340px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Happily sprints off the LEFT edge! */
+  90% {
+    opacity: 1;
+    transform: translate3d(-1080px, 0px, 0);
+  }
+  92%, 100% {
+    opacity: 0;
+    transform: translate3d(-1150px, 0px, 0);
+  }
+}
+
+.techBody {
+  position: relative;
+  width: 112px;
+  height: 136px;
+  transform-origin: center bottom;
+  will-change: transform;
+  animation: techVerticalBody 24s linear infinite;
+}
+
+@keyframes techVerticalBody {
+  0%, 19% { transform: translate3d(0, 0, 0) scale(1, 1); }
+
+  /* Humorous stretch & shake recovery after falling */
+  20.5% { transform: translate3d(0, 3px, 0) scale(1.06, 0.92); }
+  22% { transform: translate3d(-4px, -4px, 0) rotate(-3deg) scale(0.97, 1.05); }
+  23.2% { transform: translate3d(4px, 0, 0) rotate(3deg) scale(1, 1); }
+  24.5% { transform: translate3d(0, -6px, 0) scale(0.95, 1.09); }
+  26%, 30% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1); }
+
+  /* Anticipation crouch -> parabolic jump UP to grab WorkPacks -> gravity land */
+  31.5% {
+    transform: translate3d(0, 5px, 0) scale(1.12, 0.84);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  34.8% {
+    transform: translate3d(0, -108px, 0) scale(0.94, 1.08);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  37.2% {
+    transform: translate3d(0, 0px, 0) scale(1.12, 0.86);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  38.5%, 59% { transform: translate3d(0, 0px, 0) scale(1, 1); }
+
+  /* Tired walk bob left to center */
+  60.5% { transform: translate3d(0, -4px, 0); }
+  62%   { transform: translate3d(0, 0px, 0); }
+  63.5% { transform: translate3d(0, -4px, 0); }
+  65%   { transform: translate3d(0, 0px, 0); }
+  66.5% { transform: translate3d(0, -4px, 0); }
+  68%, 77.5% { transform: translate3d(0, 0px, 0) scale(1, 1); }
+
+  /* Big wind-up & throw burst at 79%! */
+  78.5% { transform: translate3d(0, 5px, 0) scale(1.1, 0.86); }
+  79.8% { transform: translate3d(0, -18px, 0) scale(0.94, 1.1); }
+  81% { transform: translate3d(0, 0px, 0) scale(1.06, 0.94); }
+
+  /* Joyous bouncy escape sprint LEFT! */
+  82.5% { transform: translate3d(0, -16px, 0) rotate(-8deg); }
+  84%   { transform: translate3d(0, 0px, 0) rotate(-5deg); }
+  85.5% { transform: translate3d(0, -18px, 0) rotate(-9deg); }
+  87%   { transform: translate3d(0, 0px, 0) rotate(-5deg); }
+  88.5% { transform: translate3d(0, -16px, 0) rotate(-8deg); }
+  90%, 100% { transform: translate3d(0, 0px, 0) rotate(0deg); }
+}
+
+.techShadow {
+  position: absolute;
+  left: 22px;
+  bottom: 0;
+  width: 68px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.24) 0%, rgba(22, 22, 22, 0) 75%);
+  animation: techShadowCycle 24s ease-out infinite;
+}
+
+@keyframes techShadowCycle {
+  0%, 19% { opacity: 0; transform: scale(0.6); }
+  22%, 31% { opacity: 0.9; transform: scale(1); }
+  34.8% { opacity: 0.28; transform: scale(0.45); }
+  37.2% { opacity: 0.95; transform: scale(1.15); }
+  79.8% { opacity: 0.5; transform: scale(0.7); }
+  81%, 100% { opacity: 0.85; transform: scale(0.95); }
+}
+
+.techSvg {
+  width: 112px;
+  height: 136px;
+  display: block;
+  overflow: visible;
+}
+
+/* Speech Bubble 2: "Yeh kaam bhi main hi karu?" */
+.bubbleSarcastic {
+  position: absolute;
+  left: -96px;
+  top: -36px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #161616;
+  box-shadow: 0 6px 16px rgba(22, 22, 22, 0.14);
+  white-space: nowrap;
+  opacity: 0;
+  transform-origin: right bottom;
+  animation: bubbleSarcasticPop 24s linear infinite;
+}
+
+.bubbleSarcastic::after {
+  content: '';
+  position: absolute;
+  right: 22px;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background-color: #FFFFFF;
+  border-right: 1.5px solid #161616;
+  border-bottom: 1.5px solid #161616;
+  transform: rotate(45deg);
+}
+
+.bubbleSarcastic span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #161616;
+}
+
+@keyframes bubbleSarcasticPop {
+  0%, 48% { opacity: 0; transform: scale(0.45) translateY(8px); }
+  50% { opacity: 1; transform: scale(1.06) translateY(0); }
+  51%, 58% { opacity: 1; transform: scale(1) translateY(0); }
+  59.5%, 100% { opacity: 0; transform: scale(0.75) translateY(-6px); }
+}
+
+/* Subtle gold/red glint sparks on evil smile */
+.evilSparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.spark1, .spark2, .spark3 {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background-color: #FFC233;
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+  opacity: 0;
+  animation: sparkTwinkle 24s ease-out infinite;
+}
+
+.spark1 { left: 18px; top: -6px; }
+.spark2 { right: 16px; top: -12px; animation-delay: 0.12s; }
+.spark3 { left: 8px; top: 20px; background-color: #059669; animation-delay: 0.24s; }
+
+@keyframes sparkTwinkle {
+  0%, 73% { opacity: 0; transform: scale(0.2) rotate(0deg); }
+  75% { opacity: 1; transform: scale(1.25) rotate(20deg); }
+  78.5%, 100% { opacity: 0; transform: scale(0.3) rotate(60deg); }
+}
+
+/* 3 Facial Expressions */
+.faceNormal {
+  opacity: 1;
+  animation: faceNormalVis 24s linear infinite;
+}
+
+.faceSarcastic {
+  opacity: 0;
+  animation: faceSarcasticVis 24s linear infinite;
+}
+
+.faceEvil {
+  opacity: 0;
+  animation: faceEvilVis 24s linear infinite;
+}
+
+@keyframes faceNormalVis {
+  0%, 47.5% { opacity: 1; }
+  48%, 59% { opacity: 0; }
+  59.5%, 72.5% { opacity: 1; }
+  73%, 100% { opacity: 0; }
+}
+
+@keyframes faceSarcasticVis {
+  0%, 47.5% { opacity: 0; }
+  48%, 59% { opacity: 1; }
+  59.5%, 100% { opacity: 0; }
+}
+
+@keyframes faceEvilVis {
+  0%, 72.5% { opacity: 0; }
+  73%, 95% { opacity: 1; }
+  96%, 100% { opacity: 0; }
+}
+
+/* Head Animation: wait upward -> read seriously -> sarcastic glare -> evil tilt */
+.techHead {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: headComedy 24s ease-in-out infinite;
+}
+
+@keyframes headComedy {
+  0%, 23% { transform: rotate(0deg); }
+  26%, 34% { transform: rotate(16deg); } /* Watching documents drop */
+  38% { transform: rotate(-18deg); }     /* Serious reading pose */
+  41% { transform: rotate(-12deg); }
+  44% { transform: rotate(-20deg); }
+  47% { transform: rotate(-14deg); }
+  49%, 58% { transform: rotate(3deg); }  /* Looks straight at screen sarcastically */
+  60%, 68% { transform: rotate(-10deg); }/* Walks left glancing at papers */
+  70%, 72% { transform: rotate(12deg); } /* Glances UP at bank notification! */
+  73.5%, 77% { transform: rotate(-6deg) scale(1.04); } /* Evil mischievous pause */
+  79%, 92% { transform: rotate(6deg); }  /* Happy gleeful escape! */
+  100% { transform: rotate(0deg); }
+}
+
+/* Legs: stretch shake -> jump -> stand -> tired walk -> joyous fast sprint! */
+.legL, .legR {
+  transform-box: fill-box;
+  transform-origin: center top;
+}
+
+.legL { animation: legComedyL 24s ease-in-out infinite; }
+.legR { animation: legComedyR 24s ease-in-out infinite; }
+
+@keyframes legComedyL {
+  0%, 21% { transform: rotate(0deg); }
+  22.5% { transform: rotate(-20deg); } /* Funny stretch */
+  24% { transform: rotate(14deg); }
+  26%, 31% { transform: rotate(0deg); }
+  34.8% { transform: rotate(18deg); }
+  38%, 59% { transform: rotate(0deg); }
+  /* Calm walk left */
+  60.5% { transform: rotate(-16deg); }
+  62% { transform: rotate(16deg); }
+  63.5% { transform: rotate(-16deg); }
+  65% { transform: rotate(16deg); }
+  66.5% { transform: rotate(-16deg); }
+  68%, 78% { transform: rotate(0deg); }
+  /* Happy run off LEFT! */
+  81.5% { transform: rotate(-34deg); }
+  83% { transform: rotate(34deg); }
+  84.5% { transform: rotate(-34deg); }
+  86% { transform: rotate(34deg); }
+  87.5% { transform: rotate(-34deg); }
+  89% { transform: rotate(34deg); }
+  92%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes legComedyR {
+  0%, 21% { transform: rotate(0deg); }
+  22.5% { transform: rotate(18deg); }
+  24% { transform: rotate(-12deg); }
+  26%, 31% { transform: rotate(0deg); }
+  34.8% { transform: rotate(-18deg); }
+  38%, 59% { transform: rotate(0deg); }
+  60.5% { transform: rotate(16deg); }
+  62% { transform: rotate(-16deg); }
+  63.5% { transform: rotate(16deg); }
+  65% { transform: rotate(-16deg); }
+  66.5% { transform: rotate(16deg); }
+  68%, 78% { transform: rotate(0deg); }
+  81.5% { transform: rotate(34deg); }
+  83% { transform: rotate(-34deg); }
+  84.5% { transform: rotate(34deg); }
+  86% { transform: rotate(-34deg); }
+  87.5% { transform: rotate(34deg); }
+  89% { transform: rotate(-34deg); }
+  92%, 100% { transform: rotate(0deg); }
+}
+
+/* Arms: dust off & stretch -> reach up grab -> hold reading -> throw sky-high -> cheer! */
+.armL, .armR {
+  transform-box: fill-box;
+  transform-origin: right top;
+}
+
+.armL { animation: armComedyL 24s ease-out infinite; }
+.armR { animation: armComedyR 24s ease-out infinite; }
+
+@keyframes armComedyL {
+  0%, 20% { transform: rotate(26deg); }
+  21.5% { transform: rotate(-30deg); } /* Dusting off! */
+  23% { transform: rotate(12deg); }
+  24.5% { transform: rotate(88deg); }  /* Stretch sky-high */
+  27%, 31% { transform: rotate(24deg); }
+  33.5%, 36% { transform: rotate(106deg); } /* Jump grab! */
+  38%, 77.5% { transform: rotate(-4deg); }  /* Holding WorkPack to read */
+  79.2%, 90% { transform: rotate(116deg); } /* Throw & run cheering! */
+  100% { transform: rotate(26deg); }
+}
+
+@keyframes armComedyR {
+  0%, 20% { transform: rotate(22deg); }
+  21.5% { transform: rotate(62deg); }
+  23% { transform: rotate(-16deg); }
+  24.5% { transform: rotate(82deg); }
+  27%, 31% { transform: rotate(20deg); }
+  33.5%, 36% { transform: rotate(102deg); }
+  38%, 77.5% { transform: rotate(-8deg); }
+  79.2%, 90% { transform: rotate(108deg); }
+  100% { transform: rotate(22deg); }
+}
+
+/* Carried WorkPack stack: snaps in at grab (35%), held until throw (78.8%)! */
+.carriedStack {
+  position: absolute;
+  left: -26px;
+  top: 34px;
+  width: 52px;
+  height: 62px;
+  opacity: 0;
+  transform-origin: center center;
+  animation: carriedComedy 24s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes carriedComedy {
+  0%, 34.5% {
+    opacity: 0;
+    transform: translate3d(52px, -74px, 0) rotate(0deg) scale(0.85);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(52px, -74px, 0) rotate(0deg) scale(1.05);
+  }
+  38%, 78.2% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0) rotate(-14deg) scale(1);
+  }
+  79%, 100% {
+    opacity: 0;
+    transform: translate3d(0px, -40px, 0) scale(0.75);
+  }
+}
+
+.carriedBack {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  transform: translate(4px, -3px) rotate(4deg);
+  box-shadow: var(--shadow-sm);
+}
+
+.carriedFront {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #1E293B;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.18);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.carriedNavy { display: block; height: 12px; border-radius: 1.5px; background-color: #0F172A; }
+.carriedGreen { display: block; height: 7px; border-radius: 1.5px; background-color: #ECFDF5; border: 1px solid #22C55E; }
+.carriedLines {
+  display: block;
+  flex: 1 1 auto;
+  border-radius: 1.5px;
+  background: repeating-linear-gradient(to bottom, #CBD5E1 0px, #CBD5E1 2px, transparent 2px, transparent 5px);
+}
+
+/* ==========================================================================
+   5. THROWN PAPERS — Float, Rotate, Flutter & Drift Slowly to Bottom Edge
+   Continues falling naturally even AFTER technician disappears off left edge!
+   ========================================================================== */
+
+.papersLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 26;
+}
+
+.tossPaper {
+  position: absolute;
+  right: 430px;
+  bottom: 92px;
+  width: 28px;
+  height: 36px;
+  border-radius: 2px;
+  background-color: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: paperFlutter 24s linear infinite;
+}
+
+.tossPaper i {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background-color: #D6D6DF;
+}
+
+.paperCover { border: 1.2px solid #1E293B; }
+.paperMarked { border-color: #C82823; }
+.pNavy { display: block; height: 7px; background-color: #0F172A; border-radius: 1px; }
+.pGreen { display: block; height: 4px; background-color: #ECFDF5; border: 1px solid #22C55E; }
+.pRedBox { display: block; height: 8px; border: 1px solid #C82823; background-color: rgba(200, 40, 35, 0.14); border-radius: 1px; }
+
+/* Each sheet has its own launch arc, apex, horizontal sway & slow landing */
+.paper1  { --lx: -120px; --ly: -270px; --sx1: -92px;  --sx2: -148px; --ex: -115px; --r1: -110deg; --r2: -210deg; --r3: -340deg; }
+.paper2  { --lx: -45px;  --ly: -310px; --sx1: -10px;  --sx2: -62px;  --ex: -28px;  --r1: 130deg;  --r2: 240deg;  --r3: 380deg; }
+.paper3  { --lx: 40px;   --ly: -280px; --sx1: 72px;   --sx2: 18px;   --ex: 55px;   --r1: -85deg;  --r2: -195deg; --r3: -310deg; }
+.paper4  { --lx: 115px;  --ly: -245px; --sx1: 145px;  --sx2: 92px;   --ex: 130px;  --r1: 95deg;   --r2: 205deg;  --r3: 325deg; }
+.paper5  { --lx: -190px; --ly: -220px; --sx1: -225px; --sx2: -175px; --ex: -205px; --r1: 145deg;  --r2: 265deg;  --r3: 410deg; }
+.paper6  { --lx: 175px;  --ly: -215px; --sx1: 145px;  --sx2: 198px;  --ex: 162px;  --r1: -135deg; --r2: -250deg; --r3: -375deg; }
+.paper7  { --lx: -82px;  --ly: -255px; --sx1: -50px;  --sx2: -108px; --ex: -68px;  --r1: 160deg;  --r2: 290deg;  --r3: 430deg; }
+.paper8  { --lx: 10px;   --ly: -235px; --sx1: 42px;   --sx2: -18px;  --ex: 24px;   --r1: -120deg; --r2: -225deg; --r3: -355deg; }
+.paper9  { --lx: 84px;   --ly: -295px; --sx1: 52px;   --sx2: 112px;  --ex: 72px;   --r1: 110deg;  --r2: 220deg;  --r3: 345deg; }
+.paper10 { --lx: -155px; --ly: -290px; --sx1: -128px; --sx2: -182px; --ex: -140px; --r1: -150deg; --r2: -275deg; --r3: -420deg; }
+
+@keyframes paperFlutter {
+  0%, 78.4% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.75);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Explosive upward toss! */
+  79% {
+    opacity: 1;
+    transform: translate3d(calc(var(--lx) * 0.25), -80px, 0) rotate(calc(var(--r1) * 0.3)) scale(1);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Stalls at peak altitude */
+  83.5% {
+    opacity: 1;
+    transform: translate3d(var(--lx), var(--ly), 0) rotate(var(--r1)) scale(1);
+    animation-timing-function: ease-in-out;
+  }
+  /* Slow air-resistance flutter sway #1 (technician is already leaving!) */
+  88.5% {
+    opacity: 1;
+    transform: translate3d(var(--sx1), calc(var(--ly) * 0.56), 0) rotate(var(--r2)) scale(0.98);
+    animation-timing-function: ease-in-out;
+  }
+  /* Slow flutter sway #2 (technician is COMPLETELY gone!) */
+  93.5% {
+    opacity: 1;
+    transform: translate3d(var(--sx2), calc(var(--ly) * 0.14), 0) rotate(calc(var(--r2) + 45deg)) scale(0.96);
+    animation-timing-function: ease-in;
+  }
+  /* Lands softly near the bottom edge */
+  97.2% {
+    opacity: 0.9;
+    transform: translate3d(var(--ex), 86px, 0) rotate(var(--r3)) scale(0.94);
+  }
+  99.5%, 100% {
+    opacity: 0;
+    transform: translate3d(var(--ex), 92px, 0) rotate(var(--r3)) scale(0.92);
+  }
+}
+
+/* ==========================================================================
+   REDUCED MOTION & RESPONSIVE
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .comedyStage {
+    display: none;
+  }
+}
+
+@media (max-width: 1220px) {
+  .comedyStage {
+    display: none;
+  }
+}

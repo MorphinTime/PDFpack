@@ -1,0 +1,340 @@
+'use client';
+
+import React from 'react';
+import { Landmark } from 'lucide-react';
+import styles from './technician.module.css';
+
+interface PaperSpec {
+  id: number;
+  cls: string;
+  variant: 'cover' | 'sheet' | 'marked';
+}
+
+const TOSSED_PAPERS: PaperSpec[] = [
+  { id: 1, cls: styles.paper1, variant: 'cover' },
+  { id: 2, cls: styles.paper2, variant: 'marked' },
+  { id: 3, cls: styles.paper3, variant: 'sheet' },
+  { id: 4, cls: styles.paper4, variant: 'marked' },
+  { id: 5, cls: styles.paper5, variant: 'sheet' },
+  { id: 6, cls: styles.paper6, variant: 'sheet' },
+  { id: 7, cls: styles.paper7, variant: 'marked' },
+  { id: 8, cls: styles.paper8, variant: 'sheet' },
+  { id: 9, cls: styles.paper9, variant: 'cover' },
+  { id: 10, cls: styles.paper10, variant: 'sheet' },
+];
+
+/**
+ * 24-second animated field technician comedy sequence anchored on the bottom edge
+ * of the login showcase stage:
+ *  - Peeks from the right edge ("Kitna time lagega?")
+ *  - Slips & falls out of sight, climbs back up, dusts off & stretches
+ *  - Jumps to grab the stacked WorkPacks, reads them seriously
+ *  - Gives a sarcastic look ("Yeh kaam bhi main hi karu?")
+ *  - Walks left -> "Salary Credited!" bank notification pops up
+ *  - Evil mischievous grin -> throws all papers sky-high -> runs off happily left
+ *  - All 10 papers keep fluttering & falling under gravity after he disappears!
+ */
+export function TechnicianComedy() {
+  return (
+    <div className={styles.comedyStage} aria-hidden="true">
+      {/* 1. Realistic Mobile Banking Notification Pop-Up ("Salary Credited!") */}
+      <div className={styles.bankNotif}>
+        <div className={styles.bankIconWrap}>
+          <Landmark size={15} strokeWidth={2} />
+        </div>
+        <div className={styles.bankText}>
+          <div className={styles.bankTopRow}>
+            <strong>Salary Credited!</strong>
+            <span>now</span>
+          </div>
+          <p>Bank Alert · A/C ••4821 credited. Enjoy!</p>
+        </div>
+        <span className={styles.bankPing} />
+      </div>
+
+      {/* 2. Falling Papers Layer (independent of technician exit so papers keep falling!) */}
+      <div className={styles.papersLayer}>
+        {TOSSED_PAPERS.map((p) => (
+          <div
+            key={p.id}
+            className={`${styles.tossPaper} ${p.cls} ${
+              p.variant === 'cover'
+                ? styles.paperCover
+                : p.variant === 'marked'
+                ? styles.paperMarked
+                : styles.paperPlain
+            }`}
+          >
+            {p.variant === 'cover' ? (
+              <>
+                <span className={styles.pNavy} />
+                <span className={styles.pGreen} />
+                <i />
+                <i />
+              </>
+            ) : p.variant === 'marked' ? (
+              <>
+                <i />
+                <span className={styles.pRedBox} />
+                <i />
+              </>
+            ) : (
+              <>
+                <i />
+                <i />
+                <i />
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* 3. Right-Edge Peeking Cameo (ONLY face + both gripping hands visible; body hidden behind edge!) */}
+      <div className={styles.peekActor}>
+        <div className={styles.bubblePeek}>
+          <span>Kitna time lagega?</span>
+        </div>
+
+        <svg
+          viewBox="0 0 84 96"
+          className={styles.peekSvg}
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          {/* Peeking head leaning out left from the right wall edge */}
+          <g className={styles.peekHeadGroup}>
+            <path d="M58 28 H76 C77 35 74 44 68 48 L56 44 Z" fill="#2B2625" stroke="#161616" strokeWidth="1.6" />
+            <path
+              d="M36 30 C36 18 68 18 68 35 C68 47 59 55 48 55 C40 55 35 49 35 41 L32.2 38.2 C31.4 37.3 31.8 35.8 33.1 35.2 L35.5 34.4 Z"
+              fill="#F1C3A2"
+              stroke="#161616"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <circle cx="60" cy="40" r="3.4" fill="#E5B594" stroke="#161616" strokeWidth="1.6" />
+            {/* Impatient eyebrows & sideways glance */}
+            <path d="M38 33 Q42.5 31.5 47 33.2" stroke="#2B2625" strokeWidth="2.1" strokeLinecap="round" />
+            <ellipse cx="42.5" cy="38" rx="2.3" ry="2.7" fill="#161616" />
+            <circle cx="41.4" cy="37" r="0.8" fill="#FFFFFF" />
+            {/* Slightly annoyed mouth */}
+            <path d="M39.5 46.8 Q44 45.2 48.5 47.4" stroke="#7A3E30" strokeWidth="1.8" strokeLinecap="round" />
+            {/* Yellow safety helmet */}
+            <path
+              d="M32 28.5 C32 13.5 72 13.5 72 28.5 Z"
+              fill="#FFC233"
+              stroke="#161616"
+              strokeWidth="2.1"
+              strokeLinejoin="round"
+            />
+            <path d="M47 16 C49.5 13.8 54.5 13.8 57 16 L58 27.6 H46 Z" fill="#FFD15C" stroke="#161616" strokeWidth="1.3" />
+            <path d="M39 22 C42 18.2 45.5 17.5 46.8 17.5" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.72" />
+            <path
+              d="M25 28.5 C28 26.8 34 27.4 37 27.8 H73 C75 27.8 75.8 29.5 74.4 30.8 H25.6 C24 30.8 23.6 29.3 25 28.5 Z"
+              fill="#EF9E02"
+              stroke="#161616"
+              strokeWidth="1.9"
+              strokeLinejoin="round"
+            />
+          </g>
+
+          {/* Both hands gripping the right screen edge */}
+          <g className={styles.peekHands}>
+            <rect x="64" y="6" width="16" height="11" rx="5.5" fill="#F1C3A2" stroke="#161616" strokeWidth="1.9" />
+            <line x1="69" y1="8.5" x2="69" y2="14.5" stroke="#C79070" strokeWidth="1.2" strokeLinecap="round" />
+            <line x1="73" y1="8.5" x2="73" y2="14.5" stroke="#C79070" strokeWidth="1.2" strokeLinecap="round" />
+
+            <rect x="64" y="62" width="16" height="11" rx="5.5" fill="#F1C3A2" stroke="#161616" strokeWidth="1.9" />
+            <line x1="69" y1="64.5" x2="69" y2="70.5" stroke="#C79070" strokeWidth="1.2" strokeLinecap="round" />
+            <line x1="73" y1="64.5" x2="73" y2="70.5" stroke="#C79070" strokeWidth="1.2" strokeLinecap="round" />
+          </g>
+        </svg>
+      </div>
+
+      {/* 4. Right-Side Dust Puffs (slip fall + dust off + jump land) */}
+      <div className={styles.dustCluster}>
+        <i className={`${styles.dustPuff} ${styles.dust1}`} />
+        <i className={`${styles.dustPuff} ${styles.dust2}`} />
+        <i className={`${styles.dustPuff} ${styles.dust3}`} />
+      </div>
+
+      {/* 5. Main Articulated Male Field Technician (feet flush on bottom edge!) */}
+      <div className={styles.techTrack}>
+        <span className={styles.techShadow} />
+
+        <div className={styles.techBody}>
+          {/* Speech Bubble 2 ("Yeh kaam bhi main hi karu?") */}
+          <div className={styles.bubbleSarcastic}>
+            <span>Yeh kaam bhi main hi karu?</span>
+          </div>
+
+          {/* Sparkle glint particles on evil smile */}
+          <div className={styles.evilSparks}>
+            <i className={styles.spark1} />
+            <i className={styles.spark2} />
+            <i className={styles.spark3} />
+          </div>
+
+          {/* Carried WorkPack stack (appears on grab apex, lowers to reading pose, vanishes on throw!) */}
+          <div className={styles.carriedStack}>
+            <span className={styles.carriedBack} />
+            <div className={styles.carriedFront}>
+              <span className={styles.carriedNavy} />
+              <span className={styles.carriedGreen} />
+              <span className={styles.carriedLines} />
+            </div>
+          </div>
+
+          {/* Detailed 3/4 Male Field Technician SVG */}
+          <svg
+            viewBox="0 0 112 136"
+            className={styles.techSvg}
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            {/* Back leg */}
+            <g className={styles.legR}>
+              <path d="M55 76 L62 102 L65 123" stroke="#1E293B" strokeWidth="11.5" strokeLinecap="round" strokeLinejoin="round" />
+              <path
+                d="M53 122.5 H69 C70.5 122.5 71.5 124 71.5 125.8 V129 H49.5 V126.2 C49.5 124.2 51 122.5 53 122.5 Z"
+                fill="#1C1917"
+                stroke="#161616"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+              <path d="M49 129.2 H72" stroke="#57534E" strokeWidth="1.5" strokeLinecap="round" />
+            </g>
+
+            {/* Back arm */}
+            <g className={styles.armR}>
+              <path d="M54 53 L43 60" stroke="#E2E2EA" strokeWidth="8.5" strokeLinecap="round" />
+              <path d="M43 60 L28 56.5" stroke="#DCAC8C" strokeWidth="6.4" strokeLinecap="round" />
+              <circle cx="26.5" cy="56.2" r="4.3" fill="#DCAC8C" stroke="#161616" strokeWidth="1.5" />
+            </g>
+
+            {/* Front leg */}
+            <g className={styles.legL}>
+              <path d="M52 76 L46 103 L44 123" stroke="#334155" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
+              <rect x="44" y="88" width="9" height="10" rx="1.5" fill="#273446" stroke="#161616" strokeWidth="1" opacity="0.7" />
+              <path d="M49 81 L44.5 104 L43 118" stroke="#64748B" strokeWidth="1.2" opacity="0.4" strokeLinecap="round" />
+              <path
+                d="M31.5 122.5 H49 C50.8 122.5 52 124 52 126 V129.5 H28.5 V126.6 C28.5 124.3 29.8 122.5 31.5 122.5 Z"
+                fill="#292524"
+                stroke="#161616"
+                strokeWidth="1.7"
+                strokeLinejoin="round"
+              />
+              <path d="M31 126.2 H37.5" stroke="#78716C" strokeWidth="1.4" strokeLinecap="round" />
+              <path d="M28 129.8 H52.5" stroke="#161616" strokeWidth="2.3" strokeLinecap="round" />
+            </g>
+
+            {/* Torso */}
+            <g>
+              <path d="M41.5 74 H66.5 L68 83 H40 Z" fill="#334155" stroke="#161616" strokeWidth="1.8" strokeLinejoin="round" />
+              <rect x="41" y="72.5" width="26" height="5" rx="1.5" fill="#18181C" />
+              <rect x="43.5" y="73.3" width="6" height="3.4" rx="0.8" fill="#D6D6DF" />
+              {/* Tool pouch + wrench */}
+              <path d="M60 72 L60.8 66.5" stroke="#94A3B8" strokeWidth="2.2" strokeLinecap="round" />
+              <circle cx="61" cy="65.5" r="2.2" fill="#94A3B8" stroke="#161616" strokeWidth="1" />
+              <rect x="57.5" y="72" width="9" height="10" rx="2" fill="#292931" stroke="#161616" strokeWidth="1.5" />
+              <rect x="59" y="74.2" width="6" height="1.8" rx="0.6" fill="#FFC233" />
+              {/* Shirt */}
+              <path d="M42.5 45 C42.5 41.8 45.5 39.8 54 39.8 C62.5 39.8 65.5 41.8 65.5 45 L66.5 72.5 H41.5 Z" fill="#F5F5FA" stroke="#161616" strokeWidth="2" strokeLinejoin="round" />
+              <path d="M46.8 39.8 L53 47 L59.2 39.8" stroke="#161616" strokeWidth="1.6" fill="#FFFFFF" strokeLinejoin="round" />
+              {/* Slate Utility Vest */}
+              <path d="M42 46 L48 44 L51 50.5 V72.5 H41 Z" fill="#292931" stroke="#161616" strokeWidth="1.7" strokeLinejoin="round" />
+              <path d="M66 46 L60 44 L56 50.5 V72.5 H67 Z" fill="#292931" stroke="#161616" strokeWidth="1.7" strokeLinejoin="round" />
+              <rect x="41.5" y="60.5" width="9" height="3.2" rx="0.6" fill="#E2E8F0" />
+              <rect x="56.5" y="60.5" width="10" height="3.2" rx="0.6" fill="#E2E8F0" />
+              <rect x="41.5" y="64" width="9" height="1.5" rx="0.4" fill="#FFC233" />
+              <rect x="56.5" y="64" width="10" height="1.5" rx="0.4" fill="#FFC233" />
+              <rect x="42.8" y="48.5" width="2.6" height="10.5" rx="0.6" fill="#E2E8F0" opacity="0.88" />
+              <rect x="61.8" y="48.5" width="2.6" height="10.5" rx="0.6" fill="#E2E8F0" opacity="0.88" />
+              <rect x="57.5" y="52.5" width="5.8" height="4.2" rx="0.8" fill="#C82823" />
+              <line x1="62" y1="52.5" x2="62.6" y2="48.5" stroke="#161616" strokeWidth="1.4" strokeLinecap="round" />
+              <rect x="44.2" y="52.5" width="4.2" height="5.2" rx="1" fill="#18181C" />
+            </g>
+
+            {/* Head with 3 Swappable Expressions: Normal / Sarcastic / Evil Smile */}
+            <g className={styles.techHead}>
+              <rect x="49.2" y="34" width="9.8" height="9" rx="2.8" fill="#E4B290" stroke="#161616" strokeWidth="1.7" />
+              <path d="M58 21 H67.2 C67.6 26.5 66 31.8 61.5 33.8 L57.5 31 Z" fill="#2B2625" stroke="#161616" strokeWidth="1.4" strokeLinejoin="round" />
+              <path
+                d="M42 22 C42 14.5 64.2 14.5 64.2 24.5 C64.2 31.8 59 37.8 52 37.8 C46.4 37.8 42.4 34.4 42.2 29.2 L40 27.1 C39.3 26.4 39.7 25.2 40.7 24.8 L42 24.2 Z"
+                fill="#F1C3A2"
+                stroke="#161616"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+              <path d="M56.2 21.8 H61.8 V28.5 C61.2 29.4 59.5 29.4 58.6 28.2 L56.8 25 Z" fill="#2B2625" />
+              <circle cx="59.4" cy="27.2" r="2.7" fill="#E5B594" stroke="#161616" strokeWidth="1.4" />
+
+              {/* Expression 1: Focused / Normal */}
+              <g className={styles.faceNormal}>
+                <path d="M43.8 22.8 Q46.6 21.2 49.8 22.2" stroke="#2B2625" strokeWidth="2" strokeLinecap="round" />
+                <ellipse cx="47" cy="25.8" rx="1.8" ry="2.1" fill="#161616" />
+                <circle cx="46.4" cy="25.1" r="0.6" fill="#FFFFFF" />
+                <path d="M44 31.6 Q47.4 33.4 51 31.2" stroke="#7A3E30" strokeWidth="1.6" strokeLinecap="round" />
+              </g>
+
+              {/* Expression 2: Frustrated / Sarcastic Side-Eye */}
+              <g className={styles.faceSarcastic}>
+                <path d="M43.2 23.4 L50.4 22.2" stroke="#2B2625" strokeWidth="2.2" strokeLinecap="round" />
+                {/* Half-lidded unimpressed eye */}
+                <path d="M44.6 25.8 H49.6" stroke="#161616" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M45.2 26 A2 2.2 0 0 0 49.2 26 Z" fill="#161616" />
+                {/* Wry flat sarcastic mouth */}
+                <path d="M43.5 32.2 Q47 30.8 51.2 31.8" stroke="#7A3E30" strokeWidth="1.8" strokeLinecap="round" />
+                {/* Tiny sweat drop */}
+                <path d="M55 21 C56.2 22.8 56.2 24.4 55 24.6 C53.8 24.4 53.8 22.8 55 21 Z" fill="#38BDF8" stroke="#0284C7" strokeWidth="0.6" />
+              </g>
+
+              {/* Expression 3: Mischievous Exaggerated EVIL Smile! */}
+              <g className={styles.faceEvil}>
+                {/* Sharp V-angled mischievous eyebrow */}
+                <path d="M43 21.2 L51 24.2" stroke="#2B2625" strokeWidth="2.5" strokeLinecap="round" />
+                {/* Wide gleeful eye with bright glint */}
+                <ellipse cx="47.2" cy="26.4" rx="2.3" ry="2.6" fill="#FFFFFF" stroke="#161616" strokeWidth="1.3" />
+                <circle cx="46.8" cy="26.4" r="1.4" fill="#161616" />
+                <circle cx="46.2" cy="25.6" r="0.6" fill="#FFC233" />
+                {/* Huge toothy evil grin */}
+                <path
+                  d="M42.2 30.2 C44.5 36.2 52.8 36 54.6 29.8 C50.5 31.8 45.8 31.8 42.2 30.2 Z"
+                  fill="#FFFFFF"
+                  stroke="#161616"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+                <line x1="46.5" y1="31.2" x2="46.5" y2="34.2" stroke="#161616" strokeWidth="0.9" opacity="0.45" />
+                <line x1="50" y1="31.2" x2="50" y2="34.2" stroke="#161616" strokeWidth="0.9" opacity="0.45" />
+              </g>
+
+              {/* Yellow Safety Hard Hat */}
+              <path d="M38.2 20.2 C38.2 9.2 66.8 9.2 66.8 20.2 Z" fill="#FFC233" stroke="#161616" strokeWidth="1.9" strokeLinejoin="round" />
+              <path d="M49.2 10.6 C51 9.1 54.4 9.1 56.2 10.6 L56.8 19.6 H48.6 Z" fill="#FFD15C" stroke="#161616" strokeWidth="1.2" />
+              <path d="M43.5 15.2 C45.5 12.6 47.8 12.1 48.8 12.1" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.72" />
+              <path
+                d="M32.2 20.2 C34.8 18.8 39.5 19.2 41.8 19.6 H67.2 C68.6 19.6 69.2 20.9 68.1 21.9 H32.6 C31.4 21.9 31.1 20.8 32.2 20.2 Z"
+                fill="#EF9E02"
+                stroke="#161616"
+                strokeWidth="1.75"
+                strokeLinejoin="round"
+              />
+              <path d="M42 22.4 H63.8" stroke="#161616" strokeWidth="1" opacity="0.16" />
+            </g>
+
+            {/* Front arm */}
+            <g className={styles.armL}>
+              <path d="M52 51 L46 58.5" stroke="#FFFFFF" strokeWidth="9.5" strokeLinecap="round" />
+              <path d="M52 51 L46 58.5" stroke="#161616" strokeWidth="1.8" strokeLinecap="round" />
+              <path d="M52 51 L46 58.5" stroke="#FFFFFF" strokeWidth="6.4" strokeLinecap="round" />
+              <path d="M45 59.5 L28 58.8" stroke="#F1C3A2" strokeWidth="6.4" strokeLinecap="round" />
+              <path d="M45 59.5 L28 58.8" stroke="#161616" strokeWidth="1.6" strokeLinecap="round" opacity="0.22" />
+              <line x1="43.8" y1="55.6" x2="46.2" y2="62.2" stroke="#161616" strokeWidth="1.6" strokeLinecap="round" />
+              <circle cx="25.5" cy="58.5" r="4.8" fill="#F1C3A2" stroke="#161616" strokeWidth="1.6" />
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  );
+}
