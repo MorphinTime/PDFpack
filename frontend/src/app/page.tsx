@@ -24,6 +24,7 @@ import {
   launchSheetFlight,
   launchSheetReturnFlight,
 } from '../components/SheetFlightOverlay';
+import { CadStampOverlay } from '../components/CadStampOverlay';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 function WorkstationContent() {
@@ -217,6 +218,7 @@ function WorkstationContent() {
       <BatchUploadModal />
       <GlobalConfirmModal />
       <SheetFlightOverlay />
+      <CadStampOverlay />
     </div>
   );
 }

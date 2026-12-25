@@ -3794,9 +3794,57 @@ button:active:not(:disabled) .switch-thumb {
 }
 
 .hit-card-markup-btn:active {
-  scale: 0.96;
+  scale: 0.94;
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
+}
+
+/* Global WAAPI overlay for CAD drafting-stamp & highlight marker-sweep */
+.cad-stamp-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.cad-stamp-flyer {
+  position: fixed;
+  pointer-events: none;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.16));
+}
+
+.cad-stamp-nib {
+  border-radius: 3px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.95), rgba(217, 119, 6, 0.85));
+  box-shadow: 0 4px 12px rgba(217, 119, 6, 0.35);
+}
+
+.cad-stamp-highlight-sweep {
+  position: fixed;
+  pointer-events: none;
+  transform-origin: left center;
+  border-radius: 2px;
+  background: rgba(245, 158, 11, 0.42);
+  mix-blend-mode: multiply;
+  will-change: transform, opacity;
+}
+
+.cad-stamp-ripple {
+  position: fixed;
+  pointer-events: none;
+  border: 2px solid #DC2626;
+  background: transparent;
+  transform-origin: center center;
+  will-change: transform, scale, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cad-stamp-overlay {
+    display: none;
+  }
 }
 
 .hit-card-markup-btn:focus-visible {

@@ -5,6 +5,7 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
 import { getPageThumbnailUrl } from '../lib/api';
 import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay';
+import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverlay';
 import { ExportMarkupBar } from './ExportMarkupBar';
 import { RollingNumber } from './RollingNumber';
 import {
@@ -1123,11 +1124,21 @@ export const EvidenceMatrix: React.FC = () => {
                             tabIndex={isTarget ? 0 : -1}
                             onClick={(e) => {
                               e.stopPropagation();
-                              if (globalIndex >= 0) {
-                                toggleHitExclusionForExport(globalIndex);
-                              } else {
-                                toggleHitExclusionForExport(idx);
-                              }
+                              const targetIdx = globalIndex >= 0 ? globalIndex : idx;
+                              const btnEl = e.currentTarget;
+                              const btnRect = btnEl.getBoundingClientRect();
+                              const stampStyle: 'CALLOUT_BOX' | 'HIGHLIGHT' =
+                                exportMarkupStyle === 'CALLOUT_BOX' ? 'CALLOUT_BOX' : 'HIGHLIGHT';
+                              const action: 'apply' | 'remove' = isExcluded ? 'apply' : 'remove';
+
+                              toggleHitExclusionForExport(targetIdx);
+                              triggerMarkupButtonPulse(btnEl, action, stampStyle);
+                              launchCadStampFlight({
+                                style: stampStyle,
+                                action,
+                                hitIndex: targetIdx,
+                                sourceRect: btnRect,
+                              });
                             }}
                             aria-label={
                               isExcluded
