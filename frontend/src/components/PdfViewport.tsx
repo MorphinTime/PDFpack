@@ -135,6 +135,37 @@ export const PdfViewport: React.FC = () => {
     fracY: number;
   } | null>(null);
   const [isZoomAnimating, setIsZoomAnimating] = useState(false);
+  const [actionFlashes, setActionFlashes] = useState<
+    Partial<Record<'zoomOut' | 'zoomReset' | 'zoomIn' | 'fitWindow', 'a' | 'b'>>
+  >({});
+  const triggerActionFlash = useCallback(
+    (key: 'zoomOut' | 'zoomReset' | 'zoomIn' | 'fitWindow') => {
+      setActionFlashes((prev) => ({
+        ...prev,
+        [key]: prev[key] === 'a' ? 'b' : 'a',
+      }));
+    },
+    []
+  );
+  const clearActionFlash = useCallback(
+    (key: 'zoomOut' | 'zoomReset' | 'zoomIn' | 'fitWindow') =>
+      (e: React.AnimationEvent<HTMLButtonElement>) => {
+        if (
+          e.animationName === 'viewport-zoom-flash-a' ||
+          e.animationName === 'viewport-zoom-flash-b' ||
+          e.animationName === 'viewport-btn-flash-a' ||
+          e.animationName === 'viewport-btn-flash-b'
+        ) {
+          setActionFlashes((prev) => {
+            if (!prev[key]) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+        }
+      },
+    []
+  );
   const zoomAnimTimerRef = useRef<number | null>(null);
   const scrollAnimRafRef = useRef<number | null>(null);
   const [pageSwitchState, setPageSwitchState] = useState<{
@@ -1502,37 +1533,17 @@ export const PdfViewport: React.FC = () => {
         {/* Left: Viewport & Navigation Tools Grouped by Use Case */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           {/* Tool Group 1: Consolidated Zoom Stepper Control */}
-          <div
-            style={{
-              height: '28px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              backgroundColor: 'var(--canvas)',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--neutral-1)',
-              overflow: 'hidden',
-              boxSizing: 'border-box',
-              flexShrink: 0,
-            }}
-          >
+          <div className="viewport-zoom-group">
             <button
               type="button"
-              className="btn-instant btn-zoom-out"
-              onClick={() => triggerAnimatedZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25))}
-              style={{
-                height: '100%',
-                width: '26px',
-                padding: 0,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--body)',
-                cursor: 'pointer',
+              className={`btn-press viewport-zoom-btn viewport-zoom-btn--start btn-zoom-out${
+                actionFlashes.zoomOut ? ` viewport-zoom-btn--flash-${actionFlashes.zoomOut}` : ''
+              }`}
+              onClick={() => {
+                triggerActionFlash('zoomOut');
+                triggerAnimatedZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25));
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              onAnimationEnd={clearActionFlash('zoomOut')}
               title="Zoom Out (Scroll Down or Pinch)"
             >
               <ZoomOut size={13} />
@@ -1540,29 +1551,14 @@ export const PdfViewport: React.FC = () => {
 
             <button
               type="button"
-              className="btn-instant btn-zoom-reset"
-              onClick={() => triggerAnimatedZoom(100)}
-              style={{
-                height: '100%',
-                padding: '0 8px',
-                fontSize: '11px',
-                fontWeight: 600,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--ink)',
-                borderLeft: '1px solid var(--neutral-1)',
-                borderRight: '1px solid var(--neutral-1)',
-                backgroundColor: 'var(--surface)',
-                borderTop: 'none',
-                borderBottom: 'none',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minWidth: '46px',
-                userSelect: 'none',
+              className={`btn-press viewport-zoom-btn viewport-zoom-btn--reset btn-zoom-reset${
+                actionFlashes.zoomReset ? ` viewport-zoom-btn--flash-${actionFlashes.zoomReset}` : ''
+              }`}
+              onClick={() => {
+                triggerActionFlash('zoomReset');
+                triggerAnimatedZoom(100);
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-subtle)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface)')}
+              onAnimationEnd={clearActionFlash('zoomReset')}
               title="Current Zoom Level (Click to reset 100%)"
             >
               <span key={zoom === 100 ? 'zoom-100' : 'zoom-val'} className={zoom === 100 ? 'motion-icon-pop' : undefined} style={{ display: 'inline-block', transition: 'transform var(--dur-normal) var(--ease-spring)' }}>
@@ -1572,22 +1568,14 @@ export const PdfViewport: React.FC = () => {
 
             <button
               type="button"
-              className="btn-instant btn-zoom-in"
-              onClick={() => triggerAnimatedZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25))}
-              style={{
-                height: '100%',
-                width: '26px',
-                padding: 0,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--body)',
-                cursor: 'pointer',
+              className={`btn-press viewport-zoom-btn viewport-zoom-btn--end btn-zoom-in${
+                actionFlashes.zoomIn ? ` viewport-zoom-btn--flash-${actionFlashes.zoomIn}` : ''
+              }`}
+              onClick={() => {
+                triggerActionFlash('zoomIn');
+                triggerAnimatedZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25));
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+              onAnimationEnd={clearActionFlash('zoomIn')}
               title="Zoom In (Scroll Up or Pinch)"
             >
               <ZoomIn size={13} />
@@ -1602,26 +1590,14 @@ export const PdfViewport: React.FC = () => {
             {/* Fit Window */}
             <button
               type="button"
-              className="btn-press btn-fit-window"
-              onClick={handleFitPage}
-              style={{
-                height: '28px',
-                padding: '0 9px',
-                borderRadius: 'var(--radius-sm)',
-                fontSize: '12px',
-                fontWeight: 500,
-                gap: '5px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                color: 'var(--ink)',
-                cursor: 'pointer',
-                flexShrink: 0,
+              className={`btn-press btn-fit-window${
+                actionFlashes.fitWindow ? ` viewport-btn--flash-${actionFlashes.fitWindow}` : ''
+              }`}
+              onClick={() => {
+                triggerActionFlash('fitWindow');
+                handleFitPage();
               }}
-              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)')}
-              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'var(--canvas)')}
+              onAnimationEnd={clearActionFlash('fitWindow')}
               title="Fit Entire Sheet to Window"
             >
               <Maximize2 size={13} />
