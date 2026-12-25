@@ -797,7 +797,7 @@ export const EvidenceMatrix: React.FC = () => {
               targetDocId && workpackPageSet.has(`${targetDocId}::${hit.page_number}`)
             );
             const confidencePct = Math.round(hit.confidence * 100);
-            const isNotableTier = hit.match_tier !== 'EXACT_NATIVE' || confidencePct < 100;
+            const isNotableTier = hit.match_tier !== 'EXACT_NATIVE';
             const isMarkedForExport = !isExcluded && exportMarkupStyle !== 'NONE';
             const exportLabel = exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight';
             const visibleCount = Math.min(searchResponse.hits.length, 10);
