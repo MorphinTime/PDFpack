@@ -805,10 +805,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   startIndexingForDocument: async () => {
     const doc = get().document;
     if (!doc) return;
+    const doneCount = (doc.pages || []).filter((p: any) => p.status === 'INDEXED').length;
+    const initialPct =
+      doc.total_pages > 0 ? Math.min(99, Math.round((doneCount / doc.total_pages) * 100)) : 5;
     set({
       isBackgroundIndexing: true,
       uploadStage: 'INDEXING_IN_BACKGROUND',
-      uploadProgress: 15,
+      uploadProgress: initialPct,
       uploadError: null,
     });
     try {

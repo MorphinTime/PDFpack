@@ -49,6 +49,8 @@ export const EvidenceMatrix: React.FC = () => {
     toggleEvidenceMatrix,
     workpackSheets,
     toggleWorkpackSheetForDoc,
+    startIndexingForDocument,
+    isBackgroundIndexing,
   } = useWorkstationStore();
 
   // Smart zero-result diagnostics helper
@@ -702,14 +704,34 @@ export const EvidenceMatrix: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Clear Search CTA */}
+                  {/* Action CTA */}
                   <div
                     style={{
                       padding: '12px 14px',
                       borderTop: '1px solid var(--neutral-1)',
                       backgroundColor: 'var(--canvas)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
                     }}
                   >
+                    {searchScope === 'ACTIVE_DOC' &&
+                      document?.indexing_bypassed &&
+                      !isBackgroundIndexing && (
+                        <button
+                          type="button"
+                          className="btn-primary btn-press"
+                          onClick={startIndexingForDocument}
+                          style={{
+                            width: '100%',
+                            height: '34px',
+                            fontSize: '12px',
+                          }}
+                        >
+                          <Zap size={13} aria-hidden="true" />
+                          <span>Index now</span>
+                        </button>
+                      )}
                     <button
                       type="button"
                       className="btn-press-soft"
@@ -760,22 +782,43 @@ export const EvidenceMatrix: React.FC = () => {
                 </div>
               </div>
               <span className="ready-search-title">
-                {searchScope === 'ALL_VAULT' ? 'Ready to Search Entire Vault' : 'Ready to Search Document'}
+                {searchScope === 'ALL_VAULT'
+                  ? 'Ready to Search Entire Vault'
+                  : document?.indexing_bypassed
+                    ? isBackgroundIndexing
+                      ? 'Indexing PDF'
+                      : 'Not indexed yet'
+                    : 'Ready to Search Document'}
               </span>
               <span className="ready-search-divider" aria-hidden="true" />
               <span className="ready-search-subtitle">
                 {searchScope === 'ALL_VAULT'
                   ? `Enter a tag, word, or pattern above to search across all ${vaultDocuments.length} drawings in your vault.`
-                  : 'Enter an equipment tag or query string above to search across all sheets.'}
+                  : document?.indexing_bypassed
+                    ? isBackgroundIndexing
+                      ? 'Search unlocks automatically as pages finish indexing. Follow progress in the footer.'
+                      : 'This PDF opened without OCR. Index it to search text and scanned pages.'
+                    : 'Enter an equipment tag or query string above to search across all sheets.'}
               </span>
-              <button
-                type="button"
-                onClick={() => setTutorialModal(true, 2)}
-                className="btn-muted ready-search-cta"
-              >
-                <span>See search syntax</span>
-                <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
-              </button>
+              {searchScope === 'ACTIVE_DOC' && document?.indexing_bypassed && !isBackgroundIndexing ? (
+                <button
+                  type="button"
+                  onClick={startIndexingForDocument}
+                  className="btn-primary btn-press ready-search-cta"
+                >
+                  <Zap size={13} aria-hidden="true" />
+                  <span>Index now</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setTutorialModal(true, 2)}
+                  className="btn-muted ready-search-cta"
+                >
+                  <span>See search syntax</span>
+                  <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              )}
             </div>
           )
         ) : (

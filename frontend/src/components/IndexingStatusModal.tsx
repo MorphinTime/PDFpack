@@ -1,9 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
 import { confirmDialog } from './ConfirmModal';
+import {
+  formatIndexingStage,
+  getDocumentHealthState,
+  getDocumentPageCounts,
+} from '../lib/indexingStatus';
 import {
   Cpu,
   X,
@@ -18,7 +23,7 @@ import {
   Check,
   RefreshCw,
   Eye,
-  ShieldCheck,
+  Play,
 } from 'lucide-react';
 
 export const IndexingStatusModal: React.FC = () => {
@@ -26,36 +31,121 @@ export const IndexingStatusModal: React.FC = () => {
     document,
     indexingModalOpen,
     setIndexingModal,
+    isUploading,
     isBackgroundIndexing,
     uploadProgress,
     uploadStage,
     uploadDetails,
     cancelIndexing,
+    startIndexingForDocument,
     offloadActiveDocument,
     setActivePage,
   } = useWorkstationStore();
 
   const [copiedId, setCopiedId] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { shouldRender, isExiting } = useModalPresence(indexingModalOpen);
+  const showConfirmCancel = confirmCancel && indexingModalOpen && isBackgroundIndexing;
+
+  const closeModal = () => {
+    setConfirmCancel(false);
+    setIndexingModal(false);
+  };
+
+  // Manage keyboard focus on modal open/close transitions
+  useEffect(() => {
+    if (!indexingModalOpen) return;
+
+    previousFocusRef.current = window.document.activeElement as HTMLElement | null;
+    const focusTimer = window.setTimeout(() => {
+      closeButtonRef.current?.focus();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      previousFocusRef.current?.focus?.();
+    };
+  }, [indexingModalOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  // Keep keyboard focus trapped inside the dialog while open
+  useEffect(() => {
+    if (!indexingModalOpen) return;
+
+    const handleTab = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !dialogRef.current) return;
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null);
+
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = window.document.activeElement;
+
+      if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.document.addEventListener('keydown', handleTab);
+    return () => window.document.removeEventListener('keydown', handleTab);
+  }, [indexingModalOpen]);
 
   if (!shouldRender) return null;
 
-  const pages = document?.pages || [];
-  const totalPages = document?.total_pages || pages.length || 0;
-  const indexedCount = pages.filter((p) => p.status === 'INDEXED').length;
-  const warningCount = (document?.unindexed_pages?.length || 0) + pages.filter((p) => p.status === 'PARTIAL_WARNING').length;
-  const nativeCount = pages.filter((p) => p.route === 'NATIVE_DIGITAL' || ((p.native_char_count ?? 0) > 50)).length;
-  const ocrCount = pages.filter((p) => p.route === 'SCANNED_RASTER' || p.route === 'LARGE_DRAWING' || p.route === 'HYBRID_MIXED').length;
+  const { pages, totalPages, indexedCount, unindexedPages, warningCount, nativeCount, ocrCount } =
+    getDocumentPageCounts(document);
+  const unindexedSet = new Set(unindexedPages);
 
-  const isCompleted = !isBackgroundIndexing && (document?.status === 'READY_FOR_SEARCH' || document?.status === 'COMPLETED_WITH_WARNINGS');
+  const health = getDocumentHealthState({
+    document,
+    isUploading,
+    isBackgroundIndexing,
+    uploadStage,
+  });
 
-  const handleCopyId = () => {
+  const isActive = health === 'indexing' || health === 'uploading';
+  const isStopped = health === 'stopped';
+  const isBypassed = health === 'bypassed';
+  const isCompleted = health === 'indexed';
+  const clampedProgress = Math.min(100, Math.max(0, Math.round(uploadProgress)));
+  const readableStage = isBypassed
+    ? 'Not indexed yet'
+    : isStopped
+      ? 'Indexing stopped'
+      : isCompleted
+        ? 'Ready to search'
+        : health === 'warnings'
+          ? 'Indexed with warnings'
+          : formatIndexingStage(uploadStage, indexedCount, totalPages);
+
+  const handleCopyId = async () => {
     if (!document?.document_id) return;
-    navigator.clipboard.writeText(document.document_id);
-    setCopiedId(true);
-    setTimeout(() => setCopiedId(false), 2000);
+    try {
+      await navigator.clipboard.writeText(document.document_id);
+      setCopiedId(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedId(false), 1800);
+    } catch {
+      setCopiedId(false);
+    }
   };
 
   const handleCancelIndexing = async () => {
@@ -68,11 +158,15 @@ export const IndexingStatusModal: React.FC = () => {
       className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
-          setIndexingModal(false);
+          closeModal();
         }
       }}
     >
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="indexing-status-title"
         className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '780px',
@@ -98,29 +192,85 @@ export const IndexingStatusModal: React.FC = () => {
                 width: '36px',
                 height: '36px',
                 borderRadius: 'var(--radius-sm)',
-                backgroundColor: isCompleted ? '#F0FDF4' : '#FDF2F2',
-                border: isCompleted ? '1px solid rgba(5, 150, 105, 0.3)' : '1px solid rgba(229, 50, 45, 0.25)',
+                backgroundColor: isCompleted
+                  ? 'var(--success-surface)'
+                  : isActive
+                    ? 'var(--danger-surface)'
+                    : '#FEF9E7',
+                border: isCompleted
+                  ? '1px solid #A7F3D0'
+                  : isActive
+                    ? '1px solid var(--danger-border)'
+                    : '1px solid #FCD34D',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: isCompleted ? '#059669' : 'var(--primary)',
+                color: isCompleted
+                  ? 'var(--success-text)'
+                  : isActive
+                    ? 'var(--danger-text)'
+                    : '#B45309',
               }}
+              aria-hidden="true"
             >
-              {isCompleted ? <ShieldCheck size={20} /> : <Cpu size={20} className={isBackgroundIndexing ? 'spin-slow' : ''} />}
+              {isCompleted ? (
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  className="indexing-success-tick"
+                >
+                  <circle
+                    cx="10"
+                    cy="10"
+                    r="8"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    className="indexing-success-tick-circle"
+                  />
+                  <path
+                    d="M6.5 10.2L8.9 12.6L13.7 7.6"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="indexing-success-tick-check"
+                  />
+                </svg>
+              ) : isActive ? (
+                <Cpu size={20} className="spin-slow" />
+              ) : isBypassed ? (
+                <Zap size={18} />
+              ) : (
+                <AlertTriangle size={18} />
+              )}
             </div>
             <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+              <h3
+                id="indexing-status-title"
+                style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}
+              >
                 Indexing status
               </h3>
-              <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Extracting text and preparing your files for instant search
+              <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '2px 0 0' }}>
+                {isCompleted
+                  ? 'All pages are ready to search.'
+                  : isBypassed
+                    ? 'Index this PDF to search text and scanned drawings.'
+                    : isStopped
+                      ? 'Indexing was paused before all pages finished.'
+                      : health === 'warnings'
+                        ? 'Some pages could not be indexed. Review them before exporting.'
+                        : 'Reading text and preparing pages for search.'}
               </p>
             </div>
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
-            onClick={() => setIndexingModal(false)}
+            onClick={closeModal}
             className="btn-ghost"
             style={{
               height: '32px',
@@ -130,19 +280,30 @@ export const IndexingStatusModal: React.FC = () => {
               border: 'none',
               color: 'var(--muted)',
             }}
-            title="Close dialog (Indexing continues safely in background)"
+            aria-label="Close indexing status"
+            title={isActive ? 'Close (indexing keeps running in the background)' : 'Close'}
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div style={{ padding: '24px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '18px', backgroundColor: 'var(--canvas)' }}>
+        <div
+          style={{
+            padding: '24px',
+            overflowY: 'auto',
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '18px',
+            backgroundColor: 'var(--canvas)',
+          }}
+        >
           {/* Document Header Card */}
           <div
             style={{
               padding: '14px 18px',
-              borderRadius: 'var(--radius-none)',
+              borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--surface-alt)',
               border: '1px solid var(--neutral-1)',
               display: 'flex',
@@ -152,24 +313,25 @@ export const IndexingStatusModal: React.FC = () => {
               boxShadow: 'var(--shadow-sm)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', overflow: 'hidden', minWidth: 0 }}>
               <div
                 style={{
                   width: '38px',
                   height: '38px',
                   borderRadius: 'var(--radius-sm)',
-                  backgroundColor: '#FDF2F2',
-                  border: '1px solid rgba(229, 50, 45, 0.25)',
-                  color: 'var(--primary)',
+                  backgroundColor: 'var(--danger-surface)',
+                  border: '1px solid var(--danger-border)',
+                  color: 'var(--danger-text)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   flexShrink: 0,
                 }}
+                aria-hidden="true"
               >
                 <FileText size={20} />
               </div>
-              <div style={{ overflow: 'hidden' }}>
+              <div style={{ overflow: 'hidden', minWidth: 0 }}>
                 <div
                   style={{
                     fontSize: '14px',
@@ -181,9 +343,9 @@ export const IndexingStatusModal: React.FC = () => {
                   }}
                   title={document?.filename || 'No document loaded'}
                 >
-                  {document?.filename || 'Unknown Document'}
+                  {document?.filename || 'Unknown document'}
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '3px', width: 'auto' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '3px', flexWrap: 'wrap' }}>
                   {document?.document_id && (
                     <button
                       type="button"
@@ -196,47 +358,49 @@ export const IndexingStatusModal: React.FC = () => {
                         cursor: 'pointer',
                         fontSize: '11px',
                         fontFamily: 'var(--font-mono)',
-                        display: 'flex',
+                        display: 'inline-flex',
                         alignItems: 'center',
                         gap: '4px',
                         padding: 0,
                       }}
-                      title="Copy Document UUID"
+                      aria-label={copiedId ? 'Document ID copied' : 'Copy document ID'}
+                      title="Copy document ID"
                     >
-                      <span>UUID: {document.document_id.slice(0, 8)}...</span>
+                      <span>ID: {document.document_id.slice(0, 8)}...</span>
                       {copiedId ? (
-                        <Check key="check" size={12} color="var(--success-text)" className="motion-pop-check" />
+                        <Check key="check" size={12} color="var(--success-text)" className="motion-pop-check" aria-hidden="true" />
                       ) : (
-                        <Copy key="copy" size={12} />
+                        <Copy key="copy" size={12} aria-hidden="true" />
                       )}
                     </button>
                   )}
                   {document?.file_size_bytes ? (
-                    <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
+                    <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
                       {(document.file_size_bytes / (1024 * 1024)).toFixed(2)} MB
                     </span>
                   ) : null}
-                  <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                    {totalPages} total pages
+                  <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
+                    {totalPages} {totalPages === 1 ? 'page' : 'pages'}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Quick action: View directly */}
             <button
               type="button"
-              onClick={() => setIndexingModal(false)}
-              className="btn-ghost"
+              onClick={closeModal}
+              className="btn-ghost btn-press"
               style={{
                 height: '32px',
                 padding: '0 12px',
                 fontSize: '12px',
                 borderRadius: 'var(--radius-xs)',
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
               }}
             >
-              <Eye size={13} />
-              <span>Inspect in Workstation</span>
+              <Eye size={13} aria-hidden="true" />
+              <span>Back to viewer</span>
             </button>
           </div>
 
@@ -244,7 +408,7 @@ export const IndexingStatusModal: React.FC = () => {
           <div
             style={{
               padding: '18px 20px',
-              borderRadius: 'var(--radius-none)',
+              borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--surface-alt)',
               border: '1px solid var(--neutral-1)',
               display: 'flex',
@@ -252,13 +416,13 @@ export const IndexingStatusModal: React.FC = () => {
               gap: '12px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
               <div>
                 <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
-                  Extraction progress
+                  Progress
                 </span>
                 <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)', marginTop: '2px' }}>
-                  {uploadStage || (isCompleted ? 'INDEXED' : 'PROCESSING')}
+                  {readableStage}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -267,16 +431,25 @@ export const IndexingStatusModal: React.FC = () => {
                     fontSize: '28px',
                     fontWeight: 700,
                     fontFamily: 'var(--font-mono)',
-                    color: isCompleted ? '#059669' : 'var(--primary)',
+                    color: isCompleted
+                      ? 'var(--success-text)'
+                      : isStopped || isBypassed || health === 'warnings'
+                        ? '#B45309'
+                        : 'var(--danger-text)',
                   }}
                 >
-                  {uploadProgress}%
+                  {isBypassed ? '0' : clampedProgress}%
                 </span>
               </div>
             </div>
 
             {/* Progress Bar */}
             <div
+              role="progressbar"
+              aria-label="Indexing progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={isBypassed ? 0 : clampedProgress}
               style={{
                 width: '100%',
                 height: '8px',
@@ -288,11 +461,15 @@ export const IndexingStatusModal: React.FC = () => {
             >
               <div
                 style={{
-                  width: `${Math.min(100, Math.max(0, uploadProgress))}%`,
+                  width: `${isBypassed ? 0 : clampedProgress}%`,
                   height: '100%',
-                  backgroundColor: isCompleted ? '#059669' : 'var(--primary)',
+                  backgroundColor: isCompleted
+                    ? 'var(--status-success)'
+                    : isStopped || health === 'warnings'
+                      ? 'var(--status-warning)'
+                      : 'var(--primary)',
                   borderRadius: 'var(--radius-full)',
-                  transition: 'width 0.25s ease-out',
+                  transition: 'width 240ms var(--ease-standard)',
                 }}
               />
             </div>
@@ -300,10 +477,10 @@ export const IndexingStatusModal: React.FC = () => {
             {/* Sub-status and throughput */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', color: 'var(--muted)' }}>
               <span>
-                {indexedCount} of {totalPages} sheets ready for coordinate search
+                {indexedCount} of {totalPages} {totalPages === 1 ? 'page' : 'pages'} searchable
               </span>
               {uploadDetails?.speedMBps ? (
-                <span>Throughput: {uploadDetails.speedMBps} MB/s</span>
+                <span>{uploadDetails.speedMBps} MB/s</span>
               ) : null}
             </div>
           </div>
@@ -316,53 +493,50 @@ export const IndexingStatusModal: React.FC = () => {
               gap: '12px',
             }}
           >
-            {/* Card 1: Total Sheets */}
             <div
               style={{
                 padding: '14px 16px',
-                borderRadius: 'var(--radius-none)',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
               }}
             >
               <div style={{ fontSize: '11px', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
-                <Layers size={13} />
-                <span>Total Sheets</span>
+                <Layers size={13} aria-hidden="true" />
+                <span>Total pages</span>
               </div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
                 {totalPages}
               </div>
             </div>
 
-            {/* Card 2: Native Digital Vector */}
             <div
               style={{
                 padding: '14px 16px',
-                borderRadius: 'var(--radius-none)',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
               }}
             >
-              <div style={{ fontSize: '11px', color: '#059669', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
-                <Zap size={13} />
-                <span>Native Vector</span>
+              <div style={{ fontSize: '11px', color: 'var(--success-text)', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
+                <Zap size={13} aria-hidden="true" />
+                <span>Text layer</span>
               </div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
                 {nativeCount}
               </div>
             </div>
 
-            {/* Card 3: Tiled OCR Passes */}
             <div
               style={{
                 padding: '14px 16px',
-                borderRadius: 'var(--radius-none)',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
               }}
             >
-              <div style={{ fontSize: '11px', color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
-                <RefreshCw size={13} />
+              <div style={{ fontSize: '11px', color: 'var(--danger-text)', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 600 }}>
+                <RefreshCw size={13} aria-hidden="true" />
                 <span>OCR</span>
               </div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
@@ -370,30 +544,46 @@ export const IndexingStatusModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Card 4: Audit & Warnings */}
             <div
               style={{
                 padding: '14px 16px',
-                borderRadius: 'var(--radius-none)',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
-                border: warningCount > 0 ? '1px solid rgba(217, 119, 6, 0.4)' : '1px solid var(--neutral-1)',
+                border: warningCount > 0 ? '1px solid #FCD34D' : '1px solid var(--neutral-1)',
               }}
             >
-              <div style={{ fontSize: '11px', color: warningCount > 0 ? '#D97706' : 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'flex-start', gap: '5px', fontWeight: 600 }}>
-                <AlertTriangle size={13} />
-                <span>Fail-Closed</span>
+              <div
+                style={{
+                  fontSize: '11px',
+                  color: warningCount > 0 ? '#B45309' : 'var(--muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  fontWeight: 600,
+                }}
+              >
+                <AlertTriangle size={13} aria-hidden="true" />
+                <span>Warnings</span>
               </div>
-              <div style={{ fontSize: '20px', fontWeight: 700, color: warningCount > 0 ? '#D97706' : 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)', textAlign: 'left' }}>
+              <div
+                style={{
+                  fontSize: '20px',
+                  fontWeight: 700,
+                  color: warningCount > 0 ? '#B45309' : 'var(--ink)',
+                  marginTop: '4px',
+                  fontFamily: 'var(--font-mono)',
+                }}
+              >
                 {warningCount}
               </div>
             </div>
           </div>
 
-          {/* Interactive Sheet Grid Matrix */}
+          {/* Interactive Page Grid */}
           <div
             style={{
               padding: '16px',
-              borderRadius: 'var(--radius-none)',
+              borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--surface-alt)',
               border: '1px solid var(--neutral-1)',
               display: 'flex',
@@ -401,31 +591,30 @@ export const IndexingStatusModal: React.FC = () => {
               gap: '10px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
               <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
-                Sheet Matrix &amp; Route Allocation (Click sheet to inspect)
+                Pages (click to open)
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '11px' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#059669', fontWeight: 500 }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669' }} />
-                  Native Vector
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--success-text)', fontWeight: 500 }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--status-success)' }} aria-hidden="true" />
+                  Text layer
                 </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--primary)', fontWeight: 500 }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--primary)' }} />
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--danger-text)', fontWeight: 500 }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--primary)' }} aria-hidden="true" />
                   OCR
                 </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#D97706', fontWeight: 500 }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#D97706' }} />
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#B45309', fontWeight: 500 }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--status-warning)' }} aria-hidden="true" />
                   Warning
                 </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--faint)', fontWeight: 500 }}>
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--faint)' }} />
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--muted)', fontWeight: 500 }}>
+                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--faint)' }} aria-hidden="true" />
                   Pending
                 </span>
               </div>
             </div>
 
-            {/* Chips Grid */}
             <div
               style={{
                 display: 'flex',
@@ -441,37 +630,39 @@ export const IndexingStatusModal: React.FC = () => {
                   const pNum = i + 1;
                   const pageRec = pages.find((p) => p.page_number === pNum);
                   const isIndexed = pageRec?.status === 'INDEXED';
-                  const isWarning = pageRec?.status === 'PARTIAL_WARNING' || document?.unindexed_pages?.includes(pNum);
-                  const isNative = pageRec?.route === 'NATIVE_DIGITAL' || ((pageRec?.native_char_count ?? 0) > 50);
+                  const isWarning = unindexedSet.has(pNum);
+                  const isNative =
+                    pageRec?.route === 'NATIVE_DIGITAL' || (pageRec?.native_char_count ?? 0) > 50;
 
                   let bg = 'var(--canvas)';
                   let border = 'var(--neutral-1)';
                   let color = 'var(--muted)';
+                  let stateLabel = 'pending';
 
                   if (isWarning) {
                     bg = '#FEF9E7';
-                    border = 'rgba(217, 119, 6, 0.4)';
-                    color = '#D97706';
+                    border = '#FCD34D';
+                    color = '#B45309';
+                    stateLabel = 'unindexed warning';
                   } else if (isIndexed) {
                     if (isNative) {
-                      bg = '#F0FDF4';
-                      border = 'rgba(5, 150, 105, 0.35)';
-                      color = '#059669';
+                      bg = 'var(--success-surface)';
+                      border = '#A7F3D0';
+                      color = 'var(--success-text)';
+                      stateLabel = 'indexed, text layer';
                     } else {
-                      bg = '#FDF2F2';
-                      border = 'rgba(229, 50, 45, 0.35)';
-                      color = 'var(--primary)';
+                      bg = 'var(--danger-surface)';
+                      border = 'var(--danger-border)';
+                      color = 'var(--danger-text)';
+                      stateLabel = 'indexed, OCR';
                     }
-                  } else if (isBackgroundIndexing) {
-                    bg = '#FEF9E7';
-                    border = 'rgba(217, 119, 6, 0.2)';
-                    color = '#D97706';
                   }
 
                   return (
                     <button
                       key={pNum}
                       type="button"
+                      className="btn-press"
                       onClick={() => {
                         setActivePage(pNum);
                         setIndexingModal(false);
@@ -485,22 +676,26 @@ export const IndexingStatusModal: React.FC = () => {
                         fontSize: '11px',
                         fontFamily: 'var(--font-mono)',
                         fontWeight: 600,
+                        whiteSpace: 'nowrap',
                         cursor: 'pointer',
-                        transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
-                        display: 'flex',
+                        transition:
+                          'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
+                        display: 'inline-flex',
                         alignItems: 'center',
                         gap: '4px',
                       }}
-                      title={`Page ${pNum} - ${isIndexed ? (isNative ? 'Native Digital' : 'Tiled OCR') : 'Processing'}. Click to view.`}
+                      aria-label={`Open page ${pNum} (${stateLabel})`}
+                      title={`Page ${pNum}: ${stateLabel}`}
                     >
                       <span>p.{pNum}</span>
-                      {isIndexed && <Check size={11} />}
+                      {isIndexed && !isWarning && <Check size={11} aria-hidden="true" />}
+                      {isWarning && <AlertTriangle size={10} aria-hidden="true" />}
                     </button>
                   );
                 })
               ) : (
                 <div style={{ fontSize: '12px', color: 'var(--muted)', padding: '12px' }}>
-                  Awaiting inventory stage...
+                  Waiting for pages...
                 </div>
               )}
             </div>
@@ -521,59 +716,94 @@ export const IndexingStatusModal: React.FC = () => {
         >
           {/* Left Actions */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {isBackgroundIndexing && !confirmCancel ? (
+            {isBackgroundIndexing && !showConfirmCancel && (
               <button
                 type="button"
                 onClick={() => setConfirmCancel(true)}
-                className="btn-secondary"
+                className="btn-secondary btn-press"
                 style={{
                   height: '34px',
                   padding: '0 12px',
                   fontSize: '12px',
                 }}
-                title="Stop background indexing immediately"
+                title="Stop background indexing"
               >
-                <StopCircle size={14} />
-                <span>Stop Indexing</span>
+                <StopCircle size={14} aria-hidden="true" />
+                <span>Stop indexing</span>
               </button>
-            ) : isBackgroundIndexing && confirmCancel ? (
+            )}
+
+            {isBackgroundIndexing && showConfirmCancel && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <button
                   type="button"
                   onClick={handleCancelIndexing}
-                  className="btn-primary"
+                  className="btn-primary btn-press"
                   style={{
                     height: '34px',
                     padding: '0 12px',
                     fontSize: '12px',
                   }}
                 >
-                  <StopCircle size={14} />
-                  <span>Confirm Stop</span>
+                  <StopCircle size={14} aria-hidden="true" />
+                  <span>Confirm stop</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmCancel(false)}
-                  className="btn-ghost"
+                  className="btn-ghost btn-press"
                   style={{
                     height: '34px',
                     padding: '0 10px',
                     fontSize: '12px',
                   }}
                 >
-                  Keep Running
+                  Keep running
                 </button>
               </div>
-            ) : null}
+            )}
+
+            {!isBackgroundIndexing && isStopped && document && (
+              <button
+                type="button"
+                onClick={startIndexingForDocument}
+                className="btn-secondary btn-press"
+                style={{
+                  height: '34px',
+                  padding: '0 12px',
+                  fontSize: '12px',
+                }}
+              >
+                <Play size={13} aria-hidden="true" />
+                <span>Resume indexing</span>
+              </button>
+            )}
+
+            {!isBackgroundIndexing && isBypassed && document && (
+              <button
+                type="button"
+                onClick={startIndexingForDocument}
+                className="btn-secondary btn-press"
+                style={{
+                  height: '34px',
+                  padding: '0 12px',
+                  fontSize: '12px',
+                }}
+              >
+                <Zap size={13} aria-hidden="true" />
+                <span>Index now</span>
+              </button>
+            )}
 
             {document && (
               <button
                 type="button"
                 onClick={async () => {
                   const confirmed = await confirmDialog({
-                    title: 'Offload document?',
-                    message: 'This frees active RAM and stops background indexing.',
-                    confirmLabel: 'Offload',
+                    title: 'Close PDF?',
+                    message:
+                      'This frees active memory and stops indexing. Your PDF stays in the vault.',
+                    confirmLabel: 'Close PDF',
                     variant: 'warning',
                   });
                   if (confirmed) {
@@ -581,33 +811,33 @@ export const IndexingStatusModal: React.FC = () => {
                     setIndexingModal(false);
                   }
                 }}
-                className="btn-ghost"
+                className="btn-ghost btn-press"
                 style={{
                   height: '34px',
                   padding: '0 12px',
                   fontSize: '12px',
                 }}
-                title="Delete memory and cancels indexing immediately"
+                title="Close this PDF and keep it in your vault"
               >
-                <LogOut size={13} />
-                <span>Offload &amp; Delete</span>
+                <LogOut size={13} aria-hidden="true" />
+                <span>Close PDF</span>
               </button>
             )}
           </div>
 
-          {/* Right Action: Done / Continue working */}
+          {/* Right Action */}
           <button
             type="button"
-            onClick={() => setIndexingModal(false)}
-            className="btn-primary"
+            onClick={closeModal}
+            className="btn-primary btn-press"
             style={{
               height: '36px',
               padding: '0 18px',
               fontSize: '13px',
             }}
           >
-            <span>Continue Working</span>
-            <ChevronRight size={14} />
+            <span>Done</span>
+            <ChevronRight size={14} aria-hidden="true" />
           </button>
         </div>
       </div>

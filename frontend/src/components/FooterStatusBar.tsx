@@ -1,8 +1,23 @@
 'use client';
 
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
-import { Lock } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  Lock,
+  Zap,
+} from 'lucide-react';
+import {
+  formatPageRouteLabel,
+  getDocumentHealthState,
+  getDocumentPageCounts,
+  type DocumentHealthState,
+} from '../lib/indexingStatus';
+import { FooterIndexingBubble } from './FooterIndexingBubble';
+
+const AUTO_DISMISS_MS = 3000;
 
 const kbdStyle: React.CSSProperties = {
   display: 'inline-flex',
@@ -29,11 +44,177 @@ export const FooterStatusBar: React.FC = () => {
     isUploading,
     uploadProgress,
     uploadStage,
+    uploadDetails,
     isBackgroundIndexing,
+    indexingModalOpen,
+    warningDrawerOpen,
+    vaultModalOpen,
+    exportModalOpen,
     setIndexingModal,
+    setWarningDrawer,
+    startIndexingForDocument,
+    cancelIndexing,
   } = useWorkstationStore();
 
+  const [bubbleOpen, setBubbleOpen] = useState(false);
+  const [isJustCompleted, setIsJustCompleted] = useState(false);
+  const [isInteracting, setIsInteracting] = useState(false);
+  const [dismissedDocId, setDismissedDocId] = useState<string | null>(null);
+  const [liveMessage, setLiveMessage] = useState('');
+  const [tracked, setTracked] = useState<{
+    docId: string | null;
+    health: DocumentHealthState;
+  }>({ docId: null, health: 'empty' });
+
+  const pillRef = useRef<HTMLButtonElement>(null);
+  const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const health = getDocumentHealthState({
+    document,
+    isUploading,
+    isBackgroundIndexing,
+    uploadStage,
+  });
+
+  const { totalPages, indexedCount, warningCount } = getDocumentPageCounts(document);
   const currentPage = (document?.pages || []).find((p) => p.page_number === activePageNumber);
+  const clampedProgress = Math.min(100, Math.max(0, Math.round(uploadProgress)));
+  const isInteractive = health !== 'empty';
+  const docId = document?.document_id ?? null;
+  const hasBlockingModal =
+    indexingModalOpen || warningDrawerOpen || vaultModalOpen || exportModalOpen;
+
+  if (hasBlockingModal && (bubbleOpen || isJustCompleted)) {
+    setBubbleOpen(false);
+    setIsJustCompleted(false);
+  }
+
+  // React's recommended render-time state adjustment when health/doc transitions occur
+  if (tracked.docId !== docId || tracked.health !== health) {
+    const prevHealth = tracked.health;
+    const docChanged = tracked.docId !== docId;
+    const nextDismissed = docChanged ? null : dismissedDocId;
+
+    setTracked({ docId, health });
+    if (docChanged) {
+      setDismissedDocId(null);
+      setIsJustCompleted(false);
+      if (health !== 'indexing') {
+        setBubbleOpen(false);
+      }
+    }
+
+    if (health === 'indexing' && prevHealth !== 'indexing') {
+      setIsJustCompleted(false);
+      setLiveMessage(`Indexing started for ${document?.filename || 'PDF'}.`);
+      if (nextDismissed !== docId) {
+        setBubbleOpen(true);
+      }
+    } else if (prevHealth === 'indexing' && health === 'indexed' && !docChanged) {
+      setDismissedDocId(null);
+      setIsJustCompleted(true);
+      setBubbleOpen(true);
+      setLiveMessage(
+        `Indexing complete. ${totalPages} ${totalPages === 1 ? 'page' : 'pages'} ready to search.`
+      );
+    } else if (prevHealth === 'indexing' && health === 'warnings' && !docChanged) {
+      setDismissedDocId(null);
+      setIsJustCompleted(false);
+      setBubbleOpen(true);
+      setLiveMessage(
+        `Indexing complete with ${warningCount} unindexed ${warningCount === 1 ? 'page' : 'pages'}.`
+      );
+    } else if (prevHealth === 'indexing' && health === 'stopped' && !docChanged) {
+      setDismissedDocId(null);
+      setIsJustCompleted(false);
+      setBubbleOpen(true);
+      setLiveMessage('Indexing stopped.');
+    } else if (health === 'empty') {
+      setBubbleOpen(false);
+      setIsJustCompleted(false);
+    }
+  }
+
+  const effectiveBubbleOpen = bubbleOpen && !hasBlockingModal && health !== 'empty';
+
+  const clearAutoClose = useCallback(() => {
+    if (autoCloseTimerRef.current) {
+      clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const closeBubble = useCallback(
+    (restoreFocus = false) => {
+      clearAutoClose();
+      setBubbleOpen(false);
+      setIsJustCompleted(false);
+      if (health === 'indexing' && docId) {
+        setDismissedDocId(docId);
+      }
+      if (restoreFocus) {
+        pillRef.current?.focus();
+      }
+    },
+    [clearAutoClose, docId, health]
+  );
+
+  // Auto-collapse completion bubble after 3s (paused on hover or keyboard focus)
+  useEffect(() => {
+    clearAutoClose();
+    if (!effectiveBubbleOpen || !isJustCompleted || health !== 'indexed' || isInteracting) {
+      return;
+    }
+    autoCloseTimerRef.current = setTimeout(() => {
+      setBubbleOpen(false);
+      setIsJustCompleted(false);
+      autoCloseTimerRef.current = null;
+    }, AUTO_DISMISS_MS);
+
+    return clearAutoClose;
+  }, [clearAutoClose, effectiveBubbleOpen, health, isInteracting, isJustCompleted]);
+
+  useEffect(() => clearAutoClose, [clearAutoClose]);
+
+  const pillLabel = (() => {
+    switch (health) {
+      case 'uploading':
+        return `Uploading · ${clampedProgress}%`;
+      case 'indexing':
+        return totalPages > 0
+          ? `Indexing ${indexedCount}/${totalPages} · ${clampedProgress}%`
+          : `Indexing · ${clampedProgress}%`;
+      case 'stopped':
+        return 'Indexing stopped';
+      case 'bypassed':
+        return 'Not indexed';
+      case 'warnings':
+        return warningCount === 1 ? '1 unindexed' : `${warningCount} unindexed`;
+      case 'indexed':
+        return 'Indexed';
+      case 'empty':
+      default:
+        return 'Ready';
+    }
+  })();
+
+  const pillTone =
+    health === 'indexed'
+      ? 'success'
+      : health === 'empty'
+        ? 'neutral'
+        : 'warning';
+
+  const handlePillClick = () => {
+    if (!isInteractive) return;
+    if (effectiveBubbleOpen) {
+      closeBubble(false);
+    } else {
+      clearAutoClose();
+      setIsJustCompleted(false);
+      setBubbleOpen(true);
+    }
+  };
 
   return (
     <footer
@@ -48,60 +229,120 @@ export const FooterStatusBar: React.FC = () => {
         fontSize: '12px',
         color: 'var(--muted)',
         userSelect: 'none',
-        zIndex: 20,
+        position: 'relative',
+        zIndex: 60,
         fontFamily: 'var(--font-sans)',
+        gap: '12px',
       }}
     >
-      {/* Left: Engine & Real Document Telemetry */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-        <button
-          type="button"
-          className={document || isBackgroundIndexing ? 'btn-press-soft' : undefined}
-          onClick={() => {
-            if (document || isBackgroundIndexing) {
+      {/* Single atomic live region for indexing milestone announcements */}
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveMessage}
+      </span>
+
+      {/* Left: Indexing Status Pill (+ Popover Bubble) & Document Telemetry */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 auto' }}>
+        <div className="footer-status-anchor">
+          {isInteractive ? (
+            <button
+              ref={pillRef}
+              type="button"
+              className={`footer-status-pill footer-status-pill--${pillTone}${effectiveBubbleOpen ? ' footer-status-pill--open' : ''}`}
+              onClick={handlePillClick}
+              aria-haspopup="dialog"
+              aria-expanded={effectiveBubbleOpen}
+              aria-controls="footer-indexing-bubble"
+              title="Click for indexing status and controls"
+            >
+              {health === 'uploading' || health === 'indexing' ? (
+                <Loader2 size={12} className="spin-slow" aria-hidden="true" />
+              ) : health === 'bypassed' ? (
+                <Zap size={12} aria-hidden="true" />
+              ) : pillTone === 'warning' ? (
+                <AlertTriangle size={12} aria-hidden="true" />
+              ) : (
+                <CheckCircle2 size={12} aria-hidden="true" />
+              )}
+              <span>{pillLabel}</span>
+            </button>
+          ) : (
+            <span className="footer-status-ready">
+              <span className="footer-status-ready-dot" aria-hidden="true" />
+              <span>{pillLabel}</span>
+            </span>
+          )}
+
+          <FooterIndexingBubble
+            isOpen={effectiveBubbleOpen}
+            isJustCompleted={isJustCompleted}
+            health={health}
+            document={document}
+            uploadProgress={uploadProgress}
+            uploadStage={uploadStage}
+            speedMBps={uploadDetails?.speedMBps}
+            anchorRef={pillRef}
+            onClose={closeBubble}
+            onOpenDetails={() => {
+              clearAutoClose();
+              setBubbleOpen(false);
+              setIsJustCompleted(false);
               setIndexingModal(true);
-            }
-          }}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            background: 'transparent',
-            border: 'none',
-            borderRadius: 'var(--radius-xs)',
-            padding: '2px 6px',
-            margin: '-2px -6px',
-            cursor: document || isBackgroundIndexing ? 'pointer' : 'default',
-          }}
-          title={document || isBackgroundIndexing ? 'Click to open indexing and pipeline diagnostics' : undefined}
-        >
-          <span
-            style={{
-              width: '8px',
-              height: '8px',
-              borderRadius: 'var(--radius-full)',
-              backgroundColor: isUploading || isBackgroundIndexing ? 'var(--status-warning)' : document ? 'var(--status-success)' : 'var(--faint)',
             }}
+            onOpenWarnings={() => {
+              clearAutoClose();
+              setBubbleOpen(false);
+              setIsJustCompleted(false);
+              setWarningDrawer(true);
+            }}
+            onStartIndexing={() => {
+              setDismissedDocId(null);
+              startIndexingForDocument();
+            }}
+            onCancelIndexing={cancelIndexing}
+            onInteractionChange={setIsInteracting}
           />
-          <span
-            style={{
-              color: isUploading || isBackgroundIndexing ? 'var(--status-warning)' : 'var(--body)',
-              fontWeight: isUploading || isBackgroundIndexing ? 600 : 500,
-            }}
-          >
-            {isUploading
-              ? `Uploading: ${uploadStage || 'Sending'} (${uploadProgress}%)`
-              : isBackgroundIndexing
-                ? `Indexing: ${uploadStage || 'Processing pages'} (${uploadProgress}%)`
-                : document
-                  ? `${document.filename} (${document.total_pages} pages)`
-                  : 'Ready'}
-          </span>
-        </button>
+        </div>
 
         {document && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontFamily: 'var(--font-mono)' }}>
-            <Lock size={12} color="var(--primary)" />
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              minWidth: 0,
+              color: 'var(--body)',
+              fontSize: '12px',
+            }}
+            title={`${document.filename} (${document.total_pages} pages)`}
+          >
+            <span
+              style={{
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                maxWidth: '220px',
+                fontWeight: 500,
+              }}
+            >
+              {document.filename}
+            </span>
+            <span style={{ color: 'var(--muted)', flexShrink: 0, fontSize: '11px' }}>
+              ({document.total_pages} {document.total_pages === 1 ? 'page' : 'pages'})
+            </span>
+          </div>
+        )}
+
+        {document && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
+              fontFamily: 'var(--font-mono)',
+              flexShrink: 0,
+            }}
+          >
+            <Lock size={12} color="var(--primary)" aria-hidden="true" />
             <span style={{ color: 'var(--muted)', fontSize: '11px' }}>
               SHA-256: {document.sha256.slice(0, 12)}...
             </span>
@@ -117,18 +358,16 @@ export const FooterStatusBar: React.FC = () => {
               color: 'var(--muted)',
               fontSize: '11px',
               fontFamily: 'var(--font-mono)',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
             }}
           >
             <span style={{ color: 'var(--neutral-1)' }}>|</span>
-            <span>{Math.round(currentPage.width_points)} × {Math.round(currentPage.height_points)} pt</span>
-            <span style={{ color: 'var(--neutral-1)' }}>•</span>
             <span>
-              {currentPage.route === 'A0_DRAWING'
-                ? 'A0 Drawing'
-                : currentPage.route === 'SCANNED_RASTER'
-                ? 'Scanned Raster'
-                : 'Native Vector'}
+              {Math.round(currentPage.width_points)} × {Math.round(currentPage.height_points)} pt
             </span>
+            <span style={{ color: 'var(--neutral-1)' }}>•</span>
+            <span>{formatPageRouteLabel(currentPage.route)}</span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
             <span style={{ color: 'var(--body)', fontWeight: 500 }}>{previewDpi} DPI</span>
           </div>
@@ -136,7 +375,7 @@ export const FooterStatusBar: React.FC = () => {
       </div>
 
       {/* Right: Keyboard Shortcuts Guide */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0, whiteSpace: 'nowrap' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
           <kbd style={kbdStyle}>J</kbd>
           <span style={{ color: 'var(--faint)', fontSize: '11px' }}>/</span>

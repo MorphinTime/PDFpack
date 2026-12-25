@@ -606,7 +606,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                   badge="3"
                   icon={<Zap size={15} color="var(--status-warning)" aria-hidden="true" />}
                   title="Quick Mode vs Full OCR"
-                  body="Need to view a file right away? Open it in Quick Mode and click Index Now in the top bar whenever you want full text and OCR search."
+                  body="Need to view a file right away? Open it in Quick Mode and click Index now in the search bar or footer whenever you want search."
                 />
                 <StepRow
                   badge="4"

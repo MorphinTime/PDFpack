@@ -5,11 +5,8 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import {
   Search,
   X,
-  ShieldAlert,
-  CheckCircle2,
   FileText,
   ArrowRight,
-  Loader2,
   ChevronDown,
   Check,
   FolderOpen,
@@ -30,13 +27,9 @@ export const Header: React.FC = () => {
     setSearchQuery,
     clearSearch,
     runSearch,
-    setWarningDrawer,
     isUploading,
-    uploadProgress,
-    uploadStage,
     offloadActiveDocument,
     isBackgroundIndexing,
-    setIndexingModal,
     setVaultModal,
     workpackSheets,
     vaultDocuments,
@@ -134,11 +127,11 @@ export const Header: React.FC = () => {
     }
 
     if (document.indexing_bypassed) {
-      return 'Click Index Now to search';
+      return isBackgroundIndexing ? 'Indexing pages...' : 'Not indexed yet';
     }
 
     return 'Search active PDF...';
-  }, [searchScope, vaultDocuments.length, document]);
+  }, [searchScope, vaultDocuments.length, document, isBackgroundIndexing]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,12 +143,6 @@ export const Header: React.FC = () => {
       handleClear();
     }
   };
-
-  const hasWarnings = (document?.unindexed_pages?.length || 0) > 0;
-  const coveragePercent =
-    document && document.total_pages > 0
-      ? (((document.total_pages - (document.unindexed_pages?.length || 0)) / document.total_pages) * 100).toFixed(1)
-      : '100.0';
 
   return (
     <header className="header-container">
@@ -530,6 +517,20 @@ export const Header: React.FC = () => {
               <X size={13} strokeWidth={2.2} aria-hidden="true" />
             </button>
           )}
+
+          {/* Contextual inline action when Quick Mode skipped indexing */}
+          {searchScope === 'ACTIVE_DOC' && document?.indexing_bypassed && !isBackgroundIndexing && (
+            <button
+              type="button"
+              onClick={startIndexingForDocument}
+              className="header-search-index-btn"
+              title="Index this PDF to enable search"
+              aria-label="Index this PDF to enable search"
+            >
+              <Zap size={11} aria-hidden="true" />
+              <span>Index now</span>
+            </button>
+          )}
         </div>
 
         {/* 2. Standalone Search Scope Segmented Control: Active PDF vs All vault */}
@@ -559,142 +560,8 @@ export const Header: React.FC = () => {
         </button>
       </form>
 
-      {/* Right Telemetry: Unified Health Badge & Workstation Actions */}
+      {/* Right Actions: Vault & Workstation Menu */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-        {/* Unified Pipeline, Upload & Audit Health Telemetry */}
-        <SpringWidth
-          contentKey={
-            isUploading
-              ? 'uploading'
-              : isBackgroundIndexing ||
-                (document &&
-                  (document.status === 'EXTRACTING' ||
-                    document.status === 'INVENTORYING' ||
-                    document.status === 'VALIDATING'))
-                ? 'indexing'
-                : document
-                  ? document.indexing_bypassed
-                    ? 'index-now'
-                    : hasWarnings
-                      ? 'warnings'
-                      : 'indexed'
-                  : 'awaiting'
-          }
-        >
-          {isUploading ? (
-            <div
-              className="header-status-pill"
-              style={{
-                backgroundColor: '#FEF9E7',
-                border: '1px solid #FCD34D',
-                color: '#B45309',
-              }}
-              title="Upload and server processing in progress"
-            >
-              <Loader2 size={13} className="spin-slow" color="#D97706" />
-              <span>{uploadStage || 'Uploading'}: {uploadProgress}%</span>
-            </div>
-          ) : (isBackgroundIndexing || (document && (document.status === 'EXTRACTING' || document.status === 'INVENTORYING' || document.status === 'VALIDATING'))) ? (
-            <button
-              type="button"
-              onClick={() => setIndexingModal(true)}
-              className="header-status-pill"
-              style={{
-                backgroundColor: '#FEF9E7',
-                border: '1px solid #FCD34D',
-                color: '#B45309',
-              }}
-              title="Click to view live extraction diagnostics and indexing progress"
-            >
-              <Loader2 size={13} className="spin-slow" color="#D97706" />
-              <span>Indexing: {uploadProgress}%</span>
-            </button>
-          ) : document ? (
-            document.indexing_bypassed ? (
-              <button
-                type="button"
-                onClick={startIndexingForDocument}
-                className="header-status-pill"
-                style={{
-                  backgroundColor: '#FEF9E7',
-                  border: '1px solid #FCD34D',
-                  color: '#B45309',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  transition: 'background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard)',
-                }}
-                title="Document was opened in Quick Mode. Click 'Index Now' to run OCR and text extraction for full search."
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = '#FDE68A';
-                  e.currentTarget.style.borderColor = '#F59E0B';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = '#FEF9E7';
-                  e.currentTarget.style.borderColor = '#FCD34D';
-                }}
-              >
-                <Zap size={13} color="#D97706" style={{ fill: '#FDE68A' }} />
-                <span>Index Now</span>
-              </button>
-            ) : hasWarnings ? (
-              <button
-                type="button"
-                onClick={() => setWarningDrawer(true)}
-                className="header-status-pill"
-                style={{
-                  backgroundColor: '#FEF9E7',
-                  border: '1px solid #FCD34D',
-                  color: '#B45309',
-                }}
-                title="Click to view fail-closed coverage diagnostics and unindexed sheets"
-              >
-                <span
-                  style={{
-                    width: '6px',
-                    height: '6px',
-                    borderRadius: '50%',
-                    backgroundColor: '#D97706',
-                    display: 'inline-block',
-                  }}
-                />
-                <span>Coverage: {coveragePercent}% ({document.unindexed_pages?.length} Warn)</span>
-                <ShieldAlert size={14} color="#D97706" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIndexingModal(true)}
-                className="header-status-pill"
-                style={{
-                  backgroundColor: '#ECFDF5',
-                  border: '1px solid #A7F3D0',
-                  color: '#047857',
-                }}
-                title="100% Deterministic Coverage: Click to view sheet routing matrix"
-              >
-                <CheckCircle2 size={14} color="#059669" />
-                <span>Indexed</span>
-              </button>
-            )
-          ) : (
-            <button
-              type="button"
-              onClick={() => setVaultModal(true)}
-              className="header-status-pill header-status-pill-awaiting"
-              title="Workstation standby: Click to open Vault Console to select or upload a master PDF"
-            >
-              <span className="header-status-dot" />
-              <span>Awaiting PDF</span>
-            </button>
-          )}
-        </SpringWidth>
-
-        {/* Hairline Divider before primary actions */}
-        <div style={{ height: '20px', width: '1px', backgroundColor: 'var(--neutral-1)', margin: '0 2px', flexShrink: 0 }} />
-
         {/* Vault Console Trigger Button */}
         <SpringWidth>
           <button
