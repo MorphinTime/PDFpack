@@ -60,6 +60,7 @@ import {
   TEMPLATES_CHANGED_EVENT,
 } from '../utils/coverPageTemplateStorage';
 import { CoverPageTemplateManagerModal } from './CoverPageTemplateManagerModal';
+import { CoverSheetMiniPreview, summarizeTemplate } from './CoverSheetMiniPreview';
 
 
 // ─── Color Themes ────────────────────────────────────────────────────────────
@@ -390,9 +391,12 @@ export const CoverPageStudioModal: React.FC = () => {
   const [presetMenuOpen, setPresetMenuOpen] = useState(false);
   const [templatesList, setTemplatesList] = useState<CoverPageTemplate[]>([]);
   const [dropdownSearch, setDropdownSearch] = useState('');
+  const [dropdownActiveIdx, setDropdownActiveIdx] = useState<number>(-1);
   const presetMenuRef = useRef<HTMLDivElement | null>(null);
   const templatesTriggerRef = useRef<HTMLButtonElement | null>(null);
   const dropdownSearchRef = useRef<HTMLInputElement | null>(null);
+  const dropdownItemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const presetMenuPresence = useModalPresence(presetMenuOpen, 150);
   const studioTabsRef = useRef<HTMLDivElement | null>(null);
   const auditGroupRef = useRef<HTMLDivElement | null>(null);
   const auditSortRef = useRef<HTMLDivElement | null>(null);
@@ -471,6 +475,27 @@ export const CoverPageStudioModal: React.FC = () => {
         (t.description && t.description.toLowerCase().includes(q))
     );
   }, [templatesList, dropdownSearch]);
+
+  const dropdownListMeta = useMemo(() => {
+    const hasSearch = dropdownSearch.trim().length > 0;
+    const customItems = hasSearch ? [] : filteredDropdownTemplates.filter((t) => !t.isBuiltIn);
+    const presetItems = hasSearch ? [] : filteredDropdownTemplates.filter((t) => t.isBuiltIn);
+    const showGroups = !hasSearch && customItems.length > 0 && presetItems.length > 0;
+    return {
+      showGroups,
+      customCount: customItems.length,
+      items: showGroups ? [...customItems, ...presetItems] : filteredDropdownTemplates,
+    };
+  }, [filteredDropdownTemplates, dropdownSearch]);
+
+  // Keep keyboard-highlighted dropdown row scrolled into view
+  useEffect(() => {
+    if (!presetMenuOpen || dropdownActiveIdx < 0) return;
+    const activeTmpl = dropdownListMeta.items[dropdownActiveIdx];
+    if (activeTmpl) {
+      dropdownItemRefs.current[activeTmpl.id]?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [presetMenuOpen, dropdownActiveIdx, dropdownListMeta.items]);
 
   const applyTemplateConfig = (template: CoverPageTemplate) => {
     setCoverPageConfig({
@@ -922,7 +947,13 @@ export const CoverPageStudioModal: React.FC = () => {
                   aria-expanded={presetMenuOpen}
                   aria-haspopup="dialog"
                   aria-controls="cp-templates-menu"
-                  onClick={() => setPresetMenuOpen((p) => !p)}
+                  onClick={() => {
+                    setPresetMenuOpen((p) => {
+                      const next = !p;
+                      if (next) setDropdownActiveIdx(-1);
+                      return next;
+                    });
+                  }}
                   title="Choose a template or manage saved templates"
                 >
                   <Layers size={14} className="cp-hdr-templates-icon" aria-hidden="true" />
@@ -935,27 +966,26 @@ export const CoverPageStudioModal: React.FC = () => {
                   <ChevronDown size={13} className="cp-hdr-chevron" aria-hidden="true" />
                 </button>
 
-                {presetMenuOpen && (
+                {presetMenuPresence.shouldRender && (
                   <div
                     id="cp-templates-menu"
                     role="dialog"
                     aria-label="Cover page templates"
-                    className="motion-dropdown-tr cp-tmpl-menu"
+                    className={`motion-dropdown-tr cp-tmpl-menu${
+                      presetMenuPresence.isExiting ? ' cp-tmpl-menu--exiting' : ''
+                    }`}
                   >
-                    {/* Dropdown Header & Quick Manage */}
+                    {/* Dropdown Header */}
                     <div className="cp-tmpl-menu-head">
-                      <span className="cp-tmpl-menu-title">Cover page templates</span>
-                      <button
-                        type="button"
-                        className="cp-tmpl-link-btn"
-                        onClick={() => {
-                          setPresetMenuOpen(false);
-                          setTemplateManagerOpen(true);
-                        }}
-                      >
-                        <span>Manage library</span>
-                        <ArrowRight size={12} aria-hidden="true" />
-                      </button>
+                      <span className="cp-tmpl-menu-title-group">
+                        <span className="cp-tmpl-menu-title">Cover page templates</span>
+                        <span className="cp-tmpl-menu-count" aria-hidden="true">
+                          <RollingNumber value={templatesList.length} ariaLive="off" />
+                        </span>
+                      </span>
+                      <span className="cp-tmpl-kbd-hint" aria-hidden="true">
+                        <kbd className="cp-tmpl-kbd">Esc</kbd>
+                      </span>
                     </div>
 
                     {/* Dropdown Quick Filter */}
@@ -968,12 +998,48 @@ export const CoverPageStudioModal: React.FC = () => {
                         ref={dropdownSearchRef}
                         id="cp-tmpl-filter-input"
                         type="text"
-                        className="cp-input cp-input--compact"
-                        placeholder="Filter templates..."
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded={presetMenuOpen}
+                        aria-controls="cp-tmpl-listbox"
+                        aria-activedescendant={
+                          dropdownActiveIdx >= 0 && dropdownActiveIdx < dropdownListMeta.items.length
+                            ? `cp-tmpl-opt-${dropdownActiveIdx}`
+                            : undefined
+                        }
+                        className="cp-tmpl-search-input"
+                        placeholder="Filter by name or tag..."
                         value={dropdownSearch}
-                        onChange={(e) => setDropdownSearch(e.target.value)}
+                        onChange={(e) => {
+                          setDropdownSearch(e.target.value);
+                          setDropdownActiveIdx(0);
+                        }}
+                        onKeyDown={(e) => {
+                          const total = dropdownListMeta.items.length;
+                          if (total === 0) return;
+                          if (e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            setDropdownActiveIdx((prev) => (prev + 1) % total);
+                          } else if (e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            setDropdownActiveIdx((prev) => (prev <= 0 ? total - 1 : prev - 1));
+                          } else if (e.key === 'Home') {
+                            e.preventDefault();
+                            setDropdownActiveIdx(0);
+                          } else if (e.key === 'End') {
+                            e.preventDefault();
+                            setDropdownActiveIdx(total - 1);
+                          } else if (e.key === 'Enter' && dropdownActiveIdx >= 0) {
+                            e.preventDefault();
+                            const picked = dropdownListMeta.items[dropdownActiveIdx];
+                            if (picked) {
+                              applyTemplateConfig(picked);
+                              setPresetMenuOpen(false);
+                              templatesTriggerRef.current?.focus();
+                            }
+                          }
+                        }}
                         onClick={(e) => e.stopPropagation()}
-                        style={{ paddingLeft: '28px', paddingRight: dropdownSearch ? '28px' : '8px' }}
                       />
                       {dropdownSearch && (
                         <button
@@ -982,6 +1048,7 @@ export const CoverPageStudioModal: React.FC = () => {
                           aria-label="Clear filter"
                           onClick={() => {
                             setDropdownSearch('');
+                            setDropdownActiveIdx(-1);
                             dropdownSearchRef.current?.focus();
                           }}
                         >
@@ -990,37 +1057,108 @@ export const CoverPageStudioModal: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Template List Container (Staggered Cascade) */}
-                    <div className="cp-tmpl-list">
-                      {filteredDropdownTemplates.length === 0 ? (
-                        <div className="cp-tmpl-empty">No matching templates found.</div>
+                    {/* Template List Container (Grouped + Staggered Cascade) */}
+                    <div id="cp-tmpl-listbox" className="cp-tmpl-list" role="listbox" aria-label="Templates">
+                      {dropdownListMeta.items.length === 0 ? (
+                        <div className="cp-tmpl-empty">
+                          <span className="cp-tmpl-empty-title">No matching templates</span>
+                          <span>Try another keyword or clear the filter.</span>
+                        </div>
                       ) : (
-                        filteredDropdownTemplates.map((tmpl, idx) => {
+                        dropdownListMeta.items.map((tmpl, flatIdx) => {
                           const isActiveTemplate = tmpl.id === matchingTemplateId;
+                          const isHighlighted = flatIdx === dropdownActiveIdx;
+                          const summary = summarizeTemplate(tmpl);
+                          const signoffText =
+                            summary.hasSignoffGrid && summary.visibleSignoffs > 0
+                              ? `${summary.visibleSignoffs} sign-off${summary.visibleSignoffs === 1 ? '' : 's'}`
+                              : 'No sign-offs';
+                          const showCustomHeading = dropdownListMeta.showGroups && flatIdx === 0;
+                          const showPresetHeading =
+                            dropdownListMeta.showGroups && flatIdx === dropdownListMeta.customCount;
+
                           return (
-                            <button
-                              key={tmpl.id}
-                              type="button"
-                              className="cp-tmpl-item"
-                              data-active={isActiveTemplate ? 'true' : 'false'}
-                              style={{ animationDelay: `${Math.min(idx, 6) * 45}ms` }}
-                              onClick={() => {
-                                applyTemplateConfig(tmpl);
-                                setPresetMenuOpen(false);
-                                templatesTriggerRef.current?.focus();
-                              }}
-                            >
-                              {isActiveTemplate && (
-                                <Check size={12} className="cp-tmpl-active-check" aria-hidden="true" />
+                            <React.Fragment key={tmpl.id}>
+                              {showCustomHeading && (
+                                <div className="cp-tmpl-group-label" role="presentation">
+                                  Custom
+                                </div>
                               )}
-                              <span className="cp-tmpl-item-name">{tmpl.name}</span>
-                            </button>
+                              {showPresetHeading && (
+                                <div className="cp-tmpl-group-label" role="presentation">
+                                  Presets
+                                </div>
+                              )}
+                              <div
+                                className="cp-tmpl-item-slot"
+                                style={{ animationDelay: `${Math.min(flatIdx, 6) * 45}ms` }}
+                              >
+                                <button
+                                  ref={(el) => {
+                                    dropdownItemRefs.current[tmpl.id] = el;
+                                  }}
+                                  id={`cp-tmpl-opt-${flatIdx}`}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isActiveTemplate}
+                                  className="cp-tmpl-item"
+                                  data-active={isActiveTemplate ? 'true' : 'false'}
+                                  data-highlighted={isHighlighted ? 'true' : 'false'}
+                                  onMouseEnter={() => setDropdownActiveIdx(flatIdx)}
+                                  onClick={() => {
+                                    applyTemplateConfig(tmpl);
+                                    setPresetMenuOpen(false);
+                                    templatesTriggerRef.current?.focus();
+                                  }}
+                                >
+                                  <CoverSheetMiniPreview template={tmpl} size="xs" />
+
+                                  <span className="cp-tmpl-item-body">
+                                    <span className="cp-tmpl-item-top">
+                                      <span className="cp-tmpl-item-name">{tmpl.name}</span>
+                                      {!tmpl.isBuiltIn && (
+                                        <span className="cp-tmpl-custom-pill">Custom</span>
+                                      )}
+                                    </span>
+                                    <span className="cp-tmpl-item-meta">
+                                      <span
+                                        className="cp-tmpl-source-dot"
+                                        style={{ backgroundColor: summary.frameHex }}
+                                        aria-hidden="true"
+                                      />
+                                      <span>
+                                        {summary.hasAuditTable ? summary.rowModeLabel : 'Table off'} · {signoffText}
+                                      </span>
+                                    </span>
+                                  </span>
+
+                                  <span className="cp-tmpl-item-end" aria-hidden="true">
+                                    {isActiveTemplate ? (
+                                      <span className="cp-tmpl-active-badge">
+                                        <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+                                          <path
+                                            d="M3 8.5L6.5 12L13 4.5"
+                                            stroke="currentColor"
+                                            strokeWidth="2.8"
+                                            strokeLinecap="round"
+                                            strokeLinejoin="round"
+                                            className="cp-tm-check-path"
+                                          />
+                                        </svg>
+                                      </span>
+                                    ) : (
+                                      <ArrowRight size={13} className="cp-tmpl-apply-hint" />
+                                    )}
+                                  </span>
+                                </button>
+                              </div>
+                            </React.Fragment>
                           );
                         })
                       )}
                     </div>
 
-                    {/* Dropdown Bottom Actions */}
+                    {/* Dropdown Bottom Actions (single clear manager CTA) */}
                     <div className="cp-tmpl-menu-foot">
                       <button
                         type="button"
@@ -1034,7 +1172,7 @@ export const CoverPageStudioModal: React.FC = () => {
                         }}
                       >
                         <Plus size={13} aria-hidden="true" />
-                        <span>Save as template...</span>
+                        <span>Save current...</span>
                       </button>
 
                       <button
@@ -1045,8 +1183,8 @@ export const CoverPageStudioModal: React.FC = () => {
                           setTemplateManagerOpen(true);
                         }}
                       >
-                        <span>Manager</span>
-                        <ArrowRight size={12} aria-hidden="true" />
+                        <span>Manage library</span>
+                        <ArrowRight size={13} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -2641,6 +2779,7 @@ export const CoverPageStudioModal: React.FC = () => {
         isOpen={templateManagerOpen}
         onClose={() => setTemplateManagerOpen(false)}
         currentConfig={coverPageConfig}
+        activeTemplateId={matchingTemplateId}
         onApplyTemplate={(tmpl) => {
           applyTemplateConfig(tmpl);
           setTemplateManagerOpen(false);

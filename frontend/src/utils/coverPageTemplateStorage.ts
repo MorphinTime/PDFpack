@@ -182,3 +182,19 @@ export function deleteCustomTemplate(id: string): boolean {
   saveCustomTemplates(filtered);
   return true;
 }
+
+/**
+ * Restores a previously deleted custom template back into storage (used for undo).
+ */
+export function restoreCustomTemplate(template: CoverPageTemplate, index?: number): boolean {
+  if (template.isBuiltIn) return false;
+  const existing = getCustomTemplates();
+  if (existing.some((t) => t.id === template.id)) return false;
+
+  const insertAt =
+    typeof index === 'number' && index >= 0 && index <= existing.length ? index : 0;
+  const next = [...existing];
+  next.splice(insertAt, 0, template);
+  saveCustomTemplates(next);
+  return true;
+}
