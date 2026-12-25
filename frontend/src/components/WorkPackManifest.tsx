@@ -62,7 +62,34 @@ export const WorkPackManifest: React.FC = () => {
   // Sheet attachment landing feedback (triggered when a flying sheet arrives)
   const [landedSheetId, setLandedSheetId] = useState<string | null>(null);
   const [countBumpTick, setCountBumpTick] = useState(0);
+  const sheetListContainerRef = useRef<HTMLDivElement>(null);
+  const sheetCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const landedTimerRef = useRef<number | null>(null);
+
+  // Auto-scroll the active sheet card to the vertical center of the WorkPack pane
+  // whenever the active document or page changes (driven by Page Rail, PDF Viewport, or EvidenceMatrix).
+  useEffect(() => {
+    const activeDocId = document?.document_id;
+    if (!activeDocId) return;
+    const activeSheet = workpackSheets.find(
+      (s) => s.documentId === activeDocId && s.pageNumber === activePageNumber
+    );
+    if (!activeSheet) return;
+    const container = sheetListContainerRef.current;
+    const card = sheetCardRefs.current.get(activeSheet.id);
+    if (!container || !card) return;
+
+    const targetScrollTop =
+      card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+    const clampedTop = Math.max(
+      0,
+      Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
+    );
+
+    if (Math.abs(clampedTop - container.scrollTop) > 4) {
+      container.scrollTo({ top: clampedTop, behavior: 'smooth' });
+    }
+  }, [document?.document_id, activePageNumber, workpackSheets]);
 
   useEffect(() => {
     const unsubscribe = subscribeSheetLanded((itemId) => {
@@ -411,6 +438,7 @@ export const WorkPackManifest: React.FC = () => {
 
       {/* Selected Sheets List */}
       <div
+        ref={sheetListContainerRef}
         data-workpack-drop="list"
         style={{
           flex: 1,
@@ -470,6 +498,13 @@ export const WorkPackManifest: React.FC = () => {
             return (
               <div
                 key={sheet.id}
+                ref={(el) => {
+                  if (el) {
+                    sheetCardRefs.current.set(sheet.id, el);
+                  } else {
+                    sheetCardRefs.current.delete(sheet.id);
+                  }
+                }}
                 className="pane-card-slot"
                 style={{
                   ['--card-i' as any]: cardIdx,

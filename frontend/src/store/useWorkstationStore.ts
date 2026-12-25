@@ -644,7 +644,26 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
-  setActivePage: (page) => set({ activePageNumber: page }),
+  setActivePage: (page) =>
+    set((state) => {
+      const currentDocId = state.document?.document_id;
+      const hits = state.searchResponse.hits;
+      const matchesDocAndPage = (h: SearchHit) =>
+        h.page_number === page && (!h.document_id || !currentDocId || h.document_id === currentDocId);
+
+      // Preserve the current activeHitIndex if it already lives on this doc + page
+      const currentHit =
+        state.activeHitIndex >= 0 ? hits[state.activeHitIndex] : undefined;
+      let nextHitIndex = state.activeHitIndex;
+      if (!currentHit || !matchesDocAndPage(currentHit)) {
+        nextHitIndex = hits.findIndex(matchesDocAndPage);
+      }
+
+      return {
+        activePageNumber: page,
+        activeHitIndex: nextHitIndex,
+      };
+    }),
 
   setZoom: (updater) =>
     set((state) => {
@@ -1343,17 +1362,37 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   setSelectedPages: (pages: number[]) => set({ selectedPages: pages }),
 
   switchDocumentAndPage: async (documentId: string, pageNumber: number) => {
+    const syncHitForDocPage = () => {
+      const state = get();
+      const hits = state.searchResponse.hits;
+      if (hits.length === 0) return;
+      const matchesDocAndPage = (h: SearchHit) =>
+        h.page_number === pageNumber && (!h.document_id || h.document_id === documentId);
+      const currentHit =
+        state.activeHitIndex >= 0 ? hits[state.activeHitIndex] : undefined;
+      if (!currentHit || !matchesDocAndPage(currentHit)) {
+        const nextHitIndex = hits.findIndex(matchesDocAndPage);
+        if (nextHitIndex !== state.activeHitIndex) {
+          set({ activeHitIndex: nextHitIndex });
+        }
+      }
+    };
+
     if (get().document?.document_id === documentId) {
       activeDocumentLoadRequestId++;
       if (get().activePageNumber !== pageNumber) {
         set({ activePageNumber: pageNumber });
       }
+      syncHitForDocPage();
       return;
     }
     await get().loadDocumentById(documentId, {
       initialPage: pageNumber,
       preserveSearch: get().searchScope === 'ALL_VAULT',
     });
+    if (get().document?.document_id === documentId) {
+      syncHitForDocPage();
+    }
   },
 
   triggerExport: async (overrideOptions?: { reason?: string; authorizedBy?: string }) => {

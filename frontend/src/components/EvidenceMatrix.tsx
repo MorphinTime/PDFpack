@@ -55,6 +55,34 @@ export const EvidenceMatrix: React.FC = () => {
     isBackgroundIndexing,
   } = useWorkstationStore();
 
+  const hitListContainerRef = React.useRef<HTMLDivElement>(null);
+  const hitCardRefs = React.useRef<Map<number, HTMLDivElement>>(new Map());
+
+  // Auto-scroll the active match card to the vertical center of the pane
+  // whenever activeHitIndex changes (driven by Page Rail, PDF Viewport, WorkPack, or keyboard nav).
+  React.useEffect(() => {
+    if (isEvidenceMatrixCollapsed || activeHitIndex < 0) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const container = hitListContainerRef.current;
+      const card = hitCardRefs.current.get(activeHitIndex);
+      if (!container || !card) return;
+
+      // Use layout offsetTop rather than getBoundingClientRect so active expand/pop
+      // animations never skew the scroll target (matches ThumbnailRail.tsx).
+      const targetScrollTop =
+        card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+      const clampedTop = Math.max(
+        0,
+        Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
+      );
+
+      if (Math.abs(clampedTop - container.scrollTop) > 4) {
+        container.scrollTo({ top: clampedTop, behavior: 'smooth' });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeHitIndex, searchResponse.hits, isEvidenceMatrixCollapsed]);
+
   // Smart zero-result diagnostics helper
   const getZeroResultConfig = () => {
     const reason = searchResponse.zero_result_reason;
@@ -347,6 +375,7 @@ export const EvidenceMatrix: React.FC = () => {
 
       {/* Hit Cards List */}
       <div
+        ref={hitListContainerRef}
         style={{
           flex: 1,
           overflowY: 'auto',
@@ -753,6 +782,13 @@ export const EvidenceMatrix: React.FC = () => {
             return (
               <div
                 key={`${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${idx}`}
+                ref={(el) => {
+                  if (el) {
+                    hitCardRefs.current.set(idx, el);
+                  } else {
+                    hitCardRefs.current.delete(idx);
+                  }
+                }}
                 className="pane-card-slot"
                 style={{
                   ['--card-i' as any]: cardIdx,
