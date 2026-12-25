@@ -4322,30 +4322,35 @@ button:active:not(:disabled) .switch-thumb {
   will-change: transform, opacity;
 }
 
-@keyframes workpack-sheet-land {
+@keyframes workpack-sheet-land-ring {
   0% {
-    scale: 0.94;
-    border-color: var(--primary);
-    background-color: var(--danger-surface-soft);
-    box-shadow:
-      inset 3px 0 0 var(--primary),
-      0 0 0 3px rgba(229, 50, 45, 0.24);
+    opacity: 0.9;
+    scale: 0.97;
+    box-shadow: 0 0 0 0 rgba(229, 50, 45, 0.34);
   }
-  42% {
-    scale: 1.018;
-    border-color: var(--primary);
-    background-color: var(--danger-surface-tint);
-    box-shadow:
-      inset 3px 0 0 var(--primary),
-      0 0 0 2px rgba(229, 50, 45, 0.14);
+  45% {
+    opacity: 1;
+    scale: 1.01;
+    box-shadow: 0 0 0 4px rgba(229, 50, 45, 0.16);
   }
   100% {
-    scale: 1;
+    opacity: 0;
+    scale: 1.02;
+    box-shadow: 0 0 0 7px rgba(229, 50, 45, 0);
   }
 }
 
-.workpack-sheet-landed {
-  animation: workpack-sheet-land 520ms var(--ease-spring-soft) both;
+/* Rendered on ::after so it NEVER overrides .pane-card-item--active's animation
+   (eliminates the delayed double-pop when landedSheetId clears after 950ms). */
+.workpack-sheet-landed::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1.5px solid var(--primary);
+  background-color: rgba(229, 50, 45, 0.04);
+  pointer-events: none;
+  animation: workpack-sheet-land-ring 520ms var(--ease-spring-soft) both;
 }
 
 @keyframes workpack-count-bump {
@@ -4374,7 +4379,7 @@ button:active:not(:disabled) .switch-thumb {
   .sheet-flight-overlay {
     display: none;
   }
-  .workpack-sheet-landed,
+  .workpack-sheet-landed::after,
   .workpack-count-bump,
   .rail-sheet-returned,
   .header-search-clear-btn,
@@ -4383,7 +4388,6 @@ button:active:not(:disabled) .switch-thumb {
     animation: none !important;
   }
   .header-search-scope-sheen {
-  display: none;
     display: none;
   }
   .header-search-box,

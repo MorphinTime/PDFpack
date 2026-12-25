@@ -37,50 +37,33 @@ export function launchCadStampFlight(payload: CadStampFlightPayload): void {
 const activeButtonPulseMap = new WeakMap<HTMLElement, Animation>();
 
 /**
- * Gives the clicked CAD Box / Highlight button a crisp, one-shot tactile
+ * Gives the clicked CAD Box / Highlight / WorkPack button a crisp, one-shot tactile
  * stamp-kick feedback using WAAPI so it never replays on card expand/collapse.
+ * Animates only `scale` so keyboard `:focus-visible` box-shadow rings are never clobbered.
  * Interruptible: cancels any prior in-flight pulse on rapid clicks.
  */
 export function triggerMarkupButtonPulse(
   btn: HTMLElement,
   action: 'apply' | 'remove',
-  style: 'CALLOUT_BOX' | 'HIGHLIGHT'
+  style: 'CALLOUT_BOX' | 'HIGHLIGHT' | 'WORKPACK' = 'CALLOUT_BOX'
 ): void {
   if (typeof window === 'undefined') return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   activeButtonPulseMap.get(btn)?.cancel();
 
-  const isCad = style === 'CALLOUT_BOX';
-  const glowColor = isCad
-    ? 'rgba(220, 38, 38, 0.28)'
-    : 'rgba(217, 119, 6, 0.3)';
-
   let anim: Animation;
   if (action === 'apply') {
+    const peakScale = style === 'WORKPACK' ? '1.045' : '1.055';
     anim = btn.animate(
       [
-        {
-          scale: '0.94',
-          boxShadow: `0 0 0 0px ${glowColor}`,
-        },
-        {
-          scale: '1.05',
-          boxShadow: `0 0 0 5px ${glowColor}`,
-          offset: 0.45,
-        },
-        {
-          scale: '0.985',
-          boxShadow: '0 0 0 8px rgba(0, 0, 0, 0)',
-          offset: 0.78,
-        },
-        {
-          scale: '1',
-          boxShadow: '0 0 0 0px rgba(0, 0, 0, 0)',
-        },
+        { scale: '0.94' },
+        { scale: peakScale, offset: 0.44 },
+        { scale: '0.985', offset: 0.78 },
+        { scale: '1' },
       ],
       {
-        duration: 420,
+        duration: 400,
         easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }
     );

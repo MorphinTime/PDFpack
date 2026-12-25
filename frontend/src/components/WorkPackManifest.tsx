@@ -46,8 +46,6 @@ export const WorkPackManifest: React.FC = () => {
     searchResponse,
     exportMarkupStyle,
     excludedHitIndicesForExport,
-    isEvidenceMatrixCollapsed,
-    toggleEvidenceMatrix,
     coverPageConfig,
     setCoverPageConfig,
     resetCoverPageConfig,
@@ -969,41 +967,6 @@ export const WorkPackManifest: React.FC = () => {
                                 <ChevronDown size={13} />
                               </button>
                             </div>
-                          )}
-
-                          {sheetHitCount > 0 && exportMarkupStyle !== 'NONE' && (
-                            <button
-                              type="button"
-                              className="btn-press"
-                              tabIndex={isCurrentActivePage ? 0 : -1}
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                if (isEvidenceMatrixCollapsed) {
-                                  toggleEvidenceMatrix();
-                                }
-                                await switchDocumentAndPage(sheet.documentId, sheet.pageNumber);
-                              }}
-                              aria-label={`Review ${sheetHitCount} match${sheetHitCount === 1 ? '' : 'es'} on Sheet ${sheet.pageNumber}`}
-                              title="Open Matches pane to apply or remove markups on individual hits"
-                              style={{
-                                height: '26px',
-                                padding: '0 8px',
-                                backgroundColor: 'var(--surface)',
-                                border: '1px solid var(--neutral-1)',
-                                borderRadius: '6px',
-                                color: 'var(--body)',
-                                fontSize: '11.5px',
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              <span>Edit markups</span>
-                              <ArrowRight size={11} strokeWidth={2.2} aria-hidden="true" />
-                            </button>
                           )}
                         </div>
 

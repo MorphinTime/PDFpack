@@ -1135,7 +1135,8 @@ export const EvidenceMatrix: React.FC = () => {
                           onClick={async (e) => {
                             e.stopPropagation();
                             if (!targetDocId) return;
-                            const btnRect = e.currentTarget.getBoundingClientRect();
+                            const btnEl = e.currentTarget;
+                            const btnRect = btnEl.getBoundingClientRect();
                             const thumbUrl = getPageThumbnailUrl(targetDocId, hit.page_number);
                             const wpThumbRect = isInWorkPack
                               ? window.document
@@ -1150,6 +1151,7 @@ export const EvidenceMatrix: React.FC = () => {
                               { filename: docName }
                             );
                             if (outcome === 'added') {
+                              triggerMarkupButtonPulse(btnEl, 'apply', 'WORKPACK');
                               launchSheetFlight({
                                 documentId: targetDocId,
                                 pageNumber: hit.page_number,
@@ -1157,6 +1159,7 @@ export const EvidenceMatrix: React.FC = () => {
                                 thumbnailUrl: thumbUrl,
                               });
                             } else if (outcome === 'removed') {
+                              triggerMarkupButtonPulse(btnEl, 'remove', 'WORKPACK');
                               launchSheetReturnFlight({
                                 documentId: targetDocId,
                                 pageNumber: hit.page_number,

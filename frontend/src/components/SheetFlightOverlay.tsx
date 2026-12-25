@@ -111,6 +111,8 @@ export const SheetFlightOverlay: React.FC = () => {
   const layerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const activeFlights = new Map<string, () => void>();
+
     const handleFlight = (e: Event) => {
       const layer = layerRef.current;
       if (!layer) return;
@@ -128,9 +130,34 @@ export const SheetFlightOverlay: React.FC = () => {
       const durationMs = isDetach ? DETACH_DURATION_MS : ATTACH_DURATION_MS;
       const itemId = `${documentId}_p${pageNumber}`;
 
+      // Interruptible (Rule #19): cancel any prior in-flight animation for the same sheet
+      activeFlights.get(itemId)?.();
+
+      let cancelled = false;
+      const anims: Animation[] = [];
+      const nodes: Element[] = [];
+      let rafId = 0;
+      const cancelFlight = () => {
+        cancelled = true;
+        if (rafId) cancelAnimationFrame(rafId);
+        for (const a of anims) {
+          try {
+            a.cancel();
+          } catch {
+            // already settled
+          }
+        }
+        for (const n of nodes) n.remove();
+        if (activeFlights.get(itemId) === cancelFlight) {
+          activeFlights.delete(itemId);
+        }
+      };
+      activeFlights.set(itemId, cancelFlight);
+
       // Wait one animation frame so state changes (new WorkPack row or removed row) settle in DOM.
       // For detach, passedSourceRect preserves the deleted row's coordinates before unmount.
-      requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(() => {
+        if (cancelled) return;
         let originRect: DOMRect | null = passedSourceRect ?? null;
 
         if (!originRect) {
@@ -164,7 +191,10 @@ export const SheetFlightOverlay: React.FC = () => {
           }
         }
 
-        if (!originRect || originRect.width === 0 || originRect.height === 0) return;
+        if (!originRect || originRect.width === 0 || originRect.height === 0) {
+          if (activeFlights.get(itemId) === cancelFlight) activeFlights.delete(itemId);
+          return;
+        }
 
         let targetRect: DOMRect | null = null;
         let landingOnBadge = false;
@@ -285,7 +315,10 @@ export const SheetFlightOverlay: React.FC = () => {
           }
         }
 
-        if (!targetRect) return;
+        if (!targetRect) {
+          if (activeFlights.get(itemId) === cancelFlight) activeFlights.delete(itemId);
+          return;
+        }
 
         // Compute start, end, and curved control point.
         // Attach arcs cleanly upward; detach arcs gently downward for instant directional clarity.
@@ -329,6 +362,7 @@ export const SheetFlightOverlay: React.FC = () => {
         path.setAttribute('stroke-linecap', 'round');
         svg.appendChild(path);
         layer.appendChild(svg);
+        nodes.push(svg);
 
         const pathLength = path.getTotalLength();
         path.style.strokeDasharray = `${pathLength}`;
@@ -347,6 +381,7 @@ export const SheetFlightOverlay: React.FC = () => {
             fill: 'forwards',
           }
         );
+        anims.push(trailAnim);
         trailAnim.onfinish = () => svg.remove();
 
         // 2. Flying miniature sheet card
@@ -392,6 +427,7 @@ export const SheetFlightOverlay: React.FC = () => {
         flyer.appendChild(badge);
 
         layer.appendChild(flyer);
+        nodes.push(flyer);
 
         // Sample quadratic arc into smooth keyframes with anticipation lift & dynamic tilt
         const STEPS = 18;
@@ -435,8 +471,10 @@ export const SheetFlightOverlay: React.FC = () => {
           easing: 'linear',
           fill: 'forwards',
         });
+        anims.push(flightAnim);
 
         flightAnim.onfinish = () => {
+          if (cancelled) return;
           flyer.remove();
 
           // 3. Landing ripple ring + "+1" / "−1" micro-burst at destination
@@ -447,7 +485,8 @@ export const SheetFlightOverlay: React.FC = () => {
           ripple.style.left = `${endX}px`;
           ripple.style.top = `${endY}px`;
           layer.appendChild(ripple);
-          ripple.animate(
+          nodes.push(ripple);
+          const rippleAnim = ripple.animate(
             [
               { transform: 'translate(-50%, -50%) scale(0.4)', opacity: 0.85 },
               { transform: 'translate(-50%, -50%) scale(1.85)', opacity: 0 },
@@ -457,7 +496,9 @@ export const SheetFlightOverlay: React.FC = () => {
               easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
               fill: 'forwards',
             }
-          ).onfinish = () => ripple.remove();
+          );
+          anims.push(rippleAnim);
+          rippleAnim.onfinish = () => ripple.remove();
 
           const deltaBadge = document.createElement('div');
           deltaBadge.className = isDetach
@@ -467,7 +508,8 @@ export const SheetFlightOverlay: React.FC = () => {
           deltaBadge.style.left = `${endX}px`;
           deltaBadge.style.top = `${endY}px`;
           layer.appendChild(deltaBadge);
-          deltaBadge.animate(
+          nodes.push(deltaBadge);
+          const badgeAnim = deltaBadge.animate(
             [
               { transform: 'translate(-50%, -30%) scale(0.6)', opacity: 0 },
               { transform: 'translate(-50%, -115%) scale(1.06)', opacity: 1, offset: 0.32 },
@@ -478,7 +520,14 @@ export const SheetFlightOverlay: React.FC = () => {
               easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
               fill: 'forwards',
             }
-          ).onfinish = () => deltaBadge.remove();
+          );
+          anims.push(badgeAnim);
+          badgeAnim.onfinish = () => {
+            deltaBadge.remove();
+            if (activeFlights.get(itemId) === cancelFlight) {
+              activeFlights.delete(itemId);
+            }
+          };
 
           window.dispatchEvent(
             new CustomEvent(isDetach ? RETURNED_EVENT : LANDED_EVENT, {
@@ -490,7 +539,11 @@ export const SheetFlightOverlay: React.FC = () => {
     };
 
     window.addEventListener(FLIGHT_EVENT, handleFlight);
-    return () => window.removeEventListener(FLIGHT_EVENT, handleFlight);
+    return () => {
+      window.removeEventListener(FLIGHT_EVENT, handleFlight);
+      for (const cancel of Array.from(activeFlights.values())) cancel();
+      activeFlights.clear();
+    };
   }, []);
 
   return <div ref={layerRef} className="sheet-flight-overlay" aria-hidden="true" />;
