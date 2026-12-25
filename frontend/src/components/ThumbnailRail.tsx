@@ -32,6 +32,8 @@ export const ThumbnailRail: React.FC = () => {
     isThumbnailRailCollapsed,
     toggleThumbnailRail,
     setVaultModal,
+    rotation,
+    pageOrientations,
   } = useWorkstationStore();
 
   // Ref for the scrollable list container
@@ -259,6 +261,14 @@ export const ThumbnailRail: React.FC = () => {
             const isSelected = selectedPages.includes(pg.page_number);
             const hasWarning = pg.status === 'PARTIAL_WARNING';
             const thumbUrl = getPageThumbnailUrl(document.document_id, pg.page_number);
+            const hasPageOverride = Object.prototype.hasOwnProperty.call(
+              pageOrientations,
+              pg.page_number
+            );
+            const effectiveRotation = hasPageOverride
+              ? pageOrientations[pg.page_number]
+              : rotation;
+            const isSideways = effectiveRotation === 90 || effectiveRotation === 270;
             const visibleCount = Math.min(arr.length, 10);
             const cardIdx = Math.min(idx, 9);
             const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
@@ -385,6 +395,7 @@ export const ThumbnailRail: React.FC = () => {
                 <div
                   data-sheet-thumb={`${document.document_id}_p${pg.page_number}`}
                   style={{
+                    position: 'relative',
                     width: '100%',
                     height: '84px',
                     backgroundColor: 'var(--canvas)',
@@ -401,11 +412,38 @@ export const ThumbnailRail: React.FC = () => {
                     alt={`Sheet ${pg.page_number}`}
                     loading="lazy"
                     style={{
-                      maxWidth: '100%',
-                      maxHeight: '100%',
+                      maxWidth: isSideways ? '74px' : '100%',
+                      maxHeight: isSideways ? '190px' : '100%',
                       objectFit: 'contain',
+                      transform: effectiveRotation !== 0 ? `rotate(${effectiveRotation}deg)` : undefined,
+                      transition: 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
                   />
+                  {effectiveRotation !== 0 && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '4px',
+                        right: '4px',
+                        padding: '1px 5px',
+                        borderRadius: 'var(--radius-full)',
+                        backgroundColor: hasPageOverride ? 'var(--primary)' : 'rgba(22, 22, 22, 0.72)',
+                        color: '#FFFFFF',
+                        fontSize: '9.5px',
+                        fontWeight: 600,
+                        fontFamily: 'var(--font-mono)',
+                        lineHeight: 1.3,
+                        pointerEvents: 'none',
+                      }}
+                      title={
+                        hasPageOverride
+                          ? `Page override: ${effectiveRotation}°`
+                          : `Document rotation: ${effectiveRotation}°`
+                      }
+                    >
+                      {effectiveRotation}°
+                    </span>
+                  )}
                 </div>
 
                 {/* Page Route & Dimensions Tag */}

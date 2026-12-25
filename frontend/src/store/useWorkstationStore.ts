@@ -155,6 +155,7 @@ interface WorkstationState {
   activePageNumber: number;
   zoom: number; // percentage, e.g. 100, 125
   rotation: number; // 0, 90, 180, 270
+  pageOrientations: Record<number, number>; // per-page rotation overrides (1-indexed)
   previewDpi: number; // raster preview DPI, e.g. 72, 100, 150 (default), 200, 300
   searchQuery: string;
   searchScope: SearchScope;
@@ -319,6 +320,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   activePageNumber: 1,
   zoom: 100,
   rotation: 0,
+  pageOrientations: {},
   previewDpi: getInitialPreviewDpi(),
   searchQuery: '',
   searchScope: 'ACTIVE_DOC',
@@ -820,7 +822,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   ) => {
     const file = get().pendingUploadFile;
     if (!file) return;
-    set({ pendingUploadFile: null, isOrientationModalOpen: false, rotation: orientation });
+    set({
+      pendingUploadFile: null,
+      isOrientationModalOpen: false,
+      rotation: orientation,
+      pageOrientations: { ...pageOrientations },
+    });
     await get().uploadFile(file, {
       orientation,
       isEngineeringDrawing,
