@@ -5,6 +5,7 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
 import { getPageThumbnailUrl } from '../lib/api';
 import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay';
+import { ExportMarkupBar } from './ExportMarkupBar';
 import {
   Target,
   Search,
@@ -13,8 +14,6 @@ import {
   X,
   Plus,
   Check,
-  Square,
-  CheckSquare,
   AlertCircle,
   Clock,
   ScanSearch,
@@ -331,115 +330,15 @@ export const EvidenceMatrix: React.FC = () => {
         </div>
       </div>
 
-      {/* Export Markup Batch Actions Bar (Compact Single-Line Toolbar) */}
+      {/* Export Markup Batch Actions Bar */}
       {searchResponse.hits.length > 0 && exportMarkupStyle !== 'NONE' && (
-        <div
-          style={{
-            padding: '6px 14px',
-            backgroundColor: 'var(--surface-alt)',
-            borderBottom: '1px solid var(--neutral-1)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            boxSizing: 'border-box',
-          }}
-        >
-          {/* Left: Mode Badge & Counter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                color: 'var(--muted)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              Export
-            </span>
-            <span
-              style={{
-                fontSize: '10px',
-                fontWeight: 700,
-                padding: '1.5px 6px',
-                borderRadius: '3px',
-                backgroundColor: exportMarkupStyle === 'CALLOUT_BOX' ? '#FEF2F2' : '#FFFBEB',
-                color: exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : '#D97706',
-                border: `1px solid ${exportMarkupStyle === 'CALLOUT_BOX' ? '#FCA5A5' : '#FDE68A'}`,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}
-            </span>
-            <span
-              style={{
-                fontSize: '10.5px',
-                fontFamily: 'var(--font-mono)',
-                color: includedHitsCount > 0 ? 'var(--ink)' : 'var(--faint)',
-                fontWeight: 600,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              ({includedHitsCount}/{searchResponse.hits.length})
-            </span>
-          </div>
-
-          {/* Right: Quick Batch Actions */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-            <button
-              type="button"
-              className="btn-press"
-              onClick={() => includeAllHitsForExport(allHitIndices)}
-              disabled={includedHitsCount === searchResponse.hits.length}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '3px',
-                height: '22px',
-                padding: '0 6px',
-                borderRadius: 'var(--radius-xs)',
-                fontSize: '10.5px',
-                fontWeight: 600,
-                backgroundColor:
-                  includedHitsCount === searchResponse.hits.length ? 'transparent' : 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                color:
-                  includedHitsCount === searchResponse.hits.length ? 'var(--faint)' : 'var(--primary)',
-                cursor: includedHitsCount === searchResponse.hits.length ? 'default' : 'pointer',
-              }}
-              title="Include all visible matches in PDF export markup"
-            >
-              <CheckSquare size={11} strokeWidth={2.4} />
-              <span>All</span>
-            </button>
-
-            <button
-              type="button"
-              className="btn-press"
-              onClick={() => excludeAllHitsForExport(allHitIndices)}
-              disabled={includedHitsCount === 0}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '3px',
-                height: '22px',
-                padding: '0 6px',
-                borderRadius: 'var(--radius-xs)',
-                fontSize: '10.5px',
-                fontWeight: 600,
-                backgroundColor:
-                  includedHitsCount === 0 ? 'transparent' : 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                color: includedHitsCount === 0 ? 'var(--faint)' : 'var(--muted)',
-                cursor: includedHitsCount === 0 ? 'default' : 'pointer',
-              }}
-              title="Exclude all visible matches from PDF export markup"
-            >
-              <Square size={11} strokeWidth={2} />
-              <span>None</span>
-            </button>
-          </div>
-        </div>
+        <ExportMarkupBar
+          markupStyle={exportMarkupStyle}
+          includedCount={includedHitsCount}
+          totalCount={searchResponse.hits.length}
+          onSelectAll={() => includeAllHitsForExport(allHitIndices)}
+          onSelectNone={() => excludeAllHitsForExport(allHitIndices)}
+        />
       )}
 
       {/* Hit Cards List */}

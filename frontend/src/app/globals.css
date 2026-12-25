@@ -4476,6 +4476,495 @@ button:active:not(:disabled) .switch-thumb {
   animation: vault-btn-return 460ms var(--ease-spring-soft) both;
 }
 
+/* ==========================================================================
+   EVIDENCE MATRIX EXPORT MARKUP BAR (Below Matches Header)
+   Follows ui-effect-skill: Tap Pill Glide, Origin Awareness, Success Tick,
+   Rolling Number (100ms digit stagger), and Button Press ("Sink, then spring").
+   Uses design tokens strictly and never swaps animation on deselect.
+   ========================================================================== */
+
+.export-batch-bar {
+  position: relative;
+  padding: 7px 10px 7px 14px;
+  background-color: var(--surface-alt);
+  border-bottom: 1px solid var(--neutral-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.export-batch-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.export-batch-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.export-batch-mode {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  transition:
+    background-color var(--dur-normal) var(--ease-standard),
+    border-color var(--dur-normal) var(--ease-standard),
+    color var(--dur-normal) var(--ease-standard);
+}
+
+.export-batch-mode--cad {
+  background-color: var(--danger-surface);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.export-batch-mode--highlight {
+  background-color: #FFFBEB;
+  border-color: #FCD34D;
+  color: #92400E;
+}
+
+.export-batch-mode--off {
+  background-color: var(--canvas);
+  border-color: var(--neutral-1);
+  border-style: dashed;
+  color: var(--faint);
+}
+
+/* Rolling Number counter (100ms digit stagger via inline transitionDelay) */
+.export-batch-count {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25em;
+  color: var(--ink);
+  white-space: nowrap;
+  transition: color var(--dur-normal) var(--ease-standard);
+}
+
+.export-batch-count--off {
+  color: var(--faint);
+}
+
+.export-batch-count-num {
+  display: inline-flex;
+  align-items: center;
+}
+
+.export-batch-digit-slot {
+  display: inline-block;
+  height: 1.25em;
+  overflow: hidden;
+  line-height: 1.25em;
+}
+
+.export-batch-digit-reel {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  transition: transform 280ms var(--ease-standard);
+}
+
+.export-batch-digit {
+  display: block;
+  height: 1.25em;
+  line-height: 1.25em;
+  text-align: center;
+}
+
+.export-batch-count-total {
+  color: var(--faint);
+  font-weight: 500;
+}
+
+/* Recessed segmented track (6px outer / 2px pad = 4px inner concentric radius) */
+.export-batch-seg {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 6px;
+  background-color: var(--bg-surface-active);
+  border: 1px solid var(--neutral-1);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  transition:
+    background-color var(--dur-normal) var(--ease-standard),
+    border-color var(--dur-normal) var(--ease-standard);
+}
+
+.export-batch-seg:hover {
+  border-color: var(--border-hover);
+}
+
+.export-batch-seg--all-cad {
+  background-color: var(--danger-surface);
+  border-color: var(--danger-border);
+}
+
+.export-batch-seg--all-cad:hover {
+  border-color: var(--danger-border-strong);
+}
+
+.export-batch-seg--all-highlight {
+  background-color: #FFFBEB;
+  border-color: #FCD34D;
+}
+
+.export-batch-seg--all-highlight:hover {
+  border-color: #F59E0B;
+}
+
+/* Gliding active pill (Tap Pill Glide + Origin Awareness pop from partial) */
+.export-batch-pill {
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: var(--radius-xs);
+  overflow: hidden;
+  opacity: 0;
+  scale: 0.9;
+  transform-origin: center center;
+  will-change: left, right, opacity, scale, background-color;
+  transition:
+    opacity var(--dur-fast) var(--ease-standard),
+    scale 220ms var(--ease-spring-soft),
+    background-color var(--dur-normal) var(--ease-standard),
+    box-shadow var(--dur-normal) var(--ease-standard);
+}
+
+.export-batch-pill[data-ready='true'][data-visible='true'] {
+  opacity: 1;
+  scale: 1;
+}
+
+.export-batch-pill[data-tone='cad'] {
+  background-color: var(--danger-text);
+  box-shadow: var(--shadow-btn-primary);
+}
+
+.export-batch-pill[data-tone='highlight'] {
+  background-color: #B45309;
+  box-shadow: var(--shadow-btn-primary);
+}
+
+.export-batch-pill[data-tone='none'] {
+  background-color: var(--accent-1);
+  box-shadow: var(--shadow-btn-primary);
+}
+
+.export-batch-pill[data-visible='false'] {
+  opacity: 0;
+  scale: 0.9;
+  transition:
+    opacity var(--dur-fast) var(--ease-exit),
+    scale 180ms var(--ease-exit),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+
+.export-batch-pill[data-motion='glide'][data-dir='right'] {
+  transition:
+    right var(--dur-fast) var(--ease-standard),
+    left var(--dur-emphasis) var(--ease-spring-soft),
+    opacity var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring),
+    background-color var(--dur-normal) var(--ease-standard),
+    box-shadow var(--dur-normal) var(--ease-standard);
+}
+
+.export-batch-pill[data-motion='glide'][data-dir='left'] {
+  transition:
+    left var(--dur-fast) var(--ease-standard),
+    right var(--dur-emphasis) var(--ease-spring-soft),
+    opacity var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring),
+    background-color var(--dur-normal) var(--ease-standard),
+    box-shadow var(--dur-normal) var(--ease-standard);
+}
+
+@keyframes export-batch-pill-pop {
+  from {
+    opacity: 0;
+    scale: 0.86;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.export-batch-pill[data-motion='pop'] {
+  animation: export-batch-pill-pop 240ms var(--ease-spring-soft) backwards;
+}
+
+/* Sink-then-spring on the active pill when pressed */
+.export-batch-seg:has(.export-batch-btn--active:active) .export-batch-pill {
+  scale: 0.96 0.92;
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+@keyframes export-batch-sheen-right {
+  from {
+    translate: -120% 0;
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  to {
+    translate: 220% 0;
+    opacity: 0;
+  }
+}
+
+@keyframes export-batch-sheen-left {
+  from {
+    translate: 220% 0;
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  to {
+    translate: -120% 0;
+    opacity: 0;
+  }
+}
+
+.export-batch-sheen {
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  opacity: 0;
+  background: linear-gradient(
+    105deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.24) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.export-batch-sheen[data-sheen='right'] {
+  animation: export-batch-sheen-right 420ms var(--ease-standard) both;
+}
+
+.export-batch-sheen[data-sheen='left'] {
+  animation: export-batch-sheen-left 420ms var(--ease-standard) both;
+}
+
+/* Segmented buttons (both stay interactive; active uses high-contrast white on solid pill) */
+.export-batch-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background-color: transparent;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--body);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring);
+}
+
+.export-batch-btn--inactive:hover {
+  color: var(--ink);
+  background-color: rgba(255, 255, 255, 0.62);
+}
+
+.export-batch-seg--all-cad .export-batch-btn--inactive:hover,
+.export-batch-seg--all-highlight .export-batch-btn--inactive:hover {
+  background-color: var(--surface-alt);
+}
+
+.export-batch-btn--active {
+  color: var(--on-primary);
+  font-weight: 600;
+  cursor: default;
+}
+
+.export-batch-btn:active {
+  scale: 0.95;
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.export-batch-btn:focus-visible {
+  outline: 2px solid var(--danger-border-strong);
+  outline-offset: 2px;
+}
+
+.export-batch-btn--highlight-mode:focus-visible {
+  outline-color: rgba(217, 119, 6, 0.55);
+}
+
+.export-batch-btn--none-active:focus-visible {
+  outline-color: var(--accent-1);
+}
+
+/* Tri-state SVG checkbox inside All button:
+   all -> Success Tick ("Draw the win", 470ms total: 90ms fill + 380ms stroke draw)
+   partial -> crisp horizontal dash
+   none -> empty rounded square */
+.export-batch-check {
+  flex-shrink: 0;
+}
+
+.export-batch-check-box {
+  fill: transparent;
+  stroke: currentColor;
+  opacity: 0.85;
+  transition:
+    fill 90ms var(--ease-standard),
+    stroke var(--dur-fast) var(--ease-standard),
+    opacity var(--dur-fast) var(--ease-standard);
+}
+
+.export-batch-check-dash {
+  stroke: currentColor;
+  opacity: 0;
+  transform-origin: center center;
+  scale: 0.4 1;
+  transition:
+    opacity var(--dur-fast) var(--ease-standard),
+    scale 180ms var(--ease-spring-soft);
+}
+
+.export-batch-check-tick {
+  stroke: currentColor;
+  stroke-dasharray: 12;
+  stroke-dashoffset: 12;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 130ms var(--ease-exit) 0ms,
+    opacity 90ms var(--ease-exit) 0ms;
+}
+
+.export-batch-check[data-state='all'] .export-batch-check-box {
+  fill: rgba(255, 255, 255, 0.16);
+  opacity: 1;
+}
+
+.export-batch-check[data-state='all'] .export-batch-check-tick {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset 380ms var(--ease-standard) 90ms,
+    opacity 90ms var(--ease-standard) 90ms;
+}
+
+.export-batch-check[data-state='partial'] .export-batch-check-dash {
+  opacity: 1;
+  scale: 1 1;
+}
+
+.export-batch-none-icon {
+  flex-shrink: 0;
+  transform-origin: center center;
+  transition: scale var(--dur-fast) var(--ease-spring);
+}
+
+@keyframes export-batch-icon-pop {
+  0% {
+    scale: 0.78;
+    rotate: -8deg;
+  }
+  52% {
+    scale: 1.16;
+    rotate: 3deg;
+  }
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+
+.export-batch-icon-pop {
+  animation: export-batch-icon-pop var(--dur-emphasis) var(--ease-spring) both;
+}
+
+/* Flush hairline ratio fill along the bottom border */
+.export-batch-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  transform-origin: left center;
+  pointer-events: none;
+  transition:
+    transform 320ms var(--ease-standard),
+    background-color var(--dur-normal) var(--ease-standard);
+}
+
+.export-batch-progress--cad {
+  background-color: var(--primary);
+}
+
+.export-batch-progress--highlight {
+  background-color: #D97706;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .export-batch-sheen {
+    display: none;
+  }
+  .export-batch-pill[data-motion='pop'],
+  .export-batch-icon-pop {
+    animation: none !important;
+  }
+  .export-batch-bar,
+  .export-batch-mode,
+  .export-batch-count,
+  .export-batch-digit-reel,
+  .export-batch-seg,
+  .export-batch-pill,
+  .export-batch-btn,
+  .export-batch-check-box,
+  .export-batch-check-dash,
+  .export-batch-check-tick,
+  .export-batch-none-icon,
+  .export-batch-progress {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+
 
 
 
