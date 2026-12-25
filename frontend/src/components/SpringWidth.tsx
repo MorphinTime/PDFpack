@@ -31,7 +31,10 @@ export const SpringWidth: React.FC<SpringWidthProps> = ({
     if (!inner) return;
 
     const measure = () => {
-      const next = Math.ceil(inner.getBoundingClientRect().width);
+      // Use unscaled layout width (offsetWidth/scrollWidth) instead of getBoundingClientRect().
+      // Ancestor popIn scale(0.92) or spring-width-swap scale(0.96) shrinks bounding rects on mount
+      // and ResizeObserver does not fire when transform animations finish, clipping borders/outlines.
+      const next = Math.ceil(Math.max(inner.offsetWidth, inner.scrollWidth));
       if (next > 0) {
         setWidth((prev) => (prev === next ? prev : next));
       }
@@ -46,7 +49,16 @@ export const SpringWidth: React.FC<SpringWidthProps> = ({
     const observer = new ResizeObserver(measure);
     observer.observe(inner);
 
+    // Re-measure once custom webfonts finish loading so intrinsic button widths stay accurate
+    let cancelled = false;
+    if (typeof window.document !== 'undefined' && window.document.fonts?.ready) {
+      window.document.fonts.ready.then(() => {
+        if (!cancelled) measure();
+      });
+    }
+
     return () => {
+      cancelled = true;
       window.cancelAnimationFrame(rafId);
       observer.disconnect();
     };

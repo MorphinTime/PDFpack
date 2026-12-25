@@ -667,9 +667,9 @@ export const IndexingStatusModal: React.FC = () => {
                             ? 0.5
                             : 0;
                       const fillModifier =
-                        step.state === 'warning'
+                        step.state === 'warning' || prevState === 'warning'
                           ? ' idx-step-connector-fill--warning'
-                          : step.state === 'active'
+                          : step.state === 'active' || prevState === 'active'
                             ? ' idx-step-connector-fill--active'
                             : '';
 
@@ -742,7 +742,7 @@ export const IndexingStatusModal: React.FC = () => {
                     aria-valuenow={displayProgress}
                     className={`idx-bar-track${isActive ? ' idx-bar-track--live' : ''}`}
                   >
-                    {isUploadingState || totalPages === 0 ? (
+                    {isUploadingState || totalPages === 0 || (isActive && indexedCount === 0) ? (
                       <div
                         className="idx-bar-seg idx-bar-seg--active"
                         style={{
