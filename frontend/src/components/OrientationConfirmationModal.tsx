@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
@@ -8,14 +8,39 @@ import { generateQuickPreview } from '../lib/api';
 import {
   RotateCw,
   RotateCcw,
-  RefreshCw,
+  FlipVertical2,
   Compass,
   CheckCircle2,
   X,
   FileText,
-  Loader2,
   Zap,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  CornerUpLeft,
 } from 'lucide-react';
+
+const ANGLE_OPTIONS = [0, 90, 180, 270] as const;
+const ZOOM_STEPS = [1, 1.5, 2, 2.75] as const;
+
+function normalizeAngle(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+function getAngleStatusLabel(deg: number): string {
+  switch (deg) {
+    case 0:
+      return 'Upright';
+    case 90:
+      return 'Clockwise';
+    case 180:
+      return 'Upside down';
+    case 270:
+      return 'Counter-clockwise';
+    default:
+      return '';
+  }
+}
 
 export const OrientationConfirmationModal: React.FC = () => {
   const {
@@ -25,106 +50,360 @@ export const OrientationConfirmationModal: React.FC = () => {
     cancelPendingUpload,
   } = useWorkstationStore();
 
+  const { shouldRender, isExiting } = useModalPresence(isOrientationModalOpen);
+
+  // Retain last file during exit animation so the sheet never vanishes mid-fade
+  const [retainedFile, setRetainedFile] = useState<File | null>(pendingUploadFile);
+  if (pendingUploadFile && pendingUploadFile !== retainedFile) {
+    setRetainedFile(pendingUploadFile);
+  }
+  const activeFile = pendingUploadFile ?? (isExiting ? retainedFile : null);
+
+  if (!shouldRender || !activeFile) {
+    return null;
+  }
+
+  const fileKey = `${activeFile.name}-${activeFile.size}-${activeFile.lastModified}`;
+
+  return (
+    <OrientationModalContent
+      key={fileKey}
+      file={activeFile}
+      isOpen={isOrientationModalOpen}
+      isExiting={isExiting}
+      onConfirm={confirmUploadWithOrientation}
+      onCancel={cancelPendingUpload}
+    />
+  );
+};
+
+interface OrientationModalContentProps {
+  file: File;
+  isOpen: boolean;
+  isExiting: boolean;
+  onConfirm: (orientation: number, isEngineeringDrawing: boolean, skipIndexing?: boolean) => void;
+  onCancel: () => void;
+}
+
+const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
+  file,
+  isOpen,
+  isExiting,
+  onConfirm,
+  onCancel,
+}) => {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [loadingPreview, setLoadingPreview] = useState(true);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [rotation, setRotation] = useState<number>(0);
+  const [imageReady, setImageReady] = useState(false);
+  const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
+
+  // Continuous visual angle prevents awkward 270° -> 0° reverse spinning
+  const [visualAngle, setVisualAngle] = useState<number>(0);
+  const [prevSegmentIdx, setPrevSegmentIdx] = useState<number>(0);
   const [isEngineeringDrawing, setIsEngineeringDrawing] = useState(false);
+  const [toggleAnim, setToggleAnim] = useState<'none' | 'on' | 'off'>('none');
 
-  // When a new pending file is set, fetch Page 1 preview thumbnail
+  // Preview inspection (zoom & drag-to-pan)
+  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 560, h: 460 });
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const movedDuringDragRef = useRef(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
+  const normalizedRotation = normalizeAngle(visualAngle);
+  const activeSegmentIdx = ANGLE_OPTIONS.indexOf(normalizedRotation as (typeof ANGLE_OPTIONS)[number]);
+
+  // Fetch Page 1 preview for this file and revoke object URL on cleanup
   useEffect(() => {
-    if (!pendingUploadFile || !isOrientationModalOpen) {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-        setPreviewUrl(null);
-      }
-      setRotation(0);
-      setIsEngineeringDrawing(false);
-      setPreviewError(null);
-      return;
-    }
-
     let isMounted = true;
-    setLoadingPreview(true);
-    setPreviewError(null);
-    setRotation(0);
+    let createdUrl: string | null = null;
 
-    generateQuickPreview(pendingUploadFile)
+    generateQuickPreview(file)
       .then((url) => {
         if (isMounted) {
+          createdUrl = url;
           setPreviewUrl(url);
           setLoadingPreview(false);
+        } else {
+          URL.revokeObjectURL(url);
         }
       })
       .catch((err) => {
         if (isMounted) {
           setLoadingPreview(false);
-          setPreviewError(err.message || 'Unable to render Page 1 preview thumbnail.');
+          setPreviewError(err.message || 'Unable to render page 1 preview.');
         }
       });
 
     return () => {
       isMounted = false;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
     };
-  }, [pendingUploadFile, isOrientationModalOpen]);
+  }, [file]);
 
-  // Close on Escape key
+  // Observe preview stage dimensions so rotated sheets always fit cleanly inside
   useEffect(() => {
-    if (!isOrientationModalOpen) return;
+    if (!stageRef.current) return;
+    const el = stageRef.current;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setStageSize({ w: rect.width, h: rect.height });
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Focus dialog on open for keyboard accessibility
+  useEffect(() => {
+    if (isOpen && dialogRef.current) {
+      dialogRef.current.focus({ preventScroll: true });
+    }
+  }, [isOpen]);
+
+  const selectAngle = useCallback(
+    (targetNormalized: number) => {
+      const current = normalizeAngle(visualAngle);
+      if (current === targetNormalized) return;
+
+      // Shortest rotational delta (-180, +180]
+      let delta = targetNormalized - current;
+      if (delta > 180) delta -= 360;
+      if (delta <= -180) delta += 360;
+
+      setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(current as (typeof ANGLE_OPTIONS)[number]));
+      setVisualAngle((prev) => prev + delta);
+      setPan({ x: 0, y: 0 });
+    },
+    [visualAngle]
+  );
+
+  const handleRotateLeft = useCallback(() => {
+    setPrevSegmentIdx(activeSegmentIdx);
+    setVisualAngle((prev) => prev - 90);
+    setPan({ x: 0, y: 0 });
+  }, [activeSegmentIdx]);
+
+  const handleRotateRight = useCallback(() => {
+    setPrevSegmentIdx(activeSegmentIdx);
+    setVisualAngle((prev) => prev + 90);
+    setPan({ x: 0, y: 0 });
+  }, [activeSegmentIdx]);
+
+  const handleFlip180 = useCallback(() => {
+    setPrevSegmentIdx(activeSegmentIdx);
+    setVisualAngle((prev) => prev + 180);
+    setPan({ x: 0, y: 0 });
+  }, [activeSegmentIdx]);
+
+  const handleResetRotation = useCallback(() => {
+    selectAngle(0);
+  }, [selectAngle]);
+
+  const handleToggleEngineering = useCallback(() => {
+    setIsEngineeringDrawing((prev) => {
+      const next = !prev;
+      setToggleAnim(next ? 'on' : 'off');
+      return next;
+    });
+  }, []);
+
+  const handleZoomIn = useCallback(() => {
+    setZoom((prev) => {
+      const next = ZOOM_STEPS.find((step) => step > prev + 0.01);
+      return next ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
+    });
+  }, []);
+
+  const handleZoomOut = useCallback(() => {
+    setZoom((prev) => {
+      const next = [...ZOOM_STEPS].reverse().find((step) => step < prev - 0.01) ?? 1;
+      if (next <= 1) setPan({ x: 0, y: 0 });
+      return next;
+    });
+  }, []);
+
+  const handleResetZoom = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  const handleConfirm = useCallback(() => {
+    onConfirm(normalizedRotation, isEngineeringDrawing, false);
+  }, [onConfirm, normalizedRotation, isEngineeringDrawing]);
+
+  const handleQuickOpen = useCallback(() => {
+    onConfirm(normalizedRotation, isEngineeringDrawing, true);
+  }, [onConfirm, normalizedRotation, isEngineeringDrawing]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        cancelPendingUpload();
+        onCancel();
+        return;
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const isFormControl = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if (e.key === 'ArrowLeft' || e.key === '[') {
+        e.preventDefault();
+        handleRotateLeft();
+      } else if (e.key === 'ArrowRight' || e.key === ']') {
+        e.preventDefault();
+        handleRotateRight();
+      } else if (!isFormControl && (e.key === 'f' || e.key === 'F')) {
+        e.preventDefault();
+        handleFlip180();
+      } else if (!isFormControl && (e.key === 'r' || e.key === 'R' || e.key === '0')) {
+        e.preventDefault();
+        handleResetRotation();
+      } else if (!isFormControl && (e.key === 'z' || e.key === 'Z')) {
+        e.preventDefault();
+        if (zoom > 1) handleResetZoom();
+        else setZoom(1.75);
+      } else if (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'INPUT') {
+        e.preventDefault();
+        handleConfirm();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOrientationModalOpen, cancelPendingUpload]);
+  }, [
+    isOpen,
+    onCancel,
+    handleRotateLeft,
+    handleRotateRight,
+    handleFlip180,
+    handleResetRotation,
+    handleResetZoom,
+    handleConfirm,
+    zoom,
+  ]);
 
-  const { shouldRender, isExiting } = useModalPresence(isOrientationModalOpen);
+  // Compute fitted paper dimensions and rotation scale so nothing ever clips
+  const padX = 72;
+  const padY = 92; // Extra room for top/bottom floating pills
+  const availW = Math.max(120, stageSize.w - padX);
+  const availH = Math.max(120, stageSize.h - padY);
+  const natW = naturalSize?.w ?? 600;
+  const natH = naturalSize?.h ?? 800;
 
-  if (!shouldRender || !pendingUploadFile) {
-    return null;
-  }
+  const baseScale = Math.min(availW / natW, availH / natH);
+  const imgW = natW * baseScale;
+  const imgH = natH * baseScale;
 
-  const handleRotateLeft = () => {
-    setRotation((prev) => (prev - 90 + 360) % 360);
+  const isSideways = normalizedRotation === 90 || normalizedRotation === 270;
+  const rotateFitFactor = isSideways ? Math.min(availW / imgH, availH / imgW) : 1;
+  const effectiveScale = rotateFitFactor * zoom;
+
+  const displayW = isSideways ? natH : natW;
+  const displayH = isSideways ? natW : natH;
+  const sheetOrientationLabel = naturalSize
+    ? displayW > displayH
+      ? 'Landscape'
+      : displayH > displayW
+      ? 'Portrait'
+      : 'Square'
+    : null;
+
+  // Tap Pill Glide dual-edge transition (leading edge moves faster than trailing edge)
+  const pillIndex = activeSegmentIdx >= 0 ? activeSegmentIdx : 0;
+  const movingRight = pillIndex >= prevSegmentIdx;
+  const pillLeftPct = pillIndex * 25;
+  const pillRightPct = (3 - pillIndex) * 25;
+  const pillStyle: React.CSSProperties = {
+    left: `calc(${pillLeftPct}% + 3px)`,
+    right: `calc(${pillRightPct}% + 3px)`,
+    transition: movingRight
+      ? 'right 190ms cubic-bezier(0.22, 1, 0.36, 1), left 310ms cubic-bezier(0.22, 1, 0.36, 1) 45ms'
+      : 'left 190ms cubic-bezier(0.22, 1, 0.36, 1), right 310ms cubic-bezier(0.22, 1, 0.36, 1) 45ms',
   };
 
-  const handleRotateRight = () => {
-    setRotation((prev) => (prev + 90) % 360);
+  // Drag-to-pan handlers (Photo Viewer: follow 1:1, spring back on reset)
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || zoom <= 1) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStartRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
+    movedDuringDragRef.current = false;
+    setIsDragging(true);
   };
 
-  const handleFlip180 = () => {
-    setRotation((prev) => (prev + 180) % 360);
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStartRef.current) return;
+    const dx = e.clientX - dragStartRef.current.x;
+    const dy = e.clientY - dragStartRef.current.y;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+      movedDuringDragRef.current = true;
+    }
+    const maxPanX = Math.max(80, (availW * (zoom - 1)) / 2 + 120);
+    const maxPanY = Math.max(80, (availH * (zoom - 1)) / 2 + 120);
+    setPan({
+      x: Math.max(-maxPanX, Math.min(maxPanX, dragStartRef.current.panX + dx)),
+      y: Math.max(-maxPanY, Math.min(maxPanY, dragStartRef.current.panY + dy)),
+    });
   };
 
-  const handleReset = () => {
-    setRotation(0);
-  };
-
-  const handleConfirm = () => {
-    confirmUploadWithOrientation(rotation, isEngineeringDrawing, false);
-  };
-
-  const handleQuickOpen = () => {
-    confirmUploadWithOrientation(rotation, isEngineeringDrawing, true);
-  };
-
-  const getRotationLabel = (deg: number) => {
-    switch (deg) {
-      case 0:
-        return '0° (Upright)';
-      case 90:
-        return '90° (Clockwise)';
-      case 180:
-        return '180° (Inverted)';
-      case 270:
-        return '270° (Counter-Clockwise)';
-      default:
-        return `${deg}°`;
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragStartRef.current) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+      dragStartRef.current = null;
+      setIsDragging(false);
     }
   };
+
+  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Ignore clicks on floating HUD buttons or after a drag
+    if ((e.target as HTMLElement).closest('.orient-zoom-hud, .orient-stage-hud-top')) return;
+    if (movedDuringDragRef.current) {
+      movedDuringDragRef.current = false;
+      return;
+    }
+    if (!previewUrl || previewError) return;
+    if (zoom <= 1) {
+      setZoom(1.75);
+    }
+  };
+
+  const handleStageDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('.orient-zoom-hud, .orient-stage-hud-top')) return;
+    if (!previewUrl || previewError) return;
+    if (zoom > 1) {
+      handleResetZoom();
+    } else {
+      setZoom(2);
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!previewUrl || previewError) return;
+    if (Math.abs(e.deltaY) < 4) return;
+    e.preventDefault();
+    setZoom((prev) => {
+      const next = e.deltaY < 0 ? prev + 0.25 : prev - 0.25;
+      const clamped = Math.max(1, Math.min(3, Math.round(next * 100) / 100));
+      if (clamped <= 1) setPan({ x: 0, y: 0 });
+      return clamped;
+    });
+  };
+
+  const fileSizeMb = (file.size / (1024 * 1024)).toFixed(1);
+  const fileExt = file.name.split('.').pop()?.toUpperCase() || 'PDF';
 
   return (
     <div
@@ -132,386 +411,409 @@ export const OrientationConfirmationModal: React.FC = () => {
       style={{ zIndex: 1100 }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
-          cancelPendingUpload();
+          onCancel();
         }
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="orientation-modal-title"
-        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
-        style={{
-          width: '580px',
-          maxWidth: '96vw',
-          maxHeight: '92vh',
-          fontFamily: 'var(--font-sans)',
-        }}
+        aria-describedby="orientation-modal-desc"
+        className={`modal-surface orient-dialog${isExiting ? ' modal-surface--exiting' : ''}`}
+        style={{ outline: 'none' }}
       >
         {/* Header */}
-        <div
-          style={{
-            padding: '16px 24px',
-            borderBottom: '1px solid var(--neutral-1)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: 'var(--surface-alt)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <header className="orient-header">
+          <div className="orient-header-lead">
             <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: '#FDF2F2',
-                border: '1px solid rgba(229, 50, 45, 0.25)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary)',
-              }}
+              className="orient-header-icon"
+              style={{ transform: `rotate(${visualAngle}deg)` }}
+              aria-hidden="true"
             >
-              <Compass size={20} />
+              <Compass size={19} strokeWidth={1.75} />
             </div>
             <div>
-              <h3 id="orientation-modal-title" style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+              <h3 id="orientation-modal-title" className="orient-header-title">
                 Check page orientation
               </h3>
+              <p id="orientation-modal-desc" className="orient-header-subtitle">
+                Make sure page 1 is upright before you open or index it.
+              </p>
             </div>
           </div>
           <button
-            onClick={cancelPendingUpload}
-            className="btn-ghost"
-            style={{
-              height: '32px',
-              width: '32px',
-              padding: 0,
-              borderRadius: 'var(--radius-sm)',
-              border: 'none',
-              color: 'var(--muted)',
-            }}
-            title="Cancel Upload"
+            type="button"
+            onClick={onCancel}
+            className="orient-close-btn"
+            aria-label="Cancel upload"
+            title="Cancel upload (Esc)"
           >
-            <X size={18} />
+            <X size={18} strokeWidth={1.75} />
           </button>
-        </div>
+        </header>
 
-        {/* Content Body */}
-        <div
-          style={{
-            padding: '24px',
-            overflowY: 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '16px',
-            backgroundColor: 'var(--canvas)',
-          }}
-        >
-          {/* File Name Tag */}
+        {/* Two-column body: roomy preview stage + focused inspector */}
+        <div className="orient-body">
+          {/* Left: Interactive Preview Stage */}
           <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              padding: '10px 14px',
-              backgroundColor: 'var(--surface-alt)',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--neutral-1)',
-              fontSize: '13px',
-              color: 'var(--ink)',
-            }}
+            ref={stageRef}
+            className={`orient-stage${previewUrl && !previewError ? (zoom > 1 ? (isDragging ? ' orient-stage--dragging' : ' orient-stage--zoomed') : ' orient-stage--zoomable') : ''}`}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            onClick={handleStageClick}
+            onDoubleClick={handleStageDoubleClick}
+            onWheel={handleWheel}
           >
-            <FileText size={16} strokeWidth={1.5} color="var(--muted)" />
-            <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {pendingUploadFile.name}
-            </span>
-            <span style={{ marginLeft: 'auto', color: 'var(--faint)', fontSize: '11px', whiteSpace: 'nowrap' }}>
-              <RollingNumber
-                value={(pendingUploadFile.size / (1024 * 1024)).toFixed(1)}
-                suffix=" MB"
-                ariaLive="off"
-              />
-            </span>
-          </div>
-
-          {/* Visual Preview Box */}
-          <div
-            style={{
-              position: 'relative',
-              height: '280px',
-              backgroundColor: 'var(--bg-surface-active)',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--neutral-1)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden',
-            }}
-          >
-            {loadingPreview ? (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                <Loader2 size={28} className="spin-slow" color="var(--primary)" />
-                <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                  Rendering instant Page 1 preview...
+            {/* Top floating status pills */}
+            <div className="orient-stage-hud-top">
+              {sheetOrientationLabel ? (
+                <span className="orient-pill" aria-label={`Page layout: ${sheetOrientationLabel}`}>
+                  <span>{sheetOrientationLabel}</span>
                 </span>
+              ) : (
+                <span />
+              )}
+
+              <span
+                className={`orient-pill${normalizedRotation === 0 ? ' orient-pill--upright' : ' orient-pill--rotated'}`}
+                aria-live="polite"
+              >
+                <span className="orient-pill-dot" aria-hidden="true" />
+                <RollingNumber
+                  value={normalizedRotation}
+                  suffix="°"
+                  ariaLive="off"
+                  staggerMs={70}
+                />
+                <span>· {getAngleStatusLabel(normalizedRotation)}</span>
+              </span>
+            </div>
+
+            {/* Preview content with Skeleton Handoff */}
+            {loadingPreview || (previewUrl && !imageReady && !previewError) ? (
+              <div className="orient-skeleton" aria-busy="true" aria-label="Loading page 1 preview">
+                <div className="orient-skeleton-line" style={{ width: '58%' }} />
+                <div className="orient-skeleton-line" style={{ width: '82%' }} />
+                <div className="orient-skeleton-block" />
+                <div className="orient-skeleton-line" style={{ width: '44%', alignSelf: 'flex-end' }} />
+                <span className="orient-skeleton-caption">Loading page 1...</span>
               </div>
-            ) : previewError ? (
-              <div style={{ textAlign: 'center', padding: '20px', color: 'var(--muted)' }}>
-                <p style={{ fontSize: '13px', color: 'var(--primary)', marginBottom: '4px', fontWeight: 600 }}>
+            ) : null}
+
+            {previewError ? (
+              <div className="orient-error-card">
+                <p style={{ fontSize: '13.5px', color: 'var(--primary)', marginBottom: '6px', fontWeight: 600 }}>
                   Preview unavailable
                 </p>
-                <p style={{ fontSize: '11px' }}>{previewError}</p>
-                <p style={{ fontSize: '11px', marginTop: '8px' }}>
-                  You can still select the rotation angle below before indexing.
+                <p style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '10px', lineHeight: 1.45 }}>
+                  {previewError}
+                </p>
+                <p style={{ fontSize: '12px', color: 'var(--body)', lineHeight: 1.4 }}>
+                  You can still pick a rotation angle on the right.
                 </p>
               </div>
             ) : previewUrl ? (
-              <img
-                src={previewUrl}
-                alt="Page 1 Preview"
+              <div
+                className={`orient-sheet-frame${isDragging ? ' orient-sheet-frame--dragging' : ''}`}
                 style={{
-                  maxHeight: '240px',
-                  maxWidth: '90%',
-                  objectFit: 'contain',
-                  borderRadius: 'var(--radius-none)',
-                  boxShadow: 'var(--shadow-sm)',
-                  transform: `rotate(${rotation}deg)`,
-                  transition: 'transform 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                  backgroundColor: '#FFFFFF',
+                  transform: `translate3d(${pan.x}px, ${pan.y}px, 0) rotate(${visualAngle}deg) scale(${effectiveScale})`,
+                  position: imageReady ? 'relative' : 'absolute',
+                  opacity: imageReady ? 1 : 0,
+                  pointerEvents: 'none',
                 }}
-              />
-            ) : null}
-
-            {/* Rotation Status Badge */}
-            <div
-              style={{
-                position: 'absolute',
-                top: '12px',
-                right: '12px',
-                padding: '4px 10px',
-                borderRadius: 'var(--radius-full)',
-                backgroundColor: 'var(--surface-alt)',
-                border: '1px solid var(--neutral-1)',
-                color: rotation === 0 ? 'var(--success-text)' : 'var(--primary)',
-                fontSize: '12px',
-                fontWeight: 500,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                boxShadow: 'var(--shadow-sm)',
-              }}
-            >
-              <RotateCw size={12} />
-              <span>{getRotationLabel(rotation)}</span>
-            </div>
-          </div>
-
-          {/* Quick Rotate Controls Toolbar */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(4, 1fr)',
-              gap: '8px',
-            }}
-          >
-            <button
-              type="button"
-              onClick={handleRotateLeft}
-              className="btn-ghost"
-              style={{
-                height: '36px',
-                padding: '0 12px',
-                fontSize: '12px',
-                fontWeight: 500,
-                backgroundColor: 'var(--surface-alt)',
-              }}
-              title="Rotate Left 90°"
-            >
-              <RotateCcw size={14} strokeWidth={1.5} color="var(--muted)" />
-              <span>Left 90°</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRotateRight}
-              className="btn-ghost"
-              style={{
-                height: '36px',
-                padding: '0 12px',
-                fontSize: '12px',
-                fontWeight: 500,
-                backgroundColor: 'var(--surface-alt)',
-              }}
-              title="Rotate Right 90°"
-            >
-              <RotateCw size={14} strokeWidth={1.5} color="var(--muted)" />
-              <span>Right 90°</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleFlip180}
-              className="btn-ghost"
-              style={{
-                height: '36px',
-                padding: '0 12px',
-                fontSize: '12px',
-                fontWeight: 500,
-                backgroundColor: 'var(--surface-alt)',
-              }}
-              title="Flip Upside Down 180°"
-            >
-              <RefreshCw size={14} strokeWidth={1.5} color="var(--muted)" />
-              <span>Flip 180°</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleReset}
-              disabled={rotation === 0}
-              className="btn-ghost"
-              style={{
-                height: '36px',
-                padding: '0 10px',
-                fontSize: '12px',
-                fontWeight: 500,
-                backgroundColor: 'var(--surface-alt)',
-                opacity: rotation === 0 ? 0.4 : 1,
-              }}
-              title="Reset to 0°"
-            >
-              <span>Reset</span>
-            </button>
-          </div>
-
-          {/* Blueprint Option Checkbox */}
-          <div
-            onClick={() => setIsEngineeringDrawing(!isEngineeringDrawing)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              padding: '14px',
-              backgroundColor: 'var(--surface-alt)',
-              borderRadius: 'var(--radius-sm)',
-              border: isEngineeringDrawing ? '1.5px solid var(--primary)' : '1px solid var(--neutral-1)',
-              cursor: 'pointer',
-              transition: 'border-color 150ms var(--ease-standard), background-color 150ms var(--ease-standard)',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={isEngineeringDrawing}
-              onChange={(e) => setIsEngineeringDrawing(e.target.checked)}
-              onClick={(e) => e.stopPropagation()}
-              style={{ cursor: 'pointer', accentColor: 'var(--primary)' }}
-            />
-            <div style={{ flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)' }}>
-                  Engineering drawing (multi-angle OCR)
-                </span>
+              >
+                <div className="orient-sheet-paper">
+                  <img
+                    src={previewUrl}
+                    alt={`Page 1 preview of ${file.name}`}
+                    className="orient-sheet-img"
+                    style={
+                      naturalSize
+                        ? { width: `${imgW}px`, height: `${imgH}px` }
+                        : { maxWidth: `${availW}px`, maxHeight: `${availH}px` }
+                    }
+                    draggable={false}
+                    onLoad={(e) => {
+                      const img = e.currentTarget;
+                      setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
+                      setImageReady(true);
+                    }}
+                  />
+                </div>
                 <span
-                  className="badge-secondary"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    padding: '2px 8px',
-                    backgroundColor: '#FEF9E7',
-                    borderColor: 'rgba(217, 119, 6, 0.3)',
-                    color: '#B45309',
-                  }}
+                  className={`orient-top-marker${normalizedRotation !== 0 ? ' orient-top-marker--visible' : ''}`}
+                  aria-hidden="true"
                 >
-                  0° and 90°
+                  TOP
                 </span>
               </div>
-            </div>
+            ) : null}
+
+            {/* Bottom floating zoom controls */}
+            {previewUrl && !previewError && imageReady && (
+              <div className="orient-zoom-hud" role="toolbar" aria-label="Preview zoom controls">
+                <button
+                  type="button"
+                  className="orient-zoom-btn"
+                  onClick={handleZoomOut}
+                  disabled={zoom <= 1}
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                >
+                  <ZoomOut size={14} strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  className="orient-zoom-readout"
+                  onClick={handleResetZoom}
+                  title={zoom > 1 ? 'Reset zoom to fit' : 'Click preview to zoom in'}
+                  aria-label={`Zoom ${Math.round(zoom * 100)} percent. Click to fit.`}
+                >
+                  <RollingNumber value={Math.round(zoom * 100)} suffix="%" ariaLive="off" staggerMs={50} />
+                </button>
+                <button
+                  type="button"
+                  className="orient-zoom-btn"
+                  onClick={handleZoomIn}
+                  disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                >
+                  <ZoomIn size={14} strokeWidth={1.75} />
+                </button>
+                {zoom > 1 && (
+                  <>
+                    <span className="orient-zoom-divider" aria-hidden="true" />
+                    <button
+                      type="button"
+                      className="orient-zoom-btn"
+                      onClick={handleResetZoom}
+                      aria-label="Fit page to stage"
+                      title="Fit page (Z)"
+                    >
+                      <Maximize2 size={13} strokeWidth={1.75} />
+                      <span>Fit</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
+
+          {/* Right: Control Inspector */}
+          <aside className="orient-inspector" aria-label="Orientation and indexing controls">
+            {/* File details */}
+            <div className="orient-file-card">
+              <div className="orient-file-icon" aria-hidden="true">
+                <FileText size={17} strokeWidth={1.75} />
+              </div>
+              <div className="orient-file-info">
+                <div className="orient-file-name" title={file.name}>
+                  {file.name}
+                </div>
+                <div className="orient-file-meta">
+                  <span>{fileExt}</span>
+                  <span aria-hidden="true">·</span>
+                  <RollingNumber value={fileSizeMb} suffix=" MB" ariaLive="off" staggerMs={60} />
+                </div>
+              </div>
+            </div>
+
+            {/* Rotation section */}
+            <section className="orient-section" aria-label="Rotation controls">
+              <div className="orient-section-head">
+                <span className="orient-section-label">Rotation</span>
+                <button
+                  type="button"
+                  className="orient-reset-link"
+                  onClick={handleResetRotation}
+                  disabled={normalizedRotation === 0}
+                  title="Reset rotation to 0° (R)"
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                    <CornerUpLeft size={12} strokeWidth={2} />
+                    Reset
+                  </span>
+                </button>
+              </div>
+
+              <div className="orient-action-grid">
+                <button
+                  type="button"
+                  onClick={handleRotateLeft}
+                  className="orient-tool-btn orient-tool-btn--ccw"
+                  title="Rotate left 90° (← or [)"
+                >
+                  <RotateCcw size={16} strokeWidth={1.75} />
+                  <span>Left 90°</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleRotateRight}
+                  className="orient-tool-btn orient-tool-btn--cw"
+                  title="Rotate right 90° (→ or ])"
+                >
+                  <RotateCw size={16} strokeWidth={1.75} />
+                  <span>Right 90°</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleFlip180}
+                  className="orient-tool-btn orient-tool-btn--flip"
+                  title="Flip upside down 180° (F)"
+                >
+                  <FlipVertical2 size={16} strokeWidth={1.75} />
+                  <span>Flip 180°</span>
+                </button>
+              </div>
+
+              {/* Quick Angle Selector with Tap Pill Glide */}
+              <div className="orient-segment-track" role="radiogroup" aria-label="Select exact rotation angle">
+                <span className="orient-segment-pill" style={pillStyle} aria-hidden="true" />
+                {ANGLE_OPTIONS.map((angle) => {
+                  const isActive = normalizedRotation === angle;
+                  return (
+                    <button
+                      key={angle}
+                      type="button"
+                      role="radio"
+                      aria-checked={isActive}
+                      onClick={() => selectAngle(angle)}
+                      className={`orient-segment-btn${isActive ? ' orient-segment-btn--active' : ''}`}
+                    >
+                      {angle}°
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Smooth notice when a rotation will be applied */}
+              <div className={`orient-change-note${normalizedRotation !== 0 ? ' orient-change-note--open' : ''}`}>
+                <div className="orient-change-note-inner">
+                  <div className="orient-change-note-box">
+                    <RotateCw size={12} strokeWidth={2} aria-hidden="true" />
+                    <span>Applies {normalizedRotation}° rotation on upload.</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <hr className="orient-divider" />
+
+            {/* OCR Mode section */}
+            <section className="orient-section" aria-label="OCR mode">
+              <div className="orient-section-head">
+                <span className="orient-section-label">OCR mode</span>
+                <span className="orient-section-meta">
+                  {isEngineeringDrawing ? 'Multi-angle' : 'Standard'}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isEngineeringDrawing}
+                onClick={handleToggleEngineering}
+                className={`orient-toggle-card${isEngineeringDrawing ? ' orient-toggle-card--active' : ''}`}
+              >
+                <div className="orient-toggle-row">
+                  <div className="orient-toggle-copy">
+                    <div className="orient-toggle-title-row">
+                      <span className="orient-toggle-title">Engineering drawing</span>
+                      <span className="orient-angle-badge">0° &amp; 90°</span>
+                    </div>
+                    <span className="orient-toggle-summary">
+                      Multi-angle OCR for sideways labels.
+                    </span>
+                  </div>
+
+                  <span
+                    className={`orient-switch${isEngineeringDrawing ? ' orient-switch--on' : ''}${
+                      toggleAnim === 'on'
+                        ? ' orient-switch--animate-on'
+                        : toggleAnim === 'off'
+                        ? ' orient-switch--animate-off'
+                        : ''
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <span className="orient-switch-thumb" />
+                  </span>
+                </div>
+
+                {/* Accordion Reveal when enabled */}
+                <div className={`orient-accordion${isEngineeringDrawing ? ' orient-accordion--open' : ''}`}>
+                  <div className="orient-accordion-inner">
+                    <p className="orient-accordion-text">
+                      Reads horizontal and vertical text on schematics and CAD sheets. Takes a bit longer than standard OCR.
+                    </p>
+                  </div>
+                </div>
+              </button>
+            </section>
+
+            {/* Keyboard shortcuts */}
+            <div className="orient-shortcuts" aria-hidden="true">
+              <span className="orient-shortcut-item">
+                <kbd className="orient-kbd">←</kbd>
+                <kbd className="orient-kbd">→</kbd>
+                rotate
+              </span>
+              <span className="orient-shortcut-item">
+                <kbd className="orient-kbd">F</kbd>
+                flip
+              </span>
+              <span className="orient-shortcut-item">
+                <kbd className="orient-kbd">Z</kbd>
+                zoom
+              </span>
+              <span className="orient-shortcut-item">
+                <kbd className="orient-kbd">Enter</kbd>
+                index
+              </span>
+            </div>
+          </aside>
         </div>
 
-        {/* Footer Actions */}
-        <div
-          style={{
-            padding: '16px 24px',
-            borderTop: '1px solid var(--neutral-1)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '10px',
-            backgroundColor: 'var(--surface-alt)',
-          }}
-        >
+        {/* Footer Actions — uniform 38px height */}
+        <footer className="orient-footer">
           <button
             type="button"
-            onClick={cancelPendingUpload}
-            className="btn-secondary"
-            style={{
-              height: '38px',
-              padding: '0 16px',
-              fontSize: '13px',
-              color: 'var(--body)',
-            }}
+            onClick={onCancel}
+            className="btn-secondary orient-btn-cancel"
           >
             Cancel
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'nowrap' }}>
+          <div className="orient-footer-right">
             <button
               type="button"
               onClick={handleQuickOpen}
-              className="btn-secondary"
-              style={{
-                height: '38px',
-                padding: '0 16px',
-                fontSize: '13px',
-                fontWeight: 600,
-                color: 'var(--ink)',
-                backgroundColor: 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '7px',
-                boxShadow: 'var(--shadow-sm)',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-              title="Instant Open: Skips OCR and search indexing. Best for rapid visual markup, page splitting, and WorkPack compilation."
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = '#FEF9E7';
-                e.currentTarget.style.borderColor = 'rgba(217, 119, 6, 0.4)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'var(--canvas)';
-                e.currentTarget.style.borderColor = 'var(--neutral-1)';
-              }}
+              className="btn-secondary orient-btn-quick"
+              title="Open right away for viewing or markup without running OCR"
             >
-              <Zap size={15} strokeWidth={1.5} color="var(--muted)" />
+              <Zap size={15} strokeWidth={1.75} />
               <span>Quick open</span>
             </button>
 
             <button
               type="button"
               onClick={handleConfirm}
-              className="btn-primary"
-              style={{
-                height: '36px',
-                padding: '0 16px',
-                fontSize: '13px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-              title="Run text extraction and OCR so every page is searchable"
+              className="btn-primary orient-btn-confirm"
+              title="Apply rotation and run OCR so every page is searchable"
             >
-              <CheckCircle2 size={16} strokeWidth={1.5} />
+              <CheckCircle2 size={16} strokeWidth={1.75} />
               <span>Confirm &amp; index</span>
             </button>
           </div>
-        </div>
+        </footer>
       </div>
     </div>
   );
