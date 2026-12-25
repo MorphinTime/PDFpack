@@ -88,51 +88,49 @@ export function TechnicianComedy() {
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
-          {/* Peeking head leaning out left from the right wall edge */}
+          {/* Peeking head — exact 1:1 scale & geometry copied from .techSvg */}
           <g className={styles.peekHeadGroup}>
-            <path d="M58 28 H76 C77 35 74 44 68 48 L56 44 Z" fill="#2B2625" stroke="#161616" strokeWidth="1.6" />
-            <path
-              d="M36 30 C36 18 68 18 68 35 C68 47 59 55 48 55 C40 55 35 49 35 41 L32.2 38.2 C31.4 37.3 31.8 35.8 33.1 35.2 L35.5 34.4 Z"
-              fill="#F1C3A2"
-              stroke="#161616"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            />
-            <circle cx="60" cy="40" r="3.4" fill="#E5B594" stroke="#161616" strokeWidth="1.6" />
-            {/* Impatient eyebrows & sideways glance */}
-            <path d="M38 33 Q42.5 31.5 47 33.2" stroke="#2B2625" strokeWidth="2.1" strokeLinecap="round" />
-            <ellipse cx="42.5" cy="38" rx="2.3" ry="2.7" fill="#161616" />
-            <circle cx="41.4" cy="37" r="0.8" fill="#FFFFFF" />
-            {/* Slightly annoyed mouth */}
-            <path d="M39.5 46.8 Q44 45.2 48.5 47.4" stroke="#7A3E30" strokeWidth="1.8" strokeLinecap="round" />
-            {/* Yellow safety helmet */}
-            <path
-              d="M32 28.5 C32 13.5 72 13.5 72 28.5 Z"
-              fill="#FFC233"
-              stroke="#161616"
-              strokeWidth="2.1"
-              strokeLinejoin="round"
-            />
-            <path d="M47 16 C49.5 13.8 54.5 13.8 57 16 L58 27.6 H46 Z" fill="#FFD15C" stroke="#161616" strokeWidth="1.3" />
-            <path d="M39 22 C42 18.2 45.5 17.5 46.8 17.5" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.72" />
-            <path
-              d="M25 28.5 C28 26.8 34 27.4 37 27.8 H73 C75 27.8 75.8 29.5 74.4 30.8 H25.6 C24 30.8 23.6 29.3 25 28.5 Z"
-              fill="#EF9E02"
-              stroke="#161616"
-              strokeWidth="1.9"
-              strokeLinejoin="round"
-            />
+            <g transform="translate(13, 20)">
+              <rect x="49.2" y="34" width="9.8" height="9" rx="2.8" fill="#E4B290" stroke="#161616" strokeWidth="1.7" />
+              <path d="M58 21 H67.2 C67.6 26.5 66 31.8 61.5 33.8 L57.5 31 Z" fill="#2B2625" stroke="#161616" strokeWidth="1.4" strokeLinejoin="round" />
+              <path
+                d="M42 22 C42 14.5 64.2 14.5 64.2 24.5 C64.2 31.8 59 37.8 52 37.8 C46.4 37.8 42.4 34.4 42.2 29.2 L40 27.1 C39.3 26.4 39.7 25.2 40.7 24.8 L42 24.2 Z"
+                fill="#F1C3A2"
+                stroke="#161616"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+              <path d="M56.2 21.8 H61.8 V28.5 C61.2 29.4 59.5 29.4 58.6 28.2 L56.8 25 Z" fill="#2B2625" />
+              <circle cx="59.4" cy="27.2" r="2.7" fill="#E5B594" stroke="#161616" strokeWidth="1.4" />
+              {/* Impatient expression matching .techSvg eye/brow/mouth scale */}
+              <path d="M43.8 23.2 Q46.6 22.0 49.8 23.2" stroke="#2B2625" strokeWidth="2" strokeLinecap="round" />
+              <ellipse cx="47" cy="25.8" rx="1.8" ry="2.1" fill="#161616" />
+              <circle cx="46.4" cy="25.1" r="0.6" fill="#FFFFFF" />
+              <path d="M44.2 32.0 Q47.4 31.0 50.8 32.4" stroke="#7A3E30" strokeWidth="1.6" strokeLinecap="round" />
+              {/* Exact Yellow Safety Hard Hat from .techSvg */}
+              <path d="M38.2 20.2 C38.2 9.2 66.8 9.2 66.8 20.2 Z" fill="#FFC233" stroke="#161616" strokeWidth="1.9" strokeLinejoin="round" />
+              <path d="M49.2 10.6 C51 9.1 54.4 9.1 56.2 10.6 L56.8 19.6 H48.6 Z" fill="#FFD15C" stroke="#161616" strokeWidth="1.2" />
+              <path d="M43.5 15.2 C45.5 12.6 47.8 12.1 48.8 12.1" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.72" />
+              <path
+                d="M32.2 20.2 C34.8 18.8 39.5 19.2 41.8 19.6 H67.2 C68.6 19.6 69.2 20.9 68.1 21.9 H32.6 C31.4 21.9 31.1 20.8 32.2 20.2 Z"
+                fill="#EF9E02"
+                stroke="#161616"
+                strokeWidth="1.75"
+                strokeLinejoin="round"
+              />
+              <path d="M42 22.4 H63.8" stroke="#161616" strokeWidth="1" opacity="0.16" />
+            </g>
           </g>
 
-          {/* Both hands gripping the right screen edge */}
+          {/* Both gripping hands — exact 9.6px diameter matching .techSvg hands (r=4.8) */}
           <g className={styles.peekHands}>
-            <rect x="64" y="6" width="16" height="11" rx="5.5" fill="#F1C3A2" stroke="#161616" strokeWidth="1.9" />
-            <line x1="69" y1="8.5" x2="69" y2="14.5" stroke="#C79070" strokeWidth="1.2" strokeLinecap="round" />
-            <line x1="73" y1="8.5" x2="73" y2="14.5" stroke="#C79070" strokeWidth="1.2" strokeLinecap="round" />
+            <rect x="72" y="17" width="12" height="9.6" rx="4.8" fill="#F1C3A2" stroke="#161616" strokeWidth="1.6" />
+            <line x1="76" y1="19.2" x2="76" y2="24.4" stroke="#C79070" strokeWidth="1" strokeLinecap="round" />
+            <line x1="79.2" y1="19.2" x2="79.2" y2="24.4" stroke="#C79070" strokeWidth="1" strokeLinecap="round" />
 
-            <rect x="64" y="62" width="16" height="11" rx="5.5" fill="#F1C3A2" stroke="#161616" strokeWidth="1.9" />
-            <line x1="69" y1="64.5" x2="69" y2="70.5" stroke="#C79070" strokeWidth="1.2" strokeLinecap="round" />
-            <line x1="73" y1="64.5" x2="73" y2="70.5" stroke="#C79070" strokeWidth="1.2" strokeLinecap="round" />
+            <rect x="72" y="61" width="12" height="9.6" rx="4.8" fill="#F1C3A2" stroke="#161616" strokeWidth="1.6" />
+            <line x1="76" y1="63.2" x2="76" y2="68.4" stroke="#C79070" strokeWidth="1" strokeLinecap="round" />
+            <line x1="79.2" y1="63.2" x2="79.2" y2="68.4" stroke="#C79070" strokeWidth="1" strokeLinecap="round" />
           </g>
         </svg>
       </div>
