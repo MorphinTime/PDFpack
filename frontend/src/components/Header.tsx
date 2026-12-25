@@ -16,7 +16,7 @@ import {
   Database,
   Zap,
 } from 'lucide-react';
-import { SlidingPill } from './SlidingIndicator';
+import { SearchScopeToggle } from './SearchScopeToggle';
 import { subscribeSheetReturned } from './SheetFlightOverlay';
 import { SpringWidth } from './SpringWidth';
 import { HeaderMenu } from './HeaderMenu';
@@ -70,7 +70,6 @@ export const Header: React.FC = () => {
   }, []);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const scopeGroupRef = useRef<HTMLDivElement>(null);
 
   // Sync input value when searchQuery changes externally
   useEffect(() => {
@@ -534,51 +533,11 @@ export const Header: React.FC = () => {
         </div>
 
         {/* 2. Standalone Search Scope Segmented Control: Active PDF vs All vault */}
-        <div
-          ref={scopeGroupRef}
-          className="header-search-scope"
-          role="group"
-          aria-label="Search scope"
-        >
-          <SlidingPill
-            containerRef={scopeGroupRef}
-            activeKey={searchScope}
-            variant="fast"
-            borderRadius="6px"
-            className="header-search-scope-pill"
-          />
-          <button
-            type="button"
-            data-sliding-active={searchScope === 'ACTIVE_DOC' ? 'true' : undefined}
-            aria-pressed={searchScope === 'ACTIVE_DOC'}
-            className={`btn-press-soft header-search-scope-btn ${searchScope === 'ACTIVE_DOC' ? 'header-search-scope-btn--active' : ''}`}
-            onClick={() => setSearchScope('ACTIVE_DOC')}
-            title="Search only the open PDF"
-          >
-            <FileText
-              size={12}
-              color={searchScope === 'ACTIVE_DOC' ? 'var(--primary)' : 'currentColor'}
-              aria-hidden="true"
-            />
-            <span>Active PDF</span>
-          </button>
-
-          <button
-            type="button"
-            data-sliding-active={searchScope === 'ALL_VAULT' ? 'true' : undefined}
-            aria-pressed={searchScope === 'ALL_VAULT'}
-            className={`btn-press-soft header-search-scope-btn ${searchScope === 'ALL_VAULT' ? 'header-search-scope-btn--vault-active' : ''}`}
-            onClick={() => setSearchScope('ALL_VAULT')}
-            title={`Search all ${vaultDocuments.length || ''} PDFs in the vault`}
-          >
-            <Database
-              size={12}
-              color={searchScope === 'ALL_VAULT' ? 'var(--primary)' : 'currentColor'}
-              aria-hidden="true"
-            />
-            <span>All vault</span>
-          </button>
-        </div>
+        <SearchScopeToggle
+          value={searchScope}
+          onChange={setSearchScope}
+          vaultCount={vaultDocuments.length}
+        />
 
         {/* 3. Standalone Primary Search CTA (Core App Action) */}
         <button

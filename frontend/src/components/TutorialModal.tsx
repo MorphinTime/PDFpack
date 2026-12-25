@@ -636,10 +636,10 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                     style={{
                       padding: '2px 8px',
                       borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'var(--surface-alt)',
-                      border: '1px solid var(--neutral-1)',
+                      backgroundColor: 'var(--accent-1)',
+                      border: '1px solid var(--accent-1)',
                       fontWeight: 600,
-                      color: 'var(--ink)',
+                      color: 'var(--on-primary)',
                       fontSize: '11.5px',
                     }}
                   >
@@ -650,10 +650,10 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                     style={{
                       padding: '2px 8px',
                       borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'var(--danger-surface)',
-                      border: '1px solid var(--danger-border)',
+                      backgroundColor: 'var(--danger-text)',
+                      border: '1px solid var(--danger-text-strong)',
                       fontWeight: 600,
-                      color: 'var(--primary)',
+                      color: 'var(--on-primary)',
                       fontSize: '11.5px',
                     }}
                   >
