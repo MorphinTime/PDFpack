@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
-import { confirmDialog } from './ConfirmModal';
 import { RollingNumber } from './RollingNumber';
 import { SlidingPill } from './SlidingIndicator';
 import { SpringWidth } from './SpringWidth';
@@ -20,11 +19,9 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
-  Eye,
   FileText,
   Info,
   Loader2,
-  LogOut,
   Play,
   ScanText,
   ShieldAlert,
@@ -93,7 +90,6 @@ export const IndexingStatusModal: React.FC = () => {
     uploadDetails,
     cancelIndexing,
     startIndexingForDocument,
-    offloadActiveDocument,
     setActivePage,
   } = useWorkstationStore();
 
@@ -337,25 +333,6 @@ export const IndexingStatusModal: React.FC = () => {
             ? 'Indexed with warnings'
             : formatIndexingStage(uploadStage, indexedCount, totalPages);
 
-  const badgeText = (() => {
-    switch (health) {
-      case 'uploading':
-        return 'Uploading';
-      case 'indexing':
-        return 'Indexing';
-      case 'stopped':
-        return 'Paused';
-      case 'bypassed':
-        return 'Not indexed';
-      case 'warnings':
-        return warningCount === 1 ? '1 warning' : `${warningCount} warnings`;
-      case 'indexed':
-        return 'Ready';
-      default:
-        return 'No file';
-    }
-  })();
-
   const toneClass = isCompleted
     ? 'success'
     : isActive
@@ -572,15 +549,6 @@ export const IndexingStatusModal: React.FC = () => {
               <h3 id="indexing-status-title" className="idx-header-title">
                 Indexing status
               </h3>
-              <span
-                className={`idx-status-badge${toneClass !== 'neutral' ? ` idx-status-badge--${toneClass}` : ''}`}
-              >
-                <span
-                  className={`idx-status-dot${isActive ? ' idx-status-dot--pulse' : ''}`}
-                  aria-hidden="true"
-                />
-                <span>{badgeText}</span>
-              </span>
             </div>
           </div>
 
@@ -653,25 +621,6 @@ export const IndexingStatusModal: React.FC = () => {
                         </div>
                       </div>
                     </div>
-
-                    {document && (
-                      <button
-                        type="button"
-                        onClick={closeModal}
-                        className="btn-ghost btn-press"
-                        style={{
-                          height: '30px',
-                          padding: '0 10px',
-                          fontSize: '11.5px',
-                          borderRadius: 'var(--radius-xs)',
-                          flexShrink: 0,
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        <Eye size={13} aria-hidden="true" />
-                        <span>View PDF</span>
-                      </button>
-                    )}
                   </div>
 
                   {/* Plain-English Verdict */}
@@ -1408,35 +1357,6 @@ export const IndexingStatusModal: React.FC = () => {
               >
                 <Zap size={13} aria-hidden="true" />
                 <span>Index now</span>
-              </button>
-            )}
-
-            {document && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const confirmed = await confirmDialog({
-                    title: 'Close PDF?',
-                    message:
-                      'This frees active memory and stops indexing. Your PDF stays in the vault.',
-                    confirmLabel: 'Close PDF',
-                    variant: 'warning',
-                  });
-                  if (confirmed) {
-                    offloadActiveDocument(false);
-                    setIndexingModal(false);
-                  }
-                }}
-                className="btn-ghost btn-press"
-                style={{
-                  height: '34px',
-                  padding: '0 12px',
-                  fontSize: '12px',
-                }}
-                title="Close this PDF and keep it in your vault"
-              >
-                <LogOut size={13} aria-hidden="true" />
-                <span>Close PDF</span>
               </button>
             )}
           </div>
