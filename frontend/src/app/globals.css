@@ -11198,10 +11198,16 @@ button:active:not(:disabled) .switch-thumb {
   align-items: center;
   justify-content: center;
   transform-origin: center center;
+  backface-visibility: hidden;
   will-change: transform;
-  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.orient-sheet-frame--zoom {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.orient-sheet-frame--instant,
 .orient-sheet-frame--dragging {
   transition: none;
 }
@@ -11324,8 +11330,7 @@ button:active:not(:disabled) .switch-thumb {
   gap: 6px;
   padding: 5px 11px;
   border-radius: var(--radius-full);
-  background-color: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(8px);
+  background-color: var(--surface-alt);
   border: 1px solid var(--neutral-1);
   box-shadow: var(--shadow-sm);
   font-size: 12px;
@@ -11333,21 +11338,21 @@ button:active:not(:disabled) .switch-thumb {
   color: var(--body);
   white-space: nowrap;
   transition:
-    color 200ms var(--ease-standard),
-    border-color 200ms var(--ease-standard),
-    background-color 200ms var(--ease-standard);
+    color 180ms var(--ease-standard),
+    border-color 180ms var(--ease-standard),
+    background-color 180ms var(--ease-standard);
 }
 
 .orient-pill--upright {
   color: var(--success-text);
   border-color: var(--success-border);
-  background-color: rgba(236, 253, 245, 0.94);
+  background-color: var(--success-surface);
 }
 
 .orient-pill--rotated {
   color: var(--primary);
   border-color: var(--danger-border);
-  background-color: rgba(254, 242, 242, 0.95);
+  background-color: var(--danger-surface);
 }
 
 .orient-pill-dot {
@@ -11358,7 +11363,7 @@ button:active:not(:disabled) .switch-thumb {
   flex-shrink: 0;
 }
 
-/* Stage bottom zoom HUD */
+/* Stage bottom zoom HUD — matches PdfViewport zoom pill tokens & flash effects */
 .orient-zoom-hud {
   position: absolute;
   bottom: 14px;
@@ -11366,87 +11371,48 @@ button:active:not(:disabled) .switch-thumb {
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border-radius: var(--radius-full);
-  background-color: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(8px);
+  gap: 6px;
+  padding: 4px 5px;
+  border-radius: calc(var(--radius-sm) + 2px);
+  background-color: var(--surface-alt);
   border: 1px solid var(--neutral-1);
-  box-shadow: 0 4px 14px rgba(22, 22, 22, 0.08);
+  box-shadow: 0 4px 16px rgba(22, 22, 22, 0.1), 0 1px 2px rgba(22, 22, 22, 0.05);
   z-index: 4;
 }
 
-.orient-zoom-btn {
-  height: 28px;
-  min-width: 28px;
-  padding: 0 8px;
-  border-radius: var(--radius-full);
-  border: none;
-  background: transparent;
-  color: var(--body);
-  font-size: 12px;
-  font-weight: 500;
-  font-family: var(--font-sans);
+.orient-zoom-group {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  cursor: pointer;
-  transition:
-    background-color 140ms var(--ease-standard),
-    color 140ms var(--ease-standard),
-    transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.orient-zoom-btn:hover:not(:disabled) {
+  height: 28px;
+  border-radius: var(--radius-sm);
   background-color: var(--canvas);
-  color: var(--ink);
+  border: 1px solid var(--neutral-1);
+  overflow: visible;
+  flex-shrink: 0;
 }
 
-.orient-zoom-btn:active:not(:disabled) {
-  transform: scale(0.92);
-}
-
-.orient-zoom-btn:disabled {
-  opacity: 0.35;
+.orient-zoom-group .viewport-zoom-btn:disabled {
+  opacity: 0.36;
   cursor: not-allowed;
 }
 
-.orient-zoom-btn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring-primary);
-}
-
-.orient-zoom-readout {
-  min-width: 48px;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ink);
-  cursor: pointer;
-  border: none;
-  background: transparent;
-  height: 28px;
-  padding: 0 6px;
-  border-radius: var(--radius-full);
-  transition: background-color 140ms var(--ease-standard);
-}
-
-.orient-zoom-readout:hover {
-  background-color: var(--canvas);
-}
-
-.orient-zoom-readout:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring-primary);
+.orient-zoom-readout--instant .rolling-number-reel {
+  transition-duration: 0ms !important;
+  transition-delay: 0ms !important;
 }
 
 .orient-zoom-divider {
   width: 1px;
-  height: 16px;
+  height: 18px;
   background-color: var(--neutral-1);
-  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.orient-fit-btn--active {
+  --btn-rest-bg: var(--surface);
+  --btn-rest-border: var(--border-hover);
+  --btn-rest-color: var(--ink);
+  font-weight: 600;
 }
 
 .orient-error-card {

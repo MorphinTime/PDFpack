@@ -106,9 +106,35 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
 
   // Preview inspection (zoom & drag-to-pan)
   const [zoom, setZoom] = useState<number>(1);
+  const [zoomMode, setZoomMode] = useState<'rotate' | 'zoom' | 'instant'>('rotate');
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 560, h: 460 });
+  const [actionFlashes, setActionFlashes] = useState<
+    Partial<Record<'zoomOut' | 'zoomIn' | 'zoomReset' | 'fitWindow', 'a' | 'b'>>
+  >({});
+
+  const triggerActionFlash = useCallback(
+    (key: 'zoomOut' | 'zoomIn' | 'zoomReset' | 'fitWindow') => {
+      setActionFlashes((prev) => ({
+        ...prev,
+        [key]: prev[key] === 'a' ? 'b' : 'a',
+      }));
+    },
+    []
+  );
+
+  const clearActionFlash = useCallback(
+    (key: 'zoomOut' | 'zoomIn' | 'zoomReset' | 'fitWindow') => () => {
+      setActionFlashes((prev) => {
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    },
+    []
+  );
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
@@ -182,6 +208,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
       if (delta <= -180) delta += 360;
 
       setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(current as (typeof ANGLE_OPTIONS)[number]));
+      setZoomMode('rotate');
       setVisualAngle((prev) => prev + delta);
       setPan({ x: 0, y: 0 });
     },
@@ -190,18 +217,21 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
 
   const handleRotateLeft = useCallback(() => {
     setPrevSegmentIdx(activeSegmentIdx);
+    setZoomMode('rotate');
     setVisualAngle((prev) => prev - 90);
     setPan({ x: 0, y: 0 });
   }, [activeSegmentIdx]);
 
   const handleRotateRight = useCallback(() => {
     setPrevSegmentIdx(activeSegmentIdx);
+    setZoomMode('rotate');
     setVisualAngle((prev) => prev + 90);
     setPan({ x: 0, y: 0 });
   }, [activeSegmentIdx]);
 
   const handleFlip180 = useCallback(() => {
     setPrevSegmentIdx(activeSegmentIdx);
+    setZoomMode('rotate');
     setVisualAngle((prev) => prev + 180);
     setPan({ x: 0, y: 0 });
   }, [activeSegmentIdx]);
@@ -219,24 +249,42 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   }, []);
 
   const handleZoomIn = useCallback(() => {
+    triggerActionFlash('zoomIn');
+    setZoomMode('zoom');
     setZoom((prev) => {
       const next = ZOOM_STEPS.find((step) => step > prev + 0.01);
       return next ?? ZOOM_STEPS[ZOOM_STEPS.length - 1];
     });
-  }, []);
+  }, [triggerActionFlash]);
 
   const handleZoomOut = useCallback(() => {
+    triggerActionFlash('zoomOut');
+    setZoomMode('zoom');
     setZoom((prev) => {
       const next = [...ZOOM_STEPS].reverse().find((step) => step < prev - 0.01) ?? 1;
       if (next <= 1) setPan({ x: 0, y: 0 });
       return next;
     });
-  }, []);
+  }, [triggerActionFlash]);
 
   const handleResetZoom = useCallback(() => {
+    triggerActionFlash('fitWindow');
+    setZoomMode('zoom');
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, []);
+  }, [triggerActionFlash]);
+
+  const handleZoomReadoutClick = useCallback(() => {
+    triggerActionFlash('zoomReset');
+    setZoomMode('zoom');
+    setZoom((prev) => {
+      if (prev > 1) {
+        setPan({ x: 0, y: 0 });
+        return 1;
+      }
+      return 1.5;
+    });
+  }, [triggerActionFlash]);
 
   const handleConfirm = useCallback(() => {
     onConfirm(normalizedRotation, isEngineeringDrawing, false);
@@ -376,6 +424,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
     }
     if (!previewUrl || previewError) return;
     if (zoom <= 1) {
+      setZoomMode('zoom');
       setZoom(1.75);
     }
   };
@@ -386,6 +435,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
     if (zoom > 1) {
       handleResetZoom();
     } else {
+      setZoomMode('zoom');
       setZoom(2);
     }
   };
@@ -394,6 +444,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
     if (!previewUrl || previewError) return;
     if (Math.abs(e.deltaY) < 4) return;
     e.preventDefault();
+    setZoomMode('instant');
     setZoom((prev) => {
       const next = e.deltaY < 0 ? prev + 0.25 : prev - 0.25;
       const clamped = Math.max(1, Math.min(3, Math.round(next * 100) / 100));
@@ -519,7 +570,15 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
               </div>
             ) : previewUrl ? (
               <div
-                className={`orient-sheet-frame${isDragging ? ' orient-sheet-frame--dragging' : ''}`}
+                className={`orient-sheet-frame${
+                  isDragging
+                    ? ' orient-sheet-frame--dragging'
+                    : zoomMode === 'instant'
+                    ? ' orient-sheet-frame--instant'
+                    : zoomMode === 'zoom'
+                    ? ' orient-sheet-frame--zoom'
+                    : ''
+                }`}
                 style={{
                   transform: `translate3d(${pan.x}px, ${pan.y}px, 0) rotate(${visualAngle}deg) scale(${effectiveScale})`,
                   position: imageReady ? 'relative' : 'absolute',
@@ -554,53 +613,75 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
               </div>
             ) : null}
 
-            {/* Bottom floating zoom controls */}
+            {/* Bottom floating zoom controls — matches PdfViewport zoom pill */}
             {previewUrl && !previewError && imageReady && (
               <div className="orient-zoom-hud" role="toolbar" aria-label="Preview zoom controls">
+                <div className="orient-zoom-group" role="group" aria-label="Zoom level">
+                  <button
+                    type="button"
+                    className={`btn-press viewport-zoom-btn viewport-zoom-btn--start btn-zoom-out${
+                      actionFlashes.zoomOut ? ` viewport-zoom-btn--flash-${actionFlashes.zoomOut}` : ''
+                    }`}
+                    onClick={handleZoomOut}
+                    onAnimationEnd={clearActionFlash('zoomOut')}
+                    disabled={zoom <= 1}
+                    aria-label="Zoom out"
+                    title="Zoom out (Scroll Down)"
+                  >
+                    <ZoomOut size={13} aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`btn-press viewport-zoom-btn viewport-zoom-btn--reset btn-zoom-reset${
+                      zoomMode === 'instant' ? ' orient-zoom-readout--instant' : ''
+                    }${actionFlashes.zoomReset ? ` viewport-zoom-btn--flash-${actionFlashes.zoomReset}` : ''}`}
+                    onClick={handleZoomReadoutClick}
+                    onAnimationEnd={clearActionFlash('zoomReset')}
+                    title={zoom > 1 ? 'Click to reset to Fit' : 'Click to zoom to 150%'}
+                    aria-label={`Zoom ${Math.round(zoom * 100)} percent`}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                      <RollingNumber
+                        value={Math.round(zoom * 100)}
+                        suffix="%"
+                        ariaLive="off"
+                        staggerMs={28}
+                      />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`btn-press viewport-zoom-btn viewport-zoom-btn--end btn-zoom-in${
+                      actionFlashes.zoomIn ? ` viewport-zoom-btn--flash-${actionFlashes.zoomIn}` : ''
+                    }`}
+                    onClick={handleZoomIn}
+                    onAnimationEnd={clearActionFlash('zoomIn')}
+                    disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                    aria-label="Zoom in"
+                    title="Zoom in (Scroll Up)"
+                  >
+                    <ZoomIn size={13} aria-hidden="true" />
+                  </button>
+                </div>
+
+                <span className="orient-zoom-divider" aria-hidden="true" />
+
                 <button
                   type="button"
-                  className="orient-zoom-btn"
-                  onClick={handleZoomOut}
-                  disabled={zoom <= 1}
-                  aria-label="Zoom out"
-                  title="Zoom out"
-                >
-                  <ZoomOut size={14} strokeWidth={1.75} />
-                </button>
-                <button
-                  type="button"
-                  className="orient-zoom-readout"
+                  className={`btn-press btn-fit-window${zoom <= 1 ? ' orient-fit-btn--active' : ''}${
+                    actionFlashes.fitWindow ? ` viewport-btn--flash-${actionFlashes.fitWindow}` : ''
+                  }`}
                   onClick={handleResetZoom}
-                  title={zoom > 1 ? 'Reset zoom to fit' : 'Click preview to zoom in'}
-                  aria-label={`Zoom ${Math.round(zoom * 100)} percent. Click to fit.`}
+                  onAnimationEnd={clearActionFlash('fitWindow')}
+                  aria-pressed={zoom <= 1}
+                  aria-label="Fit page to stage"
+                  title="Fit entire page (Z)"
                 >
-                  <RollingNumber value={Math.round(zoom * 100)} suffix="%" ariaLive="off" staggerMs={50} />
+                  <Maximize2 size={13} aria-hidden="true" />
+                  <span>Fit</span>
                 </button>
-                <button
-                  type="button"
-                  className="orient-zoom-btn"
-                  onClick={handleZoomIn}
-                  disabled={zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
-                  aria-label="Zoom in"
-                  title="Zoom in"
-                >
-                  <ZoomIn size={14} strokeWidth={1.75} />
-                </button>
-                {zoom > 1 && (
-                  <>
-                    <span className="orient-zoom-divider" aria-hidden="true" />
-                    <button
-                      type="button"
-                      className="orient-zoom-btn"
-                      onClick={handleResetZoom}
-                      aria-label="Fit page to stage"
-                      title="Fit page (Z)"
-                    >
-                      <Maximize2 size={13} strokeWidth={1.75} />
-                      <span>Fit</span>
-                    </button>
-                  </>
-                )}
               </div>
             )}
           </div>
