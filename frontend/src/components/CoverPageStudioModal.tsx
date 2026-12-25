@@ -609,24 +609,9 @@ export const CoverPageStudioModal: React.FC = () => {
             </div>
 
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
-                  Cover Page Studio
-                </h2>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    padding: '2px 8px',
-                    borderRadius: 'var(--radius-xs)',
-                    backgroundColor: coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.1)' : 'var(--neutral-1)',
-                    color: coverPageConfig.enabled ? '#047857' : 'var(--muted)',
-                    border: `1px solid ${coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.25)' : 'transparent'}`,
-                  }}
-                >
-                  {coverPageConfig.enabled ? 'Enabled' : 'Disabled'}
-                </span>
-              </div>
+              <h2 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
+                Cover Page Studio
+              </h2>
               <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '1px 0 0 0' }}>
                 Edit your cover sheet with a live preview
               </p>
@@ -1130,13 +1115,8 @@ export const CoverPageStudioModal: React.FC = () => {
                       border: '1px solid var(--neutral-1)',
                     }}
                   >
-                    <div>
-                      <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                        Include Document Summary Table
-                      </div>
-                      <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
-                        Prints the list of source files, document types, and included pages on the cover page.
-                      </div>
+                    <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
+                      Include Document Summary Table
                     </div>
                     <button
                       type="button"
@@ -1302,14 +1282,9 @@ export const CoverPageStudioModal: React.FC = () => {
                       {/* Document Summary Table Rows Editor */}
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                          <div>
-                            <label style={{ ...fieldLabelStyle, marginBottom: 0 }}>
-                              Document Summary Rows & Sheets ({auditRows.length} Total)
-                            </label>
-                            <div style={{ fontSize: '10.5px', color: 'var(--muted)', marginTop: '2px' }}>
-                              Add custom rows for external specifications for compiled sheets.
-                            </div>
-                          </div>
+                          <label style={fieldLabelStyle}>
+                            Document Summary Rows & Sheets ({auditRows.length} Total)
+                          </label>
                           <button
                             type="button"
                             onClick={addCustomAuditRow}
