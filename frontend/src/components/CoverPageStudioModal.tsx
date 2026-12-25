@@ -24,6 +24,7 @@ import {
   Layers,
   ZoomIn,
   ZoomOut,
+  Ruler,
   Maximize2,
   Minimize2,
   Check,
@@ -373,9 +374,93 @@ export const CoverPageStudioModal: React.FC = () => {
     };
   }, []);
 
-  // Preview zoom level (percentage)
-  const [zoomLevel, setZoomLevel] = useState<number>(85);
+  // Live preview viewport, zoom, guides & direct-edit state
+  const previewCanvasRef = useRef<HTMLDivElement | null>(null);
+  const resizeSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wheelSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [zoomLevel, setZoomLevel] = useState<number>(72);
   const [fitToContainer, setFitToContainer] = useState<boolean>(true);
+  const [showGuides, setShowGuides] = useState<boolean>(false);
+  const [isInstantZoom, setIsInstantZoom] = useState<boolean>(true);
+  const [guidesToggleSeq, setGuidesToggleSeq] = useState<number>(0);
+
+  const computeFitZoom = useCallback(() => {
+    const el = previewCanvasRef.current;
+    if (!el) return null;
+    const availW = Math.max(200, el.clientWidth - 56);
+    const availH = Math.max(240, el.clientHeight - 78);
+    const raw = Math.min(availW / 595, availH / 842) * 100;
+    return Math.max(40, Math.min(140, Math.floor(raw)));
+  }, []);
+
+  useEffect(() => {
+    if (!coverPageModalOpen) return;
+    const el = previewCanvasRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const applyObservedFit = () => {
+      if (!fitToContainer) return;
+      const nextFit = computeFitZoom();
+      if (nextFit === null) return;
+      setIsInstantZoom(true);
+      setZoomLevel(nextFit);
+      if (resizeSettleTimerRef.current) clearTimeout(resizeSettleTimerRef.current);
+      resizeSettleTimerRef.current = setTimeout(() => {
+        setIsInstantZoom(false);
+      }, 140);
+    };
+    const ro = new ResizeObserver(applyObservedFit);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      if (resizeSettleTimerRef.current) clearTimeout(resizeSettleTimerRef.current);
+    };
+  }, [coverPageModalOpen, fitToContainer, computeFitZoom]);
+
+  useEffect(() => {
+    if (!coverPageModalOpen) return;
+    const el = previewCanvasRef.current;
+    if (!el) return;
+    const handleWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 5 : -5;
+      setFitToContainer(false);
+      setIsInstantZoom(true);
+      setZoomLevel((z) => Math.max(40, Math.min(160, z + delta)));
+      if (wheelSettleTimerRef.current) clearTimeout(wheelSettleTimerRef.current);
+      wheelSettleTimerRef.current = setTimeout(() => {
+        setIsInstantZoom(false);
+      }, 140);
+    };
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+      if (wheelSettleTimerRef.current) clearTimeout(wheelSettleTimerRef.current);
+    };
+  }, [coverPageModalOpen]);
+
+  const stepZoom = useCallback((delta: number) => {
+    setFitToContainer(false);
+    setIsInstantZoom(false);
+    setZoomLevel((z) => Math.max(40, Math.min(160, z + delta)));
+  }, []);
+
+  const applyFitZoom = useCallback(() => {
+    setFitToContainer(true);
+    setIsInstantZoom(false);
+    const nextFit = computeFitZoom();
+    if (nextFit !== null) setZoomLevel(nextFit);
+  }, [computeFitZoom]);
+
+  const toggleActualSize = useCallback(() => {
+    if (fitToContainer || zoomLevel !== 100) {
+      setFitToContainer(false);
+      setIsInstantZoom(false);
+      setZoomLevel(100);
+    } else {
+      applyFitZoom();
+    }
+  }, [fitToContainer, zoomLevel, applyFitZoom]);
 
   // Drag and drop state
   const [dragFieldIdx, setDragFieldIdx] = useState<number | null>(null);
@@ -2262,402 +2347,397 @@ export const CoverPageStudioModal: React.FC = () => {
           {/* ══════════════════════════════════════════════════════════════════
               RIGHT PANE: LIVE INTERACTIVE VECTOR WYSIWYG PREVIEW
              ══════════════════════════════════════════════════════════════════ */}
-          <div
-            style={{
-              flex: 1,
-              minWidth: 0,
-              backgroundColor: '#0F172A',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-              position: 'relative',
-            }}
-          >
-            {/* Live Preview Toolbar */}
-            <div
-              style={{
-                height: '44px',
-                padding: '0 16px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                backgroundColor: '#1E293B',
-                borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-                flexShrink: 0,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#E2E8F0', letterSpacing: '0.02em' }}>
-                  LIVE PREVIEW
+          {(() => {
+            const marginPt = coverPageConfig.margin || 36;
+            const previewScale = zoomLevel / 100;
+            const invScale = 1 / Math.max(previewScale, 0.25);
+            const fieldLabelColW = Math.max(126, 180 - marginPt - 16);
+            const visibleFields = coverPageConfig.provenance_fields.filter((f) => f.visible);
+            const visibleSignoffs = coverPageConfig.signoff_boxes.filter((b) => b.visible);
+            const maxPreviewRows = 14;
+            const overflowRowsCount = Math.max(0, previewAuditRows.length - maxPreviewRows);
+            const sheetTitle = coverPageConfig.header.title.trim();
+            const sheetSubtitle = coverPageConfig.header.subtitle.trim();
+            const titleFontSize = coverPageConfig.header.title_font_size ?? 13;
+            const subtitleFontSize = coverPageConfig.header.subtitle_font_size ?? 9;
+            const isAtActualSize = !fitToContainer && zoomLevel === 100;
+            const totalExportedPages = workpackSheets.length + (coverPageConfig.enabled ? 1 : 0);
+
+            const handleRegionKeyDown = (e: React.KeyboardEvent, tab: StudioTabId) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                selectTab(tab);
+              }
+            };
+
+            const renderRegionChrome = (tab: StudioTabId, label: string) => (
+              <>
+                <span className="cp-pv-region-tag" style={{ scale: invScale }} aria-hidden="true">
+                  {label}
                 </span>
-                <span style={{ fontSize: '11px', color: '#94A3B8' }}>
-                  A4 Sheet (595 × 842 pt)
-                </span>
-              </div>
-
-              {/* Zoom Controls */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <button
-                  type="button"
-                  onClick={() => setZoomLevel((z) => Math.max(50, z - 10))}
-                  style={zoomBtnStyle}
-                  title="Zoom Out"
-                >
-                  <ZoomOut size={13} />
-                </button>
-                <span style={{ fontSize: '11px', fontWeight: 600, color: '#CBD5E1', minWidth: '40px', textAlign: 'center' }}>
-                  {zoomLevel}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setZoomLevel((z) => Math.min(130, z + 10))}
-                  style={zoomBtnStyle}
-                  title="Zoom In"
-                >
-                  <ZoomIn size={13} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setZoomLevel(85)}
-                  style={{ ...zoomBtnStyle, padding: '2px 8px', width: 'auto', fontSize: '10px', fontWeight: 600 }}
-                  title="Reset Zoom to Fit"
-                >
-                  Fit
-                </button>
-              </div>
-            </div>
-
-            {/* Scrollable Drafting Canvas */}
-            <div
-              style={{
-                flex: 1,
-                overflow: 'auto',
-                padding: '30px',
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'center',
-                backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px)',
-                backgroundSize: '20px 20px',
-              }}
-            >
-              {/* Scaled A4 Sheet Container */}
-              <div
-                style={{
-                  width: `${(595 * zoomLevel) / 100}px`,
-                  minHeight: `${(842 * zoomLevel) / 100}px`,
-                  backgroundColor: '#FFFFFF',
-                  borderRadius: '2px',
-                  boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(0, 0, 0, 0.15)',
-                  position: 'relative',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  padding: `${((coverPageConfig.margin || 36) * zoomLevel) / 100}px`,
-                  color: '#0F172A',
-                  fontFamily: 'Helvetica, Arial, sans-serif',
-                  boxSizing: 'border-box',
-                  transformOrigin: 'top center',
-                  transition: 'width 0.15s ease, min-height 0.15s ease',
-                }}
-              >
-                {/* Vector Outer Frame Border */}
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: `${((coverPageConfig.margin || 36) * zoomLevel) / 100}px`,
-                    border: `1.5px solid ${currentFrameHex}`,
-                    pointerEvents: 'none',
-                  }}
-                />
-
-                {/* 1. Inner Header Block */}
-                <div
-                  style={{
-                    backgroundColor: '#0F172A',
-                    border: `1.5px solid ${currentFrameHex}`,
-                    padding: `${(14 * zoomLevel) / 100}px ${(16 * zoomLevel) / 100}px`,
-                    marginBottom: `${(16 * zoomLevel) / 100}px`,
-                  }}
-                >
-                  <div
-                    style={{
-                      fontSize: `${(12 * zoomLevel) / 100}px`,
-                      fontWeight: 700,
-                      color: '#F8FAFC',
-                      letterSpacing: '0.02em',
-                      textTransform: 'uppercase',
-                      lineHeight: 1.25,
-                    }}
-                  >
-                    {coverPageConfig.header.title || 'Enter Cover Page Title Here'}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: `${(8.5 * zoomLevel) / 100}px`,
-                      color: '#94A3B8',
-                      marginTop: `${(4 * zoomLevel) / 100}px`,
-                      fontWeight: 500,
-                    }}
-                  >
-                    {coverPageConfig.header.subtitle || 'Enter Cover Page Subtitle Here'}
-                  </div>
-                </div>
-
-                {/* 2. Status Banner */}
-                {coverPageConfig.show_status_banner && (
-                  <div
-                    style={{
-                      backgroundColor: '#F0FDF4',
-                      border: '1px solid #22C55E',
-                      padding: `${(6 * zoomLevel) / 100}px ${(12 * zoomLevel) / 100}px`,
-                      marginBottom: `${(14 * zoomLevel) / 100}px`,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: `${(6 * zoomLevel) / 100}px`,
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: `${(8.5 * zoomLevel) / 100}px`,
-                        fontWeight: 700,
-                        color: '#15803D',
-                        letterSpacing: '0.02em',
-                      }}
-                    >
-                      VERIFIED: {workpackSheets.length} sheets compiled from source documents
-                    </span>
-                  </div>
+                {tabSwitchSeq > 0 && activeTab === tab && (
+                  <span
+                    key={`${tab}-${tabSwitchSeq}`}
+                    className="cp-pv-pulse-ring"
+                    aria-hidden="true"
+                  />
                 )}
+              </>
+            );
 
-                {/* 3. Provenance Specifications Table */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: `${(5 * zoomLevel) / 100}px`,
-                    marginBottom: `${(16 * zoomLevel) / 100}px`,
-                  }}
-                >
-                  {coverPageConfig.provenance_fields
-                    .filter((f) => f.visible)
-                    .map((field, i) => (
-                      <div
-                        key={i}
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: `${(160 * zoomLevel) / 100}px 1fr`,
-                          fontSize: `${(8 * zoomLevel) / 100}px`,
-                          lineHeight: 1.3,
-                        }}
-                      >
-                        <span style={{ color: '#64748B', fontWeight: 600 }}>{field.label}</span>
-                        <span style={{ color: '#0F172A', fontWeight: 500, fontFamily: 'monospace' }}>
-                          {getResolvedFieldValue(field)}
-                        </span>
-                      </div>
-                    ))}
-                </div>
-
-                {/* 4. Constituent Master Sources & Extracted Page Audit Trail */}
-                {coverPageConfig.show_audit_table && (
-                  <div style={{ marginBottom: `${(16 * zoomLevel) / 100}px` }}>
-                    <div
-                      style={{
-                        fontSize: `${(8 * zoomLevel) / 100}px`,
-                        fontWeight: 700,
-                        color: '#334155',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em',
-                        marginBottom: `${(5 * zoomLevel) / 100}px`,
-                      }}
-                    >
-                      INCLUDED DOCUMENTS & PAGES:
-                    </div>
-
-                    <div
-                      style={{
-                        border: '1px solid #CBD5E1',
-                        borderRadius: '2px',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      {/* Audit Table Header */}
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: `${(28 * zoomLevel) / 100}px ${(130 * zoomLevel) / 100}px 1fr ${(90 * zoomLevel) / 100}px`,
-                          gap: `${(4 * zoomLevel) / 100}px`,
-                          padding: `${(4 * zoomLevel) / 100}px ${(8 * zoomLevel) / 100}px`,
-                          backgroundColor: '#E2E8F0',
-                          fontSize: `${(7.5 * zoomLevel) / 100}px`,
-                          fontWeight: 700,
-                          color: '#475569',
-                          textTransform: 'uppercase',
-                        }}
-                      >
-                        <span>Idx</span>
-                        <span>Document Type</span>
-                        <span>Source Document Name</span>
-                        <span style={{ textAlign: 'right' }}>Source Page</span>
-                      </div>
-
-                      {/* Audit Table Rows */}
-                      {previewAuditRows.length === 0 ? (
-                        <div
-                          style={{
-                            padding: `${(12 * zoomLevel) / 100}px`,
-                            textAlign: 'center',
-                            fontSize: `${(8 * zoomLevel) / 100}px`,
-                            color: '#94A3B8',
-                          }}
-                        >
-                          No sheets or document entries compiled yet.
-                        </div>
-                      ) : (
-                        previewAuditRows.slice(0, 14).map((row, rIdx) => (
-                          <div
-                            key={row.id}
-                            style={{
-                              display: 'grid',
-                              gridTemplateColumns: `${(28 * zoomLevel) / 100}px ${(130 * zoomLevel) / 100}px 1fr ${(90 * zoomLevel) / 100}px`,
-                              gap: `${(4 * zoomLevel) / 100}px`,
-                              alignItems: 'center',
-                              padding: `${(3.5 * zoomLevel) / 100}px ${(8 * zoomLevel) / 100}px`,
-                              backgroundColor: rIdx % 2 === 0 ? '#F8FAFC' : '#FFFFFF',
-                              borderTop: '1px solid #E2E8F0',
-                              fontSize: `${(7.5 * zoomLevel) / 100}px`,
-                            }}
-                          >
-                            <span style={{ fontWeight: 700, color: '#64748B' }}>#{row.idx}</span>
-                            <span style={{ fontWeight: 600, color: '#1E293B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {row.docType}
-                            </span>
-                            <span style={{ color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {row.filename}
-                            </span>
-                            <span style={{ fontWeight: 600, color: '#0284C7', textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {row.slicesDisplay}
-                            </span>
-                          </div>
-                        ))
-                      )}
-
-                      {previewAuditRows.length > 14 && (
-                        <div
-                          style={{
-                            padding: `${(4 * zoomLevel) / 100}px ${(8 * zoomLevel) / 100}px`,
-                            fontSize: `${(7 * zoomLevel) / 100}px`,
-                            color: '#64748B',
-                            backgroundColor: '#F8FAFC',
-                            fontStyle: 'italic',
-                          }}
-                        >
-                          ... and {previewAuditRows.length - 14} additional source rows in exported container.
-                        </div>
-                      )}
-                    </div>
+            return (
+              <section className="cp-pv-pane" aria-label="Cover page live preview">
+                {/* Preview Toolbar (height matches left tab rail divider) */}
+                <div className="cp-pv-toolbar">
+                  <div className="cp-pv-toolbar-meta">
+                    <span className="cp-pv-title">Live preview</span>
+                    <span className="cp-pv-spec">A4 · 595 × 842 pt</span>
                   </div>
-                )}
 
-                {/* 5. Sign-off Approval Grid (Attached at bottom) */}
-                {coverPageConfig.show_signoff_grid && coverPageConfig.signoff_boxes.some((b) => b.visible) && (
-                  <div
-                    style={{
-                      marginTop: 'auto',
-                      paddingTop: `${(16 * zoomLevel) / 100}px`,
-                      display: 'grid',
-                      gridTemplateColumns: `repeat(${coverPageConfig.signoff_boxes.filter((b) => b.visible).length}, 1fr)`,
-                      gap: `${(8 * zoomLevel) / 100}px`,
-                    }}
-                  >
-                    {coverPageConfig.signoff_boxes
-                      .filter((b) => b.visible)
-                      .map((box, bIdx) => (
-                        <div
-                          key={bIdx}
-                          style={{
-                            border: '1px solid #CBD5E1',
-                            padding: `${(8 * zoomLevel) / 100}px ${(10 * zoomLevel) / 100}px`,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: `${(4 * zoomLevel) / 100}px`,
-                            backgroundColor: '#FFFFFF',
-                          }}
-                        >
-                          <div
-                            style={{
-                              fontSize: `${(7.5 * zoomLevel) / 100}px`,
-                              fontWeight: 700,
-                              color: '#334155',
-                              textTransform: 'uppercase',
-                              borderBottom: '1px solid #E2E8F0',
-                              paddingBottom: `${(3 * zoomLevel) / 100}px`,
-                            }}
-                          >
-                            {box.role_label}
-                          </div>
-                          <div style={{ fontSize: `${(7 * zoomLevel) / 100}px`, color: '#64748B' }}>
-                            Name: {box.name ? box.name : 'Lead Project Engineer'}
-                          </div>
-                          {box.include_signature_line && (
-                            <div style={{ fontSize: `${(7 * zoomLevel) / 100}px`, color: '#64748B', marginTop: `${(8 * zoomLevel) / 100}px` }}>
-                              Signature: __________________
-                            </div>
-                          )}
-                          {box.include_date && (
-                            <div style={{ fontSize: `${(7 * zoomLevel) / 100}px`, color: '#64748B', marginTop: `${(4 * zoomLevel) / 100}px` }}>
-                              Date: {nowUtcString.substring(0, 10)}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                  </div>
-                )}
-
-                {/* Disabled Overlay if Cover Page is OFF */}
-                {!coverPageConfig.enabled && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      backgroundColor: 'rgba(15, 23, 42, 0.85)',
-                      backdropFilter: 'blur(3px)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '12px',
-                      color: '#FFFFFF',
-                      textAlign: 'center',
-                      padding: '24px',
-                    }}
-                  >
-                    <EyeOff size={32} color="#EF4444" />
-                    <div style={{ fontSize: '15px', fontWeight: 700 }}>Cover Page is Disabled</div>
-                    <div style={{ fontSize: '12px', color: '#94A3B8', maxWidth: '320px', lineHeight: 1.4 }}>
-                      This cover page will NOT be prepended to the exported Work Pack. Click below to re-enable it.
-                    </div>
+                  <div className="cp-pv-toolbar-controls">
                     <button
                       type="button"
-                      onClick={() => patchConfig({ enabled: true })}
-                      style={{
-                        padding: '8px 16px',
-                        borderRadius: 'var(--radius-sm)',
-                        backgroundColor: 'var(--primary)',
-                        color: '#FFFFFF',
-                        border: 'none',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        marginTop: '6px',
+                      className="cp-pv-tool-btn cp-pv-guides-btn"
+                      aria-pressed={showGuides}
+                      onClick={() => {
+                        setGuidesToggleSeq((s) => s + 1);
+                        setShowGuides((g) => !g);
                       }}
+                      title={showGuides ? 'Hide margin and frame guides' : 'Show margin and frame guides'}
                     >
-                      Enable Cover Page
+                      <Ruler
+                        key={guidesToggleSeq > 0 ? `ruler-${guidesToggleSeq}` : 'ruler-init'}
+                        size={13}
+                        aria-hidden="true"
+                        className={guidesToggleSeq > 0 ? 'cp-pv-ruler-nudge' : undefined}
+                      />
+                      <span>Guides</span>
+                    </button>
+
+                    <span className="cp-pv-toolbar-sep" aria-hidden="true" />
+
+                    <div className="cp-pv-zoom-group" role="group" aria-label="Preview zoom">
+                      <button
+                        type="button"
+                        className="cp-pv-tool-btn cp-pv-icon-btn"
+                        aria-label="Zoom out"
+                        title="Zoom out (Ctrl/Cmd + scroll)"
+                        disabled={zoomLevel <= 40}
+                        onClick={() => stepZoom(-10)}
+                      >
+                        <ZoomOut size={13} aria-hidden="true" />
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`cp-pv-zoom-readout${isInstantZoom ? ' cp-pv-zoom-readout--instant' : ''}`}
+                        aria-label={`Zoom ${zoomLevel} percent. Click for ${isAtActualSize ? 'fit to view' : '100 percent actual size'}`}
+                        title={isAtActualSize ? 'Click to fit full page' : 'Click for 100% actual size'}
+                        onClick={toggleActualSize}
+                      >
+                        <RollingNumber value={zoomLevel} suffix="%" staggerMs={50} ariaLive="off" />
+                      </button>
+
+                      <button
+                        type="button"
+                        className="cp-pv-tool-btn cp-pv-icon-btn"
+                        aria-label="Zoom in"
+                        title="Zoom in (Ctrl/Cmd + scroll)"
+                        disabled={zoomLevel >= 160}
+                        onClick={() => stepZoom(10)}
+                      >
+                        <ZoomIn size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="cp-pv-tool-btn cp-pv-fit-btn"
+                      aria-pressed={fitToContainer}
+                      title="Fit full page in view (double-click canvas)"
+                      onClick={applyFitZoom}
+                    >
+                      Fit
                     </button>
                   </div>
-                )}
-              </div>
-            </div>
-          </div>
+                </div>
+
+                {/* Scrollable Drafting Canvas */}
+                <div
+                  ref={previewCanvasRef}
+                  className="cp-pv-canvas overscroll-contain"
+                  onDoubleClick={(e) => {
+                    if (e.target === e.currentTarget) {
+                      if (fitToContainer) toggleActualSize();
+                      else applyFitZoom();
+                    }
+                  }}
+                >
+                  <div className="cp-pv-stage">
+                    {/* Explicit sizer box prevents clipping when zoomed in */}
+                    <div
+                      className={`cp-pv-sizer${isInstantZoom ? ' cp-pv-sizer--instant' : ''}`}
+                      style={{
+                        width: `${595 * previewScale}px`,
+                        height: `${842 * previewScale}px`,
+                      }}
+                    >
+                      {/* Native 1:1 pt vector A4 sheet scaled smoothly via transform */}
+                      <div
+                        className={`cp-pv-sheet${isInstantZoom ? ' cp-pv-sheet--instant' : ''}`}
+                        style={{
+                          transform: `scale(${previewScale})`,
+                        }}
+                      >
+                        {/* Outer PDF Frame (inset strictly by margin; inner elements carry PDF offsets) */}
+                        <div
+                          className="cp-pv-frame"
+                          style={{
+                            inset: `${marginPt}px`,
+                            borderColor: currentFrameHex,
+                          }}
+                        >
+                          {/* 1. Header Block (flush inside top of frame, height 70 pt) */}
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            aria-label="Edit header and frame"
+                            className="cp-pv-region cp-pv-header-block"
+                            style={{ borderBottomColor: currentFrameHex }}
+                            onClick={() => selectTab('header')}
+                            onKeyDown={(e) => handleRegionKeyDown(e, 'header')}
+                          >
+                            {renderRegionChrome('header', 'Edit header')}
+                            <div
+                              className={`cp-pv-sheet-title${!sheetTitle ? ' cp-pv-sheet-placeholder' : ''}`}
+                              style={{ fontSize: `${titleFontSize}px` }}
+                            >
+                              {sheetTitle || 'Enter Cover Page Title Here'}
+                            </div>
+                            <div
+                              className={`cp-pv-sheet-subtitle${!sheetSubtitle ? ' cp-pv-sheet-placeholder' : ''}`}
+                              style={{ fontSize: `${subtitleFontSize}px` }}
+                            >
+                              {sheetSubtitle || 'Enter Cover Page Subtitle Here'}
+                            </div>
+                          </div>
+
+                          {/* 2. Verification Status Banner (inset 10 pt inside frame) */}
+                          {coverPageConfig.show_status_banner && (
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-label="Edit verification banner"
+                              className="cp-pv-region cp-pv-block-in cp-pv-banner"
+                              onClick={() => selectTab('status')}
+                              onKeyDown={(e) => handleRegionKeyDown(e, 'status')}
+                            >
+                              {renderRegionChrome('status', 'Edit banner')}
+                              <span className="cp-pv-banner-text">
+                                VERIFIED: {workpackSheets.length}{' '}
+                                {workpackSheets.length === 1 ? 'sheet' : 'sheets'} compiled from source documents
+                              </span>
+                            </div>
+                          )}
+
+                          {/* 3. Provenance Metadata Fields (16 pt inset from frame) */}
+                          {visibleFields.length > 0 && (
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-label="Edit document fields"
+                              className="cp-pv-region cp-pv-fields"
+                              onClick={() => selectTab('fields')}
+                              onKeyDown={(e) => handleRegionKeyDown(e, 'fields')}
+                            >
+                              {renderRegionChrome('fields', 'Edit fields')}
+                              {visibleFields.map((field, i) => (
+                                <div
+                                  key={i}
+                                  className="cp-pv-field-row"
+                                  style={{
+                                    gridTemplateColumns: `${fieldLabelColW}px minmax(0, 1fr)`,
+                                    fontSize: `${field.font_size ?? 8.5}px`,
+                                  }}
+                                >
+                                  <span className="cp-pv-field-label">{field.label}</span>
+                                  <span className="cp-pv-field-value">
+                                    {getResolvedFieldValue(field)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* 4. Included Documents & Pages Audit Table (10 pt inset inside frame) */}
+                          {coverPageConfig.show_audit_table && (
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-label="Edit document summary table"
+                              className="cp-pv-region cp-pv-block-in cp-pv-audit"
+                              onClick={() => selectTab('audit')}
+                              onKeyDown={(e) => handleRegionKeyDown(e, 'audit')}
+                            >
+                              {renderRegionChrome('audit', 'Edit table')}
+                              <div className="cp-pv-audit-heading">INCLUDED DOCUMENTS &amp; PAGES:</div>
+
+                              <div className="cp-pv-audit-table">
+                                <div className="cp-pv-audit-head">
+                                  <span>Idx</span>
+                                  <span>Document Type</span>
+                                  <span>Source Document Name</span>
+                                  <span style={{ textAlign: 'right' }}>Source Page</span>
+                                </div>
+
+                                {previewAuditRows.length === 0 ? (
+                                  <div className="cp-pv-audit-empty">
+                                    No documents or pages added yet.
+                                  </div>
+                                ) : (
+                                  previewAuditRows.slice(0, maxPreviewRows).map((row, rIdx) => (
+                                    <div
+                                      key={row.id}
+                                      className={`cp-pv-audit-row${rIdx % 2 === 0 ? ' cp-pv-audit-row--alt' : ''}`}
+                                    >
+                                      <span className="cp-pv-audit-idx">#{row.idx}</span>
+                                      <span className="cp-pv-audit-type" title={row.docType}>
+                                        {row.docType}
+                                      </span>
+                                      <span className="cp-pv-audit-name" title={row.filename}>
+                                        {row.filename}
+                                      </span>
+                                      <span className="cp-pv-audit-pages" title={row.slicesDisplay}>
+                                        {row.slicesDisplay}
+                                      </span>
+                                    </div>
+                                  ))
+                                )}
+
+                                {overflowRowsCount > 0 && (
+                                  <div className="cp-pv-audit-overflow">
+                                    ... and {overflowRowsCount} additional source{' '}
+                                    {overflowRowsCount === 1 ? 'row' : 'rows'} not shown on page 1.
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* 5. Sign-off Approval Grid (pinned near bottom, 10 pt inset) */}
+                          {coverPageConfig.show_signoff_grid && visibleSignoffs.length > 0 && (
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-label="Edit sign-off grid"
+                              className="cp-pv-region cp-pv-block-in cp-pv-signoff"
+                              style={{
+                                gridTemplateColumns: `repeat(${visibleSignoffs.length}, minmax(0, 1fr))`,
+                              }}
+                              onClick={() => selectTab('signoff')}
+                              onKeyDown={(e) => handleRegionKeyDown(e, 'signoff')}
+                            >
+                              {renderRegionChrome('signoff', 'Edit sign-off')}
+                              {visibleSignoffs.map((box, bIdx) => (
+                                <div key={bIdx} className="cp-pv-signoff-box">
+                                  <div className="cp-pv-signoff-role">{box.role_label}</div>
+                                  <div className="cp-pv-signoff-name">
+                                    Name: {box.name ? box.name : 'Lead Project Engineer'}
+                                  </div>
+                                  {box.include_signature_line && (
+                                    <div className="cp-pv-signoff-sig">
+                                      <span>Signature:</span>
+                                      <span className="cp-pv-signoff-line" aria-hidden="true" />
+                                    </div>
+                                  )}
+                                  {box.include_date && (
+                                    <div className="cp-pv-signoff-date">
+                                      Date: {nowUtcString.substring(0, 10)}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Optional Print Margin & Content-Safe Guides Overlay */}
+                        {showGuides && (
+                          <div className="cp-pv-guides" aria-hidden="true">
+                            <span className="cp-pv-guide-band cp-pv-guide-band--top" style={{ height: `${marginPt}px` }} />
+                            <span className="cp-pv-guide-band cp-pv-guide-band--bottom" style={{ height: `${marginPt}px` }} />
+                            <span
+                              className="cp-pv-guide-band cp-pv-guide-band--left"
+                              style={{ top: `${marginPt}px`, bottom: `${marginPt}px`, width: `${marginPt}px` }}
+                            />
+                            <span
+                              className="cp-pv-guide-band cp-pv-guide-band--right"
+                              style={{ top: `${marginPt}px`, bottom: `${marginPt}px`, width: `${marginPt}px` }}
+                            />
+                            <span className="cp-pv-guide-outer" style={{ inset: `${marginPt}px` }} />
+                            <span className="cp-pv-guide-safe" style={{ inset: `${marginPt + 10}px` }} />
+                            <span
+                              className="cp-pv-guide-label"
+                              style={{ left: `${marginPt}px`, top: `${Math.max(4, marginPt - 22)}px`, scale: invScale }}
+                            >
+                              {marginPt} pt margin
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Excluded Overlay (rendered unscaled inside sizer so text stays crisp at every zoom) */}
+                      {!coverPageConfig.enabled && (
+                        <div className="cp-pv-excluded-overlay">
+                          <div className="cp-pv-excluded-card">
+                            <span className="cp-pv-excluded-icon" aria-hidden="true">
+                              <EyeOff size={20} />
+                            </span>
+                            <div className="cp-pv-excluded-title">Cover page excluded</div>
+                            <p className="cp-pv-excluded-copy">
+                              This sheet won&apos;t be added when you export.
+                            </p>
+                            <button
+                              type="button"
+                              className="btn-primary cp-pv-excluded-btn"
+                              onClick={() => {
+                                setHeaderToggleSeq((s) => s + 1);
+                                patchConfig({ enabled: true });
+                              }}
+                            >
+                              Include cover page
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Subtle Canvas Caption (only adds info not already in footer) */}
+                    <div className="cp-pv-caption">
+                      <span>
+                        {!coverPageConfig.enabled
+                          ? 'Excluded from export'
+                          : workpackSheets.length > 0
+                            ? `Page 1 of ${totalExportedPages} · Cover sheet`
+                            : 'Cover sheet preview'}
+                      </span>
+                      {coverPageConfig.show_audit_table && overflowRowsCount > 0 && (
+                        <>
+                          <span className="cp-pv-caption-dot" aria-hidden="true">·</span>
+                          <span className="cp-pv-caption-warn">
+                            <AlertTriangle size={11} aria-hidden="true" />
+                            <span>
+                              {overflowRowsCount} more {overflowRowsCount === 1 ? 'row' : 'rows'} omitted on page 1
+                            </span>
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
         </div>
 
         {/* ── Studio Modal Footer ─────────────────────────────────────────── */}
@@ -2936,17 +3016,3 @@ export const CoverPageStudioModal: React.FC = () => {
   );
 };
 
-
-// ─── Reusable Styles ─────────────────────────────────────────────────────────
-const zoomBtnStyle: React.CSSProperties = {
-  width: '26px',
-  height: '26px',
-  borderRadius: '4px',
-  backgroundColor: 'rgba(255, 255, 255, 0.1)',
-  border: 'none',
-  color: '#E2E8F0',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  cursor: 'pointer',
-};
