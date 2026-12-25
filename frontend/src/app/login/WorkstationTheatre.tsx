@@ -2,15 +2,20 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import {
-  Upload,
   Search,
+  ArrowRight,
+  Plus,
   SquareSlash,
-  Layers,
   FileText,
   Check,
-  Pause,
-  Play,
-  AlertCircle,
+  MousePointer2,
+  Hand,
+  Square,
+  Highlighter,
+  Layers,
+  Eye,
+  Database,
+  Download,
 } from 'lucide-react';
 import styles from './theatre.module.css';
 
@@ -22,8 +27,8 @@ interface TagTarget {
   lookalike: string;
   box: { x: number; y: number; w: number; h: number };
   coords: string;
-  sheets: [string, string, string];
-  pages: [string, string, string];
+  sheetNum: number;
+  sourceDoc: string;
 }
 
 const TAG_TARGETS: TagTarget[] = [
@@ -33,8 +38,8 @@ const TAG_TARGETS: TagTarget[] = [
     lookalike: 'FCV-1O4B',
     box: { x: 84, y: 92, w: 74, h: 60 },
     coords: 'X 122 · Y 126',
-    sheets: ['P&ID-042', 'GA-118', 'LOOP-09'],
-    pages: ['p. 1', 'p. 4', 'p. 2'],
+    sheetNum: 9,
+    sourceDoc: 'P&ID-042.pdf',
   },
   {
     id: 'HX-201',
@@ -42,8 +47,8 @@ const TAG_TARGETS: TagTarget[] = [
     lookalike: 'HX-2O1',
     box: { x: 192, y: 94, w: 58, h: 58 },
     coords: 'X 221 · Y 123',
-    sheets: ['P&ID-042', 'DS-204', 'GA-118'],
-    pages: ['p. 1', 'p. 7', 'p. 4'],
+    sheetNum: 4,
+    sourceDoc: 'GA-118.pdf',
   },
   {
     id: 'P-302A',
@@ -51,678 +56,678 @@ const TAG_TARGETS: TagTarget[] = [
     lookalike: 'P-3O2A',
     box: { x: 304, y: 142, w: 58, h: 56 },
     coords: 'X 333 · Y 170',
-    sheets: ['P&ID-042', 'BOM-012', 'LOOP-14'],
-    pages: ['p. 1', 'p. 3', 'p. 9'],
+    sheetNum: 2,
+    sourceDoc: 'LOOP-09.pdf',
   },
 ];
 
-const STEPS: {
-  id: TheatreStepId;
-  label: string;
-  caption: string;
-  Icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
-}[] = [
-  {
-    id: 'upload',
-    label: 'Upload',
-    caption: 'Drop in P&IDs, manuals, and scans locally',
-    Icon: Upload,
-  },
-  {
-    id: 'search',
-    label: 'Search',
-    caption: 'Catch exact tags and OCR lookalikes across sheets',
-    Icon: Search,
-  },
-  {
-    id: 'markup',
-    label: 'Markup',
-    caption: 'Snap a red CAD callout box to exact coordinates',
-    Icon: SquareSlash,
-  },
-  {
-    id: 'workpack',
-    label: 'WorkPack',
-    caption: 'Bundle matched sheets with a Cover Page',
-    Icon: Layers,
-  },
-];
+const ACT_DURATIONS: Record<TheatreStepId, number> = {
+  upload: 1550,
+  search: 1850,
+  markup: 2150,
+  workpack: 2200,
+};
 
-const STEP_DURATION_MS = 3200;
+const ACT_ORDER: TheatreStepId[] = ['upload', 'search', 'markup', 'workpack'];
 
 interface WorkstationTheatreProps {
   pausedByTransition?: boolean;
 }
 
 /**
- * Interactive 4-act live product showcase replacing the static hero JPEG.
- * Built strictly with PDFpack light-theme tokens, lucide icons, crisp inline SVG P&ID
- * linework, and GPU-composited motion (zero external deps, zero network requests).
+ * High-speed, cursor-interactive miniature replica of the real PDFpack workstation
+ * and WorkPack Cover Sheet. Zero bottom step bar, zero play/pause button, crisp real labels.
  */
 export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTheatreProps) {
   const [step, setStep] = useState<TheatreStepId>('markup');
   const [selectedTagId, setSelectedTagId] = useState<string>('FCV-104B');
-  const [isAutoPlaying, setIsAutoPlaying] = useState(true);
-  const [isHoveringStage, setIsHoveringStage] = useState(false);
   const [cycleKey, setCycleKey] = useState(0);
-  const [searchPhase, setSearchPhase] = useState<'typing' | 'found'>('found');
-  const [typedLen, setTypedLen] = useState<number>(8);
-  const typedTimersRef = useRef<number[]>([]);
+  const [typedLen, setTypedLen] = useState(8);
+  const [searchFound, setSearchFound] = useState(true);
+  const [cadClicked, setCadClicked] = useState(true);
+
+  const stageRef = useRef<HTMLElement | null>(null);
+  const windowRef = useRef<HTMLDivElement | null>(null);
+  const spotlightRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const pendingTiltRef = useRef<{ rx: number; ry: number; mx: number; my: number } | null>(null);
+  const timersRef = useRef<number[]>([]);
 
   const tag = TAG_TARGETS.find((t) => t.id === selectedTagId) ?? TAG_TARGETS[0];
-  const stepIdx = STEPS.findIndex((s) => s.id === step);
-  const isPlaying = isAutoPlaying && !isHoveringStage && !pausedByTransition;
 
-  // Auto-advance the 4-act choreography (skipped cleanly under prefers-reduced-motion)
+  // Fast auto-looping 4-act sequence (no pause button; respects reduced motion)
   useEffect(() => {
-    if (!isPlaying) return;
+    if (pausedByTransition) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 
     const timer = window.setTimeout(() => {
       setStep((prev) => {
-        const idx = STEPS.findIndex((s) => s.id === prev);
-        const next = STEPS[(idx + 1) % STEPS.length].id;
-        return next;
+        const nextIdx = (ACT_ORDER.indexOf(prev) + 1) % ACT_ORDER.length;
+        return ACT_ORDER[nextIdx];
       });
       setCycleKey((k) => k + 1);
-    }, STEP_DURATION_MS);
+    }, ACT_DURATIONS[step]);
 
     return () => window.clearTimeout(timer);
-  }, [step, isPlaying]);
+  }, [step, pausedByTransition]);
 
-  // Choreograph Act 2 ("Search"): type query char-by-char -> Ctrl+F: 0 flash -> PDFpack 3 hits
+  // Fast choreographed sub-beats for Search typing & Markup virtual cursor click
   useEffect(() => {
-    typedTimersRef.current.forEach((id) => window.clearTimeout(id));
-    typedTimersRef.current = [];
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
 
-    if (step !== 'search') {
-      return;
-    }
-
-    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
       const t = window.setTimeout(() => {
         setTypedLen(tag.label.length);
-        setSearchPhase('found');
+        setSearchFound(true);
+        setCadClicked(true);
       }, 0);
-      typedTimersRef.current.push(t);
+      timersRef.current.push(t);
       return;
     }
 
-    const startReset = window.setTimeout(() => {
-      setTypedLen(0);
-      setSearchPhase('typing');
-    }, 0);
-    typedTimersRef.current.push(startReset);
+    if (step === 'search') {
+      const t0 = window.setTimeout(() => {
+        setTypedLen(0);
+        setSearchFound(false);
+        setCadClicked(false);
+      }, 0);
+      timersRef.current.push(t0);
 
-    for (let i = 1; i <= tag.label.length; i += 1) {
-      const id = window.setTimeout(() => {
-        setTypedLen(i);
-      }, 80 + i * 70);
-      typedTimersRef.current.push(id);
+      for (let i = 1; i <= tag.label.length; i += 1) {
+        timersRef.current.push(
+          window.setTimeout(() => setTypedLen(i), 40 + i * 48)
+        );
+      }
+      timersRef.current.push(
+        window.setTimeout(() => setSearchFound(true), 40 + tag.label.length * 48 + 260)
+      );
+    } else if (step === 'markup') {
+      const t0 = window.setTimeout(() => {
+        setTypedLen(tag.label.length);
+        setSearchFound(true);
+        setCadClicked(false);
+      }, 0);
+      const t1 = window.setTimeout(() => {
+        setCadClicked(true);
+      }, 680);
+      timersRef.current.push(t0, t1);
+    } else if (step === 'workpack') {
+      timersRef.current.push(
+        window.setTimeout(() => {
+          setTypedLen(tag.label.length);
+          setSearchFound(true);
+          setCadClicked(true);
+        }, 0)
+      );
     }
 
-    const revealFound = window.setTimeout(() => {
-      setSearchPhase('found');
-    }, 80 + tag.label.length * 70 + 360);
-    typedTimersRef.current.push(revealFound);
-
     return () => {
-      typedTimersRef.current.forEach((id) => window.clearTimeout(id));
-      typedTimersRef.current = [];
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
     };
   }, [step, tag.label, cycleKey]);
 
-  const handleSelectStep = (nextStep: TheatreStepId) => {
-    setStep(nextStep);
-    setCycleKey((k) => k + 1);
-    setIsAutoPlaying(false);
+  // Smooth GPU-composited 3D tilt + pointer spotlight on desktop hover (zero re-renders)
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const hoverFine = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!hoverFine || reduced) return;
+
+    const flush = () => {
+      rafRef.current = null;
+      const p = pendingTiltRef.current;
+      if (!p) return;
+      if (windowRef.current) {
+        windowRef.current.style.transform = `perspective(1200px) rotateX(${p.rx.toFixed(2)}deg) rotateY(${p.ry.toFixed(2)}deg)`;
+      }
+      if (spotlightRef.current) {
+        spotlightRef.current.style.opacity = '1';
+        spotlightRef.current.style.transform = `translate3d(${p.mx.toFixed(0)}px, ${p.my.toFixed(0)}px, 0) translate(-50%, -50%)`;
+      }
+    };
+
+    const onMove = (e: PointerEvent) => {
+      const rect = stage.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width - 0.5;
+      const ny = (e.clientY - rect.top) / rect.height - 0.5;
+      const winRect = windowRef.current?.getBoundingClientRect();
+      const mx = winRect ? e.clientX - winRect.left : 0;
+      const my = winRect ? e.clientY - winRect.top : 0;
+      pendingTiltRef.current = {
+        rx: -ny * 4.5,
+        ry: nx * 4.5,
+        mx,
+        my,
+      };
+      if (rafRef.current === null) {
+        rafRef.current = window.requestAnimationFrame(flush);
+      }
+    };
+
+    const onLeave = () => {
+      pendingTiltRef.current = null;
+      if (windowRef.current) {
+        windowRef.current.style.transform = 'perspective(1200px) rotateX(0deg) rotateY(0deg)';
+      }
+      if (spotlightRef.current) {
+        spotlightRef.current.style.opacity = '0';
+      }
+    };
+
+    stage.addEventListener('pointermove', onMove, { passive: true });
+    stage.addEventListener('pointerleave', onLeave, { passive: true });
+
+    return () => {
+      stage.removeEventListener('pointermove', onMove);
+      stage.removeEventListener('pointerleave', onLeave);
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  const handleSymbolHover = (id: string) => {
+    setSelectedTagId(id);
+    setTypedLen(id.length);
+    setSearchFound(true);
+    setCadClicked(true);
+    if (step !== 'markup') {
+      setStep('markup');
+      setCycleKey((k) => k + 1);
+    }
   };
 
-  const handleSelectTag = (nextTagId: string) => {
-    const nextTag = TAG_TARGETS.find((t) => t.id === nextTagId);
-    setSelectedTagId(nextTagId);
-    if (nextTag) setTypedLen(nextTag.label.length);
-    setSearchPhase('found');
-    setStep('markup');
-    setCycleKey((k) => k + 1);
-    setIsAutoPlaying(false);
-  };
-
-  const handleTogglePlay = () => {
-    setIsAutoPlaying((prev) => {
-      const next = !prev;
-      if (next) setCycleKey((k) => k + 1);
-      return next;
-    });
-  };
-
-  const displayedQuery =
-    step === 'search' ? tag.label.slice(0, typedLen) : tag.label;
-  const showFoundMatches = step !== 'upload' && (step !== 'search' || searchPhase === 'found');
-  const showMarkup = step === 'markup' || step === 'workpack';
+  const queryText = step === 'search' ? tag.label.slice(0, typedLen) : tag.label;
+  const showBox = (step === 'markup' && cadClicked) || step === 'workpack';
+  const showHint = step === 'search' && searchFound;
+  const showCover = step === 'workpack';
+  const showUpload = step === 'upload';
 
   return (
     <section
+      ref={stageRef}
       className={styles.stage}
-      aria-label="PDFpack workflow preview"
-      onMouseEnter={() => setIsHoveringStage(true)}
-      onMouseLeave={() => setIsHoveringStage(false)}
+      aria-label="PDFpack live preview"
     >
-      {/* Top Editorial Hook with TrueFocus corner brackets */}
+      {/* Crisp, zero-filler editorial headline */}
       <header className={styles.header}>
-        <div className={styles.eyebrow}>
-          <span className={styles.eyebrowDot} aria-hidden="true" />
-          <span>Local PDF search &amp; WorkPack builder</span>
-        </div>
-
         <h1 className={styles.headline}>
-          Still missing text in{' '}
+          Find text in{' '}
           <span className={styles.focusWord}>
-            <span className={`${styles.focusCorner} ${styles.fcTL}`} aria-hidden="true" />
-            <span className={`${styles.focusCorner} ${styles.fcTR}`} aria-hidden="true" />
-            <span className={`${styles.focusCorner} ${styles.fcBL}`} aria-hidden="true" />
-            <span className={`${styles.focusCorner} ${styles.fcBR}`} aria-hidden="true" />
+            <span className={`${styles.fc} ${styles.fcTL}`} aria-hidden="true" />
+            <span className={`${styles.fc} ${styles.fcTR}`} aria-hidden="true" />
+            <span className={`${styles.fc} ${styles.fcBL}`} aria-hidden="true" />
+            <span className={`${styles.fc} ${styles.fcBR}`} aria-hidden="true" />
             engineering drawings
           </span>
-          ?
         </h1>
-
         <p className={styles.subline}>
-          Upload scanned P&amp;IDs, catch OCR lookalikes, stamp exact CAD boxes, and export lossless WorkPacks — all locally.
+          Upload. Search OCR. Mark up. Export WorkPack.
         </p>
       </header>
 
-      {/* Center Live Mini-Workstation Window */}
-      <div className={styles.theatreWindow}>
-        {/* Mini Top Toolbar */}
-        <div className={styles.miniBar}>
-          <div className={styles.miniTagGroup} role="group" aria-label="Try sample engineering tags">
-            <span className={styles.miniTryLabel}>Try:</span>
-            {TAG_TARGETS.map((item) => {
-              const active = item.id === selectedTagId;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={[
-                    styles.miniTagBtn,
-                    active ? styles.miniTagBtnActive : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  aria-pressed={active}
-                  onClick={() => handleSelectTag(item.id)}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
+      {/* Real-scale Miniature PDFpack Workstation Window with 3D Cursor Tilt */}
+      <div ref={windowRef} className={styles.windowShell}>
+        <div ref={spotlightRef} className={styles.cursorSpotlight} aria-hidden="true" />
+
+        {/* 1. REAL APP HEADER (matches uploaded screenshot) */}
+        <div className={styles.appHeader}>
+          <div className={styles.appBrand}>
+            <span className={styles.appLogo}>P</span>
+            <span className={styles.appBrandName}>PDFpack</span>
           </div>
 
-          {/* Live Simulated Search Bar */}
-          <div className={styles.miniSearch}>
-            <Search size={13} strokeWidth={1.5} className={styles.miniSearchIcon} aria-hidden="true" />
-            <span className={styles.miniSearchText}>
-              {displayedQuery || '\u00A0'}
-              {step === 'search' && searchPhase === 'typing' && (
-                <span className={styles.miniCaret} aria-hidden="true" />
-              )}
-            </span>
-            <span
-              className={[
-                styles.miniSearchPill,
-                step === 'upload' ? styles.pillNeutral : '',
-                step === 'search' && searchPhase === 'typing' ? styles.pillWarn : '',
-                step === 'search' && searchPhase === 'found' ? styles.pillSuccess : '',
-                step === 'markup' ? styles.pillPrimary : '',
-                step === 'workpack' ? styles.pillSuccess : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-            >
-              {step === 'upload' && 'Indexing'}
-              {step === 'search' && searchPhase === 'typing' && 'Ctrl+F: 0'}
-              {step === 'search' && searchPhase === 'found' && '3 hits'}
-              {step === 'markup' && '1 boxed'}
-              {step === 'workpack' && 'Ready'}
+          <div className={styles.appDocChip}>
+            <FileText size={11} strokeWidth={1.6} className={styles.appDocIcon} />
+            <span>{tag.sourceDoc}</span>
+          </div>
+
+          <div className={styles.appSearchBox}>
+            <Search size={11} strokeWidth={1.6} className={styles.appSearchIcon} />
+            <span className={styles.appQueryText}>
+              {step === 'upload' ? 'Search drawings' : queryText}
+              {step === 'search' && !searchFound && <span className={styles.caret} />}
             </span>
           </div>
+
+          <div className={styles.appScopeToggle} aria-hidden="true">
+            <span className={styles.scopeItem}>Active PDF</span>
+            <span className={styles.scopeItemActive}>
+              <Database size={10} strokeWidth={1.6} />
+              All vault
+            </span>
+          </div>
+
+          <span className={styles.appSearchBtn} aria-hidden="true">
+            Search
+            <ArrowRight size={10} strokeWidth={2} />
+          </span>
         </div>
 
-        {/* Mini Workstation Split Body */}
-        <div className={styles.miniBody}>
-          {/* Left Canvas Viewport */}
-          <div className={styles.miniCanvas} data-step={step}>
-            {/* ACT 1: UPLOAD — Fanning Drawing Sheet Stack */}
-            <div
-              className={[
-                styles.uploadStage,
-                step === 'upload' ? styles.stageVisible : styles.stageHidden,
-              ].join(' ')}
-              aria-hidden={step !== 'upload'}
-            >
-              <div className={styles.sheetStack}>
-                <div className={`${styles.stackSheet} ${styles.stackSheet3}`}>
-                  <div className={styles.sheetMiniHeader}>
-                    <FileText size={12} strokeWidth={1.5} />
-                    <span>LOOP-09.pdf</span>
-                  </div>
-                  <div className={styles.sheetWireframe}>
-                    <span className={styles.wfLineLong} />
-                    <span className={styles.wfLineShort} />
-                    <span className={styles.wfBox} />
-                  </div>
-                  <span className={styles.sheetMeta}>42 pages · Scan</span>
+        {/* 2. REAL 4-PANE WORKSTATION BODY */}
+        <div className={styles.appBody}>
+          {/* Pane 1: Pages Thumbnail Rail */}
+          <aside className={styles.pagesRail} aria-hidden="true">
+            <div className={styles.railTitle}>Pages (30)</div>
+            {[
+              { num: 8, hit: false },
+              { num: tag.sheetNum, hit: step !== 'upload' && (step !== 'search' || searchFound) },
+              { num: 14, hit: false },
+            ].map((p) => (
+              <div
+                key={p.num}
+                className={[
+                  styles.thumbCard,
+                  p.hit ? styles.thumbCardActive : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <div className={styles.thumbTop}>
+                  <span className={styles.thumbLabel}>Sheet {p.num}</span>
+                  {p.hit && <span className={styles.thumbHitPill}>1 hit</span>}
                 </div>
-
-                <div className={`${styles.stackSheet} ${styles.stackSheet2}`}>
-                  <div className={styles.sheetMiniHeader}>
-                    <FileText size={12} strokeWidth={1.5} />
-                    <span>GA-118.pdf</span>
-                  </div>
-                  <div className={styles.sheetWireframe}>
-                    <span className={styles.wfBoxWide} />
-                    <span className={styles.wfLineMid} />
-                  </div>
-                  <span className={styles.sheetMeta}>64 pages · OCR</span>
-                </div>
-
-                <div className={`${styles.stackSheet} ${styles.stackSheet1}`}>
-                  <div className={styles.sheetMiniHeader}>
-                    <FileText size={12} strokeWidth={1.5} />
-                    <span>P&amp;ID-042.pdf</span>
-                    <span className={styles.sheetNewDot} />
-                  </div>
-                  <div className={styles.sheetWireframe}>
-                    <span className={styles.wfLineLong} />
-                    <span className={styles.wfBoxWide} />
-                    <span className={styles.wfLineShort} />
-                  </div>
-                  <div className={styles.sheetProgressTrack}>
-                    <span
-                      key={`prog-${cycleKey}`}
-                      className={styles.sheetProgressFill}
-                    />
-                  </div>
-                  <span className={styles.sheetMeta}>42 pages · Indexed locally</span>
+                <div className={styles.thumbPreview}>
+                  <span className={styles.thumbLine} />
+                  <span className={styles.thumbLineShort} />
+                  {p.hit && <span className={styles.thumbHitDot} />}
                 </div>
               </div>
+            ))}
+          </aside>
 
-              <div className={styles.uploadCaptionPill}>
-                <Upload size={13} strokeWidth={1.5} className={styles.uploadIconAccent} />
-                <span>3 PDFs · 148 pages ready in local vault</span>
-              </div>
+          {/* Pane 2: Center PDF Viewport + Markup Tool Rail */}
+          <div className={styles.viewportPane}>
+            {/* Real mini viewport toolbar */}
+            <div className={styles.vpToolbar} aria-hidden="true">
+              <span className={styles.vpChip}>100%</span>
+              <span className={styles.vpChip}>150DPI</span>
+              <span
+                className={[
+                  styles.vpChip,
+                  showBox ? styles.vpChipActive : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <SquareSlash size={10} strokeWidth={1.6} />
+                CAD Box
+              </span>
             </div>
 
-            {/* ACT 2 & 3: SEARCH + MARKUP — Live Original Vector P&ID Viewport */}
-            <div
-              className={[
-                styles.pidStage,
-                step === 'search' || step === 'markup'
-                  ? styles.stageVisible
-                  : styles.stageHidden,
-              ].join(' ')}
-              aria-hidden={step !== 'search' && step !== 'markup'}
-            >
-              <div className={styles.pidSheet}>
-                <svg
-                  viewBox="0 0 420 248"
-                  className={styles.pidSvg}
-                  role="img"
-                  aria-label="Sample P&ID engineering drawing"
-                >
-                  {/* Drawing Border & Miniature Title Block */}
-                  <rect x="8" y="8" width="404" height="232" fill="#FDFCFA" stroke="#161616" strokeWidth="1.2" />
-                  <rect x="13" y="13" width="394" height="222" fill="none" stroke="#161616" strokeWidth="0.6" />
-                  <rect x="306" y="206" width="101" height="29" fill="#FFFFFF" stroke="#161616" strokeWidth="0.8" />
-                  <line x1="306" y1="219" x2="407" y2="219" stroke="#161616" strokeWidth="0.6" />
-                  <text x="312" y="215.5" fontSize="6.5" fontFamily="Geist Mono, monospace" fill="#47474F">DWG: P&amp;ID-042</text>
-                  <text x="312" y="229.5" fontSize="6.5" fontFamily="Geist Mono, monospace" fill="#161616" fontWeight="600">REV B · SHEET 01</text>
+            <div className={styles.vpCanvas}>
+              {/* ACT 1: Fast sheet upload stack */}
+              <div
+                className={[
+                  styles.overlayScene,
+                  showUpload ? styles.sceneOn : styles.sceneOff,
+                ].join(' ')}
+                aria-hidden={!showUpload}
+              >
+                <div className={styles.uploadStack}>
+                  <div className={`${styles.uSheet} ${styles.uSheet3}`}>LOOP-09.pdf</div>
+                  <div className={`${styles.uSheet} ${styles.uSheet2}`}>GA-118.pdf</div>
+                  <div className={`${styles.uSheet} ${styles.uSheet1}`}>
+                    <div className={styles.uSheetHead}>
+                      <FileText size={12} strokeWidth={1.6} className={styles.appDocIcon} />
+                      <span>P&amp;ID-042.pdf</span>
+                    </div>
+                    <div className={styles.uBarTrack}>
+                      <span key={`ub-${cycleKey}`} className={styles.uBarFill} />
+                    </div>
+                    <span className={styles.uSheetMeta}>148 pages · OCR ready</span>
+                  </div>
+                </div>
+              </div>
 
-                  {/* Main Process Piping */}
-                  <line x1="28" y1="126" x2="108" y2="126" stroke="#161616" strokeWidth="1.4" />
-                  <line x1="138" y1="126" x2="202" y2="126" stroke="#161616" strokeWidth="1.4" />
-                  <line x1="240" y1="126" x2="282" y2="126" stroke="#161616" strokeWidth="1.4" />
-                  <polyline points="282,126 282,172 316,172" fill="none" stroke="#161616" strokeWidth="1.4" />
-                  <line x1="348" y1="172" x2="394" y2="172" stroke="#161616" strokeWidth="1.4" />
+              {/* ACT 2 & 3: Interactive Vector P&ID Sheet */}
+              <div
+                className={[
+                  styles.overlayScene,
+                  !showUpload && !showCover ? styles.sceneOn : styles.sceneOff,
+                ].join(' ')}
+              >
+                <div className={styles.pidCard}>
+                  <svg
+                    viewBox="0 0 420 248"
+                    className={styles.pidSvg}
+                    role="img"
+                    aria-label="Interactive P&ID drawing — hover a symbol to inspect"
+                  >
+                    <rect x="8" y="8" width="404" height="232" fill="#FFFFFF" stroke="#161616" strokeWidth="1.2" />
+                    <rect x="13" y="13" width="394" height="222" fill="none" stroke="#161616" strokeWidth="0.55" />
+                    <rect x="304" y="206" width="103" height="29" fill="#FFFFFF" stroke="#161616" strokeWidth="0.75" />
+                    <line x1="304" y1="219" x2="407" y2="219" stroke="#161616" strokeWidth="0.55" />
+                    <text x="310" y="215.5" fontSize="6.5" fontFamily="Geist Mono, monospace" fill="#47474F">{tag.sourceDoc}</text>
+                    <text x="310" y="229.5" fontSize="6.5" fontFamily="Geist Mono, monospace" fill="#161616" fontWeight="600">SHEET {String(tag.sheetNum).padStart(2, '0')} · REV B</text>
 
-                  {/* Secondary Lines & Bypass */}
-                  <polyline points="62,126 62,64 221,64 221,106" fill="none" stroke="#161616" strokeWidth="1" />
-                  <polyline points="221,146 221,196 118,196" fill="none" stroke="#161616" strokeWidth="1" />
-                  <polyline points="122,196 122,172 282,172" fill="none" stroke="#707078" strokeWidth="0.9" strokeDasharray="3 2.5" />
-                  <polyline points="123,108 123,80 184,80 184,126" fill="none" stroke="#707078" strokeWidth="0.85" strokeDasharray="3 2.5" />
+                    {/* Process Piping */}
+                    <line x1="28" y1="126" x2="108" y2="126" stroke="#161616" strokeWidth="1.35" />
+                    <line x1="138" y1="126" x2="202" y2="126" stroke="#161616" strokeWidth="1.35" />
+                    <line x1="240" y1="126" x2="282" y2="126" stroke="#161616" strokeWidth="1.35" />
+                    <polyline points="282,126 282,172 316,172" fill="none" stroke="#161616" strokeWidth="1.35" />
+                    <line x1="348" y1="172" x2="394" y2="172" stroke="#161616" strokeWidth="1.35" />
+                    <polyline points="62,126 62,64 221,64 221,106" fill="none" stroke="#161616" strokeWidth="0.95" />
+                    <polyline points="221,146 221,196 118,196" fill="none" stroke="#161616" strokeWidth="0.95" />
+                    <polyline points="122,196 122,172 282,172" fill="none" stroke="#707078" strokeWidth="0.85" strokeDasharray="3 2.5" />
+                    <polyline points="123,108 123,80 184,80 184,126" fill="none" stroke="#707078" strokeWidth="0.8" strokeDasharray="3 2.5" />
 
-                  {/* Inlet / Outlet Flags */}
-                  <polygon points="28,118 46,118 53,126 46,134 28,134" fill="#FFFFFF" stroke="#161616" strokeWidth="1" />
-                  <polygon points="376,164 394,164 399,172 394,180 376,180" fill="#FFFFFF" stroke="#161616" strokeWidth="1" />
+                    {/* Vessel & Flags */}
+                    <polygon points="28,118 46,118 53,126 46,134 28,134" fill="#FFFFFF" stroke="#161616" strokeWidth="0.95" />
+                    <polygon points="376,164 394,164 399,172 394,180 376,180" fill="#FFFFFF" stroke="#161616" strokeWidth="0.95" />
+                    <rect x="274" y="34" width="38" height="58" rx="14" fill="#FFFFFF" stroke="#161616" strokeWidth="1.1" />
+                    <polyline points="221,64 274,64" fill="none" stroke="#161616" strokeWidth="0.95" />
+                    <polyline points="312,64 360,64 360,118 394,118" fill="none" stroke="#161616" strokeWidth="0.95" />
+                    <rect x="78" y="182" width="40" height="28" rx="4" fill="#FFFFFF" stroke="#161616" strokeWidth="0.95" />
 
-                  {/* Upper Vessel / Tank */}
-                  <rect x="274" y="34" width="38" height="58" rx="14" fill="#FFFFFF" stroke="#161616" strokeWidth="1.15" />
-                  <line x1="274" y1="50" x2="312" y2="50" stroke="#707078" strokeWidth="0.7" strokeDasharray="2.5 2" />
-                  <polyline points="221,64 274,64" fill="none" stroke="#161616" strokeWidth="1" />
-                  <polyline points="312,64 360,64 360,118 394,118" fill="none" stroke="#161616" strokeWidth="1" />
+                    {/* Hoverable Symbol 1: FCV-104B */}
+                    <g
+                      className={styles.pidHotspot}
+                      onMouseEnter={() => handleSymbolHover('FCV-104B')}
+                    >
+                      <rect x="82" y="90" width="78" height="64" fill="transparent" />
+                      <polygon points="108,118 123,126 108,134" fill="#FFFFFF" stroke="#161616" strokeWidth="1.2" />
+                      <polygon points="138,118 123,126 138,134" fill="#FFFFFF" stroke="#161616" strokeWidth="1.2" />
+                      <line x1="123" y1="126" x2="123" y2="112" stroke="#161616" strokeWidth="1.1" />
+                      <path d="M113,112 A10,8 0 0,1 133,112 Z" fill="#FFFFFF" stroke="#161616" strokeWidth="1.1" />
+                      <circle cx="98" cy="108" r="8" fill="#FFFFFF" stroke="#161616" strokeWidth="1" />
+                      <text x="98" y="110.5" fontSize="5.5" textAnchor="middle" fontFamily="Geist Mono, monospace" fill="#161616">FC</text>
+                      <text x="123" y="146" fontSize="6.5" textAnchor="middle" fontFamily="Geist Mono, monospace" fill="#161616" fontWeight="600">FCV-104B</text>
+                    </g>
 
-                  {/* Small Gate Valve on Bypass */}
-                  <polygon points="148,58 158,64 148,70" fill="#FFFFFF" stroke="#161616" strokeWidth="0.9" />
-                  <polygon points="168,58 158,64 168,70" fill="#FFFFFF" stroke="#161616" strokeWidth="0.9" />
+                    {/* Hoverable Symbol 2: HX-201 */}
+                    <g
+                      className={styles.pidHotspot}
+                      onMouseEnter={() => handleSymbolHover('HX-201')}
+                    >
+                      <rect x="190" y="92" width="62" height="64" fill="transparent" />
+                      <circle cx="221" cy="126" r="19" fill="#FFFFFF" stroke="#161616" strokeWidth="1.25" />
+                      <polyline points="204,132 213,118 221,132 229,118 238,132" fill="none" stroke="#161616" strokeWidth="1.1" />
+                      <text x="221" y="154" fontSize="6.5" textAnchor="middle" fontFamily="Geist Mono, monospace" fill="#161616" fontWeight="600">HX-201</text>
+                    </g>
 
-                  {/* Symbol 1: Control Valve FCV-104B */}
-                  <polygon points="108,118 123,126 108,134" fill="#FFFFFF" stroke="#161616" strokeWidth="1.2" />
-                  <polygon points="138,118 123,126 138,134" fill="#FFFFFF" stroke="#161616" strokeWidth="1.2" />
-                  <line x1="123" y1="126" x2="123" y2="112" stroke="#161616" strokeWidth="1.1" />
-                  <path d="M113,112 A10,8 0 0,1 133,112 Z" fill="#FFFFFF" stroke="#161616" strokeWidth="1.1" />
-                  <circle cx="98" cy="108" r="8" fill="#FFFFFF" stroke="#161616" strokeWidth="1" />
-                  <text x="98" y="110.5" fontSize="5.5" textAnchor="middle" fontFamily="Geist Mono, monospace" fill="#161616">FC</text>
-                  <text x="123" y="145" fontSize="6.5" textAnchor="middle" fontFamily="Geist Mono, monospace" fill="#33333B" fontWeight="600">FCV-104B</text>
+                    {/* Hoverable Symbol 3: P-302A */}
+                    <g
+                      className={styles.pidHotspot}
+                      onMouseEnter={() => handleSymbolHover('P-302A')}
+                    >
+                      <rect x="302" y="140" width="62" height="62" fill="transparent" />
+                      <circle cx="332" cy="172" r="15" fill="#FFFFFF" stroke="#161616" strokeWidth="1.25" />
+                      <polygon points="323,164 344,172 323,180" fill="#FFFFFF" stroke="#161616" strokeWidth="1.05" />
+                      <line x1="316" y1="187" x2="348" y2="187" stroke="#161616" strokeWidth="1.2" />
+                      <text x="332" y="198" fontSize="6.5" textAnchor="middle" fontFamily="Geist Mono, monospace" fill="#161616" fontWeight="600">P-302A</text>
+                    </g>
 
-                  {/* Symbol 2: Heat Exchanger HX-201 */}
-                  <circle cx="221" cy="126" r="19" fill="#FFFFFF" stroke="#161616" strokeWidth="1.25" />
-                  <polyline points="204,132 213,118 221,132 229,118 238,132" fill="none" stroke="#161616" strokeWidth="1.1" />
-                  <text x="221" y="154" fontSize="6.5" textAnchor="middle" fontFamily="Geist Mono, monospace" fill="#33333B" fontWeight="600">HX-201</text>
+                    {/* Animated Reticle & Red CAD Callout Box */}
+                    <g
+                      className={[
+                        styles.calloutGroup,
+                        showBox ? styles.calloutBoxOn : '',
+                        showHint && !showBox ? styles.calloutHint : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      style={{
+                        transform: `translate(${tag.box.x}px, ${tag.box.y}px)`,
+                      }}
+                    >
+                      {showBox && (
+                        <rect
+                          key={`halo-${tag.id}-${cycleKey}`}
+                          x="-2"
+                          y="-2"
+                          width={tag.box.w + 4}
+                          height={tag.box.h + 4}
+                          rx="3"
+                          className={styles.stampHalo}
+                        />
+                      )}
+                      <rect
+                        x="0"
+                        y="0"
+                        width={tag.box.w}
+                        height={tag.box.h}
+                        rx="2"
+                        className={styles.cadRect}
+                      />
+                      <path d="M-4,8 L-4,-4 L8,-4" className={styles.bracket} />
+                      <path d={`M${tag.box.w - 8},-4 L${tag.box.w + 4},-4 L${tag.box.w + 4},8`} className={styles.bracket} />
+                      <path d={`M-4,${tag.box.h - 8} L-4,${tag.box.h + 4} L8,${tag.box.h + 4}`} className={styles.bracket} />
+                      <path d={`M${tag.box.w - 8},${tag.box.h + 4} L${tag.box.w + 4},${tag.box.h + 4} L${tag.box.w + 4},${tag.box.h - 8}`} className={styles.bracket} />
+                    </g>
+                  </svg>
 
-                  {/* Symbol 3: Centrifugal Pump P-302A */}
-                  <circle cx="332" cy="172" r="15" fill="#FFFFFF" stroke="#161616" strokeWidth="1.25" />
-                  <polygon points="323,164 344,172 323,180" fill="#FFFFFF" stroke="#161616" strokeWidth="1.05" />
-                  <line x1="316" y1="187" x2="348" y2="187" stroke="#161616" strokeWidth="1.2" />
-                  <text x="332" y="198" fontSize="6.5" textAnchor="middle" fontFamily="Geist Mono, monospace" fill="#33333B" fontWeight="600">P-302A</text>
+                  {/* Fast red scan line during Search */}
+                  {step === 'search' && (
+                    <div key={`sc-${cycleKey}-${tag.id}`} className={styles.scanBar} />
+                  )}
 
-                  {/* Lower Tank Detail */}
-                  <rect x="78" y="182" width="40" height="28" rx="4" fill="#FFFFFF" stroke="#161616" strokeWidth="1" />
-                  <line x1="78" y1="192" x2="118" y2="192" stroke="#707078" strokeWidth="0.65" strokeDasharray="2 2" />
-
-                  {/* TargetCursor 4-corner reticle + CAD Red-Pencil Callout Box */}
-                  <g
+                  {/* Real PDFpack .hit-focus-badge matching uploaded screenshot */}
+                  <div
                     className={[
-                      styles.calloutGroup,
-                      showMarkup ? styles.calloutGroupActive : '',
-                      step === 'search' && searchPhase === 'found' ? styles.calloutGroupHint : '',
+                      styles.hitBadge,
+                      showBox || showHint ? styles.hitBadgeOn : '',
                     ]
                       .filter(Boolean)
                       .join(' ')}
                     style={{
-                      transform: `translate(${tag.box.x}px, ${tag.box.y}px)`,
+                      left: `${((tag.box.x + tag.box.w / 2) / 420) * 100}%`,
+                      top: `${((tag.box.y + tag.box.h + 8) / 248) * 100}%`,
                     }}
                   >
-                    {/* Subtle ripple halo on stamp */}
-                    {step === 'markup' && (
-                      <rect
-                        key={`halo-${tag.id}-${cycleKey}`}
-                        x="-2"
-                        y="-2"
-                        width={tag.box.w + 4}
-                        height={tag.box.h + 4}
-                        rx="3"
-                        className={styles.stampHalo}
-                      />
-                    )}
-                    {/* Filled CAD callout box */}
-                    <rect
-                      x="0"
-                      y="0"
-                      width={tag.box.w}
-                      height={tag.box.h}
-                      rx="2"
-                      className={styles.cadBox}
+                    <span
+                      className={styles.hitBadgeDot}
+                      style={{
+                        backgroundColor: showBox
+                          ? 'var(--tier-1-native)'
+                          : 'var(--tier-4-conf)',
+                      }}
                     />
-                    {/* TargetCursor precision L-brackets */}
-                    <path d="M-5,8 L-5,-5 L8,-5" className={styles.reticleBracket} />
-                    <path
-                      d={`M${tag.box.w - 8},-5 L${tag.box.w + 5},-5 L${tag.box.w + 5},8`}
-                      className={styles.reticleBracket}
-                    />
-                    <path
-                      d={`M-5,${tag.box.h - 8} L-5,${tag.box.h + 5} L8,${tag.box.h + 5}`}
-                      className={styles.reticleBracket}
-                    />
-                    <path
-                      d={`M${tag.box.w - 8},${tag.box.h + 5} L${tag.box.w + 5},${tag.box.h + 5} L${tag.box.w + 5},${tag.box.h - 8}`}
-                      className={styles.reticleBracket}
-                    />
-                  </g>
-                </svg>
+                    <span className={styles.hitBadgeText}>
+                      {showBox ? `${tag.label}` : `${tag.lookalike} 90%`}
+                    </span>
+                    <span className={styles.hitBadgeDiv} />
+                    <span className={styles.hitBadgeTier}>
+                      {showBox ? 'CAD Box' : 'OCR Alt'}
+                    </span>
+                  </div>
+                </div>
+              </div>
 
-                {/* Crisp horizontal scan bar sweeping during Act 2 ("Search") */}
-                {step === 'search' && (
-                  <div key={`scan-${cycleKey}-${tag.id}`} className={styles.scanBar} />
-                )}
+              {/* ACT 4: REAL WORKPACK COVER SHEET (exact replica of user's uploaded PNG) */}
+              <div
+                className={[
+                  styles.overlayScene,
+                  showCover ? styles.sceneOn : styles.sceneOff,
+                ].join(' ')}
+                aria-hidden={!showCover}
+              >
+                <div className={styles.realCoverSheet}>
+                  <div className={styles.coverNavyHeader}>
+                    <div className={styles.coverNavyTitle}>WorkPack Cover Sheet</div>
+                    <div className={styles.coverNavySub}>
+                      Selected sheets and source document index
+                    </div>
+                  </div>
 
-                {/* Real PDFpack .hit-focus-badge style locked below active symbol */}
-                <div
-                  className={[
-                    styles.miniHitBadge,
-                    showFoundMatches ? styles.miniHitBadgeVisible : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  style={{
-                    left: `${((tag.box.x + tag.box.w / 2) / 420) * 100}%`,
-                    top: `${((tag.box.y + tag.box.h + 8) / 248) * 100}%`,
-                  }}
-                >
-                  <span className={styles.miniHitDot} />
-                  <span className={styles.miniHitTag}>{tag.label}</span>
-                  <span className={styles.miniHitDivider} />
-                  <span className={styles.miniHitTier}>
-                    {step === 'markup' ? 'BOXED' : 'EXACT'}
-                  </span>
+                  <div className={styles.coverVerified}>
+                    VERIFIED: 3 sheets compiled from source documents
+                  </div>
+
+                  <div className={styles.coverMetaGrid}>
+                    <span>WorkPack ID</span>
+                    <strong>EXP-AD040C81</strong>
+                    <span>Source File</span>
+                    <strong>{tag.sourceDoc}</strong>
+                    <span>Sheets</span>
+                    <strong>3 pages compiled losslessly</strong>
+                  </div>
+
+                  <div className={styles.coverTableLabel}>INCLUDED DOCUMENTS &amp; PAGES</div>
+                  <div className={styles.coverTable}>
+                    <div className={`${styles.coverRow} ${styles.coverRowHead}`}>
+                      <span>Idx</span>
+                      <span>Document</span>
+                      <span>Page</span>
+                    </div>
+                    <div className={styles.coverRow}>
+                      <span>#1</span>
+                      <span>P&amp;ID-042.pdf</span>
+                      <strong>[1]</strong>
+                    </div>
+                    <div className={styles.coverRow}>
+                      <span>#2</span>
+                      <span>GA-118.pdf</span>
+                      <strong>[4]</strong>
+                    </div>
+                    <div className={styles.coverRow}>
+                      <span>#3</span>
+                      <span>LOOP-09.pdf</span>
+                      <strong>[2]</strong>
+                    </div>
+                  </div>
+
+                  <div className={styles.coverSignRow}>
+                    <div className={styles.coverSignBox}>
+                      <span>Prepared By</span>
+                      <i />
+                    </div>
+                    <div className={styles.coverSignBox}>
+                      <span>Reviewer (PE)</span>
+                      <i />
+                    </div>
+                    <div className={styles.coverSignBox}>
+                      <span>Safety Officer</span>
+                      <i />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* ACT 4: WORKPACK — Neat Stacked Bundle + A4 Cover Page */}
-            <div
-              className={[
-                styles.workpackStage,
-                step === 'workpack' ? styles.stageVisible : styles.stageHidden,
-              ].join(' ')}
-              aria-hidden={step !== 'workpack'}
-            >
-              <div className={styles.bundleWrap}>
-                <div className={`${styles.bundleCard} ${styles.bundleSheetBack2}`}>
-                  <span>{tag.sheets[2]}</span>
-                </div>
-                <div className={`${styles.bundleCard} ${styles.bundleSheetBack1}`}>
-                  <span>{tag.sheets[1]}</span>
-                </div>
-                <div className={`${styles.bundleCard} ${styles.bundleCover}`}>
-                  <div className={styles.coverTopRule} />
-                  <div className={styles.coverBrandRow}>
-                    <span className={styles.coverMiniLogo}>P</span>
-                    <span className={styles.coverBrandLabel}>WORKPACK</span>
-                  </div>
-                  <div className={styles.coverTitle}>{tag.label} Package</div>
-                  <div className={styles.coverRows}>
-                    <div className={styles.coverRow}>
-                      <span>Drawings</span>
-                      <strong>3 sheets</strong>
-                    </div>
-                    <div className={styles.coverRow}>
-                      <span>Markups</span>
-                      <strong>1 CAD box</strong>
-                    </div>
-                    <div className={styles.coverRow}>
-                      <span>Export</span>
-                      <strong>Lossless PDF</strong>
-                    </div>
-                  </div>
-                  <div className={styles.coverReadyBadge}>
-                    <Check size={12} strokeWidth={2.2} aria-hidden="true" />
-                    <span>Ready to share</span>
-                  </div>
-                </div>
-              </div>
+            {/* Real Vertical Markup Tool Rail (4 color dots + icons from Screenshot 1) */}
+            <div className={styles.toolRail} aria-hidden="true">
+              <MousePointer2 size={11} strokeWidth={1.6} />
+              <Hand size={11} strokeWidth={1.6} />
+              <span className={styles.toolDivider} />
+              <span className={`${styles.colorDot} ${styles.colorDotActive}`} style={{ backgroundColor: 'var(--primary)' }} />
+              <span className={styles.colorDot} style={{ backgroundColor: '#F59E0B' }} />
+              <span className={styles.colorDot} style={{ backgroundColor: 'var(--tier-2-ocr)' }} />
+              <span className={styles.colorDot} style={{ backgroundColor: 'var(--tier-1-native)' }} />
+              <span className={styles.toolDivider} />
+              <Square size={11} strokeWidth={1.6} />
+              <Highlighter size={11} strokeWidth={1.6} />
+              <Layers size={11} strokeWidth={1.6} />
+              <Eye size={11} strokeWidth={1.6} />
             </div>
           </div>
 
-          {/* Right Mini Side Panel (Matches / WorkPack Manifest) */}
-          <aside className={styles.miniSide}>
-            <div className={styles.miniSideHeader}>
-              <span>{step === 'workpack' ? 'WorkPack' : 'Matches'}</span>
-              <span className={styles.miniCountBadge}>
-                {step === 'upload'
-                  ? '0'
-                  : step === 'search' && searchPhase === 'typing'
-                  ? '0'
-                  : step === 'workpack'
-                  ? '3+1'
-                  : '3'}
+          {/* Pane 3: Real Matches Pane (with red-bordered active card + real action buttons) */}
+          <aside className={styles.matchesPane} aria-hidden="true">
+            <div className={styles.matchesHeader}>
+              <span>{showCover ? 'WorkPack' : '3 matches'}</span>
+              <span className={styles.matchesCount}>
+                {showCover ? '3 sheets' : showUpload ? '0' : '0/3'}
               </span>
             </div>
 
-            {step === 'upload' ? (
-              <div className={styles.miniSideEmpty}>
-                <Upload size={16} strokeWidth={1.5} className={styles.miniEmptyIcon} />
-                <span>Indexing drawings locally…</span>
-              </div>
-            ) : step === 'search' && searchPhase === 'typing' ? (
-              <div className={styles.miniSideEmpty}>
-                <AlertCircle size={16} strokeWidth={1.5} className={styles.miniWarnIcon} />
-                <span>Standard PDF viewer: 0 results on scanned tags</span>
-              </div>
-            ) : step === 'workpack' ? (
-              <div className={styles.miniMatchList}>
-                <div className={`${styles.miniRow} ${styles.miniRowCover}`}>
-                  <span className={styles.tierDot} style={{ backgroundColor: 'var(--primary)' }} />
-                  <div className={styles.miniRowBody}>
-                    <span className={styles.miniRowTitle}>Cover Page (A4)</span>
-                    <span className={styles.miniRowMeta}>Audit index &amp; sign-off</span>
-                  </div>
-                </div>
-                {tag.sheets.map((sheet, i) => (
-                  <div
-                    key={sheet}
-                    className={styles.miniRow}
-                    style={{ animationDelay: `${(i + 1) * 60}ms` }}
-                  >
-                    <Check size={12} strokeWidth={2} className={styles.miniRowCheck} />
-                    <div className={styles.miniRowBody}>
-                      <span className={styles.miniRowTitle}>{sheet}.pdf</span>
-                      <span className={styles.miniRowMeta}>
-                        {tag.pages[i]} {i === 0 ? '· Red CAD box' : '· Clean sheet'}
-                      </span>
+            {showCover ? (
+              <div className={styles.manifestList}>
+                {['P&ID-042.pdf', 'GA-118.pdf', 'LOOP-09.pdf'].map((name, i) => (
+                  <div key={name} className={styles.manifestItem}>
+                    <span className={styles.manifestIdx}>#{i + 1}</span>
+                    <div className={styles.manifestText}>
+                      <strong>{name}</strong>
+                      <span>Sheet {[1, 4, 2][i]}</span>
                     </div>
                   </div>
                 ))}
+                <div className={styles.exportMiniBtn}>
+                  <Download size={11} strokeWidth={1.8} />
+                  <span>Export WorkPack</span>
+                </div>
               </div>
             ) : (
-              <div className={styles.miniMatchList}>
+              <div className={styles.matchesList}>
+                {/* Inactive exact card */}
+                <div className={styles.matchCard}>
+                  <div className={styles.matchTop}>
+                    <span className={styles.matchTerm}>{tag.label}</span>
+                    <span className={styles.tierDot} style={{ backgroundColor: 'var(--tier-1-native)' }} />
+                    <span className={styles.matchChip}>Not in pack</span>
+                  </div>
+                  <div className={styles.matchSrc}>{tag.sourceDoc} · Sheet {tag.sheetNum}</div>
+                </div>
+
+                {/* Expanded Active Card — exact replica of Screenshot 1's red-bordered card */}
                 <div
                   className={[
-                    styles.miniRow,
-                    styles.miniRowActive,
-                  ].join(' ')}
+                    styles.matchCard,
+                    styles.matchCardExpanded,
+                    showUpload ? styles.matchCardDim : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                 >
-                  <span className={styles.tierDot} style={{ backgroundColor: 'var(--tier-1-native)' }} />
-                  <div className={styles.miniRowBody}>
-                    <span className={styles.miniRowTitle}>{tag.label}</span>
-                    <span className={styles.miniRowMeta}>
-                      {tag.sheets[0]} · {tag.pages[0]} · Exact native
-                    </span>
+                  <div className={styles.matchTop}>
+                    <span className={styles.matchTerm}>{tag.lookalike}</span>
+                    <span className={styles.tierDot} style={{ backgroundColor: 'var(--tier-4-conf)' }} />
+                    <span className={styles.lookalikeBadge}>Lookalike 90%</span>
                   </div>
-                </div>
-                <div className={styles.miniRow} style={{ animationDelay: '60ms' }}>
-                  <span className={styles.tierDot} style={{ backgroundColor: 'var(--tier-2-ocr)' }} />
-                  <div className={styles.miniRowBody}>
-                    <span className={styles.miniRowTitle}>{tag.label}</span>
-                    <span className={styles.miniRowMeta}>
-                      {tag.sheets[1]} · {tag.pages[1]} · Exact OCR
+                  <div className={styles.matchSrc}>{tag.sourceDoc} · Sheet {tag.sheetNum}</div>
+
+                  <div className={styles.matchActions}>
+                    <span className={styles.actAddBtn}>
+                      <Plus size={10} strokeWidth={2} />
+                      Add to WorkPack
                     </span>
-                  </div>
-                </div>
-                <div className={styles.miniRow} style={{ animationDelay: '120ms' }}>
-                  <span className={styles.tierDot} style={{ backgroundColor: 'var(--tier-4-conf)' }} />
-                  <div className={styles.miniRowBody}>
-                    <span className={styles.miniRowTitle}>{tag.lookalike}</span>
-                    <span className={styles.miniRowMeta}>
-                      {tag.sheets[2]} · {tag.pages[2]} · OCR lookalike
+                    <span
+                      className={[
+                        styles.actCadBtn,
+                        cadClicked ? styles.actCadBtnOn : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {cadClicked ? <Check size={10} strokeWidth={2.2} /> : <SquareSlash size={10} strokeWidth={1.8} />}
+                      CAD Box
                     </span>
                   </div>
                 </div>
 
+                {/* Animated virtual pointer gliding onto CAD Box button during Markup */}
                 {step === 'markup' && (
-                  <div className={styles.miniMarkupStamp}>
-                    <SquareSlash size={12} strokeWidth={1.5} />
-                    <span>{tag.coords}</span>
+                  <div key={`ptr-${cycleKey}`} className={styles.virtualCursor}>
+                    <MousePointer2 size={14} strokeWidth={2} fill="#FFFFFF" color="#161616" />
                   </div>
                 )}
               </div>
             )}
           </aside>
         </div>
-      </div>
 
-      {/* Bottom Interactive 4-Step Control Rail */}
-      <div className={styles.dockWrap}>
-        <div className={styles.dockMetaRow}>
-          <span key={step} className={styles.dockCaption} aria-live="polite">
-            {STEPS[stepIdx]?.caption}
-          </span>
-          <button
-            type="button"
-            className={styles.playToggle}
-            onClick={handleTogglePlay}
-            aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
-            aria-pressed={!isPlaying}
-            title={isPlaying ? 'Pause preview' : 'Play preview'}
-          >
-            {isPlaying ? (
-              <Pause size={12} strokeWidth={1.6} aria-hidden="true" />
-            ) : (
-              <Play size={12} strokeWidth={1.6} aria-hidden="true" />
-            )}
-          </button>
+        {/* 3. REAL BOTTOM STATUS BAR (matches Screenshot 1) */}
+        <div className={styles.statusBar} aria-hidden="true">
+          <div className={styles.statusLeft}>
+            <span className={styles.indexedPill}>
+              <Check size={10} strokeWidth={2.4} />
+              Indexed
+            </span>
+            <span className={styles.statusMeta}>
+              {tag.sourceDoc} · Text layer · 150DPI · {tag.coords}
+            </span>
+          </div>
+          <div className={styles.statusKeys}>
+            <kbd className={styles.kbd}>J</kbd>
+            <kbd className={styles.kbd}>K</kbd>
+            <span className={styles.keyLabel}>Match</span>
+            <kbd className={styles.kbd}>E</kbd>
+            <span className={styles.keyLabel}>Export</span>
+          </div>
         </div>
-
-        <ol className={styles.stepRail} aria-label="PDFpack 4-step workflow">
-          {STEPS.map((item, idx) => {
-            const { Icon } = item;
-            const isActive = idx === stepIdx;
-            const isDone = idx < stepIdx;
-
-            return (
-              <li
-                key={item.id}
-                className={[
-                  styles.stepItem,
-                  idx === STEPS.length - 1 ? styles.stepItemLast : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                <button
-                  type="button"
-                  className={[
-                    styles.stepBtn,
-                    isActive ? styles.stepBtnActive : '',
-                    isDone ? styles.stepBtnDone : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  aria-current={isActive ? 'step' : undefined}
-                  onClick={() => handleSelectStep(item.id)}
-                >
-                  <Icon size={14} strokeWidth={1.5} className={styles.stepIcon} />
-                  <span>{item.label}</span>
-                </button>
-
-                {idx < STEPS.length - 1 && (
-                  <span className={styles.connector} aria-hidden="true">
-                    {isDone ? (
-                      <span className={`${styles.connectorFill} ${styles.connectorFillDone}`} />
-                    ) : isActive && isPlaying ? (
-                      <span
-                        key={`${item.id}-${cycleKey}`}
-                        className={`${styles.connectorFill} ${styles.connectorFillRun}`}
-                        style={{ animationDuration: `${STEP_DURATION_MS}ms` }}
-                      />
-                    ) : null}
-                  </span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
       </div>
     </section>
   );
