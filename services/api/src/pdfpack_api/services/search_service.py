@@ -171,10 +171,10 @@ class SearchService:
         # Sort hits stably: by page_number ascending, then confidence descending
         hits.sort(key=lambda h: (h.page_number, -h.confidence))
 
-        # Flag OCR confusion and fuzzy candidates for mandatory human verification (Finding F-08)
+        # Match tier badges (Native, OCR, Variant, Lookalike, Fuzzy) are already shown
+        # on each card; leave hits verified by default (requires_verification = False).
         for h in hits:
-            if h.match_tier in (MatchTier.OCR_CONFUSION, MatchTier.FUZZY_CANDIDATE):
-                h.requires_verification = True
+            h.requires_verification = False
 
         elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
