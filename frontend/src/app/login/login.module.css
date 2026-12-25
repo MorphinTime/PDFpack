@@ -1,6 +1,7 @@
 /* ==========================================================================
-   PDFpack Login Gate — Editorial Full-Bleed P&ID Split
+   PDFpack Login Gate — Precision Drafting Table Split (Option A)
    Scoped CSS Module — keeps globals.css workstation rules untouched
+   Aligned with Docs/DESIGN.md: zero blur, zero colored glow, single easing curve
    ========================================================================== */
 
 .shell {
@@ -26,21 +27,19 @@
   justify-content: center;
   gap: 12px;
   background-color: var(--canvas);
+  background-image: radial-gradient(rgba(22, 22, 22, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
   pointer-events: none;
   opacity: 0;
-  transition:
-    opacity var(--dur-normal) var(--ease-standard),
-    background-color var(--dur-normal) var(--ease-standard);
+  transition: opacity var(--dur-normal) var(--ease-standard);
 }
 
 .revealBackdropOpen {
   opacity: 1;
-  background-color: var(--canvas);
 }
 
 .revealBackdropClosing {
   opacity: 1;
-  background-color: var(--canvas);
   animation: backdropFadeOut 780ms var(--ease-standard) forwards;
 }
 
@@ -58,21 +57,10 @@
 
 .revealBackdropPeek {
   opacity: 1;
-  background-color: var(--canvas);
 }
 
 .revealMark {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-md);
-  background-color: var(--primary);
-  color: var(--on-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-card);
   transform: scale(0.92);
   opacity: 0;
   transition:
@@ -86,7 +74,7 @@
 }
 
 .revealText {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--muted);
   opacity: 0;
@@ -102,7 +90,7 @@
 }
 
 /* ==========================================================================
-   LEFT ZONE: Full-bleed studio P&ID photograph with single editorial caption
+   LEFT ZONE: Full-bleed studio P&ID photograph + precision drafting overlay
    ========================================================================== */
 
 .visualPane {
@@ -111,7 +99,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #141416;
+  background-color: #161619;
   will-change: transform;
 }
 
@@ -127,65 +115,343 @@
   pointer-events: none;
 }
 
+/* Ultra-subtle offline SVG film grain to unify digital overlay & paper photo */
+.heroGrain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  mix-blend-mode: overlay;
+}
+
+/* Localized corner vignette only — keeps vellum sheets crisp and bright */
 .visualScrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    to top,
-    rgba(16, 16, 18, 0.78) 0%,
-    rgba(16, 16, 18, 0.28) 36%,
-    rgba(16, 16, 18, 0) 64%
-  );
+  background:
+    radial-gradient(ellipse at 14% 92%, rgba(16, 16, 18, 0.56) 0%, rgba(16, 16, 18, 0) 50%),
+    linear-gradient(to left, rgba(16, 16, 18, 0.16) 0%, rgba(16, 16, 18, 0) 8%);
   pointer-events: none;
 }
 
-.visualCaption {
+/* Interactive drafting overlay container */
+.heroOverlay {
   position: absolute;
-  left: 48px;
-  right: 48px;
-  bottom: 44px;
+  inset: 0;
   z-index: 2;
-  max-width: 480px;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Subtle drafting corner registration ticks */
+.regTick {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: rgba(247, 246, 242, 0.32);
+  border-style: solid;
+  border-width: 0;
+}
+
+.regTickTL {
+  top: 24px;
+  left: 24px;
+  border-top-width: 1px;
+  border-left-width: 1px;
+}
+
+.regTickTR {
+  top: 24px;
+  right: 24px;
+  border-top-width: 1px;
+  border-right-width: 1px;
+}
+
+/* Pointer-tracked hairline crosshairs (desktop hover only) */
+.crosshairH {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background-color: rgba(200, 40, 35, 0.28);
+  opacity: 0;
+  transform: translate3d(0, -100px, 0);
+  transition: opacity var(--dur-fast) var(--ease-standard);
+  will-change: transform, opacity;
+}
+
+.crosshairV {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background-color: rgba(200, 40, 35, 0.28);
+  opacity: 0;
+  transform: translate3d(-100px, 0, 0);
+  transition: opacity var(--dur-fast) var(--ease-standard);
+  will-change: transform, opacity;
+}
+
+.heroOverlay[data-inspecting='true'] .crosshairH,
+.heroOverlay[data-inspecting='true'] .crosshairV,
+.heroOverlay[data-inspecting='true'] .coordChip {
+  opacity: 1;
+}
+
+/* Precision SVG overlay locked to the real red-pencil valve box */
+.calloutSvg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.calloutPolygon {
+  fill: rgba(200, 40, 35, 0);
+  stroke: rgba(200, 40, 35, 0);
+  stroke-width: 1.5px;
+  transition:
+    fill var(--dur-fast) var(--ease-standard),
+    stroke var(--dur-fast) var(--ease-standard);
+}
+
+.heroOverlay[data-inspecting='true'] .calloutPolygon {
+  fill: rgba(200, 40, 35, 0.08);
+  stroke: rgba(200, 40, 35, 0.55);
+}
+
+.calloutLeader {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 1.25px;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: drawLeader 420ms var(--ease-standard) 160ms forwards;
+}
+
+@keyframes drawLeader {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.calloutAnchor {
+  fill: var(--primary);
+  stroke: #FFFFFF;
+  stroke-width: 1.5px;
+  opacity: 0;
+  animation: fadeIn 200ms var(--ease-standard) 120ms forwards;
+}
+
+/* Crisp monospaced hit tag badge (matches globals.css hit-focus-badge DNA) */
+.calloutBadge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-full);
+  background-color: #161619;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 3px 10px rgba(16, 16, 18, 0.24);
+  color: #F7F6F2;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 220ms var(--ease-standard) 220ms;
+  will-change: transform, opacity;
+}
+
+.calloutBadge[data-ready='true'] {
+  opacity: 1;
+}
+
+.calloutDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--tier-1-native);
+  flex-shrink: 0;
+}
+
+.calloutTag {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: #FFFFFF;
+}
+
+.calloutDivider {
+  width: 1px;
+  height: 10px;
+  background-color: rgba(255, 255, 255, 0.24);
+}
+
+.calloutTier {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  font-size: 11px;
+  color: rgba(247, 246, 242, 0.82);
+}
+
+/* Live coordinate readout chip (bottom-right, desktop hover only) */
+.coordChip {
+  position: absolute;
+  right: 28px;
+  bottom: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius-xs);
+  background-color: rgba(20, 20, 23, 0.88);
+  border: 1px solid rgba(247, 246, 242, 0.16);
+  color: rgba(247, 246, 242, 0.9);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+.coordDot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+}
+
+.coordValue {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+
+/* Engineering Drawing Title-Block Plate (bottom-left desk space) */
+.visualTitleBlock {
+  position: absolute;
+  left: 32px;
+  bottom: 32px;
+  z-index: 3;
+  width: min(368px, calc(100% - 64px));
+  background-color: rgba(18, 18, 21, 0.88);
+  border: 1px solid rgba(247, 246, 242, 0.18);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  animation: fadeRise 280ms var(--ease-standard) 100ms both;
+}
+
+.titleBlockMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid rgba(247, 246, 242, 0.12);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(247, 246, 242, 0.72);
+  line-height: 1;
+}
+
+.titleBlockRule {
+  width: 1px;
+  height: 10px;
+  background-color: rgba(247, 246, 242, 0.2);
+  flex-shrink: 0;
+}
+
+.titleBlockRev {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: rgba(247, 246, 242, 0.88);
+}
+
+.titleBlockBody {
+  padding: 14px 16px 16px;
 }
 
 .visualHeadline {
   margin: 0;
-  font-size: clamp(26px, 2.3vw, 34px);
+  font-size: clamp(20px, 1.85vw, 25px);
   font-weight: 500;
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
   color: #F7F6F2;
   text-wrap: balance;
 }
 
 .visualSubline {
-  margin: 10px 0 0;
-  font-size: 14px;
+  margin: 6px 0 0;
+  font-size: 13px;
   font-weight: 400;
-  line-height: 1.5;
+  line-height: 1.45;
   color: rgba(247, 246, 242, 0.78);
 }
 
 /* ==========================================================================
-   RIGHT ZONE: Pure gallery-white Sign-in pane
+   RIGHT ZONE: Vellum Sign-in Sheet with Ruler Seam & Drafting Dot Grid
    ========================================================================== */
 
 .authPane {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 40px 56px 32px;
+  padding: 40px 56px 32px 60px;
   background-color: var(--surface-alt);
-  border-left: 1px solid rgba(22, 22, 22, 0.08);
+  background-image: radial-gradient(rgba(22, 22, 22, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: 12px 12px;
+  border-left: 1px solid var(--neutral-1);
+  box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
   overflow-y: auto;
   min-width: 0;
   will-change: transform;
 }
 
+/* Steel-ruler tick marks along the split seam echoing the photo straightedge */
+.rulerSeam {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(22, 22, 22, 0.24) 0px,
+      rgba(22, 22, 22, 0.24) 1px,
+      transparent 1px,
+      transparent 40px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(22, 22, 22, 0.11) 0px,
+      rgba(22, 22, 22, 0.11) 1px,
+      transparent 1px,
+      transparent 8px
+    );
+  background-size: 9px 100%, 5px 100%;
+  background-repeat: no-repeat;
+  background-position: left top, left top;
+}
+
 /* ==========================================================================
-   CURTAIN SPLIT TRANSITIONS (Success: Open wide | Error: Peek & bounce shut)
+   CURTAIN SPLIT TRANSITIONS
+   Success: Open wide | Logout: Close | Wrong password: Peek & bounce shut
    ========================================================================== */
 
 @keyframes curtainOpenLeft {
@@ -206,11 +472,11 @@
 @keyframes curtainOpenRight {
   0% {
     transform: translateX(0);
-    box-shadow: 0 0 0 rgba(22, 22, 22, 0);
+    box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
   }
   18% {
     transform: translateX(-2.5%);
-    box-shadow: -12px 0 36px rgba(22, 22, 22, 0.14);
+    box-shadow: -12px 0 36px rgba(22, 22, 22, 0.18);
   }
   100% {
     transform: translateX(106%);
@@ -247,37 +513,27 @@
 @keyframes curtainPeekRight {
   0% {
     transform: translateX(0);
-    box-shadow: 0 0 0 rgba(22, 22, 22, 0);
+    box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
   }
   26% {
     transform: translateX(56px);
-    box-shadow: -10px 0 28px rgba(22, 22, 22, 0.14);
+    box-shadow: -14px 0 30px rgba(22, 22, 22, 0.16);
   }
   52% {
     transform: translateX(-10px);
-    box-shadow: -2px 0 8px rgba(22, 22, 22, 0.06);
+    box-shadow: -4px 0 12px rgba(22, 22, 22, 0.08);
   }
   72% {
     transform: translateX(10px);
-    box-shadow: -6px 0 18px rgba(22, 22, 22, 0.08);
+    box-shadow: -8px 0 20px rgba(22, 22, 22, 0.1);
   }
   88% {
     transform: translateX(-3px);
   }
   100% {
     transform: translateX(0);
-    box-shadow: 0 0 0 rgba(22, 22, 22, 0);
+    box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
   }
-}
-
-.curtainOpenLeft {
-  pointer-events: none;
-  animation: curtainOpenLeft 620ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
-}
-
-.curtainOpenRight {
-  pointer-events: none;
-  animation: curtainOpenRight 620ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
 @keyframes curtainCloseLeft {
@@ -294,12 +550,22 @@
 @keyframes curtainCloseRight {
   0% {
     transform: translateX(104%);
-    box-shadow: -16px 0 36px rgba(22, 22, 22, 0.14);
+    box-shadow: -16px 0 36px rgba(22, 22, 22, 0.16);
   }
   100% {
     transform: translateX(0);
-    box-shadow: 0 0 0 rgba(22, 22, 22, 0);
+    box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
   }
+}
+
+.curtainOpenLeft {
+  pointer-events: none;
+  animation: curtainOpenLeft 620ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+.curtainOpenRight {
+  pointer-events: none;
+  animation: curtainOpenRight 620ms cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
 .curtainCloseLeft {
@@ -314,23 +580,17 @@
   animation: curtainCloseRight 420ms var(--ease-standard) both;
 }
 
-@keyframes curtainPeekLeft {
-  0%, 100% { transform: translateX(0); }
-  40% { transform: translateX(-16px); }
-}
-
-@keyframes curtainPeekRight {
-  0%, 100% { transform: translateX(0); }
-  40% { transform: translateX(16px); }
-}
-
 .curtainPeekLeft {
-  animation: curtainPeekLeft 320ms var(--ease-standard) both;
+  animation: curtainPeekLeft 600ms var(--ease-standard) both;
 }
 
 .curtainPeekRight {
-  animation: curtainPeekRight 320ms var(--ease-standard) both;
+  animation: curtainPeekRight 600ms var(--ease-standard) both;
 }
+
+/* ==========================================================================
+   AUTH PANE CONTENT
+   ========================================================================== */
 
 .brandRow {
   display: flex;
@@ -339,19 +599,14 @@
   flex-shrink: 0;
 }
 
-.logoMark {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  background-color: var(--primary);
-  color: var(--on-primary);
+.logoMarkShadow {
+  box-shadow: var(--shadow-btn-primary);
+}
+
+.brandTextGroup {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1;
-  flex-shrink: 0;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .brandName {
@@ -359,17 +614,57 @@
   font-weight: 600;
   color: var(--ink);
   line-height: 1.2;
-  letter-spacing: 0;
+  letter-spacing: -0.01em;
 }
 
 .authInner {
+  position: relative;
   width: 100%;
-  max-width: 348px;
+  max-width: 376px;
   margin: auto 0;
-  padding: 32px 0;
+  padding: 36px 28px;
   display: flex;
   flex-direction: column;
   align-self: center;
+}
+
+/* Subtle architectural registration marks framing the sign-in area */
+.formTick {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-color: var(--neutral-1);
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+}
+
+.formTickTL {
+  top: 0;
+  left: 0;
+  border-top-width: 1px;
+  border-left-width: 1px;
+}
+
+.formTickTR {
+  top: 0;
+  right: 0;
+  border-top-width: 1px;
+  border-right-width: 1px;
+}
+
+.formTickBL {
+  bottom: 0;
+  left: 0;
+  border-bottom-width: 1px;
+  border-left-width: 1px;
+}
+
+.formTickBR {
+  bottom: 0;
+  right: 0;
+  border-bottom-width: 1px;
+  border-right-width: 1px;
 }
 
 .authHeader {
@@ -407,6 +702,12 @@
   font-weight: 500;
   line-height: 1.4;
   margin-bottom: 20px;
+  animation: fadeRise var(--dur-fast) var(--ease-standard) both;
+}
+
+.errorBanner:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .errorIcon {
@@ -436,32 +737,34 @@
   display: flex;
   align-items: center;
   height: 46px;
-  background-color: var(--surface-alt);
+  background-color: var(--surface);
   border: 1px solid var(--neutral-1);
   border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
   transition:
-    border-color 150ms var(--ease-standard),
-    box-shadow 150ms var(--ease-standard),
-    background-color 150ms var(--ease-standard);
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
 }
 
 .inputWrap:hover:not(.inputWrapDisabled) {
-  border-color: #B8B8C6;
+  border-color: var(--border-hover);
 }
 
 .inputWrap:focus-within:not(.inputWrapDisabled) {
-  border-color: var(--accent-1);
-  box-shadow: 0 0 0 3px rgba(22, 22, 22, 0.08);
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px rgba(22, 22, 22, 0.14);
 }
 
 .inputWrapError:not(.inputWrapDisabled),
 .inputWrapError:focus-within:not(.inputWrapDisabled) {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(22, 22, 22, 0.08);
+  box-shadow: 0 0 0 2px rgba(200, 40, 35, 0.22);
 }
 
 .inputWrapDisabled {
   background-color: var(--canvas);
+  box-shadow: none;
   opacity: 0.75;
 }
 
@@ -469,9 +772,14 @@
   padding-left: 12px;
   display: flex;
   align-items: center;
-  color: var(--faint);
+  color: var(--muted);
   flex-shrink: 0;
   pointer-events: none;
+  transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.inputWrap:focus-within .inputIcon {
+  color: var(--ink);
 }
 
 .input {
@@ -508,7 +816,7 @@
   background: transparent;
   border: none;
   border-radius: var(--radius-xs);
-  color: var(--faint);
+  color: var(--muted);
   cursor: pointer;
   width: 34px;
   height: 34px;
@@ -520,11 +828,7 @@
   transition:
     color var(--dur-fast) var(--ease-standard),
     background-color var(--dur-fast) var(--ease-standard),
-    transform var(--dur-normal) var(--ease-spring);
-}
-
-.toggleBtn svg {
-  transition: transform var(--dur-normal) var(--ease-spring);
+    scale var(--dur-instant) var(--ease-standard);
 }
 
 .toggleBtn:hover:not(:disabled) {
@@ -533,13 +837,11 @@
 }
 
 .toggleBtn:active:not(:disabled) {
-  transform: scale(0.96);
-  transition-duration: var(--dur-instant);
-  transition-timing-function: var(--ease-standard);
+  scale: 0.94;
 }
 
 .toggleBtn:focus-visible {
-  outline: 2px solid var(--accent-1);
+  outline: 2px solid var(--ink);
   outline-offset: 1px;
   color: var(--ink);
 }
@@ -550,14 +852,19 @@
 }
 
 .capsHint {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   margin-top: 8px;
+  padding: 3px 8px;
+  border-radius: var(--radius-xs);
+  background-color: #FEF9E7;
+  border: 1px solid rgba(180, 83, 9, 0.28);
   font-size: 12px;
-  color: var(--tier-3-norm);
+  color: #92400E;
   font-weight: 500;
   line-height: 1.3;
+  animation: fadeIn var(--dur-fast) var(--ease-standard) both;
 }
 
 .rememberRow {
@@ -585,10 +892,11 @@
 }
 
 .checkbox:focus-visible {
-  outline: 2px solid var(--accent-1);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
+/* Primary CTA: tactile "sink, then spring" press + subtle arrow nudge */
 .submitBtn {
   width: 100%;
   height: 44px;
@@ -611,35 +919,37 @@
     background-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard),
-    transform var(--dur-fast) var(--ease-standard);
+    scale var(--dur-normal) var(--ease-standard);
 }
 
 .submitBtn svg {
-  transition: transform var(--dur-fast) var(--ease-standard);
+  transition: translate var(--dur-fast) var(--ease-standard);
 }
 
 .submitBtn:hover:not(:disabled) {
   background-color: var(--primary-hover);
+  box-shadow: var(--shadow-btn-primary-hover);
 }
 
 .submitBtn:hover:not(:disabled) svg:last-child {
-  transform: translateX(2px);
+  translate: 2px 0;
 }
 
 .submitBtn:active:not(:disabled) {
   background-color: var(--primary-active);
-  transform: scale(0.98);
+  box-shadow: var(--shadow-btn-primary-press);
+  scale: 0.975;
   transition-duration: var(--dur-instant);
 }
 
 .submitBtn:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring-primary), var(--shadow-btn-primary);
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .submitBtn:disabled {
   background-color: var(--border-disabled);
-  color: var(--faint);
+  color: var(--muted);
   cursor: not-allowed;
   opacity: 1;
   box-shadow: none;
@@ -648,16 +958,16 @@
 .securityNote {
   margin-top: 24px;
   padding-top: 18px;
-  border-top: 1px solid rgba(22, 22, 22, 0.08);
+  border-top: 1px solid var(--neutral-1);
   display: flex;
   align-items: center;
   gap: 7px;
   font-size: 12px;
-  color: var(--faint);
+  color: var(--muted);
 }
 
 .securityIcon {
-  color: var(--faint);
+  color: var(--muted);
   flex-shrink: 0;
 }
 
@@ -676,25 +986,72 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Restrained entrance */
+/* ==========================================================================
+   STAGGERED ENTRANCE (ui-effect-skill: 50ms directional cascade, ease-out)
+   ========================================================================== */
+
 @keyframes fadeRise {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    translate: 0 6px;
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    translate: 0 0;
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .visualCaption {
-    animation: fadeRise 320ms var(--ease-standard) 60ms both;
+.stagger1 {
+  animation: fadeRise 240ms var(--ease-standard) 0ms both;
+}
+
+.stagger2 {
+  animation: fadeRise 260ms var(--ease-standard) 50ms both;
+}
+
+.stagger3 {
+  animation: fadeRise 260ms var(--ease-standard) 100ms both;
+}
+
+.stagger4 {
+  animation: fadeRise 240ms var(--ease-standard) 150ms both;
+}
+
+/* ==========================================================================
+   REDUCED MOTION
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .visualTitleBlock,
+  .stagger1,
+  .stagger2,
+  .stagger3,
+  .stagger4,
+  .errorBanner,
+  .capsHint {
+    animation: fadeIn 150ms ease-out both;
+    translate: none;
   }
 
-  .authInner {
-    animation: fadeRise 260ms var(--ease-standard) both;
+  .calloutLeader {
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+
+  .calloutAnchor {
+    opacity: 1;
+    animation: none;
+  }
+
+  .crosshairH,
+  .crosshairV,
+  .coordChip {
+    display: none;
+  }
+
+  .submitBtn:active:not(:disabled),
+  .toggleBtn:active:not(:disabled) {
+    scale: 1;
   }
 }
 
@@ -704,13 +1061,17 @@
 
 @media (max-width: 1080px) {
   .authPane {
-    padding: 36px 40px 28px;
+    padding: 36px 40px 28px 46px;
   }
 
-  .visualCaption {
-    left: 36px;
-    right: 36px;
-    bottom: 36px;
+  .authInner {
+    padding: 32px 20px;
+  }
+
+  .visualTitleBlock {
+    left: 24px;
+    bottom: 24px;
+    width: min(380px, calc(100% - 48px));
   }
 }
 
@@ -726,31 +1087,49 @@
   .authPane {
     overflow: visible;
     border-left: none;
+    box-shadow: none;
     padding: 32px 24px 28px;
     flex: 0 0 auto;
     min-height: 100dvh;
   }
 
+  .rulerSeam {
+    display: none;
+  }
+
   .authInner {
     max-width: 400px;
-    padding: 40px 0;
+    padding: 32px 20px;
   }
 
   .visualPane {
-    height: 320px;
+    height: 360px;
     flex-shrink: 0;
   }
 
-  .visualCaption {
-    left: 24px;
-    right: 24px;
-    bottom: 24px;
+  .heroOverlay {
+    display: none;
+  }
+
+  .visualTitleBlock {
+    left: 20px;
+    bottom: 20px;
+    width: calc(100% - 40px);
+    max-width: 440px;
   }
 }
 
 @media (max-width: 560px) {
   .authPane {
     padding: 24px 20px 24px;
+  }
+
+  .authInner {
+    padding: 28px 16px;
+  }
+
+  .formTick {
+    display: none;
   }
 
   .visualPane {

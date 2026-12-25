@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import Image from 'next/image';
 import {
   KeyRound,
   Eye,
@@ -12,6 +13,8 @@ import {
 } from 'lucide-react';
 import { loginWithPassword } from '../../lib/api';
 import packageJson from '../../../package.json';
+import { BrandMark } from './BrandMark';
+import { DraftingHeroOverlay } from './DraftingHeroOverlay';
 import styles from './login.module.css';
 
 function sanitizeReturnUrl(from: string | null): string {
@@ -32,8 +35,13 @@ export default function LoginPage() {
   const [shakeCount, setShakeCount] = useState(0);
   const [curtainState, setCurtainState] = useState<'idle' | 'open' | 'closing' | 'peek'>('idle');
   const curtainTimerRef = useRef<number | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const visualPaneRef = useRef<HTMLElement | null>(null);
+  const authPaneRef = useRef<HTMLElement | null>(null);
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
 
   // Play reverse curtain-close animation when arriving from Lock / logout
+  // Apply classes directly in useLayoutEffect so it runs pre-paint with no cascading setState.
   useLayoutEffect(() => {
     try {
       const shouldClose = window.sessionStorage.getItem('pdfpack_curtain_close') === '1';
@@ -43,9 +51,17 @@ export default function LoginPage() {
       const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       if (prefersReducedMotion) return;
 
-      setCurtainState('closing');
+      const backdrop = backdropRef.current;
+      const visualPane = visualPaneRef.current;
+      const authPane = authPaneRef.current;
+      backdrop?.classList.add(styles.revealBackdropClosing);
+      visualPane?.classList.add(styles.curtainCloseLeft);
+      authPane?.classList.add(styles.curtainCloseRight);
+
       curtainTimerRef.current = window.setTimeout(() => {
-        setCurtainState('idle');
+        backdrop?.classList.remove(styles.revealBackdropClosing);
+        visualPane?.classList.remove(styles.curtainCloseLeft);
+        authPane?.classList.remove(styles.curtainCloseRight);
         curtainTimerRef.current = null;
       }, 800);
     } catch {
@@ -60,6 +76,13 @@ export default function LoginPage() {
       }
     };
   }, []);
+
+  // Move focus to the error banner once after a failed submit (WCAG error summary pattern)
+  useEffect(() => {
+    if (error && shakeCount > 0) {
+      errorBannerRef.current?.focus();
+    }
+  }, [error, shakeCount]);
 
   const handlePasswordKeyEvent = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (typeof e.getModifierState === 'function') {
@@ -106,7 +129,7 @@ export default function LoginPage() {
         curtainTimerRef.current = window.setTimeout(() => {
           setCurtainState('idle');
           curtainTimerRef.current = null;
-        }, 600);
+        }, 620);
       });
     }
   };
@@ -124,6 +147,7 @@ export default function LoginPage() {
     <div className={styles.shell}>
       {/* Center Backdrop Revealed Behind Split Curtains */}
       <div
+        ref={backdropRef}
         className={[
           styles.revealBackdrop,
           curtainState === 'open' ? styles.revealBackdropOpen : '',
@@ -134,12 +158,13 @@ export default function LoginPage() {
           .join(' ')}
         aria-hidden="true"
       >
-        <div className={styles.revealMark}>P</div>
-        <span className={styles.revealText}>Opening workspace…</span>
+        <BrandMark size={48} className={styles.revealMark} />
+        <span className={styles.revealText}>Opening workspace</span>
       </div>
 
-      {/* Left Zone: Full-bleed Studio P&ID Visual */}
+      {/* Left Zone: Precision Drafting Table Hero Photo */}
       <section
+        ref={visualPaneRef}
         className={[
           styles.visualPane,
           curtainState === 'open' ? styles.curtainOpenLeft : '',
@@ -150,24 +175,43 @@ export default function LoginPage() {
           .join(' ')}
         aria-hidden="true"
       >
-        <img
+        <Image
           src="/login-hero.jpg"
           alt=""
+          fill
+          priority
+          unoptimized
+          sizes="(max-width: 900px) 100vw, 60vw"
           className={styles.heroImage}
         />
+        <div className={styles.heroGrain} />
         <div className={styles.visualScrim} />
-        <div className={styles.visualCaption}>
-          <h1 className={styles.visualHeadline}>
-            Find what you need in big PDFs.
-          </h1>
-          <p className={styles.visualSubline}>
-            Search text from drawings, manuals, and P&amp;IDs locally.
-          </p>
+
+        <DraftingHeroOverlay />
+
+        {/* Engineering Drawing Title-Block Plate */}
+        <div className={styles.visualTitleBlock}>
+          <div className={styles.titleBlockMeta}>
+            <span>Drawing search</span>
+            <span className={styles.titleBlockRule} />
+            <span>Local workspace</span>
+            <span className={styles.titleBlockRule} />
+            <span className={styles.titleBlockRev}>Rev {packageJson.version}</span>
+          </div>
+          <div className={styles.titleBlockBody}>
+            <h1 className={styles.visualHeadline}>
+              Search large engineering PDFs locally.
+            </h1>
+            <p className={styles.visualSubline}>
+              Find exact tags in drawings, manuals, and P&amp;IDs.
+            </p>
+          </div>
         </div>
       </section>
 
-      {/* Right Zone: Pure Gallery-White Sign-in Pane */}
+      {/* Right Zone: Vellum Sign-in Sheet with Ruler Seam */}
       <main
+        ref={authPaneRef}
         className={[
           styles.authPane,
           curtainState === 'open' ? styles.curtainOpenRight : '',
@@ -178,15 +222,24 @@ export default function LoginPage() {
           .join(' ')}
         aria-label="Sign in"
       >
-        <div className={styles.brandRow}>
-          <div className={styles.logoMark} aria-hidden="true">
-            P
+        {/* Vertical steel-ruler tick strip echoing the straightedge in the photo */}
+        <div className={styles.rulerSeam} aria-hidden="true" />
+
+        <div className={`${styles.brandRow} ${styles.stagger1}`}>
+          <BrandMark size={32} className={styles.logoMarkShadow} />
+          <div className={styles.brandTextGroup}>
+            <span className={styles.brandName}>PDFpack</span>
           </div>
-          <span className={styles.brandName}>PDFpack</span>
         </div>
 
         <div className={styles.authInner}>
-          <div className={styles.authHeader}>
+          {/* Subtle architectural registration marks framing the sign-in form */}
+          <span className={`${styles.formTick} ${styles.formTickTL}`} aria-hidden="true" />
+          <span className={`${styles.formTick} ${styles.formTickTR}`} aria-hidden="true" />
+          <span className={`${styles.formTick} ${styles.formTickBL}`} aria-hidden="true" />
+          <span className={`${styles.formTick} ${styles.formTickBR}`} aria-hidden="true" />
+
+          <div className={`${styles.authHeader} ${styles.stagger2}`}>
             <h2 className={styles.authTitle}>Sign in</h2>
             <p className={styles.authSubtitle}>
               Enter the password to open your workspace
@@ -195,13 +248,16 @@ export default function LoginPage() {
 
           {error && (
             <div
+              ref={errorBannerRef}
               id="login-error"
               role="alert"
+              tabIndex={-1}
               aria-live="polite"
               className={styles.errorBanner}
             >
               <AlertCircle
                 size={16}
+                strokeWidth={1.75}
                 className={styles.errorIcon}
                 aria-hidden="true"
               />
@@ -209,7 +265,11 @@ export default function LoginPage() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className={styles.form}>
+          <form
+            onSubmit={handleSubmit}
+            className={`${styles.form} ${styles.stagger3}`}
+            aria-busy={loading}
+          >
             <div className={styles.fieldGroup}>
               <label htmlFor="passkey-input" className={styles.label}>
                 Password
@@ -225,7 +285,7 @@ export default function LoginPage() {
                   .join(' ')}
               >
                 <div className={styles.inputIcon} aria-hidden="true">
-                  <KeyRound size={16} strokeWidth={1.75} />
+                  <KeyRound size={16} strokeWidth={1.5} />
                 </div>
                 <input
                   id="passkey-input"
@@ -259,9 +319,9 @@ export default function LoginPage() {
                   className={styles.toggleBtn}
                 >
                   {showPassword ? (
-                    <EyeOff size={16} strokeWidth={1.75} aria-hidden="true" />
+                    <EyeOff size={16} strokeWidth={1.5} aria-hidden="true" />
                   ) : (
-                    <Eye size={16} strokeWidth={1.75} aria-hidden="true" />
+                    <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
                   )}
                 </button>
               </div>
@@ -295,7 +355,7 @@ export default function LoginPage() {
               {loading ? (
                 <>
                   <Loader2 size={16} className="spin-slow" aria-hidden="true" />
-                  <span>Signing in…</span>
+                  <span>Signing in</span>
                 </>
               ) : (
                 <>
@@ -306,10 +366,10 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className={styles.securityNote}>
+          <div className={`${styles.securityNote} ${styles.stagger4}`}>
             <ShieldCheck
               size={14}
-              strokeWidth={1.75}
+              strokeWidth={1.5}
               className={styles.securityIcon}
               aria-hidden="true"
             />
@@ -317,8 +377,8 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <footer className={styles.authFooter}>
-          <span>Local PDF search and WorkPacks</span>
+        <footer className={`${styles.authFooter} ${styles.stagger4}`}>
+          <span>PDFpack local workstation</span>
           <span className={styles.versionText}>v{packageJson.version}</span>
         </footer>
       </main>

@@ -1121,10 +1121,14 @@ class DurableRepository:
         else:
             cur.execute(
                 """
-                SELECT DISTINCT tr.document_id
-                FROM text_regions tr
-                LEFT JOIN search_terms st ON st.document_id = tr.document_id
-                WHERE st.document_id IS NULL
+                SELECT d.id AS document_id
+                FROM documents d
+                WHERE EXISTS (
+                    SELECT 1 FROM text_regions tr WHERE tr.document_id = d.id LIMIT 1
+                )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM search_terms st WHERE st.document_id = d.id LIMIT 1
+                )
                 """
             )
             target_docs = [str(row["document_id"]) for row in cur.fetchall()]
@@ -1660,14 +1664,18 @@ class DurableRepository:
         try:
             with self._get_connection() as conn:
                 cur = conn.cursor()
-                # Safety check: if any eligible doc has text_regions without search_terms, fall back
+                # Fast O(docs) check using EXISTS / NOT EXISTS instead of a Cartesian LEFT JOIN
                 cur.execute(
                     f"""
-                    SELECT 1
-                    FROM text_regions tr
-                    LEFT JOIN search_terms st ON st.document_id = tr.document_id
-                    WHERE tr.document_id IN ({doc_placeholders})
-                      AND st.document_id IS NULL
+                    SELECT d.id
+                    FROM documents d
+                    WHERE d.id IN ({doc_placeholders})
+                      AND EXISTS (
+                          SELECT 1 FROM text_regions tr WHERE tr.document_id = d.id LIMIT 1
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM search_terms st WHERE st.document_id = d.id LIMIT 1
+                      )
                     LIMIT 1
                     """,
                     (*doc_strs,),
