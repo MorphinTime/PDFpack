@@ -5471,9 +5471,13 @@ button:active:not(:disabled) .switch-thumb {
   border: 1px solid transparent;
   cursor: pointer;
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
   animation: cp-row-cascade 200ms var(--ease-standard) both;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
@@ -5506,21 +5510,7 @@ button:active:not(:disabled) .switch-thumb {
   outline-offset: -1px;
 }
 
-.cp-tmpl-item-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
 .cp-tmpl-item-name {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5530,34 +5520,6 @@ button:active:not(:disabled) .switch-thumb {
 .cp-tmpl-active-check {
   color: var(--success-text);
   flex-shrink: 0;
-}
-
-.cp-tmpl-badge {
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: var(--radius-xs);
-  white-space: nowrap;
-  flex-shrink: 0;
-  line-height: 1.1;
-}
-
-.cp-tmpl-badge--builtin {
-  background-color: var(--bg-surface-hover);
-  color: var(--muted);
-  border: 1px solid var(--border-disabled);
-}
-
-.cp-tmpl-badge--custom {
-  background-color: var(--success-surface);
-  color: var(--success-text);
-  border: 1px solid var(--success-border);
-}
-
-.cp-tmpl-item-desc {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.35;
 }
 
 .cp-tmpl-menu-foot {

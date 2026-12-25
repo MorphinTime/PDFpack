@@ -1010,24 +1010,10 @@ export const CoverPageStudioModal: React.FC = () => {
                                 templatesTriggerRef.current?.focus();
                               }}
                             >
-                              <div className="cp-tmpl-item-top">
-                                <span className="cp-tmpl-item-name">
-                                  {isActiveTemplate && (
-                                    <Check size={12} className="cp-tmpl-active-check" aria-hidden="true" />
-                                  )}
-                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {tmpl.name}
-                                  </span>
-                                </span>
-                                <span
-                                  className={`cp-tmpl-badge ${
-                                    tmpl.isBuiltIn ? 'cp-tmpl-badge--builtin' : 'cp-tmpl-badge--custom'
-                                  }`}
-                                >
-                                  {tmpl.badge}
-                                </span>
-                              </div>
-                              <span className="cp-tmpl-item-desc">{tmpl.description}</span>
+                              {isActiveTemplate && (
+                                <Check size={12} className="cp-tmpl-active-check" aria-hidden="true" />
+                              )}
+                              <span className="cp-tmpl-item-name">{tmpl.name}</span>
                             </button>
                           );
                         })
