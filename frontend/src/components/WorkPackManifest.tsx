@@ -5,7 +5,6 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOverlay';
-import { triggerMarkupButtonPulse } from './CadStampOverlay';
 import { RollingNumber } from './RollingNumber';
 import {
   Download,
@@ -47,8 +46,8 @@ export const WorkPackManifest: React.FC = () => {
     searchResponse,
     exportMarkupStyle,
     excludedHitIndicesForExport,
-    includeAllHitsForExport,
-    excludeAllHitsForExport,
+    isEvidenceMatrixCollapsed,
+    toggleEvidenceMatrix,
     coverPageConfig,
     setCoverPageConfig,
     resetCoverPageConfig,
@@ -515,7 +514,6 @@ export const WorkPackManifest: React.FC = () => {
               exportMarkupStyle === 'NONE'
                 ? 0
                 : sheetHitIndices.filter((hi) => !excludedHitIndicesForExport.includes(hi)).length;
-            const hasAllSheetHitsMarked = sheetHitCount > 0 && markedHitCount === sheetHitCount;
             const isCadMode = exportMarkupStyle === 'CALLOUT_BOX';
             const markupLabel = isCadMode ? 'CAD Box' : 'Highlight';
             const hasAppliedMarkup = markedHitCount > 0 && exportMarkupStyle !== 'NONE';
@@ -903,68 +901,14 @@ export const WorkPackManifest: React.FC = () => {
                             {exportMarkupStyle === 'NONE'
                               ? 'Off'
                               : hasAppliedMarkup
-                                ? `${markupLabel} (${markedHitCount})`
-                                : `No ${markupLabel}`}
+                                ? `${markedHitCount} of ${sheetHitCount} ${isCadMode ? 'boxed' : 'marked'}`
+                                : 'None'}
                           </span>
                         </div>
                       </div>
 
                       <div className="hit-card-actions-row">
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
-                          {sheetHitCount > 0 && exportMarkupStyle !== 'NONE' && (
-                            <button
-                              type="button"
-                              className={`hit-card-markup-btn${!isCadMode ? ' hit-card-markup-btn--highlight' : ''}`}
-                              tabIndex={isCurrentActivePage ? 0 : -1}
-                              aria-pressed={hasAllSheetHitsMarked}
-                              aria-label={
-                                hasAllSheetHitsMarked
-                                  ? `Remove ${markupLabel} from all matches on Sheet ${sheet.pageNumber}`
-                                  : `Apply ${markupLabel} to all matches on Sheet ${sheet.pageNumber}`
-                              }
-                              title={
-                                hasAllSheetHitsMarked
-                                  ? `Remove ${markupLabel} from Sheet ${sheet.pageNumber}`
-                                  : `Apply ${markupLabel} to ${sheetHitCount} match${sheetHitCount === 1 ? '' : 'es'} on Sheet ${sheet.pageNumber}`
-                              }
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const btnEl = e.currentTarget;
-                                const action: 'apply' | 'remove' = hasAllSheetHitsMarked ? 'remove' : 'apply';
-                                if (hasAllSheetHitsMarked) {
-                                  excludeAllHitsForExport(sheetHitIndices);
-                                } else {
-                                  includeAllHitsForExport(sheetHitIndices);
-                                }
-                                triggerMarkupButtonPulse(
-                                  btnEl,
-                                  action,
-                                  isCadMode ? 'CALLOUT_BOX' : 'HIGHLIGHT'
-                                );
-                              }}
-                            >
-                              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                                <rect
-                                  className="export-check-box"
-                                  x="1.75"
-                                  y="1.75"
-                                  width="16.5"
-                                  height="16.5"
-                                  rx="4.25"
-                                  strokeWidth="1.9"
-                                />
-                                <path
-                                  className="export-check-tick"
-                                  d="M5.75 10.25L8.75 13.25L14.25 7"
-                                  strokeWidth="2.3"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                />
-                              </svg>
-                              <span>{markupLabel}</span>
-                            </button>
-                          )}
-
                           {workpackSheets.length > 1 && (
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
                               <button
@@ -1025,6 +969,41 @@ export const WorkPackManifest: React.FC = () => {
                                 <ChevronDown size={13} />
                               </button>
                             </div>
+                          )}
+
+                          {sheetHitCount > 0 && exportMarkupStyle !== 'NONE' && (
+                            <button
+                              type="button"
+                              className="btn-press"
+                              tabIndex={isCurrentActivePage ? 0 : -1}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                if (isEvidenceMatrixCollapsed) {
+                                  toggleEvidenceMatrix();
+                                }
+                                await switchDocumentAndPage(sheet.documentId, sheet.pageNumber);
+                              }}
+                              aria-label={`Review ${sheetHitCount} match${sheetHitCount === 1 ? '' : 'es'} on Sheet ${sheet.pageNumber}`}
+                              title="Open Matches pane to apply or remove markups on individual hits"
+                              style={{
+                                height: '26px',
+                                padding: '0 8px',
+                                backgroundColor: 'var(--surface)',
+                                border: '1px solid var(--neutral-1)',
+                                borderRadius: '6px',
+                                color: 'var(--body)',
+                                fontSize: '11.5px',
+                                fontWeight: 600,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <span>Edit markups</span>
+                              <ArrowRight size={11} strokeWidth={2.2} aria-hidden="true" />
+                            </button>
                           )}
                         </div>
 
