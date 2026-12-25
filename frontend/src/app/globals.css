@@ -1805,18 +1805,43 @@ body {
   }
 }
 
-.footer-indexing-bubble {
+.footer-progress-rail {
   position: absolute;
-  bottom: calc(100% + 12px);
+  top: -1px;
   left: 0;
+  right: 0;
+  height: 2.5px;
+  background-color: rgba(22, 22, 22, 0.05);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.footer-progress-rail-fill {
+  height: 100%;
+  background-color: var(--primary);
+  transition:
+    width 240ms var(--ease-standard),
+    background-color 200ms var(--ease-standard);
+}
+
+.footer-progress-rail-fill--paused {
+  background-color: var(--status-warning);
+}
+
+.footer-progress-rail-fill--complete {
+  background-color: var(--status-success);
+}
+
+.footer-indexing-bubble {
+  position: fixed;
   width: 340px;
-  max-width: calc(100vw - 32px);
+  max-width: calc(100vw - 24px);
   background-color: var(--surface-alt);
   border: 1px solid var(--neutral-1);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-popover);
   transform-origin: bottom left;
-  z-index: 70;
+  z-index: 1250;
   animation: footer-bubble-in 240ms var(--ease-spring-soft) both;
 }
 

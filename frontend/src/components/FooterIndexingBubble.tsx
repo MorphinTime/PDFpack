@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowRight,
@@ -17,6 +18,7 @@ import {
   getDocumentPageCounts,
   type DocumentHealthState,
 } from '../lib/indexingStatus';
+import { isConfirmDialogOpen } from './ConfirmModal';
 import { useModalPresence } from './useModalPresence';
 
 interface FooterIndexingBubbleProps {
@@ -54,6 +56,11 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
 }) => {
   const bubbleRef = useRef<HTMLDivElement>(null);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [coords, setCoords] = useState<{ left: number; bottom: number; caretLeft: number }>({
+    left: 20,
+    bottom: 48,
+    caretLeft: 24,
+  });
   const { shouldRender, isExiting } = useModalPresence(isOpen, 155);
   const showConfirmStop = confirmStop && isOpen && health === 'indexing';
 
@@ -61,6 +68,42 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
     setConfirmStop(false);
     onClose(restoreFocus);
   };
+
+  // Position bubble in viewport coordinates above the footer pill (escaped from any stacking context)
+  useEffect(() => {
+    if (!shouldRender) return;
+
+    const updatePosition = () => {
+      const anchor = anchorRef.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const bubbleWidth = Math.min(340, window.innerWidth - 32);
+      const left = Math.max(12, Math.min(rect.left, window.innerWidth - bubbleWidth - 12));
+      const bottom = Math.max(44, window.innerHeight - rect.top + 12);
+      const anchorCenter = rect.left + rect.width / 2;
+      const caretLeft = Math.max(16, Math.min(anchorCenter - left - 5, bubbleWidth - 26));
+      setCoords({ left, bottom, caretLeft });
+    };
+
+    const rafId = window.requestAnimationFrame(updatePosition);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' && anchorRef.current
+        ? new ResizeObserver(updatePosition)
+        : null;
+    if (observer && anchorRef.current) {
+      observer.observe(anchorRef.current);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      observer?.disconnect();
+    };
+  }, [shouldRender, anchorRef, health, uploadProgress]);
 
   // Close on outside click or Escape
   useEffect(() => {
@@ -70,12 +113,14 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
       const target = e.target as Node;
       if (bubbleRef.current?.contains(target)) return;
       if (anchorRef.current?.contains(target)) return;
+      if (isConfirmDialogOpen()) return;
       setConfirmStop(false);
       onClose(false);
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (isConfirmDialogOpen()) return;
         e.preventDefault();
         e.stopPropagation();
         setConfirmStop(false);
@@ -91,7 +136,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
     };
   }, [isOpen, anchorRef, onClose]);
 
-  if (!shouldRender) return null;
+  if (!shouldRender || typeof window === 'undefined') return null;
 
   const { totalPages, indexedCount, warningCount, nativeCount, ocrCount } =
     getDocumentPageCounts(document);
@@ -149,7 +194,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
     setConfirmStop(false);
   };
 
-  return (
+  return createPortal(
     <div
       id="footer-indexing-bubble"
       ref={bubbleRef}
@@ -157,6 +202,10 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
       aria-label={title}
       aria-modal="false"
       className={`footer-indexing-bubble${isExiting ? ' footer-indexing-bubble--exiting' : ''}`}
+      style={{
+        left: `${coords.left}px`,
+        bottom: `${coords.bottom}px`,
+      }}
       onMouseEnter={() => onInteractionChange(true)}
       onMouseLeave={() => onInteractionChange(false)}
       onFocusCapture={() => onInteractionChange(true)}
@@ -369,7 +418,12 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
       </div>
 
       {/* Bottom-left caret pointing back to the footer pill */}
-      <span className="footer-indexing-bubble-caret" aria-hidden="true" />
-    </div>
+      <span
+        className="footer-indexing-bubble-caret"
+        style={{ left: `${coords.caretLeft}px` }}
+        aria-hidden="true"
+      />
+    </div>,
+    window.document.body
   );
 };

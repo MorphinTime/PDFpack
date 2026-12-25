@@ -48,8 +48,6 @@ export const FooterStatusBar: React.FC = () => {
     isBackgroundIndexing,
     indexingModalOpen,
     warningDrawerOpen,
-    vaultModalOpen,
-    exportModalOpen,
     setIndexingModal,
     setWarningDrawer,
     startIndexingForDocument,
@@ -81,10 +79,9 @@ export const FooterStatusBar: React.FC = () => {
   const clampedProgress = Math.min(100, Math.max(0, Math.round(uploadProgress)));
   const isInteractive = health !== 'empty';
   const docId = document?.document_id ?? null;
-  const hasBlockingModal =
-    indexingModalOpen || warningDrawerOpen || vaultModalOpen || exportModalOpen;
+  const hasExpandedIndexingModal = indexingModalOpen || warningDrawerOpen;
 
-  if (hasBlockingModal && (bubbleOpen || isJustCompleted)) {
+  if (hasExpandedIndexingModal && (bubbleOpen || isJustCompleted)) {
     setBubbleOpen(false);
     setIsJustCompleted(false);
   }
@@ -135,7 +132,7 @@ export const FooterStatusBar: React.FC = () => {
     }
   }
 
-  const effectiveBubbleOpen = bubbleOpen && !hasBlockingModal && health !== 'empty';
+  const effectiveBubbleOpen = bubbleOpen && !hasExpandedIndexingModal && health !== 'empty';
 
   const clearAutoClose = useCallback(() => {
     if (autoCloseTimerRef.current) {
@@ -216,6 +213,12 @@ export const FooterStatusBar: React.FC = () => {
     }
   };
 
+  const showFooterProgressRail =
+    health === 'uploading' ||
+    health === 'indexing' ||
+    health === 'stopped' ||
+    (isJustCompleted && health === 'indexed');
+
   return (
     <footer
       style={{
@@ -235,6 +238,24 @@ export const FooterStatusBar: React.FC = () => {
         gap: '12px',
       }}
     >
+      {/* Ambient top-edge progress rail (stays visible even when bubble is minimized) */}
+      {showFooterProgressRail && (
+        <div className="footer-progress-rail" aria-hidden="true">
+          <div
+            className={`footer-progress-rail-fill${
+              health === 'stopped'
+                ? ' footer-progress-rail-fill--paused'
+                : isJustCompleted && health === 'indexed'
+                  ? ' footer-progress-rail-fill--complete'
+                  : ''
+            }`}
+            style={{
+              width: `${isJustCompleted && health === 'indexed' ? 100 : clampedProgress}%`,
+            }}
+          />
+        </div>
+      )}
+
       {/* Single atomic live region for indexing milestone announcements */}
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveMessage}
