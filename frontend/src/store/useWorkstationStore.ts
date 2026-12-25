@@ -44,6 +44,28 @@ let activeDocumentLoadRequestId = 0;
 let activeSearchRequestId = 0;
 let batchAbortRequested = false;
 
+function sameDocId(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  return String(a).toLowerCase() === String(b).toLowerCase();
+}
+
+function resolveHitIndexForDocPage(
+  hits: SearchHit[],
+  currentHitIndex: number,
+  docId: string | undefined,
+  pageNumber: number
+): number {
+  if (hits.length === 0) return -1;
+  const matches = (h: SearchHit) =>
+    h.page_number === pageNumber &&
+    (!h.document_id || !docId || sameDocId(h.document_id, docId));
+  const currentHit = currentHitIndex >= 0 ? hits[currentHitIndex] : undefined;
+  if (currentHit && matches(currentHit)) {
+    return currentHitIndex;
+  }
+  return hits.findIndex(matches);
+}
+
 function isSameSearchHit(a: SearchHit, b: SearchHit): boolean {
   return (
     (a.document_id || '') === (b.document_id || '') &&
@@ -561,13 +583,31 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const initialPct = doc.total_pages > 0 ? Math.min(99, Math.round((pagesIndexed / doc.total_pages) * 100)) : 50;
 
       // Sync active selection for this specific document from workpackSheets
-      const matchingPages = get().workpackSheets
-        .filter((s) => s.documentId === docId)
+      const stateBefore = get();
+      const targetPage = options?.initialPage ?? 1;
+      const matchingPages = stateBefore.workpackSheets
+        .filter((s) => sameDocId(s.documentId, docId))
         .map((s) => s.pageNumber);
+      const shouldPreserveSearch = Boolean(
+        options?.preserveSearch ||
+          stateBefore.searchScope === 'ALL_VAULT' ||
+          stateBefore.searchResponse.hits.some(
+            (h) => h.document_id && !sameDocId(h.document_id, docId)
+          )
+      );
+      const nextActiveHitIndex = shouldPreserveSearch
+        ? resolveHitIndexForDocPage(
+            stateBefore.searchResponse.hits,
+            stateBefore.activeHitIndex,
+            docId,
+            targetPage
+          )
+        : stateBefore.activeHitIndex;
 
       set({
         document: doc,
-        activePageNumber: options?.initialPage ?? 1,
+        activePageNumber: targetPage,
+        activeHitIndex: nextActiveHitIndex,
         selectedPages: matchingPages,
         uploadProgress: isExtracting ? initialPct : 100,
         uploadStage: isExtracting ? `INDEXING PAGES (${pagesIndexed}/${doc.total_pages})` : 'INDEXED',
@@ -645,25 +685,15 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
 
   setActivePage: (page) =>
-    set((state) => {
-      const currentDocId = state.document?.document_id;
-      const hits = state.searchResponse.hits;
-      const matchesDocAndPage = (h: SearchHit) =>
-        h.page_number === page && (!h.document_id || !currentDocId || h.document_id === currentDocId);
-
-      // Preserve the current activeHitIndex if it already lives on this doc + page
-      const currentHit =
-        state.activeHitIndex >= 0 ? hits[state.activeHitIndex] : undefined;
-      let nextHitIndex = state.activeHitIndex;
-      if (!currentHit || !matchesDocAndPage(currentHit)) {
-        nextHitIndex = hits.findIndex(matchesDocAndPage);
-      }
-
-      return {
-        activePageNumber: page,
-        activeHitIndex: nextHitIndex,
-      };
-    }),
+    set((state) => ({
+      activePageNumber: page,
+      activeHitIndex: resolveHitIndexForDocPage(
+        state.searchResponse.hits,
+        state.activeHitIndex,
+        state.document?.document_id,
+        page
+      ),
+    })),
 
   setZoom: (updater) =>
     set((state) => {
@@ -1362,37 +1392,41 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   setSelectedPages: (pages: number[]) => set({ selectedPages: pages }),
 
   switchDocumentAndPage: async (documentId: string, pageNumber: number) => {
-    const syncHitForDocPage = () => {
-      const state = get();
-      const hits = state.searchResponse.hits;
-      if (hits.length === 0) return;
-      const matchesDocAndPage = (h: SearchHit) =>
-        h.page_number === pageNumber && (!h.document_id || h.document_id === documentId);
-      const currentHit =
-        state.activeHitIndex >= 0 ? hits[state.activeHitIndex] : undefined;
-      if (!currentHit || !matchesDocAndPage(currentHit)) {
-        const nextHitIndex = hits.findIndex(matchesDocAndPage);
-        if (nextHitIndex !== state.activeHitIndex) {
-          set({ activeHitIndex: nextHitIndex });
-        }
-      }
-    };
+    const state = get();
+    const nextHitIndex = resolveHitIndexForDocPage(
+      state.searchResponse.hits,
+      state.activeHitIndex,
+      documentId,
+      pageNumber
+    );
 
-    if (get().document?.document_id === documentId) {
+    if (sameDocId(state.document?.document_id, documentId)) {
       activeDocumentLoadRequestId++;
-      if (get().activePageNumber !== pageNumber) {
-        set({ activePageNumber: pageNumber });
+      if (state.activePageNumber !== pageNumber || state.activeHitIndex !== nextHitIndex) {
+        set({
+          activePageNumber: pageNumber,
+          activeHitIndex: nextHitIndex,
+        });
       }
-      syncHitForDocPage();
       return;
     }
+
+    // Preserve search results when in ALL_VAULT mode or when hits span multiple documents
+    const hasCrossDocHits = state.searchResponse.hits.some(
+      (h) => h.document_id && !sameDocId(h.document_id, documentId)
+    );
+    const preserveSearch = state.searchScope === 'ALL_VAULT' || hasCrossDocHits;
+
+    // Immediately sync Evidence Matrix selection so it scrolls/expands in parallel
+    // with the async document fetch instead of staying stuck on the previous active file.
+    if (preserveSearch && state.activeHitIndex !== nextHitIndex) {
+      set({ activeHitIndex: nextHitIndex });
+    }
+
     await get().loadDocumentById(documentId, {
       initialPage: pageNumber,
-      preserveSearch: get().searchScope === 'ALL_VAULT',
+      preserveSearch,
     });
-    if (get().document?.document_id === documentId) {
-      syncHitForDocPage();
-    }
   },
 
   triggerExport: async (overrideOptions?: { reason?: string; authorizedBy?: string }) => {

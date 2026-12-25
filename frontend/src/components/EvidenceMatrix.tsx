@@ -402,6 +402,7 @@ export const EvidenceMatrix: React.FC = () => {
       <div
         ref={hitListContainerRef}
         style={{
+          position: 'relative',
           flex: 1,
           overflowY: 'auto',
           padding: '12px 10px',

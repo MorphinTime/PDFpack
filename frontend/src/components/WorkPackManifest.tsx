@@ -445,6 +445,7 @@ export const WorkPackManifest: React.FC = () => {
         ref={sheetListContainerRef}
         data-workpack-drop="list"
         style={{
+          position: 'relative',
           flex: 1,
           overflowY: 'auto',
           padding: '8px',
