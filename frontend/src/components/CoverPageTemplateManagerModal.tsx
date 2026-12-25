@@ -17,6 +17,9 @@ import {
   BookmarkPlus,
   ArrowUp,
   ArrowDown,
+  ChevronDown,
+  PenLine,
+  Calendar,
 } from 'lucide-react';
 import { CoverPageConfig, CoverPageTemplate } from '../types';
 import {
@@ -41,7 +44,7 @@ type FilterCategory = 'all' | 'custom' | 'builtin';
 const TAB_ORDER: FilterCategory[] = ['all', 'custom', 'builtin'];
 const UNDO_WINDOW_MS = 5000;
 const COPY_FEEDBACK_MS = 1300;
-const DELETE_COLLAPSE_MS = 210;
+const DELETE_COLLAPSE_MS = 200;
 
 interface CoverPageTemplateManagerModalProps {
   isOpen: boolean;
@@ -96,12 +99,13 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
   const [templates, setTemplates] = useState<CoverPageTemplate[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState<FilterCategory>('all');
-  const [slideDir, setSlideDir] = useState<'left' | 'right' | null>(null);
-  const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const [listSlideDir, setListSlideDir] = useState<'left' | 'right' | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [fieldsExpanded, setFieldsExpanded] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
 
-  // Sub-dialog states (snapshots preserve text during exit animation)
+  // Sub-dialog states (snapshots preserve labels during exit transitions)
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
   const [saveBadge, setSaveBadge] = useState('Custom');
@@ -117,17 +121,18 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
   const [overwriteTarget, setOverwriteTarget] = useState<CoverPageTemplate | null>(null);
   const [overwriteSnapshot, setOverwriteSnapshot] = useState<CoverPageTemplate | null>(null);
 
-  // Toast feedback (supports Undo Countdown Ring on delete)
+  // Toast feedback (supports 5s Undo Countdown Ring on delete)
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastSeqRef = useRef(0);
   const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deleteTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Focus & sliding pill refs
+  // Focus & sliding indicator refs
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const categoryGroupRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const openerRef = useRef<HTMLElement | null>(null);
 
   // Presence hooks for smooth enter/exit transitions
@@ -169,12 +174,14 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     setTemplates(getAllTemplates());
   }, []);
 
+  // Load templates & manage focus when opening/closing
   useEffect(() => {
     if (isOpen) {
       openerRef.current = document.activeElement as HTMLElement | null;
       const raf = window.requestAnimationFrame(() => {
         reloadTemplates();
-        setSlideDir(null);
+        setListSlideDir(null);
+        setFieldsExpanded(false);
         searchInputRef.current?.focus();
       });
       return () => window.cancelAnimationFrame(raf);
@@ -197,6 +204,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     return () => window.removeEventListener(TEMPLATES_CHANGED_EVENT, handleStorageChange);
   }, [reloadTemplates]);
 
+  // Escape closes top layer; Tab stays inside top dialog
   useEffect(() => {
     if (!isOpen) return;
 
@@ -266,9 +274,9 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
   const customCount = useMemo(() => templates.filter((t) => !t.isBuiltIn).length, [templates]);
   const builtinCount = useMemo(() => templates.filter((t) => t.isBuiltIn).length, [templates]);
 
-  const filteredTemplates = useMemo(() => {
+  const listMeta = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return templates.filter((t) => {
+    const filtered = templates.filter((t) => {
       if (filterCategory === 'custom' && t.isBuiltIn) return false;
       if (filterCategory === 'builtin' && !t.isBuiltIn) return false;
       if (!query) return true;
@@ -277,38 +285,92 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
         (t.badge && t.badge.toLowerCase().includes(query))
       );
     });
+
+    const hasSearch = query.length > 0;
+    const customItems = hasSearch || filterCategory !== 'all' ? [] : filtered.filter((t) => !t.isBuiltIn);
+    const presetItems = hasSearch || filterCategory !== 'all' ? [] : filtered.filter((t) => t.isBuiltIn);
+    const showGroups = !hasSearch && filterCategory === 'all' && customItems.length > 0 && presetItems.length > 0;
+
+    return {
+      items: showGroups ? [...customItems, ...presetItems] : filtered,
+      customItemsCount: customItems.length,
+      showGroups,
+    };
   }, [templates, searchQuery, filterCategory]);
 
-  const inspectedTemplate = useMemo(() => {
-    if (inspectedId) {
-      const found = filteredTemplates.find((t) => t.id === inspectedId);
+  // Deliberate selection only (click / keyboard) — never thrashes on cursor hover
+  const selectedTemplate = useMemo(() => {
+    if (selectedId) {
+      const found = listMeta.items.find((t) => t.id === selectedId);
       if (found) return found;
     }
     if (resolvedActiveId) {
-      const activeFound = filteredTemplates.find((t) => t.id === resolvedActiveId);
+      const activeFound = listMeta.items.find((t) => t.id === resolvedActiveId);
       if (activeFound) return activeFound;
     }
-    return filteredTemplates[0] ?? null;
-  }, [filteredTemplates, inspectedId, resolvedActiveId]);
+    return listMeta.items[0] ?? null;
+  }, [listMeta.items, selectedId, resolvedActiveId]);
 
-  const inspectedSummary = useMemo(
-    () => (inspectedTemplate ? summarizeTemplate(inspectedTemplate) : null),
-    [inspectedTemplate]
+  const selectedSummary = useMemo(
+    () => (selectedTemplate ? summarizeTemplate(selectedTemplate) : null),
+    [selectedTemplate]
   );
 
-  const showGhostCard =
-    !searchQuery.trim() &&
-    filterCategory !== 'builtin' &&
-    filteredTemplates.length > 0 &&
-    filteredTemplates.length % 2 === 1;
+  const selectedIsActive =
+    selectedTemplate !== null &&
+    selectedTemplate.id === resolvedActiveId &&
+    currentConfig.enabled;
+
+  // Keep selected row visible when navigating with keyboard
+  useEffect(() => {
+    if (!isOpen || !selectedTemplate) return;
+    rowRefs.current[selectedTemplate.id]?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, selectedTemplate]);
 
   // ─── Actions ───────────────────────────────────────────────────────────────
   const handleSelectCategory = (next: FilterCategory) => {
     if (next === filterCategory) return;
     const prevIdx = TAB_ORDER.indexOf(filterCategory);
     const nextIdx = TAB_ORDER.indexOf(next);
-    setSlideDir(nextIdx > prevIdx ? 'right' : 'left');
+    setListSlideDir(nextIdx > prevIdx ? 'right' : 'left');
     setFilterCategory(next);
+  };
+
+  const handleSelectTemplate = (id: string) => {
+    if (id === selectedId) return;
+    setSelectedId(id);
+    setFieldsExpanded(false);
+  };
+
+  const handleListKeyDown = (e: React.KeyboardEvent) => {
+    const items = listMeta.items;
+    if (items.length === 0) return;
+
+    const currentIdx = selectedTemplate ? items.findIndex((t) => t.id === selectedTemplate.id) : -1;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      const nextIdx = (currentIdx + 1) % items.length;
+      handleSelectTemplate(items[nextIdx].id);
+      rowRefs.current[items[nextIdx].id]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      const nextIdx = currentIdx <= 0 ? items.length - 1 : currentIdx - 1;
+      handleSelectTemplate(items[nextIdx].id);
+      rowRefs.current[items[nextIdx].id]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      handleSelectTemplate(items[0].id);
+      rowRefs.current[items[0].id]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      const last = items[items.length - 1];
+      handleSelectTemplate(last.id);
+      rowRefs.current[last.id]?.focus();
+    } else if (e.key === 'Enter' && selectedTemplate) {
+      e.preventDefault();
+      handleApply(selectedTemplate);
+    }
   };
 
   const openSaveDialog = () => {
@@ -348,7 +410,8 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     setSaveName('');
     setSaveBadge('Custom');
     reloadTemplates();
-    setInspectedId(created.id);
+    setSelectedId(created.id);
+    setFilterCategory((prev) => (prev === 'builtin' ? 'all' : prev));
     showToast(`Saved "${created.name}"`);
   };
 
@@ -356,12 +419,12 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     e.preventDefault();
     if (!editTarget || !editName.trim()) return;
 
+    const updatedName = editName.trim();
     renameCustomTemplate(editTarget.id, {
-      name: editName.trim(),
+      name: updatedName,
       badge: editBadge.trim() || 'Custom',
     });
 
-    const updatedName = editName.trim();
     setEditTarget(null);
     reloadTemplates();
     showToast(`Updated "${updatedName}"`);
@@ -391,7 +454,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
       deleteCustomTemplate(target.id);
       setRemovingId(null);
       reloadTemplates();
-      if (inspectedId === target.id) setInspectedId(null);
+      if (selectedId === target.id) setSelectedId(null);
       showToast(`Deleted "${target.name}"`, {
         kind: 'undo',
         undoData: { template: target, index: Math.max(0, originalIdx) },
@@ -410,7 +473,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     const restored = restoreCustomTemplate(template, index);
     if (restored) {
       reloadTemplates();
-      setInspectedId(template.id);
+      setSelectedId(template.id);
       showToast(`Restored "${template.name}"`);
     } else {
       setToast(null);
@@ -420,7 +483,8 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
   const handleDuplicate = (template: CoverPageTemplate) => {
     const cloned = duplicateTemplate(template);
     reloadTemplates();
-    setInspectedId(cloned.id);
+    setSelectedId(cloned.id);
+    setFilterCategory((prev) => (prev === 'builtin' ? 'all' : prev));
     setCopiedId(template.id);
     if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
     copyTimeoutRef.current = setTimeout(() => {
@@ -437,13 +501,28 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
 
   if (!mainPresence.shouldRender) return null;
 
-  const filterResultAnnouncement = `${filteredTemplates.length} ${
-    filteredTemplates.length === 1 ? 'template' : 'templates'
+  const filterResultAnnouncement = `${listMeta.items.length} ${
+    listMeta.items.length === 1 ? 'template' : 'templates'
   } shown`;
 
   const activeOverwrite = overwriteTarget ?? overwriteSnapshot;
   const activeDelete = deleteTarget ?? deleteSnapshot;
   const activeEdit = editTarget ?? editSnapshot;
+
+  const selectedCategoryBadge =
+    selectedTemplate?.badge &&
+    selectedTemplate.badge.trim().toLowerCase() !== 'custom' &&
+    selectedTemplate.badge.trim().toLowerCase() !== 'preset'
+      ? selectedTemplate.badge
+      : null;
+
+  const visibleFields = selectedSummary
+    ? selectedSummary.merged.provenance_fields.filter((f) => f.visible)
+    : [];
+
+  const visibleSignoffs = selectedSummary
+    ? selectedSummary.merged.signoff_boxes.filter((b) => b.visible)
+    : [];
 
   return (
     <div
@@ -460,11 +539,11 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
         className={`modal-surface cp-tm-dialog${mainPresence.isExiting ? ' modal-surface--exiting' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* ─── Compact Header ──────────────────────────────────────────────── */}
+        {/* ─── Top Header (fixed height) ───────────────────────────────────── */}
         <header className="cp-tm-hdr">
           <div className="cp-tm-header-left">
             <div className="cp-tm-hdr-icon" aria-hidden="true">
-              <Layers size={15} />
+              <Layers size={16} />
             </div>
             <div className="cp-tm-title-row">
               <h3 id="cp-tm-title" className="cp-tm-hdr-title">
@@ -476,534 +555,516 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="cp-hdr-close-btn cp-tm-close-icon"
-            aria-label="Close template library"
-            title="Close (Esc)"
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
+          <div className="cp-tm-hdr-actions">
+            <button
+              type="button"
+              onClick={openSaveDialog}
+              className="btn-primary btn-press-soft cp-tm-save-cta"
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>Save current</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="cp-hdr-close-btn cp-tm-close-icon"
+              aria-label="Close template library"
+              title="Close (Esc)"
+            >
+              <X size={17} aria-hidden="true" />
+            </button>
+          </div>
         </header>
 
-        {/* ─── Compact Toolbar ─────────────────────────────────────────────── */}
-        <div className="cp-tm-toolbar">
-          <div className="cp-tm-toolbar-left">
-            <div className="cp-tm-search-wrap">
-              <label htmlFor="cp-tm-search" className="sr-only">
-                Search templates
-              </label>
-              <Search size={13} className="cp-tm-search-icon" aria-hidden="true" />
-              <input
-                ref={searchInputRef}
-                id="cp-tm-search"
-                type="text"
-                className="cp-tm-search-input"
-                placeholder="Search by name or tag..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="cp-tmpl-search-clear"
-                  aria-label="Clear search"
-                  onClick={() => {
-                    setSearchQuery('');
-                    searchInputRef.current?.focus();
-                  }}
-                >
-                  <X size={12} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            <div
-              ref={categoryGroupRef}
-              className="cp-tm-seg-group"
-              role="group"
-              aria-label="Filter templates by type"
-            >
-              <SlidingPill
-                containerRef={categoryGroupRef}
-                activeKey={filterCategory}
-                variant="primary"
-                borderRadius="4px"
-              />
-              {(
-                [
-                  { id: 'all', label: 'All', count: templates.length },
-                  { id: 'custom', label: 'Custom', count: customCount },
-                  { id: 'builtin', label: 'Presets', count: builtinCount },
-                ] as const
-              ).map((tab) => {
-                const isSelected = filterCategory === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    data-sliding-active={isSelected ? 'true' : undefined}
-                    aria-pressed={isSelected}
-                    className="cp-tm-seg-btn"
-                    onClick={() => handleSelectCategory(tab.id)}
-                  >
-                    <span>{tab.label}</span>
-                    <span className="cp-tm-seg-count">
-                      <RollingNumber value={tab.count} ariaLive="off" />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-              {filterResultAnnouncement}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={openSaveDialog}
-            className="btn-primary btn-press-soft cp-tm-save-cta"
-          >
-            <Plus size={13} aria-hidden="true" />
-            <span>Save current</span>
-          </button>
-        </div>
-
-        {/* ─── Dense Split Body: Card Grid + Spec Inspector ────────────────── */}
+        {/* ─── Fixed-Height Master–Detail Body ─────────────────────────────── */}
         <div className="cp-tm-body">
-          <div className="cp-tm-gallery-pane">
-            {filteredTemplates.length === 0 ? (
-              <div className="cp-tm-empty">
-                <div className="cp-tm-empty-icon" aria-hidden="true">
-                  {filterCategory === 'custom' && !searchQuery ? (
-                    <BookmarkPlus size={18} />
-                  ) : (
-                    <Search size={17} />
-                  )}
-                </div>
-                <p className="cp-tm-empty-title">
-                  {searchQuery
-                    ? `No templates match "${searchQuery.trim()}"`
-                    : filterCategory === 'custom'
-                      ? 'No custom templates yet'
-                      : 'No presets available'}
-                </p>
-                <p className="cp-tm-empty-desc">
-                  {searchQuery
-                    ? 'Clear the search or switch tabs.'
-                    : filterCategory === 'custom'
-                      ? 'Save your current studio settings to reuse later.'
-                      : 'Switch back to All templates.'}
-                </p>
-                {searchQuery ? (
+          {/* Left Pane: Search + Filter + Selectable Primary List */}
+          <div className="cp-tm-sidebar">
+            <div className="cp-tm-sidebar-controls">
+              <div className="cp-tm-search-wrap">
+                <label htmlFor="cp-tm-search" className="sr-only">
+                  Search templates
+                </label>
+                <Search size={14} className="cp-tm-search-icon" aria-hidden="true" />
+                <input
+                  ref={searchInputRef}
+                  id="cp-tm-search"
+                  type="text"
+                  className="cp-tm-search-input"
+                  placeholder="Search by name or tag..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown' && listMeta.items.length > 0) {
+                      e.preventDefault();
+                      const first = listMeta.items[0];
+                      handleSelectTemplate(first.id);
+                      rowRefs.current[first.id]?.focus();
+                    }
+                  }}
+                />
+                {searchQuery && (
                   <button
                     type="button"
-                    className="cp-tm-sub-cancel"
+                    className="cp-tmpl-search-clear"
+                    aria-label="Clear search"
                     onClick={() => {
                       setSearchQuery('');
                       searchInputRef.current?.focus();
                     }}
                   >
-                    Clear search
+                    <X size={13} aria-hidden="true" />
                   </button>
-                ) : filterCategory === 'custom' ? (
-                  <button
-                    type="button"
-                    className="btn-primary btn-press-soft cp-tm-save-cta"
-                    onClick={openSaveDialog}
-                  >
-                    <Plus size={13} aria-hidden="true" />
-                    <span>Save current</span>
-                  </button>
-                ) : null}
-              </div>
-            ) : (
-              <div
-                key={filterCategory}
-                className="cp-tm-grid"
-                data-slide-dir={slideDir ?? undefined}
-              >
-                {filteredTemplates.map((template, idx) => {
-                  const summary = summarizeTemplate(template);
-                  const isActiveMatch = template.id === resolvedActiveId && currentConfig.enabled;
-                  const isInspected = inspectedTemplate?.id === template.id;
-                  const isCopied = copiedId === template.id;
-                  const isRemoving = removingId === template.id;
-                  const showCategoryBadge =
-                    template.badge &&
-                    template.badge.trim().toLowerCase() !== 'custom' &&
-                    template.badge.trim().toLowerCase() !== 'preset';
-
-                  return (
-                    <div
-                      key={template.id}
-                      className="cp-tm-card-slot"
-                      data-removing={isRemoving ? 'true' : undefined}
-                      style={{ animationDelay: `${Math.min(idx, 7) * 40}ms` }}
-                    >
-                      <article
-                        className="cp-tm-card"
-                        style={{ '--card-accent': summary.frameHex } as React.CSSProperties}
-                        data-active={isActiveMatch ? 'true' : 'false'}
-                        data-selected={isInspected ? 'true' : 'false'}
-                        aria-label={template.name}
-                        onMouseEnter={() => setInspectedId(template.id)}
-                        onFocusCapture={() => setInspectedId(template.id)}
-                        onClick={() => setInspectedId(template.id)}
-                      >
-                        <div className="cp-tm-card-top">
-                          <div className="cp-tm-card-head">
-                            <h4 className="cp-tm-card-title">{template.name}</h4>
-                            <div className="cp-tm-card-badges">
-                              {isActiveMatch && (
-                                <span className="cp-tm-pill cp-tm-pill--active">
-                                  <DrawnCheck size={9} strokeWidth={3} />
-                                  In use
-                                </span>
-                              )}
-                              {template.isBuiltIn ? (
-                                <span className="cp-tm-pill cp-tm-pill--preset">
-                                  <Shield size={9} aria-hidden="true" />
-                                  Preset
-                                </span>
-                              ) : (
-                                <span className="cp-tm-pill cp-tm-pill--custom">
-                                  <User size={9} aria-hidden="true" />
-                                  Custom
-                                </span>
-                              )}
-                              {showCategoryBadge && (
-                                <span className="cp-tm-pill cp-tm-pill--category">
-                                  {template.badge}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="cp-tm-card-specs">
-                            <span className="cp-tm-spec-chip">
-                              <span
-                                className="cp-tm-swatch-dot"
-                                style={{ backgroundColor: summary.frameHex }}
-                                aria-hidden="true"
-                              />
-                              {summary.frameName}
-                            </span>
-                            <span className="cp-tm-spec-chip">{summary.rowModeLabel}</span>
-                            <span className="cp-tm-spec-chip">
-                              {summary.hasSignoffGrid && summary.visibleSignoffs > 0 ? (
-                                <>
-                                  <RollingNumber value={summary.visibleSignoffs} ariaLive="off" />{' '}
-                                  sign-off{summary.visibleSignoffs === 1 ? '' : 's'}
-                                </>
-                              ) : (
-                                'No sign-offs'
-                              )}
-                            </span>
-                            {!summary.hasAuditTable && (
-                              <span className="cp-tm-spec-chip">Table off</span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="cp-tm-card-foot">
-                          <div className="cp-tm-card-tools">
-                            <button
-                              type="button"
-                              className="cp-tm-icon-btn cp-tm-copy-btn"
-                              data-copied={isCopied ? 'true' : 'false'}
-                              aria-label={
-                                isCopied
-                                  ? `Copied ${template.name}`
-                                  : `Duplicate ${template.name}`
-                              }
-                              title="Duplicate template"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDuplicate(template);
-                              }}
-                            >
-                              {isCopied ? (
-                                <>
-                                  <DrawnCheck size={11} strokeWidth={2.8} />
-                                  <span className="cp-tm-copy-label">Copied</span>
-                                </>
-                              ) : (
-                                <Copy size={12} aria-hidden="true" />
-                              )}
-                            </button>
-
-                            {!template.isBuiltIn && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="cp-tm-icon-btn"
-                                  aria-label={`Update ${template.name} with current settings`}
-                                  title="Update with current settings"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openOverwriteDialog(template);
-                                  }}
-                                >
-                                  <RefreshCw size={12} aria-hidden="true" />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="cp-tm-icon-btn"
-                                  aria-label={`Edit ${template.name}`}
-                                  title="Edit name and tag"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openEditDialog(template);
-                                  }}
-                                >
-                                  <Pencil size={12} aria-hidden="true" />
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="cp-tm-icon-btn cp-tm-icon-btn--danger"
-                                  aria-label={`Delete ${template.name}`}
-                                  title="Delete template"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openDeleteDialog(template);
-                                  }}
-                                >
-                                  <Trash2 size={12} aria-hidden="true" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-
-                          <button
-                            type="button"
-                            className={`cp-tm-apply-btn ${
-                              isActiveMatch ? 'cp-tm-apply-btn--active' : 'cp-tm-apply-btn--primary'
-                            }`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleApply(template);
-                            }}
-                          >
-                            <Check size={12} aria-hidden="true" />
-                            <span>{isActiveMatch ? 'In use' : 'Apply'}</span>
-                          </button>
-                        </div>
-                      </article>
-                    </div>
-                  );
-                })}
-
-                {showGhostCard && (
-                  <div
-                    className="cp-tm-card-slot"
-                    style={{ animationDelay: `${Math.min(filteredTemplates.length, 7) * 40}ms` }}
-                  >
-                    <button
-                      type="button"
-                      className="cp-tm-ghost-card"
-                      onClick={openSaveDialog}
-                    >
-                      <span className="cp-tm-ghost-icon" aria-hidden="true">
-                        <Plus size={14} />
-                      </span>
-                      <span className="cp-tm-ghost-title">Save current layout</span>
-                    </button>
-                  </div>
                 )}
               </div>
-            )}
-          </div>
 
-          {/* ─── Compact Right Spec Inspector ──────────────────────────────── */}
-          <aside className="cp-tm-inspector" aria-label="Selected template details">
-            {inspectedTemplate && inspectedSummary ? (
-              <>
-                <div className="cp-tm-inspector-scroll">
-                  <div key={inspectedTemplate.id} className="cp-tm-inspector-content">
-                    <div className="cp-tm-inspector-head">
-                      <div className="cp-tm-inspector-kicker">
-                        <span>Details</span>
-                        {inspectedTemplate.id === resolvedActiveId && currentConfig.enabled ? (
-                          <span className="cp-tm-pill cp-tm-pill--active">
-                            <DrawnCheck size={9} strokeWidth={3} />
-                            In use
-                          </span>
-                        ) : inspectedTemplate.isBuiltIn ? (
-                          <span className="cp-tm-pill cp-tm-pill--preset">
-                            <Shield size={9} aria-hidden="true" />
-                            Preset
-                          </span>
-                        ) : (
-                          <span className="cp-tm-pill cp-tm-pill--custom">
-                            <User size={9} aria-hidden="true" />
-                            Custom
-                          </span>
-                        )}
-                      </div>
-                      <h4 className="cp-tm-inspector-title">{inspectedTemplate.name}</h4>
-                    </div>
+              <div
+                ref={categoryGroupRef}
+                className="cp-tm-seg-group"
+                role="group"
+                aria-label="Filter templates by type"
+              >
+                <SlidingPill
+                  containerRef={categoryGroupRef}
+                  activeKey={filterCategory}
+                  variant="primary"
+                  borderRadius="5px"
+                />
+                {(
+                  [
+                    { id: 'all', label: 'All', count: templates.length },
+                    { id: 'custom', label: 'Custom', count: customCount },
+                    { id: 'builtin', label: 'Presets', count: builtinCount },
+                  ] as const
+                ).map((tab) => {
+                  const isSelected = filterCategory === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      data-sliding-active={isSelected ? 'true' : undefined}
+                      aria-pressed={isSelected}
+                      className="cp-tm-seg-btn"
+                      onClick={() => handleSelectCategory(tab.id)}
+                    >
+                      <span>{tab.label}</span>
+                      <span className="cp-tm-seg-count">
+                        <RollingNumber value={tab.count} ariaLive="off" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-                    <div className="cp-tm-inspector-details">
-                      <div className="cp-tm-detail-row">
-                        <span className="cp-tm-detail-lbl">Cover title</span>
-                        <span className="cp-tm-detail-val cp-tm-detail-val--wrap">
-                          {inspectedSummary.merged.header.title || '—'}
-                        </span>
-                      </div>
-                      <div className="cp-tm-detail-row">
-                        <span className="cp-tm-detail-lbl">Frame</span>
-                        <span className="cp-tm-detail-val">
-                          <span
-                            className="cp-tm-swatch-dot"
-                            style={{ backgroundColor: inspectedSummary.frameHex }}
-                            aria-hidden="true"
-                          />
-                          {inspectedSummary.frameName}
-                        </span>
-                      </div>
-                      <div className="cp-tm-detail-row">
-                        <span className="cp-tm-detail-lbl">Audit table</span>
-                        <span className="cp-tm-detail-val">
-                          {inspectedSummary.hasAuditTable ? inspectedSummary.rowModeLabel : 'Hidden'}
-                        </span>
-                      </div>
-                      {inspectedSummary.hasAuditTable && (
-                        <div className="cp-tm-detail-row">
-                          <span className="cp-tm-detail-lbl">Sort</span>
-                          <span className="cp-tm-detail-val">
-                            {inspectedSummary.sortLabel}
-                            {inspectedSummary.sortOrder === 'desc' ? (
-                              <ArrowDown size={11} aria-hidden="true" />
-                            ) : (
-                              <ArrowUp size={11} aria-hidden="true" />
-                            )}
-                          </span>
-                        </div>
-                      )}
-                      <div className="cp-tm-detail-row">
-                        <span className="cp-tm-detail-lbl">Banner</span>
-                        <span className="cp-tm-detail-val">
-                          {inspectedSummary.hasBanner ? 'Shown' : 'Hidden'}
-                        </span>
-                      </div>
-                      <div className="cp-tm-detail-row">
-                        <span className="cp-tm-detail-lbl">Fields</span>
-                        <span className="cp-tm-detail-val cp-tm-mono">
-                          {inspectedSummary.visibleFieldsCount}
-                        </span>
-                      </div>
-                      <div className="cp-tm-detail-row">
-                        <span className="cp-tm-detail-lbl">Margin</span>
-                        <span className="cp-tm-detail-val cp-tm-mono">
-                          {inspectedSummary.marginPt} pt
-                        </span>
-                      </div>
-                      {!inspectedTemplate.isBuiltIn && inspectedTemplate.updatedAt && (
-                        <div className="cp-tm-detail-row">
-                          <span className="cp-tm-detail-lbl">Updated</span>
-                          <span className="cp-tm-detail-val">
-                            {new Date(inspectedTemplate.updatedAt).toLocaleDateString()}
-                          </span>
-                        </div>
-                      )}
-                    </div>
+              <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+                {filterResultAnnouncement}
+              </span>
+            </div>
 
-                    {inspectedSummary.hasSignoffGrid && inspectedSummary.signoffRoles.length > 0 && (
-                      <div className="cp-tm-roles-wrap">
-                        <span className="cp-tm-roles-lbl">
-                          Sign-offs ({inspectedSummary.signoffRoles.length})
-                        </span>
-                        <div className="cp-tm-roles-list">
-                          {inspectedSummary.signoffRoles.map((role, i) => (
-                            <span key={`${role}-${i}`} className="cp-tm-role-tag">
-                              {role}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
+            <div className="cp-tm-list-scroll">
+              {listMeta.items.length === 0 ? (
+                <div className="cp-tm-list-empty">
+                  <div className="cp-tm-empty-icon" aria-hidden="true">
+                    {filterCategory === 'custom' && !searchQuery ? (
+                      <BookmarkPlus size={18} />
+                    ) : (
+                      <Search size={17} />
                     )}
                   </div>
-                </div>
-
-                <div className="cp-tm-inspector-foot">
-                  <button
-                    type="button"
-                    className={`cp-tm-apply-btn cp-tm-inspector-cta ${
-                      inspectedTemplate.id === resolvedActiveId && currentConfig.enabled
-                        ? 'cp-tm-apply-btn--active'
-                        : 'cp-tm-apply-btn--primary'
-                    }`}
-                    onClick={() => handleApply(inspectedTemplate)}
-                  >
-                    <Check size={13} aria-hidden="true" />
-                    <span>
-                      {inspectedTemplate.id === resolvedActiveId && currentConfig.enabled
-                        ? 'Re-apply'
-                        : 'Apply'}
-                    </span>
-                  </button>
-
-                  <div className="cp-tm-inspector-sec-row">
+                  <p className="cp-tm-empty-title">
+                    {searchQuery
+                      ? `No match for "${searchQuery.trim()}"`
+                      : filterCategory === 'custom'
+                        ? 'No custom templates yet'
+                        : 'No presets available'}
+                  </p>
+                  <p className="cp-tm-empty-desc">
+                    {searchQuery
+                      ? 'Clear your search or switch tabs.'
+                      : filterCategory === 'custom'
+                        ? 'Save your current studio settings to reuse them.'
+                        : 'Switch back to All templates.'}
+                  </p>
+                  {searchQuery ? (
                     <button
                       type="button"
-                      className="cp-tm-inspector-sec-btn"
-                      onClick={() => handleDuplicate(inspectedTemplate)}
+                      className="cp-tm-sub-cancel"
+                      onClick={() => {
+                        setSearchQuery('');
+                        searchInputRef.current?.focus();
+                      }}
                     >
-                      {copiedId === inspectedTemplate.id ? (
+                      Clear search
+                    </button>
+                  ) : filterCategory === 'custom' ? (
+                    <button
+                      type="button"
+                      className="btn-primary btn-press-soft cp-tm-save-cta"
+                      onClick={openSaveDialog}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>Save current</span>
+                    </button>
+                  ) : null}
+                </div>
+              ) : (
+                <div
+                  key={filterCategory}
+                  role="listbox"
+                  aria-label="Cover page templates"
+                  className="cp-tm-list"
+                  data-slide-dir={listSlideDir ?? undefined}
+                  onKeyDown={handleListKeyDown}
+                >
+                  {listMeta.items.map((template, idx) => {
+                    const summary = summarizeTemplate(template);
+                    const isActiveMatch = template.id === resolvedActiveId && currentConfig.enabled;
+                    const isSelected = selectedTemplate?.id === template.id;
+                    const isRemoving = removingId === template.id;
+                    const showCustomHeading = listMeta.showGroups && idx === 0;
+                    const showPresetHeading =
+                      listMeta.showGroups && idx === listMeta.customItemsCount;
+
+                    const signoffText =
+                      summary.hasSignoffGrid && summary.visibleSignoffs > 0
+                        ? `${summary.visibleSignoffs} sign-off${summary.visibleSignoffs === 1 ? '' : 's'}`
+                        : 'No sign-offs';
+
+                    return (
+                      <React.Fragment key={template.id}>
+                        {showCustomHeading && (
+                          <div className="cp-tm-group-label" role="presentation">
+                            Custom
+                          </div>
+                        )}
+                        {showPresetHeading && (
+                          <div className="cp-tm-group-label" role="presentation">
+                            Presets
+                          </div>
+                        )}
+                        <div
+                          className="cp-tm-row-slot"
+                          data-removing={isRemoving ? 'true' : undefined}
+                          style={{ animationDelay: `${Math.min(idx, 7) * 35}ms` }}
+                        >
+                          <button
+                            ref={(el) => {
+                              rowRefs.current[template.id] = el;
+                            }}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            className="cp-tm-row"
+                            data-selected={isSelected ? 'true' : 'false'}
+                            data-active={isActiveMatch ? 'true' : 'false'}
+                            onClick={() => handleSelectTemplate(template.id)}
+                            onDoubleClick={() => handleApply(template)}
+                          >
+                            <span
+                              className="cp-tm-row-bar"
+                              style={{ backgroundColor: summary.frameHex }}
+                              aria-hidden="true"
+                            />
+
+                            <span className="cp-tm-row-text">
+                              <span className="cp-tm-row-name">{template.name}</span>
+                              <span className="cp-tm-row-meta">
+                                {summary.hasAuditTable ? summary.rowModeLabel : 'Table off'} · {signoffText}
+                              </span>
+                            </span>
+
+                            <span className="cp-tm-row-end">
+                              {isActiveMatch ? (
+                                <span className="cp-tm-active-dot" title="Currently in use">
+                                  <DrawnCheck size={10} strokeWidth={3} />
+                                </span>
+                              ) : !template.isBuiltIn ? (
+                                <span className="cp-tm-row-tag">Custom</span>
+                              ) : null}
+                            </span>
+                          </button>
+                        </div>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Pane: Roomy Detail View (internal scroll, never resizes modal) */}
+          <section className="cp-tm-detail" aria-label="Selected template details">
+            {selectedTemplate && selectedSummary ? (
+              <div key={selectedTemplate.id} className="cp-tm-detail-inner">
+                {/* Pinned Primary Header + Action Strip */}
+                <div className="cp-tm-detail-head">
+                  <div className="cp-tm-detail-badges">
+                    {selectedIsActive && (
+                      <span className="cp-tm-pill cp-tm-pill--active">
+                        <DrawnCheck size={10} strokeWidth={3} />
+                        In use
+                      </span>
+                    )}
+                    {selectedTemplate.isBuiltIn ? (
+                      <span className="cp-tm-pill cp-tm-pill--preset">
+                        <Shield size={10} aria-hidden="true" />
+                        Preset
+                      </span>
+                    ) : (
+                      <span className="cp-tm-pill cp-tm-pill--custom">
+                        <User size={10} aria-hidden="true" />
+                        Custom
+                      </span>
+                    )}
+                    {selectedCategoryBadge && (
+                      <span className="cp-tm-pill cp-tm-pill--category">
+                        {selectedCategoryBadge}
+                      </span>
+                    )}
+                    {!selectedTemplate.isBuiltIn && selectedTemplate.updatedAt && (
+                      <span className="cp-tm-updated-label">
+                        Updated {new Date(selectedTemplate.updatedAt).toLocaleDateString()}
+                      </span>
+                    )}
+                  </div>
+
+                  <h4 className="cp-tm-detail-title">{selectedTemplate.name}</h4>
+
+                  <div className="cp-tm-detail-actions">
+                    <button
+                      type="button"
+                      className={`cp-tm-apply-btn ${
+                        selectedIsActive ? 'cp-tm-apply-btn--active' : 'cp-tm-apply-btn--primary'
+                      }`}
+                      onClick={() => handleApply(selectedTemplate)}
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      <span>{selectedIsActive ? 'Re-apply template' : 'Apply template'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="cp-tm-action-btn"
+                      data-copied={copiedId === selectedTemplate.id ? 'true' : 'false'}
+                      onClick={() => handleDuplicate(selectedTemplate)}
+                    >
+                      {copiedId === selectedTemplate.id ? (
                         <>
-                          <DrawnCheck size={11} strokeWidth={2.8} />
+                          <DrawnCheck size={12} strokeWidth={2.8} />
                           <span>Copied</span>
                         </>
                       ) : (
                         <>
-                          <Copy size={11} aria-hidden="true" />
+                          <Copy size={13} aria-hidden="true" />
                           <span>Duplicate</span>
                         </>
                       )}
                     </button>
 
-                    {!inspectedTemplate.isBuiltIn && (
+                    {!selectedTemplate.isBuiltIn && (
                       <>
                         <button
                           type="button"
-                          className="cp-tm-inspector-sec-btn"
-                          onClick={() => openEditDialog(inspectedTemplate)}
+                          className="cp-tm-action-btn"
+                          title="Update with current studio settings"
+                          onClick={() => openOverwriteDialog(selectedTemplate)}
                         >
-                          <Pencil size={11} aria-hidden="true" />
-                          <span>Edit</span>
+                          <RefreshCw size={13} aria-hidden="true" />
+                          <span>Update</span>
                         </button>
+
                         <button
                           type="button"
-                          className="cp-tm-icon-btn cp-tm-icon-btn--danger"
-                          aria-label={`Delete ${inspectedTemplate.name}`}
-                          title="Delete template"
-                          onClick={() => openDeleteDialog(inspectedTemplate)}
+                          className="cp-tm-action-btn"
+                          onClick={() => openEditDialog(selectedTemplate)}
                         >
-                          <Trash2 size={12} aria-hidden="true" />
+                          <Pencil size={13} aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="cp-tm-action-btn cp-tm-action-btn--danger"
+                          aria-label={`Delete ${selectedTemplate.name}`}
+                          title="Delete template"
+                          onClick={() => openDeleteDialog(selectedTemplate)}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
                         </button>
                       </>
                     )}
                   </div>
                 </div>
-              </>
+
+                {/* Scrollable Hierarchical Content Body */}
+                <div className="cp-tm-detail-scroll">
+                  {/* Primary Summary Metrics */}
+                  <div className="cp-tm-stats-grid">
+                    <div className="cp-tm-stat-tile">
+                      <span className="cp-tm-stat-lbl">Audit table</span>
+                      <span className="cp-tm-stat-val">
+                        {selectedSummary.hasAuditTable ? selectedSummary.rowModeLabel : 'Hidden'}
+                      </span>
+                    </div>
+                    <div className="cp-tm-stat-tile">
+                      <span className="cp-tm-stat-lbl">Sign-offs</span>
+                      <span className="cp-tm-stat-val">
+                        {selectedSummary.hasSignoffGrid && visibleSignoffs.length > 0
+                          ? `${visibleSignoffs.length} role${visibleSignoffs.length === 1 ? '' : 's'}`
+                          : 'None'}
+                      </span>
+                    </div>
+                    <div className="cp-tm-stat-tile">
+                      <span className="cp-tm-stat-lbl">Frame</span>
+                      <span className="cp-tm-stat-val">
+                        <span
+                          className="cp-tm-swatch-dot"
+                          style={{ backgroundColor: selectedSummary.frameHex }}
+                          aria-hidden="true"
+                        />
+                        <span className="cp-tm-stat-truncate">{selectedSummary.frameName}</span>
+                      </span>
+                    </div>
+                    <div className="cp-tm-stat-tile">
+                      <span className="cp-tm-stat-lbl">Margin</span>
+                      <span className="cp-tm-stat-val cp-tm-mono">{selectedSummary.marginPt} pt</span>
+                    </div>
+                  </div>
+
+                  {/* Secondary Sub-Section: Cover & Table */}
+                  <div className="cp-tm-section">
+                    <h5 className="cp-tm-section-title">Cover &amp; table</h5>
+                    <div className="cp-tm-kv-card">
+                      <div className="cp-tm-kv-row">
+                        <span className="cp-tm-kv-lbl">Title</span>
+                        <span className="cp-tm-kv-val">
+                          {selectedSummary.merged.header.title || '—'}
+                        </span>
+                      </div>
+                      <div className="cp-tm-kv-row">
+                        <span className="cp-tm-kv-lbl">Subtitle</span>
+                        <span className="cp-tm-kv-val cp-tm-kv-val--muted">
+                          {selectedSummary.merged.header.subtitle || '—'}
+                        </span>
+                      </div>
+                      <div className="cp-tm-kv-row">
+                        <span className="cp-tm-kv-lbl">Status banner</span>
+                        <span className="cp-tm-kv-val">
+                          {selectedSummary.hasBanner ? 'Shown' : 'Hidden'}
+                        </span>
+                      </div>
+                      {selectedSummary.hasAuditTable && (
+                        <div className="cp-tm-kv-row">
+                          <span className="cp-tm-kv-lbl">Sort order</span>
+                          <span className="cp-tm-kv-val cp-tm-kv-val--inline">
+                            <span>{selectedSummary.sortLabel}</span>
+                            {selectedSummary.sortOrder === 'desc' ? (
+                              <ArrowDown size={12} aria-hidden="true" />
+                            ) : (
+                              <ArrowUp size={12} aria-hidden="true" />
+                            )}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Secondary Sub-Section: Sign-off Roles */}
+                  {selectedSummary.hasSignoffGrid && visibleSignoffs.length > 0 && (
+                    <div className="cp-tm-section">
+                      <h5 className="cp-tm-section-title">
+                        Sign-off roles
+                        <span className="cp-tm-section-count">{visibleSignoffs.length}</span>
+                      </h5>
+                      <div className="cp-tm-roles-grid">
+                        {visibleSignoffs.map((box, i) => (
+                          <div key={`${box.role_label}-${i}`} className="cp-tm-role-card">
+                            <span className="cp-tm-role-name">{box.role_label}</span>
+                            <span className="cp-tm-role-meta">
+                              {box.include_signature_line && (
+                                <span className="cp-tm-role-flag">
+                                  <PenLine size={11} aria-hidden="true" />
+                                  Signature
+                                </span>
+                              )}
+                              {box.include_date && (
+                                <span className="cp-tm-role-flag">
+                                  <Calendar size={11} aria-hidden="true" />
+                                  Date
+                                </span>
+                              )}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Tertiary Sub-Section: Accordion Reveal for Header Fields */}
+                  <div className="cp-tm-section">
+                    <button
+                      type="button"
+                      className="cp-tm-accordion-trigger"
+                      aria-expanded={fieldsExpanded}
+                      aria-controls="cp-tm-fields-panel"
+                      onClick={() => setFieldsExpanded((prev) => !prev)}
+                    >
+                      <span className="cp-tm-accordion-title">
+                        Header fields
+                        <span className="cp-tm-section-count">{visibleFields.length}</span>
+                      </span>
+                      <ChevronDown
+                        size={15}
+                        className="cp-tm-accordion-chevron"
+                        data-open={fieldsExpanded ? 'true' : 'false'}
+                        aria-hidden="true"
+                      />
+                    </button>
+
+                    <div
+                      id="cp-tm-fields-panel"
+                      className="cp-tm-accordion-body"
+                      data-open={fieldsExpanded ? 'true' : 'false'}
+                    >
+                      <div className="cp-tm-accordion-clip">
+                        <div className="cp-tm-kv-card cp-tm-kv-card--nested">
+                          {visibleFields.length === 0 ? (
+                            <div className="cp-tm-kv-empty">All header fields are hidden.</div>
+                          ) : (
+                            visibleFields.map((field, i) => (
+                              <div key={`${field.label}-${i}`} className="cp-tm-kv-row">
+                                <span className="cp-tm-kv-lbl">
+                                  {field.label.replace(/:$/, '')}
+                                </span>
+                                <span className="cp-tm-kv-val cp-tm-kv-val--muted">
+                                  {field.value && field.value.trim() ? field.value : 'Auto'}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             ) : (
-              <div className="cp-tm-empty">
-                <p className="cp-tm-empty-desc">Select a template to see its settings.</p>
+              <div className="cp-tm-detail-empty">
+                <Layers size={28} color="var(--neutral-1)" aria-hidden="true" />
+                <p className="cp-tm-empty-title">No template selected</p>
+                <p className="cp-tm-empty-desc">
+                  Choose a template from the list to inspect its settings and apply it.
+                </p>
               </div>
             )}
-          </aside>
+          </section>
         </div>
 
-        {/* ─── Compact Footer ──────────────────────────────────────────────── */}
+        {/* ─── Footer (fixed height) ───────────────────────────────────────── */}
         <footer className="cp-tm-footer">
           <span className="cp-tm-footer-note">
-            Includes titles, fields, sign-offs, table order, and frame color.
+            Click a template to inspect · Double-click or press Enter to apply
           </span>
           <button type="button" onClick={onClose} className="cp-tm-close-btn">
             Close
@@ -1026,7 +1087,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               <div className="cp-tm-sub-head">
                 <div className="cp-tm-sub-title-group">
                   <div className="cp-tm-sub-icon cp-tm-sub-icon--primary" aria-hidden="true">
-                    <BookmarkPlus size={15} />
+                    <BookmarkPlus size={16} />
                   </div>
                   <h4 id="cp-tm-save-title" className="cp-tm-sub-title">
                     Save current layout
@@ -1038,7 +1099,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   className="cp-hdr-close-btn cp-tm-close-icon"
                   aria-label="Close save dialog"
                 >
-                  <X size={15} aria-hidden="true" />
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
 
@@ -1106,7 +1167,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               <div className="cp-tm-sub-head">
                 <div className="cp-tm-sub-title-group">
                   <div className="cp-tm-sub-icon cp-tm-sub-icon--info" aria-hidden="true">
-                    <Pencil size={14} />
+                    <Pencil size={15} />
                   </div>
                   <h4 id="cp-tm-edit-title" className="cp-tm-sub-title">
                     Edit template
@@ -1118,7 +1179,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   className="cp-hdr-close-btn cp-tm-close-icon"
                   aria-label="Close edit dialog"
                 >
-                  <X size={15} aria-hidden="true" />
+                  <X size={16} aria-hidden="true" />
                 </button>
               </div>
 
@@ -1184,7 +1245,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               <div className="cp-tm-sub-head">
                 <div className="cp-tm-sub-title-group">
                   <div className="cp-tm-sub-icon cp-tm-sub-icon--info" aria-hidden="true">
-                    <RefreshCw size={14} />
+                    <RefreshCw size={15} />
                   </div>
                   <h4 id="cp-tm-overwrite-title" className="cp-tm-sub-title">
                     Update &ldquo;{activeOverwrite.name}&rdquo;?
@@ -1193,7 +1254,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               </div>
 
               <p className="cp-tm-sub-copy">
-                Replaces its saved titles, fields, sign-offs, table order, and frame color with the current Cover Page Studio settings.
+                Replaces its saved titles, fields, sign-offs, table order, and frame color with the settings currently open in Cover Page Studio.
               </p>
 
               <div className="cp-tm-sub-actions">
@@ -1232,7 +1293,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               <div className="cp-tm-sub-head">
                 <div className="cp-tm-sub-title-group">
                   <div className="cp-tm-sub-icon cp-tm-sub-icon--danger" aria-hidden="true">
-                    <AlertTriangle size={14} />
+                    <AlertTriangle size={15} />
                   </div>
                   <h4 id="cp-tm-delete-title" className="cp-tm-sub-title">
                     Delete &ldquo;{activeDelete.name}&rdquo;?
@@ -1273,19 +1334,19 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             aria-live="polite"
             style={{
               position: 'absolute',
-              bottom: '52px',
-              right: '16px',
+              bottom: '56px',
+              right: '20px',
               backgroundColor: '#161616',
               color: '#F8FAFC',
               border: '1px solid #33333B',
-              borderRadius: '6px',
-              padding: '7px 11px',
+              borderRadius: '8px',
+              padding: '9px 14px',
               fontSize: '12px',
               fontWeight: 500,
-              boxShadow: '0 8px 20px rgba(22, 22, 22, 0.28)',
+              boxShadow: '0 10px 26px rgba(22, 22, 22, 0.3)',
               display: 'flex',
               alignItems: 'center',
-              gap: '7px',
+              gap: '8px',
               zIndex: 160,
             }}
           >
@@ -1310,7 +1371,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 />
               </svg>
             ) : (
-              <DrawnCheck size={13} strokeWidth={2.6} className="cp-tm-toast-check" />
+              <DrawnCheck size={14} strokeWidth={2.6} className="cp-tm-toast-check" />
             )}
             <span>{toast.message}</span>
             {toast.kind === 'undo' && (
