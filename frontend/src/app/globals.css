@@ -10715,31 +10715,74 @@ button:active:not(:disabled) .switch-thumb {
   color: var(--muted);
 }
 
-/* Live Page Inspector Strip (pinned bottom of right column, zero layout shift) */
+/* Live Page Inspector Strip (fixed 2-row height so hovering pills never shifts the grid) */
 .idx-inspector {
   flex-shrink: 0;
-  min-height: 44px;
-  padding: 8px 11px;
+  height: 58px;
+  min-height: 58px;
+  max-height: 58px;
+  padding: 9px 12px;
   border-radius: var(--radius-xs);
   background-color: var(--canvas);
   border: 1px solid var(--neutral-1);
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
   font-size: 11.5px;
   color: var(--muted);
-  line-height: 1.35;
+  line-height: 1.3;
 }
 
 .idx-inspector-main {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
   width: 100%;
-  animation: idx-inspector-fade 150ms var(--ease-standard) both;
+  animation: idx-inspector-fade 160ms var(--ease-standard) both;
+}
+
+.idx-inspector-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.idx-inspector-row-bottom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.idx-inspector-route {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--body);
+}
+
+.idx-inspector-idle-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--body);
+}
+
+.idx-inspector-idle-sub {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @keyframes idx-inspector-fade {
@@ -10752,6 +10795,7 @@ button:active:not(:disabled) .switch-thumb {
   font-weight: 700;
   color: var(--ink);
   font-size: 12px;
+  flex-shrink: 0;
 }
 
 .idx-inspector-tag {
@@ -10765,6 +10809,7 @@ button:active:not(:disabled) .switch-thumb {
   border: 1px solid var(--neutral-1);
   background-color: var(--surface-alt);
   color: var(--body);
+  flex-shrink: 0;
 }
 
 .idx-inspector-tag--native {
@@ -10786,10 +10831,11 @@ button:active:not(:disabled) .switch-thumb {
 }
 
 .idx-inspector-warning {
-  width: 100%;
-  font-size: 11px;
   color: #92400E;
-  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 /* File Details Accordion ("Accordion Reveal") — never clips/squishes */

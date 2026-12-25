@@ -141,6 +141,27 @@ export const IndexingStatusModal: React.FC = () => {
   const filterBarRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelHoverClear = () => {
+    if (hoverClearTimerRef.current) {
+      clearTimeout(hoverClearTimerRef.current);
+      hoverClearTimerRef.current = null;
+    }
+  };
+
+  const handlePageHoverEnter = (pageNumber: number) => {
+    cancelHoverClear();
+    setHoveredPage(pageNumber);
+  };
+
+  const handlePageHoverLeave = () => {
+    cancelHoverClear();
+    hoverClearTimerRef.current = setTimeout(() => {
+      setHoveredPage(null);
+      hoverClearTimerRef.current = null;
+    }, 120);
+  };
 
   const { shouldRender, isExiting } = useModalPresence(indexingModalOpen);
   const showConfirmCancel = confirmCancel && indexingModalOpen && isBackgroundIndexing;
@@ -170,6 +191,7 @@ export const IndexingStatusModal: React.FC = () => {
   useEffect(() => {
     return () => {
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (hoverClearTimerRef.current) clearTimeout(hoverClearTimerRef.current);
     };
   }, []);
 
@@ -1178,10 +1200,10 @@ export const IndexingStatusModal: React.FC = () => {
                                 }`}
                                 style={shouldAnimate ? { animationDelay: `${staggerMs}ms` } : undefined}
                                 onClick={() => handleOpenPage(entry.pageNumber)}
-                                onMouseEnter={() => setHoveredPage(entry.pageNumber)}
-                                onFocus={() => setHoveredPage(entry.pageNumber)}
-                                onMouseLeave={() => setHoveredPage(null)}
-                                onBlur={() => setHoveredPage(null)}
+                                onMouseEnter={() => handlePageHoverEnter(entry.pageNumber)}
+                                onFocus={() => handlePageHoverEnter(entry.pageNumber)}
+                                onMouseLeave={handlePageHoverLeave}
+                                onBlur={handlePageHoverLeave}
                                 aria-label={`Open page ${entry.pageNumber} (${entry.statusLabel}, ${entry.routeLabel})`}
                               >
                                 <span>p.{entry.pageNumber}</span>
@@ -1218,55 +1240,76 @@ export const IndexingStatusModal: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Live Page Inspector Strip (pinned below grid) */}
+                    {/* Live Page Inspector Strip (fixed 2-row height, zero jitter) */}
                     <div className="idx-inspector" aria-live="polite">
                       {inspectedEntry ? (
-                        <div key={inspectedEntry.pageNumber} className="idx-inspector-main">
-                          <span className="idx-inspector-page">
-                            Page {inspectedEntry.pageNumber}
-                          </span>
-                          <span
-                            className={`idx-inspector-tag${
-                              inspectedEntry.bucket !== 'pending'
-                                ? ` idx-inspector-tag--${inspectedEntry.bucket}`
-                                : ''
-                            }`}
-                          >
-                            {inspectedEntry.statusLabel}
-                          </span>
-                          <span>{inspectedEntry.routeLabel}</span>
-                          {formatSheetSize(inspectedEntry.record) ? (
-                            <>
-                              <span className="idx-meta-sep" aria-hidden="true">·</span>
-                              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
-                                {formatSheetSize(inspectedEntry.record)}
+                        <div key={`p-${inspectedEntry.pageNumber}`} className="idx-inspector-main">
+                          <div className="idx-inspector-row-top">
+                            <span className="idx-inspector-page">
+                              Page {inspectedEntry.pageNumber}
+                            </span>
+                            <span
+                              className={`idx-inspector-tag${
+                                inspectedEntry.bucket !== 'pending'
+                                  ? ` idx-inspector-tag--${inspectedEntry.bucket}`
+                                  : ''
+                              }`}
+                            >
+                              {inspectedEntry.statusLabel}
+                            </span>
+                            <span className="idx-inspector-route">
+                              {inspectedEntry.routeLabel}
+                            </span>
+                          </div>
+                          <div className="idx-inspector-row-bottom">
+                            {inspectedEntry.record?.warning_details ? (
+                              <span
+                                className="idx-inspector-warning"
+                                title={inspectedEntry.record.warning_details}
+                              >
+                                {inspectedEntry.record.warning_details}
                               </span>
-                            </>
-                          ) : null}
-                          {inspectedEntry.record?.rotation_degrees ? (
-                            <>
-                              <span className="idx-meta-sep" aria-hidden="true">·</span>
-                              <span>{inspectedEntry.record.rotation_degrees}° rotated</span>
-                            </>
-                          ) : null}
-                          {(inspectedEntry.record?.native_char_count ?? 0) > 0 ? (
-                            <>
-                              <span className="idx-meta-sep" aria-hidden="true">·</span>
-                              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
-                                {inspectedEntry.record?.native_char_count?.toLocaleString()} chars
-                              </span>
-                            </>
-                          ) : null}
-                          {inspectedEntry.record?.warning_details ? (
-                            <div className="idx-inspector-warning">
-                              {inspectedEntry.record.warning_details}
-                            </div>
-                          ) : null}
+                            ) : (
+                              <>
+                                {formatSheetSize(inspectedEntry.record) ? (
+                                  <span style={{ fontFamily: 'var(--font-mono)' }}>
+                                    {formatSheetSize(inspectedEntry.record)}
+                                  </span>
+                                ) : (
+                                  <span>Size pending</span>
+                                )}
+                                {inspectedEntry.record?.rotation_degrees ? (
+                                  <>
+                                    <span className="idx-meta-sep" aria-hidden="true">·</span>
+                                    <span>{inspectedEntry.record.rotation_degrees}° rotated</span>
+                                  </>
+                                ) : null}
+                                {(inspectedEntry.record?.native_char_count ?? 0) > 0 ? (
+                                  <>
+                                    <span className="idx-meta-sep" aria-hidden="true">·</span>
+                                    <span style={{ fontFamily: 'var(--font-mono)' }}>
+                                      {inspectedEntry.record?.native_char_count?.toLocaleString()} chars
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="idx-meta-sep" aria-hidden="true">·</span>
+                                    <span>Click to open</span>
+                                  </>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
                       ) : (
-                        <span>
-                          Hover or focus a page to inspect route, size, and details. Click any page to open it.
-                        </span>
+                        <div key="idle" className="idx-inspector-main">
+                          <div className="idx-inspector-row-top">
+                            <span className="idx-inspector-idle-title">Hover a page</span>
+                          </div>
+                          <div className="idx-inspector-idle-sub">
+                            Shows type, size, and status. Click to open it.
+                          </div>
+                        </div>
                       )}
                     </div>
                   </div>
