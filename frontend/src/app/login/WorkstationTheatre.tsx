@@ -262,7 +262,7 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
           </span>
         </h1>
         <p className={styles.subline}>
-          Upload PDFs. Search OCR. Mark up. Export WorkPack.
+          Upload PDFs → Search → Mark up → Export WorkPack.
         </p>
       </header>
 
