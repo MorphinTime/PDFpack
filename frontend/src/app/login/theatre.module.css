@@ -375,8 +375,9 @@
 }
 
 /* ==========================================================================
-   2A: STRAIGHT LINEAR ORGANIZED WORKPACK CONVEYOR (OUTER RIGHT EDGE)
-   Zero tilt, zero bounce, steady horizontal glide = pure order vs left chaos
+   2A: REAL GRAVITY DROP & DAMPED-BOUNCE STACK (OUTER RIGHT EDGE)
+   Slides out horizontally → accelerates down under gravity → bounces & stacks
+   Synchronized 6.8s cycle so all 3 sheets pile neatly then clear smoothly
    ========================================================================== */
 
 .outgoingLayer {
@@ -389,39 +390,188 @@
   z-index: 0;
 }
 
+/* Crisp desk shelf line aligned flush with bottom of the app window */
+.dropShelf {
+  position: absolute;
+  left: 16px;
+  bottom: 0;
+  width: 118px;
+  height: 1.5px;
+  background-color: var(--neutral-1);
+  border-radius: 99px;
+}
+
+/* Soft grounded contact shadow beneath the growing stack */
+.dropShadow {
+  position: absolute;
+  left: 22px;
+  bottom: -4px;
+  width: 106px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.2) 0%, rgba(22, 22, 22, 0) 72%);
+  opacity: 0;
+  animation: stackShadowCycle 6.8s ease-out infinite;
+}
+
+@keyframes stackShadowCycle {
+  0%, 14% { opacity: 0; transform: scaleX(0.4); }
+  20% { opacity: 0.7; transform: scaleX(0.95); }
+  84% { opacity: 0.85; transform: scaleX(1.06); }
+  94%, 100% { opacity: 0; transform: scaleX(0.7); }
+}
+
 .exportPack {
   position: absolute;
-  top: calc(50% - 68px);
+  top: 138px;
   left: -10px;
-  width: 108px;
-  height: 136px;
+  width: 104px;
+  height: 126px;
+  transform-origin: center bottom;
   will-change: transform, opacity;
 }
 
-.exportLinear1 {
-  animation: conveyorStraightRight 3.6s linear 0s infinite;
+.dropPack1 {
+  z-index: 1;
+  animation: dropStack1 6.8s linear infinite;
 }
 
-.exportLinear2 {
-  animation: conveyorStraightRight 3.6s linear 1.8s infinite;
+.dropPack2 {
+  z-index: 2;
+  animation: dropStack2 6.8s linear infinite;
 }
 
-@keyframes conveyorStraightRight {
+.dropPack3 {
+  z-index: 3;
+  animation: dropStack3 6.8s linear infinite;
+}
+
+/* Pack #1 lands flush at bottom shelf (y = 136px) */
+@keyframes dropStack1 {
   0% {
     opacity: 0;
-    transform: translate3d(-16px, 0, 0);
+    transform: translate3d(-12px, 0px, 0) rotate(0deg) scale(0.92);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  12% {
+  7% {
     opacity: 1;
-    transform: translate3d(16px, 0, 0);
+    transform: translate3d(26px, 0px, 0) rotate(0deg) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  78% {
+  16% {
     opacity: 1;
-    transform: translate3d(104px, 0, 0);
+    transform: translate3d(34px, 136px, 0) rotate(1.5deg) scale(1.03, 0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  100% {
+  19.5% {
+    opacity: 1;
+    transform: translate3d(34px, 124px, 0) rotate(0deg) scale(0.99, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  22.5% {
+    opacity: 1;
+    transform: translate3d(34px, 136px, 0) rotate(0deg) scale(1.01, 0.985);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  25% {
+    opacity: 1;
+    transform: translate3d(34px, 132px, 0) rotate(0deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  27.5%, 86% {
+    opacity: 1;
+    transform: translate3d(34px, 136px, 0) rotate(0deg) scale(1, 1);
+    animation-timing-function: ease-out;
+  }
+  95%, 100% {
     opacity: 0;
-    transform: translate3d(144px, 0, 0);
+    transform: translate3d(34px, 152px, 0) rotate(0deg) scale(0.98);
+  }
+}
+
+/* Pack #2 drops cleanly on top of Pack #1 (y = 122px) */
+@keyframes dropStack2 {
+  0%, 22% {
+    opacity: 0;
+    transform: translate3d(-12px, 0px, 0) rotate(0deg) scale(0.92);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  29% {
+    opacity: 1;
+    transform: translate3d(28px, 0px, 0) rotate(0deg) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  38% {
+    opacity: 1;
+    transform: translate3d(36px, 122px, 0) rotate(-1.5deg) scale(1.03, 0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  41.5% {
+    opacity: 1;
+    transform: translate3d(36px, 111px, 0) rotate(0deg) scale(0.99, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  44.5% {
+    opacity: 1;
+    transform: translate3d(36px, 122px, 0) rotate(0deg) scale(1.01, 0.985);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  47% {
+    opacity: 1;
+    transform: translate3d(36px, 119px, 0) rotate(0deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  49.5%, 86% {
+    opacity: 1;
+    transform: translate3d(36px, 122px, 0) rotate(0deg) scale(1, 1);
+    animation-timing-function: ease-out;
+  }
+  95%, 100% {
+    opacity: 0;
+    transform: translate3d(36px, 138px, 0) rotate(0deg) scale(0.98);
+  }
+}
+
+/* Pack #3 drops cleanly on top of Pack #2 (y = 108px) */
+@keyframes dropStack3 {
+  0%, 44% {
+    opacity: 0;
+    transform: translate3d(-12px, 0px, 0) rotate(0deg) scale(0.92);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  51% {
+    opacity: 1;
+    transform: translate3d(30px, 0px, 0) rotate(0deg) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(38px, 108px, 0) rotate(1deg) scale(1.03, 0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  63.5% {
+    opacity: 1;
+    transform: translate3d(38px, 98px, 0) rotate(0deg) scale(0.99, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  66.5% {
+    opacity: 1;
+    transform: translate3d(38px, 108px, 0) rotate(0deg) scale(1.01, 0.985);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  69% {
+    opacity: 1;
+    transform: translate3d(38px, 105px, 0) rotate(0deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  71.5%, 86% {
+    opacity: 1;
+    transform: translate3d(38px, 108px, 0) rotate(0deg) scale(1, 1);
+    animation-timing-function: ease-out;
+  }
+  95%, 100% {
+    opacity: 0;
+    transform: translate3d(38px, 124px, 0) rotate(0deg) scale(0.98);
   }
 }
 

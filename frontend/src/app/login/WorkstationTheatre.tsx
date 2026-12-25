@@ -307,49 +307,40 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
             ))}
           </div>
 
-          {/* === 2A: STRAIGHT LINEAR ORGANIZED WORKPACK CONVEYOR (OUTER RIGHT EDGE) === */}
+          {/* === 2A: REAL GRAVITY DROP & STACK FROM OUTER RIGHT EDGE === */}
           <div className={styles.outgoingLayer} aria-hidden="true">
-            <div className={`${styles.exportPack} ${styles.exportLinear1}`}>
-              <div className={styles.exportBackSheet} />
-              <div className={styles.realCoverCard}>
-                <div className={styles.coverNavy}>
-                  <strong>WorkPack</strong>
-                  <span>Cover Sheet</span>
-                </div>
-                <div className={styles.coverVerified}>VERIFIED · 3</div>
-                <div className={styles.coverTable}>
-                  <div><span>#1</span><strong>P&amp;ID</strong></div>
-                  <div><span>#2</span><strong>GA-118</strong></div>
-                  <div><span>#3</span><strong>LOOP</strong></div>
-                </div>
-                <div className={styles.coverSigs}>
-                  <i />
-                  <i />
-                  <i />
-                </div>
-              </div>
-            </div>
+            <span className={styles.dropShelf} />
+            <span className={styles.dropShadow} />
 
-            <div className={`${styles.exportPack} ${styles.exportLinear2}`}>
-              <div className={styles.exportBackSheet} />
-              <div className={styles.realCoverCard}>
-                <div className={styles.coverNavy}>
-                  <strong>WorkPack</strong>
-                  <span>Cover Sheet</span>
-                </div>
-                <div className={styles.coverVerified}>VERIFIED · 3</div>
-                <div className={styles.coverTable}>
-                  <div><span>#1</span><strong>P&amp;ID</strong></div>
-                  <div><span>#2</span><strong>GA-118</strong></div>
-                  <div><span>#3</span><strong>LOOP</strong></div>
-                </div>
-                <div className={styles.coverSigs}>
-                  <i />
-                  <i />
-                  <i />
+            {[
+              { id: 'wp1', cls: styles.dropPack1, count: 3, rows: ['P&ID', 'GA-118', 'LOOP'] },
+              { id: 'wp2', cls: styles.dropPack2, count: 2, rows: ['GA-118', 'LOOP'] },
+              { id: 'wp3', cls: styles.dropPack3, count: 3, rows: ['P&ID', 'SPEC', 'LOOP'] },
+            ].map((pack) => (
+              <div key={pack.id} className={`${styles.exportPack} ${pack.cls}`}>
+                <div className={styles.exportBackSheet} />
+                <div className={styles.realCoverCard}>
+                  <div className={styles.coverNavy}>
+                    <strong>WorkPack</strong>
+                    <span>Cover Sheet</span>
+                  </div>
+                  <div className={styles.coverVerified}>VERIFIED · {pack.count}</div>
+                  <div className={styles.coverTable}>
+                    {pack.rows.map((r, idx) => (
+                      <div key={r}>
+                        <span>#{idx + 1}</span>
+                        <strong>{r}</strong>
+                      </div>
+                    ))}
+                  </div>
+                  <div className={styles.coverSigs}>
+                    <i />
+                    <i />
+                    <i />
+                  </div>
                 </div>
               </div>
-            </div>
+            ))}
           </div>
 
           {/* === CENTERED REAL 4-PANE PDFPACK WORKSTATION === */}
