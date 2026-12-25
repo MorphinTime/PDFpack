@@ -26,76 +26,14 @@
 }
 
 /* ==========================================================================
-   1. RIGHT-EDGE PEEKING CAMEO -> VISIBLE TUMBLE FALL INSIDE FRAME
+   1. PEEK SPEECH BUBBLE (attached directly to unified .techBody — zero seam!)
    ========================================================================== */
 
-.peekActor {
-  position: absolute;
-  right: -2px;
-  bottom: 60px;
-  width: 84px;
-  height: 96px;
-  z-index: 25;
-  opacity: 0;
-  transform-origin: center center;
-  will-change: transform, opacity;
-  animation: peekSequence 24s linear infinite;
-}
-
-/* Peek cameo ends cleanly at 13.5%, handing off seamlessly to the FULL body fall! */
-@keyframes peekSequence {
-  0% {
-    opacity: 0;
-    transform: translate3d(78px, 0, 0) rotate(6deg);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  2.8% {
-    opacity: 1;
-    transform: translate3d(2px, 0, 0) rotate(-3deg);
-    animation-timing-function: ease-in-out;
-  }
-  12.6% {
-    opacity: 1;
-    transform: translate3d(2px, 0, 0) rotate(-3deg);
-    animation-timing-function: ease-out;
-  }
-  /* Quick startled jolt right before full body peels off the edge */
-  13.3% {
-    opacity: 1;
-    transform: translate3d(-4px, -6px, 0) rotate(-8deg);
-  }
-  13.6%, 100% {
-    opacity: 0;
-    transform: translate3d(-4px, -6px, 0) rotate(-8deg);
-  }
-}
-
-.peekSvg {
-  width: 84px;
-  height: 96px;
-  display: block;
-  overflow: visible;
-}
-
-.peekHeadGroup {
-  transform-box: view-box;
-  transform-origin: 67px 60px;
-  animation: peekWiggle 24s ease-in-out infinite;
-}
-
-@keyframes peekWiggle {
-  0%, 3% { transform: rotate(0deg); }
-  5% { transform: rotate(-4deg); }
-  7% { transform: rotate(2deg); }
-  10% { transform: rotate(-3deg); }
-  13%, 100% { transform: rotate(0deg); }
-}
-
-/* Speech Bubble 1: "Kitna time lagega?" */
+/* Speech Bubble 1: "Aur kitna time lagega?" — counter-rotated +20deg to stay level during lean-in peek! */
 .bubblePeek {
   position: absolute;
-  right: 26px;
-  top: -18px;
+  left: -102px;
+  top: -38px;
   padding: 6px 11px;
   border-radius: 12px;
   background-color: #FFFFFF;
@@ -110,7 +48,7 @@
 .bubblePeek::after {
   content: '';
   position: absolute;
-  right: 14px;
+  right: 18px;
   bottom: -6px;
   width: 10px;
   height: 10px;
@@ -127,10 +65,10 @@
 }
 
 @keyframes bubblePeekPop {
-  0%, 3% { opacity: 0; transform: scale(0.45) translateY(8px); }
-  5% { opacity: 1; transform: scale(1.06) translateY(0); }
-  6%, 12.6% { opacity: 1; transform: scale(1) translateY(0); }
-  13.8%, 100% { opacity: 0; transform: scale(0.7) translateY(-6px); }
+  0%, 3% { opacity: 0; transform: rotate(20deg) scale(0.45) translateY(8px); }
+  5% { opacity: 1; transform: rotate(20deg) scale(1.06) translateY(0); }
+  6%, 12.6% { opacity: 1; transform: rotate(20deg) scale(1) translateY(0); }
+  13.8%, 100% { opacity: 0; transform: rotate(20deg) scale(0.7) translateY(-6px); }
 }
 
 /* ==========================================================================
@@ -372,20 +310,33 @@
 }
 
 @keyframes techHorizontal {
-  /* Hidden while peeking from right edge (exact ground level y = 0!) */
-  0%, 13.4% {
+  /* Starts hidden right behind the right steel-ruler edge (ONE continuous character!) */
+  0% {
     opacity: 0;
-    transform: translate3d(52px, 0px, 0);
-  }
-  /* Full body peels off the right wall edge from ground level, hops & slams flat! */
-  13.6% {
-    opacity: 1;
-    transform: translate3d(52px, 0px, 0);
+    transform: translate3d(138px, 0px, 0);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  14.4% {
+  0.4% {
     opacity: 1;
-    transform: translate3d(26px, -20px, 0);
+    transform: translate3d(132px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Leans out around the doorway corner — head & shoulder peek, waist & back leg tucked behind edge! */
+  2.8%, 12.6% {
+    opacity: 1;
+    transform: translate3d(96px, 0px, 0);
+    animation-timing-function: ease-in;
+  }
+  /* Leans a bit too far losing balance... */
+  13.6% {
+    opacity: 1;
+    transform: translate3d(74px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Foot slips out -> airborne inward tumble -> accelerates straight to floor! */
+  14.5% {
+    opacity: 1;
+    transform: translate3d(26px, -18px, 0);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
   16.6% {
@@ -455,15 +406,21 @@
    - Walk (59%–68%): contact (±24°) = +3px low, passing (0°) = -1.5px high (4.5px diff = exact leg drop!)
    - Sprint (81%–90%): contact (±40°) = +2px push, mid-flight (0°) = -15px airborne hop! */
 @keyframes techVerticalBody {
-  0%, 13.5% { transform: translate3d(0, 0, 0) rotate(-14deg) scale(1, 1); }
+  0%, 0.4% { transform: translate3d(0, 0, 0) rotate(-6deg) scale(1, 1); }
 
-  /* Full-body slip, mid-air tumble, floor slam & comical bounce! */
+  /* Doorway lean-in peek with tiny impatient wiggle — seamless single body! */
+  2.8%, 5.2% { transform: translate3d(0, 0, 0) rotate(-20deg) scale(1, 1); }
+  7.2% { transform: translate3d(0, 0, 0) rotate(-23deg) scale(1, 1); }
+  9.6% { transform: translate3d(0, 0, 0) rotate(-19deg) scale(1, 1); }
+  12.6% { transform: translate3d(0, 0, 0) rotate(-20deg) scale(1, 1); }
+
+  /* Loses balance leaning too far -> slips -> continuous tumble slam & comical bounce! */
   13.6% {
-    transform: translate3d(0, 0, 0) rotate(-14deg) scale(1, 1);
+    transform: translate3d(0, 0, 0) rotate(-28deg) scale(1, 1);
     animation-timing-function: ease-out;
   }
-  14.4% {
-    transform: translate3d(0, -14px, 0) rotate(-32deg) scale(1, 1);
+  14.5% {
+    transform: translate3d(0, -14px, 0) rotate(-42deg) scale(1, 1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
   16.6% {
@@ -581,8 +538,10 @@
 }
 
 @keyframes techShadowCycle {
-  0%, 13.5% { opacity: 0; transform: scale(0.4); }
-  14.4% { opacity: 0.25; transform: translateX(-24px) scale(0.55); }
+  0%, 1.2% { opacity: 0; transform: translateX(48px) scale(0.4); }
+  2.8%, 12.6% { opacity: 0.45; transform: translateX(36px) scale(0.75); }
+  13.6% { opacity: 0.5; transform: translateX(12px) scale(0.7); }
+  14.5% { opacity: 0.28; transform: translateX(-24px) scale(0.55); }
   16.6% { opacity: 0.92; transform: translateX(-62px) scale(1.65); }
   17.3% { opacity: 0.52; transform: translateX(-60px) scale(1.25); }
   18.0%, 19.6% { opacity: 0.88; transform: translateX(-62px) scale(1.55); }
@@ -848,7 +807,10 @@
 }
 
 @keyframes headComedy {
-  0%, 18.0% { transform: rotate(0deg); }
+  0%, 0.4% { transform: rotate(0deg); }
+  2.8%, 12.6% { transform: rotate(18deg); }  /* Counter-rotates body's -20deg peek lean so eyes stay level! */
+  13.6% { transform: rotate(-6deg); }        /* Startled jolt as he loses balance */
+  14.8%, 18.0% { transform: rotate(0deg); }
   18.6% { transform: rotate(10deg); }         /* Tiny dazed groan shake on floor */
   19.4% { transform: rotate(4deg); }
   21.0%, 22.8% { transform: rotate(26deg); } /* Phase 1–2: lifts head off ground looking ahead while pushing up */
