@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { confirmDialog } from './ConfirmModal';
 import {
   X,
@@ -19,7 +19,7 @@ import {
   EyeOff,
   ChevronDown,
   ChevronUp,
-  ArrowUpDown,
+  ArrowUp,
   Download,
   Layers,
   ZoomIn,
@@ -38,7 +38,6 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
-import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import {
@@ -72,12 +71,162 @@ const FRAME_COLOR_OPTIONS: Array<{ name: string; rgb: [number, number, number] |
   { name: 'Forest Emerald', rgb: [0.05, 0.45, 0.25], hex: '#059669' },
 ];
 
+// ─── Studio Tab Order & Config ──────────────────────────────────────────────
+type StudioTabId = 'audit' | 'header' | 'fields' | 'signoff' | 'status';
+const STUDIO_TAB_ORDER: readonly StudioTabId[] = ['audit', 'header', 'fields', 'signoff', 'status'];
+
+// ─── Tap Pill Glide Indicator (Leading edge shoots ahead, trailing catches up) ─
+interface GlideRect {
+  left: number;
+  right: number;
+  top: number;
+  height: number;
+  ready: boolean;
+}
+
+const StudioGlidePill: React.FC<{
+  containerRef: React.RefObject<HTMLElement | null>;
+  activeKey: string | number;
+  activeSelector: string;
+  variant: 'tab' | 'seg';
+}> = ({ containerRef, activeKey, activeSelector, variant }) => {
+  const prevLeftRef = useRef<number | null>(null);
+  const prevKeyRef = useRef<string | number>(activeKey);
+  const [geom, setGeom] = useState<GlideRect>({ left: 0, right: 0, top: 0, height: 0, ready: false });
+  const [enableTransition, setEnableTransition] = useState(false);
+  const [isGliding, setIsGliding] = useState(false);
+  const [direction, setDirection] = useState<'left' | 'right' | 'none'>('none');
+  const [sheenSeq, setSheenSeq] = useState(0);
+
+  const measure = useCallback(
+    (isSelectionChange: boolean) => {
+      const container = containerRef.current;
+      if (!container) return;
+      const target = container.querySelector<HTMLElement>(activeSelector);
+      if (!target) return;
+
+      const left = target.offsetLeft;
+      const right = Math.max(0, container.scrollWidth - (target.offsetLeft + target.offsetWidth));
+      const top = target.offsetTop;
+      const height = target.offsetHeight;
+
+      if (isSelectionChange && prevLeftRef.current !== null && prevLeftRef.current !== left) {
+        setDirection(left > prevLeftRef.current ? 'right' : 'left');
+        setIsGliding(true);
+        setSheenSeq((s) => s + 1);
+      } else if (!isSelectionChange) {
+        setIsGliding(false);
+      }
+
+      prevLeftRef.current = left;
+      setGeom({ left, right, top, height, ready: true });
+    },
+    [containerRef, activeSelector]
+  );
+
+  useLayoutEffect(() => {
+    const changed = prevKeyRef.current !== activeKey;
+    prevKeyRef.current = activeKey;
+    measure(changed);
+  }, [activeKey, measure]);
+
+  useEffect(() => {
+    if (!geom.ready) return;
+    const raf = requestAnimationFrame(() => setEnableTransition(true));
+    return () => cancelAnimationFrame(raf);
+  }, [geom.ready]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measure(false));
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [containerRef, measure]);
+
+  if (!geom.ready) return null;
+
+  const classes = [
+    'cp-glide-pill',
+    variant === 'tab' ? 'cp-glide-pill--tab' : 'cp-glide-pill--seg',
+    enableTransition && isGliding ? 'cp-glide-pill--animate' : '',
+    direction === 'right'
+      ? 'cp-glide-pill--dir-right'
+      : direction === 'left'
+        ? 'cp-glide-pill--dir-left'
+        : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <span
+      aria-hidden="true"
+      className={classes}
+      style={{
+        left: `${geom.left}px`,
+        right: `${geom.right}px`,
+        top: `${geom.top}px`,
+        height: `${geom.height}px`,
+      }}
+    >
+      {sheenSeq > 0 && direction !== 'none' && (
+        <span
+          key={sheenSeq}
+          className={`cp-glide-sheen ${
+            direction === 'left' ? 'cp-glide-sheen--left' : 'cp-glide-sheen--right'
+          }`}
+        />
+      )}
+    </span>
+  );
+};
+
+// ─── Accessible Toggle Squash Switch ─────────────────────────────────────────
+const StudioSwitch: React.FC<{
+  checked: boolean;
+  onToggle: () => void;
+  labelledBy?: string;
+  ariaLabel?: string;
+  showStatus?: boolean;
+}> = ({ checked, onToggle, labelledBy, ariaLabel, showStatus = true }) => {
+  const [squashSeq, setSquashSeq] = useState(0);
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-labelledby={labelledBy}
+      aria-label={labelledBy ? undefined : ariaLabel}
+      className="cp-switch-btn"
+      onClick={() => {
+        setSquashSeq((s) => s + 1);
+        onToggle();
+      }}
+    >
+      {showStatus && (
+        <span className={`cp-master-status${checked ? ' cp-master-status--on' : ''}`}>
+          {checked ? 'Shown' : 'Hidden'}
+        </span>
+      )}
+      <span className="cp-switch-track" aria-hidden="true">
+        <span
+          key={squashSeq}
+          className={`cp-switch-thumb${squashSeq > 0 ? ' cp-switch-thumb--squash' : ''}`}
+        />
+      </span>
+    </button>
+  );
+};
+
 // ─── Stable Audit Document Type Input Component ─────────────────────────────
 const AuditDocTypeInput: React.FC<{
   value: string;
   listId: string;
+  ariaLabel?: string;
   onChange: (val: string) => void;
-}> = ({ value, listId, onChange }) => {
+}> = ({ value, listId, ariaLabel = 'Document type', onChange }) => {
   const [localVal, setLocalVal] = useState(value);
   const isFocusedRef = useRef(false);
 
@@ -92,31 +241,21 @@ const AuditDocTypeInput: React.FC<{
       type="text"
       value={localVal}
       list={listId}
+      aria-label={ariaLabel}
+      className="cp-input cp-input--compact"
       onChange={(e) => {
         const next = e.target.value;
         setLocalVal(next);
         onChange(next);
       }}
-      onFocus={(e) => {
+      onFocus={() => {
         isFocusedRef.current = true;
-        e.currentTarget.style.borderColor = 'var(--primary)';
       }}
-      onBlur={(e) => {
+      onBlur={() => {
         isFocusedRef.current = false;
-        e.currentTarget.style.borderColor = 'var(--neutral-1)';
       }}
-      placeholder="Doc Type..."
-      style={{
-        width: '100%',
-        padding: '4px 8px',
-        fontSize: '11px',
-        fontWeight: 600,
-        borderRadius: 'var(--radius-xs)',
-        border: '1px solid var(--neutral-1)',
-        backgroundColor: 'var(--canvas)',
-        color: 'var(--ink)',
-        outline: 'none',
-      }}
+      placeholder="Document type..."
+      style={{ fontWeight: 600 }}
     />
   );
 };
@@ -125,9 +264,11 @@ const AuditDocTypeInput: React.FC<{
 const AuditCustomTextInput: React.FC<{
   value: string;
   placeholder?: string;
+  ariaLabel?: string;
   onChange: (val: string) => void;
   textAlign?: 'left' | 'right';
-}> = ({ value, placeholder, onChange, textAlign = 'left' }) => {
+  mono?: boolean;
+}> = ({ value, placeholder, ariaLabel, onChange, textAlign = 'left', mono = false }) => {
   const [localVal, setLocalVal] = useState(value);
   const isFocusedRef = useRef(false);
 
@@ -141,32 +282,21 @@ const AuditCustomTextInput: React.FC<{
     <input
       type="text"
       value={localVal}
+      aria-label={ariaLabel}
+      className={`cp-input cp-input--compact${mono ? ' cp-input--mono' : ''}`}
       onChange={(e) => {
         const next = e.target.value;
         setLocalVal(next);
         onChange(next);
       }}
-      onFocus={(e) => {
+      onFocus={() => {
         isFocusedRef.current = true;
-        e.currentTarget.style.borderColor = 'var(--primary)';
       }}
-      onBlur={(e) => {
+      onBlur={() => {
         isFocusedRef.current = false;
-        e.currentTarget.style.borderColor = 'var(--neutral-1)';
       }}
       placeholder={placeholder}
-      style={{
-        width: '100%',
-        padding: '4px 8px',
-        fontSize: '11px',
-        fontWeight: 500,
-        borderRadius: 'var(--radius-xs)',
-        border: '1px solid var(--neutral-1)',
-        backgroundColor: 'var(--canvas)',
-        color: 'var(--ink)',
-        outline: 'none',
-        textAlign,
-      }}
+      style={{ fontWeight: 500, textAlign }}
     />
   );
 };
@@ -186,8 +316,46 @@ export const CoverPageStudioModal: React.FC = () => {
     searchResponse,
   } = useWorkstationStore();
 
-  // Active editor tab
-  const [activeTab, setActiveTab] = useState<'audit' | 'header' | 'fields' | 'signoff' | 'status'>('audit');
+  // Active editor tab & directional slide state
+  const [activeTab, setActiveTab] = useState<StudioTabId>('audit');
+  const [tabSlideDir, setTabSlideDir] = useState<'initial' | 'from-right' | 'from-left'>('initial');
+  const [tabSwitchSeq, setTabSwitchSeq] = useState(0);
+  const [removingRowIds, setRemovingRowIds] = useState<Set<string>>(() => new Set());
+  const removeTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  const selectTab = useCallback(
+    (next: StudioTabId) => {
+      if (next === activeTab) return;
+      const fromIdx = STUDIO_TAB_ORDER.indexOf(activeTab);
+      const toIdx = STUDIO_TAB_ORDER.indexOf(next);
+      setTabSlideDir(toIdx > fromIdx ? 'from-right' : 'from-left');
+      setTabSwitchSeq((s) => s + 1);
+      setActiveTab(next);
+    },
+    [activeTab]
+  );
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % STUDIO_TAB_ORDER.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + STUDIO_TAB_ORDER.length) % STUDIO_TAB_ORDER.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = STUDIO_TAB_ORDER.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextTab = STUDIO_TAB_ORDER[nextIdx];
+    selectTab(nextTab);
+    const tabEl = studioTabsRef.current?.querySelector<HTMLButtonElement>(`#cp-tab-${nextTab}`);
+    tabEl?.focus();
+  };
+
+  useEffect(() => {
+    const timers = removeTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
   // Preview zoom level (percentage)
   const [zoomLevel, setZoomLevel] = useState<number>(85);
@@ -204,7 +372,9 @@ export const CoverPageStudioModal: React.FC = () => {
   const [dropdownSearch, setDropdownSearch] = useState('');
   const presetMenuRef = useRef<HTMLDivElement | null>(null);
   const studioTabsRef = useRef<HTMLDivElement | null>(null);
+  const auditGroupRef = useRef<HTMLDivElement | null>(null);
   const auditSortRef = useRef<HTMLDivElement | null>(null);
+  const marginSegRef = useRef<HTMLDivElement | null>(null);
 
   // Quick save dialog state
   const [quickSaveModalOpen, setQuickSaveModalOpen] = useState(false);
@@ -449,7 +619,7 @@ export const CoverPageStudioModal: React.FC = () => {
     };
     const next = [...(coverPageConfig.custom_audit_rows || []), newRow];
     patchConfig({ custom_audit_rows: next });
-    showStudioToast('Added new row to Document Summary table');
+    showStudioToast('Added custom row');
   };
 
   const patchCustomAuditRow = (rowId: string, patch: Partial<CoverPageCustomRowConfig>) => {
@@ -460,9 +630,28 @@ export const CoverPageStudioModal: React.FC = () => {
   };
 
   const removeCustomAuditRow = (rowId: string) => {
-    const next = (coverPageConfig.custom_audit_rows || []).filter((r) => r.id !== rowId);
-    patchConfig({ custom_audit_rows: next });
-    showStudioToast('Removed row from Document Summary table');
+    if (removingRowIds.has(rowId)) return;
+    setRemovingRowIds((prev) => {
+      const nextSet = new Set(prev);
+      nextSet.add(rowId);
+      return nextSet;
+    });
+    const timer = setTimeout(() => {
+      removeTimersRef.current.delete(rowId);
+      const currentRows = useWorkstationStore.getState().coverPageConfig.custom_audit_rows || [];
+      const nextRows = currentRows.filter((r) => r.id !== rowId);
+      useWorkstationStore.getState().setCoverPageConfig({
+        ...useWorkstationStore.getState().coverPageConfig,
+        custom_audit_rows: nextRows,
+      });
+      setRemovingRowIds((prev) => {
+        const nextSet = new Set(prev);
+        nextSet.delete(rowId);
+        return nextSet;
+      });
+      showStudioToast('Removed custom row');
+    }, 240);
+    removeTimersRef.current.set(rowId, timer);
   };
 
   const addField = () => {
@@ -1003,91 +1192,54 @@ export const CoverPageStudioModal: React.FC = () => {
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
 
           {/* ══════════════════════════════════════════════════════════════════
-              LEFT PANE: COMPREHENSIVE EDITOR CONTROLS (No space restriction)
+              LEFT PANE: EDITOR CONTROLS
              ══════════════════════════════════════════════════════════════════ */}
-          <div
-            style={{
-              width: 'clamp(660px, 46%, 720px)',
-              minWidth: '640px',
-              borderRight: '1px solid var(--neutral-1)',
-              backgroundColor: 'var(--surface-alt)',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-              flexShrink: 0,
-            }}
-          >
+          <div className="cp-editor-pane">
             {/* Navigation Tabs Bar */}
             <div
               ref={studioTabsRef}
-              style={{
-                position: 'relative',
-                display: 'flex',
-                alignItems: 'center',
-                padding: '0 8px',
-                borderBottom: '1px solid var(--neutral-1)',
-                backgroundColor: 'var(--canvas)',
-                overflowX: 'auto',
-                gap: '2px',
-              }}
+              className="cp-tabs-bar"
+              role="tablist"
+              aria-label="Cover page sections"
             >
-              <SlidingPill
+              <StudioGlidePill
                 containerRef={studioTabsRef}
                 activeKey={activeTab}
-                borderRadius="var(--radius-xs)"
-                style={{
-                  backgroundColor: 'var(--surface-alt)',
-                  borderColor: 'var(--neutral-1)',
-                  boxShadow: 'var(--shadow-sm)',
-                }}
+                activeSelector='[aria-selected="true"]'
+                variant="tab"
               />
               {[
-                { id: 'audit' as const, label: 'Audit Table', title: 'Audit Table & Slices', icon: <Table size={13} />, count: auditRows.length },
-                { id: 'header' as const, label: 'Header & Frame', title: 'Header & Frame Settings', icon: <FileText size={13} /> },
-                { id: 'fields' as const, label: 'Document Fields', title: 'Provenance & Metadata Fields', icon: <Sliders size={13} />, count: coverPageConfig.provenance_fields.filter((f) => f.visible).length },
-                { id: 'signoff' as const, label: 'Sign-off Grid', title: 'Sign-off Matrix & Roles', icon: <PenLine size={13} />, count: coverPageConfig.signoff_boxes.filter((b) => b.visible).length },
-                { id: 'status' as const, label: 'Safety Banner', title: 'Verification Seal & Banner', icon: <ShieldCheck size={13} /> },
-              ].map((tab) => {
+                { id: 'audit' as const, label: 'Audit Table', title: 'Document summary table and rows', icon: <Table size={14} aria-hidden="true" />, count: auditRows.length },
+                { id: 'header' as const, label: 'Header & Frame', title: 'Title, frame color, and margin', icon: <FileText size={14} aria-hidden="true" /> },
+                { id: 'fields' as const, label: 'Document Fields', title: 'Cover sheet metadata fields', icon: <Sliders size={14} aria-hidden="true" />, count: coverPageConfig.provenance_fields.filter((f) => f.visible).length },
+                { id: 'signoff' as const, label: 'Sign-off Grid', title: 'Approval signature boxes', icon: <PenLine size={14} aria-hidden="true" />, count: coverPageConfig.signoff_boxes.filter((b) => b.visible).length },
+                { id: 'status' as const, label: 'Safety Banner', title: 'Verification banner', icon: <ShieldCheck size={14} aria-hidden="true" /> },
+              ].map((tab, tabIdx) => {
                 const isActive = activeTab === tab.id;
                 return (
                   <button
                     key={tab.id}
+                    id={`cp-tab-${tab.id}`}
                     type="button"
-                    data-sliding-active={isActive ? 'true' : undefined}
-                    className="btn-press-soft"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-controls={`cp-panel-${tab.id}`}
+                    tabIndex={isActive ? 0 : -1}
                     title={tab.title}
-                    onClick={() => setActiveTab(tab.id)}
-                    style={{
-                      position: 'relative',
-                      zIndex: 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '8px 10px',
-                      margin: '4px 0',
-                      border: 'none',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'transparent',
-                      color: isActive ? 'var(--primary)' : 'var(--muted)',
-                      fontSize: '11px',
-                      fontWeight: isActive ? 700 : 500,
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                      flexShrink: 0,
-                    }}
+                    className="cp-tab-btn"
+                    onClick={() => selectTab(tab.id)}
+                    onKeyDown={(e) => handleTabKeyDown(e, tabIdx)}
                   >
-                    <span>{tab.icon}</span>
+                    <span
+                      key={isActive && tabSwitchSeq > 0 ? `${tab.id}-${tabSwitchSeq}` : tab.id}
+                      className={`cp-tab-icon${isActive && tabSwitchSeq > 0 ? ' cp-tab-icon--pop' : ''}`}
+                    >
+                      {tab.icon}
+                    </span>
                     <span>{tab.label}</span>
                     {typeof tab.count === 'number' && (
                       <span
-                        style={{
-                          fontSize: '9.5px',
-                          fontWeight: 700,
-                          padding: '1px 5px',
-                          borderRadius: '10px',
-                          backgroundColor: isActive ? 'rgba(229, 50, 45, 0.12)' : 'var(--neutral-1)',
-                          color: isActive ? 'var(--primary)' : 'var(--muted)',
-                        }}
+                        className={`cp-tab-count${tab.count === 0 ? ' cp-tab-count--zero' : ''}`}
                       >
                         <RollingNumber value={tab.count} ariaLive="polite" />
                       </span>
@@ -1098,555 +1250,448 @@ export const CoverPageStudioModal: React.FC = () => {
             </div>
 
             {/* Scrollable Form Content */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div className="cp-editor-body overscroll-contain">
 
               {/* ────────────────── TAB 1: AUDIT TABLE & SLICES ────────────────── */}
               {activeTab === 'audit' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {/* Master Audit Table Toggle */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '12px 14px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--canvas)',
-                      border: '1px solid var(--neutral-1)',
-                    }}
-                  >
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                      Include Document Summary Table
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => patchConfig({ show_audit_table: !coverPageConfig.show_audit_table })}
-                      style={{
-                        padding: '4px 10px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        borderRadius: 'var(--radius-xs)',
-                        backgroundColor: coverPageConfig.show_audit_table ? 'var(--primary)' : 'var(--neutral-1)',
-                        color: coverPageConfig.show_audit_table ? '#FFFFFF' : 'var(--muted)',
-                        border: 'none',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {coverPageConfig.show_audit_table ? 'ON' : 'OFF'}
-                    </button>
+                <div
+                  key={`audit-${tabSwitchSeq}`}
+                  id="cp-panel-audit"
+                  role="tabpanel"
+                  aria-labelledby="cp-tab-audit"
+                  className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
+                >
+                  {/* Master Audit Table Toggle Card */}
+                  <div className="cp-card cp-master-card">
+                    <span id="cp-audit-toggle-label" className="cp-master-title">
+                      Include document summary table
+                    </span>
+                    <StudioSwitch
+                      checked={Boolean(coverPageConfig.show_audit_table)}
+                      labelledBy="cp-audit-toggle-label"
+                      onToggle={() => patchConfig({ show_audit_table: !coverPageConfig.show_audit_table })}
+                    />
                   </div>
 
-                  {coverPageConfig.show_audit_table && (
-                    <>
-                      {/* Controls: Grouping Mode & Sorting */}
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: '1fr 1fr',
-                          gap: '12px',
-                          padding: '12px 14px',
-                          backgroundColor: 'var(--canvas)',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--neutral-1)',
-                        }}
-                      >
-                        {/* Grouping Mode */}
-                        <div>
-                          <label style={fieldLabelStyle}>Row Grouping Mode</label>
-                          <div style={{ display: 'flex', gap: '4px', marginTop: '4px' }}>
-                            {[
-                              { id: 'by_document' as const, label: 'By Document' },
-                              { id: 'by_slice' as const, label: 'By Slice' },
-                            ].map((mode) => {
-                              const isSel = (coverPageConfig.audit_table_row_mode || 'by_document') === mode.id;
-                              return (
-                                <button
-                                  key={mode.id}
-                                  type="button"
-                                  onClick={() => patchConfig({ audit_table_row_mode: mode.id })}
-                                  style={{
-                                    flex: 1,
-                                    padding: '6px 8px',
-                                    fontSize: '11px',
-                                    fontWeight: isSel ? 700 : 500,
-                                    borderRadius: 'var(--radius-xs)',
-                                    backgroundColor: isSel ? 'var(--surface-alt)' : 'transparent',
-                                    color: isSel ? 'var(--primary)' : 'var(--muted)',
-                                    border: `1px solid ${isSel ? 'var(--primary)' : 'transparent'}`,
-                                    boxShadow: isSel ? 'var(--shadow-sm)' : 'none',
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  {mode.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Sort Order Direction */}
-                        <div>
-                          <label style={fieldLabelStyle}>Sort Direction</label>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              patchConfig({
-                                audit_table_sort_order: coverPageConfig.audit_table_sort_order === 'asc' ? 'desc' : 'asc',
-                              })
-                            }
-                            style={{
-                              width: '100%',
-                              marginTop: '4px',
-                              padding: '6px 10px',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              borderRadius: 'var(--radius-xs)',
-                              backgroundColor: 'var(--surface-alt)',
-                              border: '1px solid var(--neutral-1)',
-                              color: 'var(--ink)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <ArrowUpDown size={12} color="var(--primary)" />
-                              <span>{coverPageConfig.audit_table_sort_order === 'desc' ? 'Descending (Z → A / N → 1)' : 'Ascending (A → Z / 1 → N)'}</span>
-                            </span>
-                            <span style={{ fontSize: '10px', fontWeight: 700, color: 'var(--primary)' }}>
-                              {coverPageConfig.audit_table_sort_order === 'desc' ? '↓ DESC' : '↑ ASC'}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Sort Columns Grid */}
-                      <div>
-                        <label style={fieldLabelStyle}>Sort Primary Key</label>
-                        <div
-                          ref={auditSortRef}
-                          style={{
-                            position: 'relative',
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(4, 1fr)',
-                            gap: '4px',
-                            marginTop: '4px',
-                            padding: '3px',
-                            backgroundColor: 'var(--canvas)',
-                            border: '1px solid var(--neutral-1)',
-                            borderRadius: 'var(--radius-xs)',
-                          }}
-                        >
-                          <SlidingPill
-                            containerRef={auditSortRef}
-                            activeKey={coverPageConfig.audit_table_sort_by || 'idx'}
-                            variant="primary"
-                            borderRadius="var(--radius-xs)"
-                          />
-                          {[
-                            { key: 'idx' as const, label: 'Idx (#)' },
-                            { key: 'doc_type' as const, label: 'Document Type' },
-                            { key: 'document_name' as const, label: 'Document Name' },
-                            { key: 'slices' as const, label: 'Source Page' },
-                          ].map((col) => {
-                            const isSel = (coverPageConfig.audit_table_sort_by || 'idx') === col.key;
-                            return (
-                              <button
-                                key={col.key}
-                                type="button"
-                                data-sliding-active={isSel ? 'true' : undefined}
-                                className="btn-press-soft"
-                                onClick={() => patchConfig({ audit_table_sort_by: col.key })}
-                                style={{
-                                  position: 'relative',
-                                  zIndex: 1,
-                                  padding: '6px 4px',
-                                  fontSize: '10.5px',
-                                  fontWeight: isSel ? 700 : 500,
-                                  borderRadius: 'var(--radius-xs)',
-                                  backgroundColor: 'transparent',
-                                  color: isSel ? 'var(--on-primary)' : 'var(--muted)',
-                                  border: '1px solid transparent',
-                                  cursor: 'pointer',
-                                  textAlign: 'center',
-                                }}
-                              >
-                                {col.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Document Summary Table Rows Editor */}
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                          <label style={fieldLabelStyle}>
-                            Document Summary Rows & Sheets ({auditRows.length} Total)
-                          </label>
-                          <button
-                            type="button"
-                            onClick={addCustomAuditRow}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '5px 10px',
-                              borderRadius: 'var(--radius-sm)',
-                              backgroundColor: 'var(--primary)',
-                              color: '#FFFFFF',
-                              border: 'none',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                              boxShadow: 'var(--shadow-sm)',
-                              transition: 'opacity 0.15s ease',
-                            }}
-                            onMouseEnter={(e) => (e.currentTarget.style.opacity = '0.9')}
-                            onMouseLeave={(e) => (e.currentTarget.style.opacity = '1')}
-                          >
-                            <Plus size={13} />
-                            <span>Add Row</span>
-                          </button>
-                        </div>
-
-                        {auditRows.length === 0 ? (
-                          <div
-                            style={{
-                              padding: '30px 16px',
-                              textAlign: 'center',
-                              borderRadius: 'var(--radius-sm)',
-                              backgroundColor: 'var(--canvas)',
-                              border: '1px dashed var(--neutral-1)',
-                              color: 'var(--muted)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              alignItems: 'center',
-                              gap: '6px',
-                            }}
-                          >
-                            <Table size={24} color="var(--faint)" style={{ margin: '0 auto 4px' }} />
-                            <div style={{ fontSize: '13px', fontWeight: 600 }}>Document Summary Table is Empty</div>
-                            <div style={{ fontSize: '11px', color: 'var(--muted)', maxWidth: '320px' }}>
-                              Add constituent sheets to your WorkPack binder or add custom rows for auxiliary engineering specifications.
-                            </div>
-                            <button
-                              type="button"
-                              onClick={addCustomAuditRow}
-                              style={{
-                                marginTop: '6px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                                padding: '6px 12px',
-                                borderRadius: 'var(--radius-xs)',
-                                backgroundColor: 'var(--primary)',
-                                color: '#FFFFFF',
-                                border: 'none',
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Plus size={12} />
-                              <span>Add Custom Row</span>
-                            </button>
-                          </div>
-                        ) : (
-                          <div
-                            style={{
-                              borderRadius: 'var(--radius-sm)',
-                              border: '1px solid var(--neutral-1)',
-                              overflow: 'hidden',
-                              backgroundColor: 'var(--surface-alt)',
-                            }}
-                          >
-                            {/* Table Header */}
-                            <div
-                              style={{
-                                display: 'grid',
-                                gridTemplateColumns: '36px 170px 1fr 100px 58px',
-                                gap: '8px',
-                                padding: '8px 12px',
-                                backgroundColor: 'var(--canvas)',
-                                borderBottom: '1px solid var(--neutral-1)',
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                color: 'var(--muted)',
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.04em',
-                                alignItems: 'center',
-                              }}
-                            >
-                              <span>Idx</span>
-                              <span>Document Type</span>
-                              <span>Source File / Document Name</span>
-                              <span style={{ textAlign: 'right' }}>Pages / Ref</span>
-                              <span style={{ textAlign: 'center' }}>Actions</span>
-                            </div>
-
-                            {/* Table Rows */}
-                            <div style={{ maxHeight: '280px', overflowY: 'auto' }}>
-                              {auditRows.map((row) => (
-                                <div
-                                  key={row.id}
-                                  style={{
-                                    display: 'grid',
-                                    gridTemplateColumns: '36px 170px 1fr 100px 58px',
-                                    gap: '8px',
-                                    alignItems: 'center',
-                                    padding: '7px 12px',
-                                    borderBottom: '1px solid var(--neutral-1)',
-                                    backgroundColor: row.isCustom ? 'rgba(2, 132, 199, 0.02)' : 'transparent',
-                                    opacity: row.visible ? 1 : 0.45,
-                                    transition: 'opacity 0.15s ease',
-                                  }}
-                                >
-                                  <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--muted)' }}>
-                                    #{row.idx}
-                                  </span>
-
-                                  {/* Document Type with Auto-suggestions */}
-                                  <div>
-                                    <AuditDocTypeInput
-                                      value={row.docType}
-                                      listId={`doctype-list-${row.id}`}
-                                      onChange={(val) => {
-                                        if (row.isCustom) {
-                                          patchCustomAuditRow(row.id, { doc_type: val });
-                                        } else {
-                                          row.sheets.forEach((sh) => updateWorkpackSheet(sh.id, { documentType: val, sliceName: val }));
-                                        }
-                                      }}
-                                    />
-                                    <datalist id={`doctype-list-${row.id}`}>
-                                      {COMMON_DOCUMENT_TYPES.map((dt) => (
-                                        <option key={dt} value={dt} />
-                                      ))}
-                                    </datalist>
-                                  </div>
-
-                                  {/* Source Document File Name */}
-                                  {row.isCustom ? (
-                                    <AuditCustomTextInput
-                                      value={row.filename}
-                                      placeholder="Document or standard name..."
-                                      onChange={(val) => patchCustomAuditRow(row.id, { document_name: val })}
-                                    />
-                                  ) : (
-                                    <div
-                                      style={{
-                                        fontSize: '11px',
-                                        color: 'var(--ink)',
-                                        overflow: 'hidden',
-                                        textOverflow: 'ellipsis',
-                                        whiteSpace: 'nowrap',
-                                        fontWeight: 500,
-                                      }}
-                                      title={row.filename}
-                                    >
-                                      {row.filename}
-                                    </div>
-                                  )}
-
-                                  {/* Slices / Pages Indicator */}
-                                  {row.isCustom ? (
-                                    <AuditCustomTextInput
-                                      value={row.slicesDisplay}
-                                      placeholder="Ref, [1], All..."
-                                      textAlign="right"
-                                      onChange={(val) => patchCustomAuditRow(row.id, { pages: val })}
-                                    />
-                                  ) : (
-                                    <div
-                                      style={{
-                                        fontSize: '11px',
-                                        fontWeight: 700,
-                                        color: 'var(--primary)',
-                                        textAlign: 'right',
-                                        overflow: 'hidden',
-                                        textOverflow: 'ellipsis',
-                                        whiteSpace: 'nowrap',
-                                      }}
-                                      title={row.slicesDisplay}
-                                    >
-                                      {row.slicesDisplay}
-                                    </div>
-                                  )}
-
-                                  {/* Actions */}
-                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px' }}>
-                                    {row.isCustom ? (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => patchCustomAuditRow(row.id, { visible: !row.visible })}
-                                          style={{
-                                            background: 'transparent',
-                                            border: 'none',
-                                            color: row.visible ? 'var(--primary)' : 'var(--muted)',
-                                            cursor: 'pointer',
-                                            padding: '2px',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                          }}
-                                          title={row.visible ? 'Hide row on cover page' : 'Show row on cover page'}
-                                        >
-                                          {row.visible ? <Eye size={13} /> : <EyeOff size={13} />}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => removeCustomAuditRow(row.id)}
-                                          style={{
-                                            background: 'transparent',
-                                            border: 'none',
-                                            color: 'var(--faint)',
-                                            cursor: 'pointer',
-                                            padding: '2px',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                          }}
-                                          onMouseEnter={(e) => (e.currentTarget.style.color = '#EF4444')}
-                                          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--faint)')}
-                                          title="Delete custom row"
-                                        >
-                                          <Trash2 size={13} />
-                                        </button>
-                                      </>
-                                    ) : (
-                                      <span
-                                        style={{
-                                          fontSize: '8.5px',
-                                          fontWeight: 600,
-                                          color: 'var(--muted)',
-                                          backgroundColor: 'var(--canvas)',
-                                          border: '1px solid var(--neutral-1)',
-                                          padding: '1px 5px',
-                                          borderRadius: '3px',
-                                        }}
-                                      >
-                                        Sheet
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </>
+                  {!coverPageConfig.show_audit_table && (
+                    <div className="cp-hidden-note">
+                      <EyeOff size={14} aria-hidden="true" />
+                      <span>The summary table is hidden from the exported cover page.</span>
+                    </div>
                   )}
+
+                  {/* Accordion Reveal for Table Controls & Rows */}
+                  <div className="cp-accordion" data-open={coverPageConfig.show_audit_table ? 'true' : 'false'}>
+                    <div className="cp-accordion-clip">
+                      <div className="cp-accordion-inner" aria-hidden={!coverPageConfig.show_audit_table}>
+                        {/* Unified Table Options Card: Grouping, Sort Order & Sort By */}
+                        <div className="cp-card cp-controls-card">
+                          <div className="cp-controls-row">
+                            {/* Grouping Mode */}
+                            <div>
+                              <span id="cp-group-label" className="cp-field-label">Group rows</span>
+                              <div
+                                ref={auditGroupRef}
+                                className="cp-seg-track"
+                                role="group"
+                                aria-labelledby="cp-group-label"
+                              >
+                                <StudioGlidePill
+                                  containerRef={auditGroupRef}
+                                  activeKey={coverPageConfig.audit_table_row_mode || 'by_document'}
+                                  activeSelector='[aria-pressed="true"]'
+                                  variant="seg"
+                                />
+                                {[
+                                  { id: 'by_document' as const, label: 'By document' },
+                                  { id: 'by_slice' as const, label: 'By slice' },
+                                ].map((mode) => {
+                                  const isSel = (coverPageConfig.audit_table_row_mode || 'by_document') === mode.id;
+                                  return (
+                                    <button
+                                      key={mode.id}
+                                      type="button"
+                                      aria-pressed={isSel}
+                                      className="cp-seg-btn"
+                                      disabled={!coverPageConfig.show_audit_table}
+                                      onClick={() => patchConfig({ audit_table_row_mode: mode.id })}
+                                    >
+                                      {mode.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Sort Order */}
+                            <div>
+                              <span id="cp-sort-dir-label" className="cp-field-label">Sort order</span>
+                              <button
+                                type="button"
+                                aria-labelledby="cp-sort-dir-label cp-sort-dir-value"
+                                className="cp-sort-dir-btn"
+                                disabled={!coverPageConfig.show_audit_table}
+                                onClick={() =>
+                                  patchConfig({
+                                    audit_table_sort_order:
+                                      coverPageConfig.audit_table_sort_order === 'asc' ? 'desc' : 'asc',
+                                  })
+                                }
+                              >
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                                  <span
+                                    className={`cp-sort-dir-icon${
+                                      coverPageConfig.audit_table_sort_order === 'desc' ? ' cp-sort-dir-icon--desc' : ''
+                                    }`}
+                                    aria-hidden="true"
+                                  >
+                                    <ArrowUp size={14} strokeWidth={2.2} />
+                                  </span>
+                                  <span id="cp-sort-dir-value">
+                                    {coverPageConfig.audit_table_sort_order === 'desc' ? 'Descending' : 'Ascending'}
+                                  </span>
+                                </span>
+                                <span className="cp-sort-dir-range">
+                                  {coverPageConfig.audit_table_sort_order === 'desc' ? 'Z–A · N–1' : 'A–Z · 1–N'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="cp-controls-divider" />
+
+                          {/* Sort By Primary Key */}
+                          <div className="cp-controls-section">
+                            <span id="cp-sort-key-label" className="cp-field-label">Sort by</span>
+                            <div
+                              ref={auditSortRef}
+                              className="cp-seg-track cp-seg-track--grid-4"
+                              role="group"
+                              aria-labelledby="cp-sort-key-label"
+                            >
+                              <StudioGlidePill
+                                containerRef={auditSortRef}
+                                activeKey={coverPageConfig.audit_table_sort_by || 'idx'}
+                                activeSelector='[aria-pressed="true"]'
+                                variant="seg"
+                              />
+                              {[
+                                { key: 'idx' as const, label: 'Index' },
+                                { key: 'doc_type' as const, label: 'Type' },
+                                { key: 'document_name' as const, label: 'Name' },
+                                { key: 'slices' as const, label: 'Page' },
+                              ].map((col) => {
+                                const isSel = (coverPageConfig.audit_table_sort_by || 'idx') === col.key;
+                                return (
+                                  <button
+                                    key={col.key}
+                                    type="button"
+                                    aria-pressed={isSel}
+                                    className="cp-seg-btn"
+                                    disabled={!coverPageConfig.show_audit_table}
+                                    onClick={() => patchConfig({ audit_table_sort_by: col.key })}
+                                  >
+                                    {col.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Summary Rows Container Card */}
+                        <div className="cp-card cp-rows-card">
+                          <div className="cp-rows-header">
+                            <div className="cp-rows-heading">
+                              <span>Summary rows</span>
+                              <span className="cp-rows-badge">
+                                <RollingNumber value={auditRows.length} ariaLive="polite" />
+                              </span>
+                            </div>
+
+                            {auditRows.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn-primary cp-add-btn"
+                                disabled={!coverPageConfig.show_audit_table}
+                                onClick={addCustomAuditRow}
+                              >
+                                <Plus size={13} aria-hidden="true" />
+                                <span>Add row</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {auditRows.length === 0 ? (
+                            <div className="cp-empty-state">
+                              {/* Minimal monochromatic wireframe preview of summary rows */}
+                              <div className="cp-empty-wireframe" aria-hidden="true">
+                                <div className="cp-empty-wireframe-head">
+                                  <span className="cp-empty-wireframe-bar cp-empty-wireframe-bar--strong" style={{ width: '28px' }} />
+                                  <span className="cp-empty-wireframe-bar cp-empty-wireframe-bar--accent" style={{ width: '16px' }} />
+                                </div>
+                                {[0, 1, 2].map((i) => (
+                                  <div key={i} className="cp-empty-wireframe-row">
+                                    <span className="cp-empty-wireframe-bar" style={{ width: '100%' }} />
+                                    <span className="cp-empty-wireframe-bar" style={{ width: i === 1 ? '72%' : '90%' }} />
+                                    <span className="cp-empty-wireframe-bar cp-empty-wireframe-bar--strong" style={{ width: '100%' }} />
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="cp-empty-title">No summary rows yet</div>
+                              <div className="cp-empty-desc">
+                                Add sheets to your WorkPack or add a custom row for reference documents.
+                              </div>
+                              <button
+                                type="button"
+                                className="btn-primary cp-empty-cta"
+                                disabled={!coverPageConfig.show_audit_table}
+                                onClick={addCustomAuditRow}
+                              >
+                                <Plus size={14} aria-hidden="true" />
+                                <span>Add custom row</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="cp-table-scroll overscroll-contain">
+                              {/* Sticky Table Header */}
+                              <div className="cp-table-head">
+                                <span>#</span>
+                                <span>Type</span>
+                                <span>Document name</span>
+                                <span style={{ textAlign: 'right' }}>Pages / ref</span>
+                                <span style={{ textAlign: 'center' }}>Actions</span>
+                              </div>
+
+                              {/* Table Rows with Staggered List Cascade & Delete Collapse */}
+                              <div>
+                                {auditRows.map((row, rowIdx) => {
+                                  const isRemoving = removingRowIds.has(row.id);
+                                  return (
+                                    <div
+                                      key={row.id}
+                                      className={[
+                                        'cp-table-row-slot',
+                                        row.isCustom ? 'cp-table-row-slot--custom' : '',
+                                        isRemoving ? 'cp-table-row-slot--removing' : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' ')}
+                                      style={{ animationDelay: `${Math.min(rowIdx, 6) * 50}ms` }}
+                                    >
+                                      <div className={`cp-table-row${!row.visible ? ' cp-table-row--hidden' : ''}`}>
+                                        <span className="cp-row-idx">#{row.idx}</span>
+
+                                        <div>
+                                          <AuditDocTypeInput
+                                            value={row.docType}
+                                            listId={`doctype-list-${row.id}`}
+                                            ariaLabel={`Document type for row ${row.idx}`}
+                                            onChange={(val) => {
+                                              if (row.isCustom) {
+                                                patchCustomAuditRow(row.id, { doc_type: val });
+                                              } else {
+                                                row.sheets.forEach((sh) =>
+                                                  updateWorkpackSheet(sh.id, { documentType: val, sliceName: val })
+                                                );
+                                              }
+                                            }}
+                                          />
+                                          <datalist id={`doctype-list-${row.id}`}>
+                                            {COMMON_DOCUMENT_TYPES.map((dt) => (
+                                              <option key={dt} value={dt} />
+                                            ))}
+                                          </datalist>
+                                        </div>
+
+                                        {row.isCustom ? (
+                                          <AuditCustomTextInput
+                                            value={row.filename}
+                                            ariaLabel={`Document name for row ${row.idx}`}
+                                            placeholder="Document or standard name..."
+                                            onChange={(val) => patchCustomAuditRow(row.id, { document_name: val })}
+                                          />
+                                        ) : (
+                                          <div className="cp-row-filename" title={row.filename}>
+                                            {row.filename}
+                                          </div>
+                                        )}
+
+                                        {row.isCustom ? (
+                                          <AuditCustomTextInput
+                                            value={row.slicesDisplay}
+                                            ariaLabel={`Pages or reference for row ${row.idx}`}
+                                            placeholder="Ref, [1], All"
+                                            textAlign="right"
+                                            mono
+                                            onChange={(val) => patchCustomAuditRow(row.id, { pages: val })}
+                                          />
+                                        ) : (
+                                          <div className="cp-row-pages" title={row.slicesDisplay}>
+                                            {row.slicesDisplay}
+                                          </div>
+                                        )}
+
+                                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
+                                          {row.isCustom ? (
+                                            <>
+                                              <button
+                                                type="button"
+                                                aria-label={row.visible ? `Hide row ${row.idx} on cover page` : `Show row ${row.idx} on cover page`}
+                                                aria-pressed={row.visible}
+                                                className={`cp-row-icon-btn${row.visible ? ' cp-row-icon-btn--active' : ''}`}
+                                                onClick={() => patchCustomAuditRow(row.id, { visible: !row.visible })}
+                                                title={row.visible ? 'Hide on cover page' : 'Show on cover page'}
+                                              >
+                                                {row.visible ? (
+                                                  <Eye key="on" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                                ) : (
+                                                  <EyeOff key="off" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                                )}
+                                              </button>
+                                              <button
+                                                type="button"
+                                                aria-label={`Delete custom row ${row.idx}`}
+                                                className="cp-row-icon-btn cp-row-icon-btn--danger btn-danger-icon"
+                                                onClick={() => removeCustomAuditRow(row.id)}
+                                                title="Delete custom row"
+                                              >
+                                                <Trash2 size={14} aria-hidden="true" />
+                                              </button>
+                                            </>
+                                          ) : (
+                                            <span className="cp-row-badge">Sheet</span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
               {/* ────────────────── TAB 2: HEADER & FRAMING ────────────────── */}
               {activeTab === 'header' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {/* Main Title */}
-                  <div>
-                    <label style={fieldLabelStyle}>Cover Page Title</label>
-                    <input
-                      type="text"
-                      value={coverPageConfig.header.title}
-                      onChange={(e) => patchHeader('title', e.target.value)}
-                      placeholder="Enter main cover sheet title..."
-                      style={textInputStyle}
-                    />
-                  </div>
+                <div
+                  key={`header-${tabSwitchSeq}`}
+                  id="cp-panel-header"
+                  role="tabpanel"
+                  aria-labelledby="cp-tab-header"
+                  className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
+                >
+                  <div className="cp-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <div>
+                      <label htmlFor="cp-header-title" className="cp-field-label">Cover page title</label>
+                      <input
+                        id="cp-header-title"
+                        type="text"
+                        value={coverPageConfig.header.title}
+                        onChange={(e) => patchHeader('title', e.target.value)}
+                        placeholder="Enter cover sheet title..."
+                        className="cp-input"
+                      />
+                    </div>
 
-                  {/* Subtitle */}
-                  <div>
-                    <label style={fieldLabelStyle}>COVER PAGE SUBTITLE</label>
-                    <input
-                      type="text"
-                      value={coverPageConfig.header.subtitle}
-                      onChange={(e) => patchHeader('subtitle', e.target.value)}
-                      placeholder="Enter subtitle..."
-                      style={textInputStyle}
-                    />
-                  </div>
-
-                  {/* Frame Color Picker */}
-                  <div>
-                    <label style={fieldLabelStyle}>Outer Frame Color</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginTop: '6px' }}>
-                      {FRAME_COLOR_OPTIONS.map((opt) => {
-                        const isSelected =
-                          (opt.rgb === null && coverPageConfig.frame_color === null) ||
-                          (opt.rgb !== null &&
-                            coverPageConfig.frame_color !== null &&
-                            JSON.stringify(opt.rgb) === JSON.stringify(coverPageConfig.frame_color));
-                        return (
-                          <button
-                            key={opt.name}
-                            type="button"
-                            onClick={() => patchConfig({ frame_color: opt.rgb })}
-                            style={{
-                              padding: '8px 10px',
-                              borderRadius: 'var(--radius-sm)',
-                              backgroundColor: isSelected ? 'var(--canvas)' : 'var(--surface-alt)',
-                              border: `2px solid ${isSelected ? 'var(--primary)' : 'var(--neutral-1)'}`,
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '8px',
-                              textAlign: 'left',
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: '16px',
-                                height: '16px',
-                                borderRadius: '4px',
-                                backgroundColor: opt.hex,
-                                border: '1px solid rgba(0,0,0,0.2)',
-                                flexShrink: 0,
-                              }}
-                            />
-                            <span style={{ fontSize: '11px', fontWeight: isSelected ? 700 : 500, color: 'var(--ink)' }}>
-                              {opt.name}
-                            </span>
-                          </button>
-                        );
-                      })}
+                    <div>
+                      <label htmlFor="cp-header-subtitle" className="cp-field-label">Cover page subtitle</label>
+                      <input
+                        id="cp-header-subtitle"
+                        type="text"
+                        value={coverPageConfig.header.subtitle}
+                        onChange={(e) => patchHeader('subtitle', e.target.value)}
+                        placeholder="Enter subtitle..."
+                        className="cp-input"
+                      />
                     </div>
                   </div>
 
-                  {/* Margin Selector */}
-                  <div>
-                    <label style={fieldLabelStyle}>Page Margin Offset</label>
-                    <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-                      {[
-                        { pt: 24, label: 'Compact (24 pt)' },
-                        { pt: 36, label: 'Standard (36 pt)' },
-                        { pt: 48, label: 'Spacious (48 pt)' },
-                      ].map((m) => {
-                        const isSel = (coverPageConfig.margin || 36) === m.pt;
-                        return (
-                          <button
-                            key={m.pt}
-                            type="button"
-                            onClick={() => patchConfig({ margin: m.pt })}
-                            style={{
-                              flex: 1,
-                              padding: '8px',
-                              fontSize: '11.5px',
-                              fontWeight: isSel ? 700 : 500,
-                              borderRadius: 'var(--radius-sm)',
-                              backgroundColor: isSel ? 'var(--canvas)' : 'var(--surface-alt)',
-                              border: `1px solid ${isSel ? 'var(--primary)' : 'var(--neutral-1)'}`,
-                              color: isSel ? 'var(--primary)' : 'var(--muted)',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {m.label}
-                          </button>
-                        );
-                      })}
+                  <div className="cp-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    {/* Frame Color Picker */}
+                    <div>
+                      <span id="cp-frame-color-label" className="cp-field-label">Outer frame color</span>
+                      <div
+                        role="group"
+                        aria-labelledby="cp-frame-color-label"
+                        style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}
+                      >
+                        {FRAME_COLOR_OPTIONS.map((opt) => {
+                          const isSelected =
+                            (opt.rgb === null && coverPageConfig.frame_color === null) ||
+                            (opt.rgb !== null &&
+                              coverPageConfig.frame_color !== null &&
+                              JSON.stringify(opt.rgb) === JSON.stringify(coverPageConfig.frame_color));
+                          return (
+                            <button
+                              key={opt.name}
+                              type="button"
+                              aria-pressed={isSelected}
+                              className="cp-swatch-btn"
+                              onClick={() => patchConfig({ frame_color: opt.rgb })}
+                            >
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  width: '16px',
+                                  height: '16px',
+                                  borderRadius: '4px',
+                                  backgroundColor: opt.hex,
+                                  border: '1px solid rgba(22, 22, 22, 0.18)',
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <span style={{ fontSize: '11.5px', fontWeight: isSelected ? 600 : 500, color: 'var(--ink)' }}>
+                                {opt.name}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="cp-controls-divider" style={{ margin: 0 }} />
+
+                    {/* Margin Selector */}
+                    <div>
+                      <span id="cp-margin-label" className="cp-field-label">Page margin</span>
+                      <div
+                        ref={marginSegRef}
+                        className="cp-seg-track"
+                        role="group"
+                        aria-labelledby="cp-margin-label"
+                      >
+                        <StudioGlidePill
+                          containerRef={marginSegRef}
+                          activeKey={coverPageConfig.margin || 36}
+                          activeSelector='[aria-pressed="true"]'
+                          variant="seg"
+                        />
+                        {[
+                          { pt: 24, label: 'Compact (24 pt)' },
+                          { pt: 36, label: 'Standard (36 pt)' },
+                          { pt: 48, label: 'Spacious (48 pt)' },
+                        ].map((m) => {
+                          const isSel = (coverPageConfig.margin || 36) === m.pt;
+                          return (
+                            <button
+                              key={m.pt}
+                              type="button"
+                              aria-pressed={isSel}
+                              className="cp-seg-btn"
+                              onClick={() => patchConfig({ margin: m.pt })}
+                            >
+                              {m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1654,425 +1699,372 @@ export const CoverPageStudioModal: React.FC = () => {
 
               {/* ────────────────── TAB 3: PROVENANCE FIELDS ────────────────── */}
               {activeTab === 'fields' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div>
-                      <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                        Document Metadata Fields
+                <div
+                  key={`fields-${tabSwitchSeq}`}
+                  id="cp-panel-fields"
+                  role="tabpanel"
+                  aria-labelledby="cp-tab-fields"
+                  className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
+                >
+                  <div className="cp-card cp-rows-card">
+                    <div className="cp-rows-header">
+                      <div>
+                        <div className="cp-rows-heading">
+                          <span>Document metadata fields</span>
+                          <span className="cp-rows-badge">
+                            <RollingNumber value={coverPageConfig.provenance_fields.length} ariaLive="polite" />
+                          </span>
+                        </div>
+                        <div className="cp-master-subtitle">
+                          Drag to reorder. Blank values fill automatically at export.
+                        </div>
                       </div>
-                      <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
-                        Drag to reorder. Leave values blank to auto-compute from session state.
+                      <button
+                        type="button"
+                        className="btn-primary cp-add-btn"
+                        onClick={addField}
+                      >
+                        <Plus size={13} aria-hidden="true" />
+                        <span>Add field</span>
+                      </button>
+                    </div>
+
+                    <div className="cp-table-scroll overscroll-contain" style={{ maxHeight: '460px' }}>
+                      <div
+                        className="cp-table-head"
+                        style={{ gridTemplateColumns: '22px minmax(150px, 180px) minmax(140px, 1fr) 58px', minWidth: '460px' }}
+                      >
+                        <span />
+                        <span>Label</span>
+                        <span>Value</span>
+                        <span style={{ textAlign: 'center' }}>Actions</span>
+                      </div>
+
+                      <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {coverPageConfig.provenance_fields.map((f, idx) => (
+                          <div
+                            key={idx}
+                            draggable
+                            onDragStart={() => setDragFieldIdx(idx)}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={() => {
+                              if (dragFieldIdx !== null) {
+                                moveField(dragFieldIdx, idx);
+                                setDragFieldIdx(null);
+                              }
+                            }}
+                            onDragEnd={() => setDragFieldIdx(null)}
+                            className={`cp-drag-card${dragFieldIdx === idx ? ' cp-drag-card--dragging' : ''}`}
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: '22px minmax(150px, 180px) minmax(140px, 1fr) 58px',
+                              gap: '8px',
+                              alignItems: 'center',
+                              padding: '7px 8px',
+                              opacity: f.visible ? 1 : 0.48,
+                            }}
+                          >
+                            <span className="cp-drag-handle" aria-hidden="true">
+                              <GripVertical size={14} />
+                            </span>
+
+                            <input
+                              type="text"
+                              aria-label={`Field ${idx + 1} label`}
+                              value={f.label}
+                              onChange={(e) => patchField(idx, { label: e.target.value })}
+                              placeholder="Field label..."
+                              className="cp-input cp-input--compact"
+                              style={{ fontWeight: 600 }}
+                            />
+
+                            <input
+                              type="text"
+                              aria-label={`Field ${idx + 1} value`}
+                              value={f.value ?? ''}
+                              onChange={(e) => patchField(idx, { value: e.target.value === '' ? null : e.target.value })}
+                              placeholder={`Auto: ${getResolvedFieldValue(f)}`}
+                              className="cp-input cp-input--compact cp-input--mono"
+                            />
+
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
+                              <button
+                                type="button"
+                                aria-label={f.visible ? `Hide field ${idx + 1}` : `Show field ${idx + 1}`}
+                                aria-pressed={f.visible}
+                                className={`cp-row-icon-btn${f.visible ? ' cp-row-icon-btn--active' : ''}`}
+                                onClick={() => patchField(idx, { visible: !f.visible })}
+                                title={f.visible ? 'Hide field on cover page' : 'Show field on cover page'}
+                              >
+                                {f.visible ? (
+                                  <Eye key="on" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                ) : (
+                                  <EyeOff key="off" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Remove field ${idx + 1}`}
+                                className="cp-row-icon-btn cp-row-icon-btn--danger btn-danger-icon"
+                                onClick={() => removeField(idx)}
+                                title="Remove field"
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={addField}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: '6px 10px',
-                        borderRadius: 'var(--radius-sm)',
-                        backgroundColor: 'var(--primary)',
-                        color: '#FFFFFF',
-                        border: 'none',
-                        fontSize: '11.5px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <Plus size={13} />
-                      <span>Add Field</span>
-                    </button>
-                  </div>
-
-                  {/* Header Row */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: '24px 180px 1fr 32px 32px',
-                      gap: '8px',
-                      padding: '4px 8px',
-                      fontSize: '10px',
-                      fontWeight: 700,
-                      color: 'var(--muted)',
-                      textTransform: 'uppercase',
-                    }}
-                  >
-                    <span />
-                    <span>Label</span>
-                    <span>Value (Blank = Auto Computed)</span>
-                    <span style={{ textAlign: 'center' }}>Show</span>
-                    <span style={{ textAlign: 'center' }}>Del</span>
-                  </div>
-
-                  {/* Drag and Drop Fields List */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {coverPageConfig.provenance_fields.map((f, idx) => (
-                      <div
-                        key={idx}
-                        draggable
-                        onDragStart={() => setDragFieldIdx(idx)}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={() => {
-                          if (dragFieldIdx !== null) {
-                            moveField(dragFieldIdx, idx);
-                            setDragFieldIdx(null);
-                          }
-                        }}
-                        onDragEnd={() => setDragFieldIdx(null)}
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: '24px 180px 1fr 32px 32px',
-                          gap: '8px',
-                          alignItems: 'center',
-                          padding: '8px 10px',
-                          borderRadius: 'var(--radius-sm)',
-                          backgroundColor: dragFieldIdx === idx ? 'var(--surface-alt)' : 'var(--canvas)',
-                          border: '1px solid var(--neutral-1)',
-                          opacity: f.visible ? 1 : 0.45,
-                          transition: 'opacity 0.15s ease',
-                        }}
-                      >
-                        {/* Drag Handle */}
-                        <span style={{ cursor: 'grab', color: 'var(--faint)', display: 'flex', alignItems: 'center' }}>
-                          <GripVertical size={14} />
-                        </span>
-
-                        {/* Field Label Input */}
-                        <input
-                          type="text"
-                          value={f.label}
-                          onChange={(e) => patchField(idx, { label: e.target.value })}
-                          placeholder="Field Label..."
-                          style={{
-                            padding: '6px 8px',
-                            fontSize: '11px',
-                            fontWeight: 600,
-                            borderRadius: 'var(--radius-xs)',
-                            border: '1px solid var(--neutral-1)',
-                            backgroundColor: 'var(--surface-alt)',
-                            color: 'var(--ink)',
-                            outline: 'none',
-                          }}
-                        />
-
-                        {/* Value Override Input */}
-                        <input
-                          type="text"
-                          value={f.value ?? ''}
-                          onChange={(e) => patchField(idx, { value: e.target.value === '' ? null : e.target.value })}
-                          placeholder={`AUTO: ${getResolvedFieldValue(f)}`}
-                          style={{
-                            padding: '6px 8px',
-                            fontSize: '11px',
-                            fontFamily: 'var(--font-mono, monospace)',
-                            borderRadius: 'var(--radius-xs)',
-                            border: '1px solid var(--neutral-1)',
-                            backgroundColor: 'var(--surface-alt)',
-                            color: 'var(--ink)',
-                            outline: 'none',
-                          }}
-                        />
-
-                        {/* Visibility Toggle */}
-                        <button
-                          type="button"
-                          onClick={() => patchField(idx, { visible: !f.visible })}
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: f.visible ? 'var(--primary)' : 'var(--muted)',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                          title={f.visible ? 'Hide field on cover page' : 'Show field on cover page'}
-                        >
-                          {f.visible ? <Eye size={15} /> : <EyeOff size={15} />}
-                        </button>
-
-                        {/* Delete Button */}
-                        <button
-                          type="button"
-                          onClick={() => removeField(idx)}
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--faint)',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--primary)')}
-                          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--faint)')}
-                          title="Remove field"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    ))}
                   </div>
                 </div>
               )}
 
               {/* ────────────────── TAB 4: SIGN-OFF GRID ────────────────── */}
               {activeTab === 'signoff' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  {/* Master Sign-off Toggle */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '12px 14px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--canvas)',
-                      border: '1px solid var(--neutral-1)',
-                    }}
-                  >
+                <div
+                  key={`signoff-${tabSwitchSeq}`}
+                  id="cp-panel-signoff"
+                  role="tabpanel"
+                  aria-labelledby="cp-tab-signoff"
+                  className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
+                >
+                  <div className="cp-card cp-master-card">
                     <div>
-                      <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                        Enable Sign-off Approval Grid
+                      <div id="cp-signoff-toggle-label" className="cp-master-title">
+                        Include sign-off approval grid
                       </div>
-                      <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
-                        Places authorization boxes along the bottom edge of the cover page.
+                      <div className="cp-master-subtitle">
+                        Places signature boxes along the bottom edge of the cover page.
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => patchConfig({ show_signoff_grid: !coverPageConfig.show_signoff_grid })}
-                      style={{
-                        padding: '4px 10px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        borderRadius: 'var(--radius-xs)',
-                        backgroundColor: coverPageConfig.show_signoff_grid ? 'var(--primary)' : 'var(--neutral-1)',
-                        color: coverPageConfig.show_signoff_grid ? '#FFFFFF' : 'var(--muted)',
-                        border: 'none',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {coverPageConfig.show_signoff_grid ? 'ON' : 'OFF'}
-                    </button>
+                    <StudioSwitch
+                      checked={Boolean(coverPageConfig.show_signoff_grid)}
+                      labelledBy="cp-signoff-toggle-label"
+                      onToggle={() => patchConfig({ show_signoff_grid: !coverPageConfig.show_signoff_grid })}
+                    />
                   </div>
 
-                  {coverPageConfig.show_signoff_grid && (
-                    <>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={fieldLabelStyle}>
-                          Authorization Roles & Boxes (<RollingNumber value={coverPageConfig.signoff_boxes.length} ariaLive="polite" />/5)
-                        </span>
-                        {coverPageConfig.signoff_boxes.length < 5 && (
-                          <button
-                            type="button"
-                            onClick={addSignoff}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              padding: '4px 8px',
-                              borderRadius: 'var(--radius-xs)',
-                              backgroundColor: 'var(--primary)',
-                              color: '#FFFFFF',
-                              border: 'none',
-                              fontSize: '11px',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Plus size={12} />
-                            <span>Add Box</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {/* Sign-off Cards List */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        {coverPageConfig.signoff_boxes.map((box, idx) => (
-                          <div
-                            key={idx}
-                            draggable
-                            onDragStart={() => setDragSignoffIdx(idx)}
-                            onDragOver={(e) => e.preventDefault()}
-                            onDrop={() => {
-                              if (dragSignoffIdx !== null) {
-                                moveSignoff(dragSignoffIdx, idx);
-                                setDragSignoffIdx(null);
-                              }
-                            }}
-                            onDragEnd={() => setDragSignoffIdx(null)}
-                            style={{
-                              padding: '12px 14px',
-                              borderRadius: 'var(--radius-sm)',
-                              backgroundColor: dragSignoffIdx === idx ? 'var(--surface-alt)' : 'var(--canvas)',
-                              border: '1px solid var(--neutral-1)',
-                              opacity: box.visible ? 1 : 0.45,
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '8px',
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span style={{ cursor: 'grab', color: 'var(--faint)' }}>
-                                  <GripVertical size={14} />
-                                </span>
-                                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase' }}>
-                                  Box #{idx + 1}
-                                </span>
-                              </div>
-
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => patchSignoff(idx, { visible: !box.visible })}
-                                  style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: box.visible ? 'var(--primary)' : 'var(--muted)',
-                                    cursor: 'pointer',
-                                  }}
-                                  title={box.visible ? 'Hide box' : 'Show box'}
-                                >
-                                  {box.visible ? <Eye size={14} /> : <EyeOff size={14} />}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => removeSignoff(idx)}
-                                  style={{
-                                    background: 'transparent',
-                                    border: 'none',
-                                    color: 'var(--faint)',
-                                    cursor: 'pointer',
-                                  }}
-                                  onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--primary)')}
-                                  onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--faint)')}
-                                  title="Delete sign-off box"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                              <div>
-                                <label style={{ fontSize: '9.5px', fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: '2px' }}>
-                                  ROLE TITLE
-                                </label>
-                                <input
-                                  type="text"
-                                  value={box.role_label}
-                                  onChange={(e) => patchSignoff(idx, { role_label: e.target.value })}
-                                  placeholder="e.g. Lead Process Engineer..."
-                                  style={textInputStyle}
-                                />
-                              </div>
-
-                              <div>
-                                <label style={{ fontSize: '9.5px', fontWeight: 600, color: 'var(--muted)', display: 'block', marginBottom: '2px' }}>
-                                  SIGNEE NAME (BLANK = AUTHORIZED USER)
-                                </label>
-                                <input
-                                  type="text"
-                                  value={box.name ?? ''}
-                                  onChange={(e) => patchSignoff(idx, { name: e.target.value === '' ? null : e.target.value })}
-                                  placeholder="AUTO: Lead Project Engineer"
-                                  style={textInputStyle}
-                                />
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'flex', gap: '16px', paddingTop: '4px' }}>
-                              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--ink)', cursor: 'pointer' }}>
-                                <input
-                                  type="checkbox"
-                                  checked={box.include_signature_line}
-                                  onChange={(e) => patchSignoff(idx, { include_signature_line: e.target.checked })}
-                                  style={{ accentColor: 'var(--primary)' }}
-                                />
-                                <span>Include Signature Line</span>
-                              </label>
-
-                              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--ink)', cursor: 'pointer' }}>
-                                <input
-                                  type="checkbox"
-                                  checked={box.include_date}
-                                  onChange={(e) => patchSignoff(idx, { include_date: e.target.checked })}
-                                  style={{ accentColor: 'var(--primary)' }}
-                                />
-                                <span>Include Date Stamp</span>
-                              </label>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </>
+                  {!coverPageConfig.show_signoff_grid && (
+                    <div className="cp-hidden-note">
+                      <EyeOff size={14} aria-hidden="true" />
+                      <span>Sign-off boxes are hidden from the exported cover page.</span>
+                    </div>
                   )}
+
+                  <div className="cp-accordion" data-open={coverPageConfig.show_signoff_grid ? 'true' : 'false'}>
+                    <div className="cp-accordion-clip">
+                      <div className="cp-accordion-inner" aria-hidden={!coverPageConfig.show_signoff_grid}>
+                        <div className="cp-card cp-rows-card">
+                          <div className="cp-rows-header">
+                            <div className="cp-rows-heading">
+                              <span>Approval roles</span>
+                              <span className="cp-rows-badge">
+                                <RollingNumber value={coverPageConfig.signoff_boxes.length} ariaLive="polite" />
+                                <span>/5</span>
+                              </span>
+                            </div>
+                            {coverPageConfig.signoff_boxes.length < 5 && (
+                              <button
+                                type="button"
+                                className="btn-primary cp-add-btn"
+                                disabled={!coverPageConfig.show_signoff_grid}
+                                onClick={addSignoff}
+                              >
+                                <Plus size={13} aria-hidden="true" />
+                                <span>Add box</span>
+                              </button>
+                            )}
+                          </div>
+
+                          <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            {coverPageConfig.signoff_boxes.map((box, idx) => (
+                              <div
+                                key={idx}
+                                draggable
+                                onDragStart={() => setDragSignoffIdx(idx)}
+                                onDragOver={(e) => e.preventDefault()}
+                                onDrop={() => {
+                                  if (dragSignoffIdx !== null) {
+                                    moveSignoff(dragSignoffIdx, idx);
+                                    setDragSignoffIdx(null);
+                                  }
+                                }}
+                                onDragEnd={() => setDragSignoffIdx(null)}
+                                className={`cp-drag-card${dragSignoffIdx === idx ? ' cp-drag-card--dragging' : ''}`}
+                                style={{
+                                  padding: '12px 14px',
+                                  opacity: box.visible ? 1 : 0.48,
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: '10px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    <span className="cp-drag-handle" aria-hidden="true">
+                                      <GripVertical size={14} />
+                                    </span>
+                                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
+                                      Box #{idx + 1}
+                                    </span>
+                                  </div>
+
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
+                                    <button
+                                      type="button"
+                                      aria-label={box.visible ? `Hide sign-off box ${idx + 1}` : `Show sign-off box ${idx + 1}`}
+                                      aria-pressed={box.visible}
+                                      className={`cp-row-icon-btn${box.visible ? ' cp-row-icon-btn--active' : ''}`}
+                                      disabled={!coverPageConfig.show_signoff_grid}
+                                      onClick={() => patchSignoff(idx, { visible: !box.visible })}
+                                      title={box.visible ? 'Hide box' : 'Show box'}
+                                    >
+                                      {box.visible ? (
+                                        <Eye key="on" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                      ) : (
+                                        <EyeOff key="off" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Delete sign-off box ${idx + 1}`}
+                                      className="cp-row-icon-btn cp-row-icon-btn--danger btn-danger-icon"
+                                      disabled={!coverPageConfig.show_signoff_grid}
+                                      onClick={() => removeSignoff(idx)}
+                                      title="Delete sign-off box"
+                                    >
+                                      <Trash2 size={14} aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+                                  <div>
+                                    <label htmlFor={`cp-signoff-role-${idx}`} className="cp-field-label" style={{ marginBottom: '4px' }}>
+                                      Role title
+                                    </label>
+                                    <input
+                                      id={`cp-signoff-role-${idx}`}
+                                      type="text"
+                                      value={box.role_label}
+                                      onChange={(e) => patchSignoff(idx, { role_label: e.target.value })}
+                                      placeholder="e.g. Lead Process Engineer"
+                                      className="cp-input cp-input--compact"
+                                      disabled={!coverPageConfig.show_signoff_grid}
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <label htmlFor={`cp-signoff-name-${idx}`} className="cp-field-label" style={{ marginBottom: '4px' }}>
+                                      Signee name
+                                    </label>
+                                    <input
+                                      id={`cp-signoff-name-${idx}`}
+                                      type="text"
+                                      value={box.name ?? ''}
+                                      onChange={(e) => patchSignoff(idx, { name: e.target.value === '' ? null : e.target.value })}
+                                      placeholder="Auto: Lead Project Engineer"
+                                      className="cp-input cp-input--compact"
+                                      disabled={!coverPageConfig.show_signoff_grid}
+                                    />
+                                  </div>
+                                </div>
+
+                                <div style={{ display: 'flex', gap: '16px', paddingTop: '2px' }}>
+                                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--body)', cursor: 'pointer' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={box.include_signature_line}
+                                      disabled={!coverPageConfig.show_signoff_grid}
+                                      onChange={(e) => patchSignoff(idx, { include_signature_line: e.target.checked })}
+                                      style={{ accentColor: 'var(--primary)' }}
+                                    />
+                                    <span>Signature line</span>
+                                  </label>
+
+                                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--body)', cursor: 'pointer' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={box.include_date}
+                                      disabled={!coverPageConfig.show_signoff_grid}
+                                      onChange={(e) => patchSignoff(idx, { include_date: e.target.checked })}
+                                      style={{ accentColor: 'var(--primary)' }}
+                                    />
+                                    <span>Date stamp</span>
+                                  </label>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
               {/* ────────────────── TAB 5: SAFETY BANNER ────────────────── */}
               {activeTab === 'status' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '12px 14px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--canvas)',
-                      border: '1px solid var(--neutral-1)',
-                    }}
-                  >
+                <div
+                  key={`status-${tabSwitchSeq}`}
+                  id="cp-panel-status"
+                  role="tabpanel"
+                  aria-labelledby="cp-tab-status"
+                  className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
+                >
+                  <div className="cp-card cp-master-card">
                     <div>
-                      <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                        Show Verification / Caution Banner
+                      <div id="cp-banner-toggle-label" className="cp-master-title">
+                        Show verification banner
                       </div>
-                      <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px' }}>
-                        Renders a green verification seal on the cover page.
+                      <div className="cp-master-subtitle">
+                        Adds a green verification seal at the top of the cover page.
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => patchConfig({ show_status_banner: !coverPageConfig.show_status_banner })}
-                      style={{
-                        padding: '4px 10px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        borderRadius: 'var(--radius-xs)',
-                        backgroundColor: coverPageConfig.show_status_banner ? 'var(--primary)' : 'var(--neutral-1)',
-                        color: coverPageConfig.show_status_banner ? '#FFFFFF' : 'var(--muted)',
-                        border: 'none',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {coverPageConfig.show_status_banner ? 'ON' : 'OFF'}
-                    </button>
+                    <StudioSwitch
+                      checked={Boolean(coverPageConfig.show_status_banner)}
+                      labelledBy="cp-banner-toggle-label"
+                      onToggle={() => patchConfig({ show_status_banner: !coverPageConfig.show_status_banner })}
+                    />
                   </div>
 
-                  {/* Banner Preview Card */}
                   <div
+                    className="cp-card"
                     style={{
-                      padding: '14px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: '#F0FDF4',
-                      border: '1px solid #86EFAC',
+                      padding: '14px 16px',
+                      backgroundColor: coverPageConfig.show_status_banner ? 'var(--success-surface)' : 'var(--surface-subtle)',
+                      borderColor: coverPageConfig.show_status_banner ? 'var(--success-border)' : 'var(--neutral-1)',
+                      opacity: coverPageConfig.show_status_banner ? 1 : 0.65,
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '4px',
+                      gap: '5px',
+                      transition: 'opacity 180ms var(--ease-standard), background-color 180ms var(--ease-standard), border-color 180ms var(--ease-standard)',
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <ShieldCheck size={16} color="#15803D" />
-                      <span style={{ fontSize: '12px', fontWeight: 700, color: '#15803D' }}>
-                        VERIFIED SEAL (STANDARD)
+                      <ShieldCheck
+                        size={16}
+                        color={coverPageConfig.show_status_banner ? 'var(--success-text)' : 'var(--muted)'}
+                        aria-hidden="true"
+                      />
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          color: coverPageConfig.show_status_banner ? 'var(--success-text)' : 'var(--muted)',
+                        }}
+                      >
+                        Verified seal (standard)
                       </span>
                     </div>
-                    <p style={{ fontSize: '11px', color: '#166534', margin: 0 }}>
+                    <p
+                      style={{
+                        fontSize: '12px',
+                        color: coverPageConfig.show_status_banner ? 'var(--success-text)' : 'var(--muted)',
+                        margin: 0,
+                      }}
+                    >
                       VERIFIED: {workpackSheets.length} sheets compiled from source documents
                     </p>
                   </div>
@@ -2717,6 +2709,9 @@ export const CoverPageStudioModal: React.FC = () => {
       {/* Floating Studio Toast Feedback */}
       {studioToast && (
         <div
+          className="cp-toast"
+          role="status"
+          aria-live="polite"
           style={{
             position: 'absolute',
             bottom: '64px',
@@ -2733,10 +2728,9 @@ export const CoverPageStudioModal: React.FC = () => {
             alignItems: 'center',
             gap: '8px',
             zIndex: 100,
-            animation: 'fadeIn 0.2s ease',
           }}
         >
-          <Check size={14} color="#10B981" />
+          <Check size={14} color="#10B981" aria-hidden="true" />
           <span>{studioToast}</span>
         </div>
       )}
@@ -2746,28 +2740,6 @@ export const CoverPageStudioModal: React.FC = () => {
 
 
 // ─── Reusable Styles ─────────────────────────────────────────────────────────
-const fieldLabelStyle: React.CSSProperties = {
-  fontSize: '10px',
-  fontWeight: 700,
-  color: 'var(--muted)',
-  textTransform: 'uppercase',
-  letterSpacing: '0.04em',
-  display: 'block',
-};
-
-const textInputStyle: React.CSSProperties = {
-  width: '100%',
-  marginTop: '4px',
-  padding: '7px 10px',
-  fontSize: '12px',
-  borderRadius: 'var(--radius-xs)',
-  border: '1px solid var(--neutral-1)',
-  backgroundColor: 'var(--canvas)',
-  color: 'var(--ink)',
-  outline: 'none',
-  boxSizing: 'border-box',
-};
-
 const zoomBtnStyle: React.CSSProperties = {
   width: '26px',
   height: '26px',
