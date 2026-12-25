@@ -25,6 +25,7 @@ import {
   ArrowRight,
   PanelRightClose,
   PanelRightOpen,
+  X,
 } from 'lucide-react';
 
 
@@ -46,6 +47,8 @@ export const WorkPackManifest: React.FC = () => {
     searchResponse,
     exportMarkupStyle,
     attachedMarkups,
+    removeAttachedMarkup,
+    clearAttachedMarkupsForSheet,
     coverPageConfig,
     setCoverPageConfig,
     resetCoverPageConfig,
@@ -927,44 +930,76 @@ export const WorkPackManifest: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Durable preview of attached search values on this sheet */}
+                      {/* Durable attached markups on this sheet (view & remove individually) */}
                       {sheetAttachedMarkups.length > 0 && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            gap: '4px',
-                            paddingTop: '2px',
-                          }}
-                        >
-                          {sheetAttachedMarkups.slice(0, 4).map((m) => (
-                            <span
-                              key={m.id}
-                              className={`hit-status-chip${
-                                m.style === 'CALLOUT_BOX'
-                                  ? ' hit-status-chip--cad'
-                                  : ' hit-status-chip--highlight'
-                              }`}
-                              title={`${m.style === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}: ${m.matchedText}`}
-                              style={{ maxWidth: '100%' }}
-                            >
-                              <span
-                                style={{
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                  maxWidth: '120px',
+                        <div className="wp-markup-section">
+                          <div className="wp-markup-section-head">
+                            <span className="wp-markup-section-label">
+                              Attached markups (
+                              <RollingNumber value={sheetAttachedMarkups.length} ariaLive="off" />)
+                            </span>
+                            {sheetAttachedMarkups.length > 1 && (
+                              <button
+                                type="button"
+                                className="wp-markup-clear-btn"
+                                tabIndex={isCurrentActivePage ? 0 : -1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  clearAttachedMarkupsForSheet(
+                                    sheet.documentId,
+                                    sheet.pageNumber
+                                  );
                                 }}
+                                aria-label={`Clear all attached markups on Sheet ${sheet.pageNumber}`}
                               >
-                                {m.matchedText}
-                              </span>
-                            </span>
-                          ))}
-                          {sheetAttachedMarkups.length > 4 && (
-                            <span className="hit-status-chip hit-status-chip--neutral">
-                              <span>+{sheetAttachedMarkups.length - 4}</span>
-                            </span>
-                          )}
+                                Clear all
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="wp-markup-list">
+                            {sheetAttachedMarkups.map((m) => {
+                              const isCad = m.style === 'CALLOUT_BOX';
+                              return (
+                                <div key={m.id} className="wp-markup-row">
+                                  <div className="wp-markup-row-main">
+                                    <span
+                                      className="wp-markup-row-text"
+                                      title={m.matchedText}
+                                    >
+                                      {m.matchedText}
+                                    </span>
+                                    <span
+                                      className={`hit-status-chip${
+                                        isCad ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
+                                      }`}
+                                      title={
+                                        m.query &&
+                                        m.query.toLowerCase() !== m.matchedText.toLowerCase()
+                                          ? `From search: ${m.query}`
+                                          : undefined
+                                      }
+                                    >
+                                      <span>{isCad ? 'CAD Box' : 'Highlight'}</span>
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="wp-markup-remove-btn"
+                                    tabIndex={isCurrentActivePage ? 0 : -1}
+                                    aria-label={`Remove ${isCad ? 'CAD Box' : 'Highlight'} from ${m.matchedText}`}
+                                    title="Remove this markup"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      removeAttachedMarkup(m.id);
+                                    }}
+                                  >
+                                    <X size={12} strokeWidth={2} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
 

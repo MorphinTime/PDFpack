@@ -1639,6 +1639,131 @@ body {
   outline-offset: 1px;
 }
 
+.wp-markup-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--neutral-1);
+}
+
+.wp-markup-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.wp-markup-section-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--faint);
+  line-height: 1.2;
+}
+
+.wp-markup-clear-btn {
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-xs);
+  padding: 2px 5px;
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-press);
+}
+
+.wp-markup-clear-btn:hover {
+  color: var(--primary);
+  background-color: var(--danger-surface);
+}
+
+.wp-markup-clear-btn:active {
+  scale: 0.96;
+}
+
+.wp-markup-clear-btn:focus-visible {
+  outline: 2px solid var(--danger-border-strong);
+  outline-offset: 1px;
+}
+
+.wp-markup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 148px;
+  overflow-y: auto;
+}
+
+.wp-markup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 4px 4px 8px;
+  border-radius: 5px;
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+}
+
+.wp-markup-row-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wp-markup-row-text {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.wp-markup-remove-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-press);
+}
+
+.wp-markup-remove-btn:hover {
+  background-color: var(--danger-surface);
+  border-color: var(--danger-border);
+  color: var(--primary);
+}
+
+.wp-markup-remove-btn:active {
+  scale: 0.92;
+}
+
+.wp-markup-remove-btn:focus-visible {
+  outline: 2px solid var(--danger-border-strong);
+  outline-offset: 1px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .header-search-guide-row {
     animation: none;
@@ -1652,7 +1777,9 @@ body {
   .tutorial-example-chip,
   .search-recovery-tip,
   .search-recovery-tip-arrow,
-  .search-recovery-guide-link {
+  .search-recovery-guide-link,
+  .wp-markup-clear-btn,
+  .wp-markup-remove-btn {
     transition: none;
   }
 
