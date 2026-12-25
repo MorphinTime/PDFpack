@@ -44,13 +44,12 @@ export function TechnicianComedy() {
         {TOSSED_PAPERS.map((p) => (
           <div
             key={p.id}
-            className={`${styles.tossPaper} ${p.cls} ${
-              p.variant === 'cover'
-                ? styles.paperCover
-                : p.variant === 'marked'
+            className={`${styles.tossPaper} ${p.cls} ${p.variant === 'cover'
+              ? styles.paperCover
+              : p.variant === 'marked'
                 ? styles.paperMarked
                 : styles.paperPlain
-            }`}
+              }`}
           >
             {p.variant === 'cover' ? (
               <>
@@ -79,7 +78,7 @@ export function TechnicianComedy() {
       {/* 2. Right-Edge Peeking Cameo -> Visible Tumble Fall Inside Frame */}
       <div className={styles.peekActor}>
         <div className={styles.bubblePeek}>
-          <span>Kitna time lagega?</span>
+          <span>Aur kitna time lagega?</span>
         </div>
 
         <svg
@@ -200,7 +199,7 @@ export function TechnicianComedy() {
             </div>
             <div className={styles.bankText}>
               <strong>Salary Credited!</strong>
-              <span>A/C ••4821 · Enjoy!</span>
+              <span>A/C ••4821 · BC</span>
             </div>
             <span className={styles.bankPing} />
           </div>
@@ -229,40 +228,49 @@ export function TechnicianComedy() {
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
           >
-            {/* Back leg — exact hip pivot (55, 76) */}
+            {/* Back leg — exact hip pivot (55, 76) + knee pivot (62, 102) */}
             <g className={styles.legR}>
-              <path d="M55 76 L62 102 L65 123" stroke="#1E293B" strokeWidth="11.5" strokeLinecap="round" strokeLinejoin="round" />
-              <path
-                d="M53 122.5 H69 C70.5 122.5 71.5 124 71.5 125.8 V129 H49.5 V126.2 C49.5 124.2 51 122.5 53 122.5 Z"
-                fill="#1C1917"
-                stroke="#161616"
-                strokeWidth="1.6"
-                strokeLinejoin="round"
-              />
-              <path d="M49 129.2 H72" stroke="#57534E" strokeWidth="1.5" strokeLinecap="round" />
+              <path d="M55 76 L62 102" stroke="#1E293B" strokeWidth="11.5" strokeLinecap="round" strokeLinejoin="round" />
+              <g className={styles.shinR}>
+                <path d="M62 102 L65 123" stroke="#1E293B" strokeWidth="11.5" strokeLinecap="round" strokeLinejoin="round" />
+                <path
+                  d="M53 122.5 H69 C70.5 122.5 71.5 124 71.5 125.8 V129 H49.5 V126.2 C49.5 124.2 51 122.5 53 122.5 Z"
+                  fill="#1C1917"
+                  stroke="#161616"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+                <path d="M49 129.2 H72" stroke="#57534E" strokeWidth="1.5" strokeLinecap="round" />
+              </g>
             </g>
 
-            {/* Back arm — exact shoulder pivot (54, 53) */}
+            {/* Back arm — exact shoulder pivot (54, 53) + elbow pivot (43, 60) */}
             <g className={styles.armR}>
               <path d="M54 53 L43 60" stroke="#E2E2EA" strokeWidth="8.5" strokeLinecap="round" />
-              <path d="M43 60 L28 56.5" stroke="#DCAC8C" strokeWidth="6.4" strokeLinecap="round" />
-              <circle cx="26.5" cy="56.2" r="4.3" fill="#DCAC8C" stroke="#161616" strokeWidth="1.5" />
+              <g className={styles.forearmR}>
+                <path d="M43 60 L28 56.5" stroke="#DCAC8C" strokeWidth="6.4" strokeLinecap="round" />
+                <circle cx="26.5" cy="56.2" r="4.3" fill="#DCAC8C" stroke="#161616" strokeWidth="1.5" />
+              </g>
             </g>
 
-            {/* Front leg — exact hip pivot (52, 76) */}
+            {/* Front leg — exact hip pivot (52, 76) + knee pivot (46, 103) */}
             <g className={styles.legL}>
-              <path d="M52 76 L46 103 L44 123" stroke="#334155" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M52 76 L46 103" stroke="#334155" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
               <rect x="44" y="88" width="9" height="10" rx="1.5" fill="#273446" stroke="#161616" strokeWidth="1" opacity="0.7" />
-              <path d="M49 81 L44.5 104 L43 118" stroke="#64748B" strokeWidth="1.2" opacity="0.4" strokeLinecap="round" />
-              <path
-                d="M31.5 122.5 H49 C50.8 122.5 52 124 52 126 V129.5 H28.5 V126.6 C28.5 124.3 29.8 122.5 31.5 122.5 Z"
-                fill="#292524"
-                stroke="#161616"
-                strokeWidth="1.7"
-                strokeLinejoin="round"
-              />
-              <path d="M31 126.2 H37.5" stroke="#78716C" strokeWidth="1.4" strokeLinecap="round" />
-              <path d="M28 129.8 H52.5" stroke="#161616" strokeWidth="2.3" strokeLinecap="round" />
+              <path d="M49 81 L46 100" stroke="#64748B" strokeWidth="1.2" opacity="0.4" strokeLinecap="round" />
+              <g className={styles.shinL}>
+                <path d="M46 103 L44 123" stroke="#334155" strokeWidth="12" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M45.5 104 L43 118" stroke="#64748B" strokeWidth="1.2" opacity="0.4" strokeLinecap="round" />
+                <path
+                  d="M31.5 122.5 H49 C50.8 122.5 52 124 52 126 V129.5 H28.5 V126.6 C28.5 124.3 29.8 122.5 31.5 122.5 Z"
+                  fill="#292524"
+                  stroke="#161616"
+                  strokeWidth="1.7"
+                  strokeLinejoin="round"
+                />
+                <path d="M31 126.2 H37.5" stroke="#78716C" strokeWidth="1.4" strokeLinecap="round" />
+                <path d="M28 129.8 H52.5" stroke="#161616" strokeWidth="2.3" strokeLinecap="round" />
+              </g>
             </g>
 
             {/* Torso */}
@@ -362,24 +370,26 @@ export function TechnicianComedy() {
               <path d="M42 22.4 H63.8" stroke="#161616" strokeWidth="1" opacity="0.16" />
             </g>
 
-            {/* Front arm — exact shoulder pivot (52, 51) + glowing phone during salary check */}
+            {/* Front arm — exact shoulder pivot (52, 51) + elbow pivot (45.5, 59) + glowing phone */}
             <g className={styles.armL}>
               <path d="M52 51 L46 58.5" stroke="#FFFFFF" strokeWidth="9.5" strokeLinecap="round" />
               <path d="M52 51 L46 58.5" stroke="#161616" strokeWidth="1.8" strokeLinecap="round" />
               <path d="M52 51 L46 58.5" stroke="#FFFFFF" strokeWidth="6.4" strokeLinecap="round" />
-              <path d="M45 59.5 L28 58.8" stroke="#F1C3A2" strokeWidth="6.4" strokeLinecap="round" />
-              <path d="M45 59.5 L28 58.8" stroke="#161616" strokeWidth="1.6" strokeLinecap="round" opacity="0.22" />
-              <line x1="43.8" y1="55.6" x2="46.2" y2="62.2" stroke="#161616" strokeWidth="1.6" strokeLinecap="round" />
-              <circle cx="25.5" cy="58.5" r="4.8" fill="#F1C3A2" stroke="#161616" strokeWidth="1.6" />
+              <g className={styles.forearmL}>
+                <path d="M45 59.5 L28 58.8" stroke="#F1C3A2" strokeWidth="6.4" strokeLinecap="round" />
+                <path d="M45 59.5 L28 58.8" stroke="#161616" strokeWidth="1.6" strokeLinecap="round" opacity="0.22" />
+                <line x1="43.8" y1="55.6" x2="46.2" y2="62.2" stroke="#161616" strokeWidth="1.6" strokeLinecap="round" />
+                <circle cx="25.5" cy="58.5" r="4.8" fill="#F1C3A2" stroke="#161616" strokeWidth="1.6" />
 
-              {/* Smartphone held in hand during Salary Credited check (67.5%–78.2%) */}
-              <g className={styles.phoneProp}>
-                <rect x="14" y="42" width="13" height="21" rx="2.5" fill="#18181C" stroke="#161616" strokeWidth="1.4" />
-                <rect x="15.8" y="44.2" width="9.4" height="15.2" rx="1.2" fill="#ECFDF5" />
-                <rect x="17" y="46.5" width="7" height="3.2" rx="0.8" fill="#059669" />
-                <line x1="17.2" y1="52.5" x2="23.8" y2="52.5" stroke="#34D399" strokeWidth="1.1" strokeLinecap="round" />
-                <line x1="17.2" y1="55.2" x2="22" y2="55.2" stroke="#6EE7B7" strokeWidth="1.1" strokeLinecap="round" />
-                <circle cx="20.5" cy="61" r="0.8" fill="#52525B" />
+                {/* Smartphone held in hand during Salary Credited check (67.5%–78.2%) */}
+                <g className={styles.phoneProp}>
+                  <rect x="14" y="42" width="13" height="21" rx="2.5" fill="#18181C" stroke="#161616" strokeWidth="1.4" />
+                  <rect x="15.8" y="44.2" width="9.4" height="15.2" rx="1.2" fill="#ECFDF5" />
+                  <rect x="17" y="46.5" width="7" height="3.2" rx="0.8" fill="#059669" />
+                  <line x1="17.2" y1="52.5" x2="23.8" y2="52.5" stroke="#34D399" strokeWidth="1.1" strokeLinecap="round" />
+                  <line x1="17.2" y1="55.2" x2="22" y2="55.2" stroke="#6EE7B7" strokeWidth="1.1" strokeLinecap="round" />
+                  <circle cx="20.5" cy="61" r="0.8" fill="#52525B" />
+                </g>
               </g>
             </g>
           </svg>

@@ -398,12 +398,24 @@
     transform: translate3d(2px, 0px, 0);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  18.0% {
+  18.0%, 19.6% {
     opacity: 1;
     transform: translate3d(0px, 0px, 0);
+    animation-timing-function: ease-in-out;
   }
-  /* Stays under WorkPack shelf: stands up, dusts off, stretches, jumps, reads, sarcastic bubble */
-  59.0% {
+  /* Shifts forward over planted palms & kneeling knee so limbs stay anchored on ground */
+  21.0% {
+    opacity: 1;
+    transform: translate3d(-6px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  22.8%, 24.4% {
+    opacity: 1;
+    transform: translate3d(-18px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Steps back upright beneath WorkPack shelf */
+  26.2%, 59.0% {
     opacity: 1;
     transform: translate3d(0px, 0px, 0);
     animation-timing-function: linear;
@@ -462,25 +474,43 @@
     transform: translate3d(0, -30px, 0) rotate(-82deg) scale(0.98, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  18.0% {
+  /* Dazed flat on floor (18.0–19.6%): brief pause so viewer clearly reads the fall! */
+  18.0%, 19.6% {
     transform: translate3d(0, -14px, 0) rotate(-90deg) scale(1, 1);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  /* Rocks himself back upright onto his feet */
-  18.8% {
-    transform: translate3d(0, -6px, 0) rotate(-42deg) scale(1, 1);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  19.6% {
-    transform: translate3d(0, 2px, 0) rotate(5deg) scale(1.05, 0.94);
     animation-timing-function: ease-out;
   }
-  /* Humorous stretch & shake recovery after falling */
-  20.4% { transform: translate3d(0, 4px, 0) rotate(0deg) scale(1.08, 0.9); }
-  22.0% { transform: translate3d(-4px, -4px, 0) rotate(-3deg) scale(0.97, 1.05); }
-  23.2% { transform: translate3d(4px, 0, 0) rotate(3deg) scale(1, 1); }
-  24.5% { transform: translate3d(0, -6px, 0) scale(0.95, 1.09); }
-  26.0%, 30.0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1); }
+  /* Phase 1 (19.6–21.0%): Head lifts, bent elbows plant palms flat on floor */
+  21.0% {
+    transform: translate3d(0, -14px, 0) rotate(-80deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  /* Phase 2 (21.0–22.8%): Push-up press — elbows straighten, chest rises off floor */
+  22.8% {
+    transform: translate3d(0, -11px, 0) rotate(-50deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Phase 3 (22.8–24.4%): Half-kneel / 90° lunge — lead knee plants flat boot, back knee kneels! */
+  24.4% {
+    transform: translate3d(0, 9px, 0) rotate(-24deg) scale(1.03, 0.96);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Phase 4 (24.4–26.2%): Push off knee -> squat-to-stand extension & balance lock */
+  25.4% {
+    transform: translate3d(0, -2px, 0) rotate(-6deg) scale(0.98, 1.03);
+    animation-timing-function: ease-out;
+  }
+  25.9% {
+    transform: translate3d(0, 0px, 0) rotate(2deg) scale(1.01, 0.99);
+    animation-timing-function: ease-out;
+  }
+  26.2% {
+    transform: translate3d(0, 0px, 0) rotate(0deg) scale(1, 1);
+  }
+  /* Quick dust-off shake & humorous stretch after standing */
+  26.9% { transform: translate3d(-3px, -2px, 0) rotate(-2deg) scale(0.99, 1.02); }
+  27.6% { transform: translate3d(3px, 0px, 0) rotate(2deg) scale(1, 1); }
+  28.4% { transform: translate3d(0, -5px, 0) rotate(0deg) scale(0.96, 1.07); }
+  29.2%, 30.2% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1); }
 
   /* Anticipation crouch -> parabolic jump UP to grab WorkPacks -> heavy landing squash */
   31.5% {
@@ -555,9 +585,11 @@
   14.4% { opacity: 0.25; transform: translateX(-24px) scale(0.55); }
   16.6% { opacity: 0.92; transform: translateX(-62px) scale(1.65); }
   17.3% { opacity: 0.52; transform: translateX(-60px) scale(1.25); }
-  18.0% { opacity: 0.88; transform: translateX(-62px) scale(1.55); }
-  18.8% { opacity: 0.85; transform: translateX(-26px) scale(1.2); }
-  20%, 31% { opacity: 0.9; transform: translateX(0) scale(1); }
+  18.0%, 19.6% { opacity: 0.88; transform: translateX(-62px) scale(1.55); }
+  21.0% { opacity: 0.88; transform: translateX(-56px) scale(1.48); }
+  22.8% { opacity: 0.88; transform: translateX(-36px) scale(1.32); }
+  24.4% { opacity: 0.94; transform: translateX(-16px) scale(1.22); }
+  26.2%, 31% { opacity: 0.9; transform: translateX(0) scale(1); }
   34.8% { opacity: 0.24; transform: scale(0.42); }
   37.2% { opacity: 0.96; transform: scale(1.18); }
   39%, 79% { opacity: 0.88; transform: scale(1); }
@@ -816,8 +848,13 @@
 }
 
 @keyframes headComedy {
-  0%, 23% { transform: rotate(0deg); }
-  26%, 34% { transform: rotate(16deg); } /* Watching documents drop */
+  0%, 18.0% { transform: rotate(0deg); }
+  18.6% { transform: rotate(10deg); }         /* Tiny dazed groan shake on floor */
+  19.4% { transform: rotate(4deg); }
+  21.0%, 22.8% { transform: rotate(26deg); } /* Phase 1–2: lifts head off ground looking ahead while pushing up */
+  24.4% { transform: rotate(18deg); }        /* Phase 3: eyes forward in half-kneel lunge */
+  26.2%, 27.6% { transform: rotate(0deg); }  /* Phase 4: vertical head alignment */
+  28.4%, 34% { transform: rotate(16deg); }   /* Watching documents drop */
   38% { transform: rotate(-18deg); }     /* Serious reading pose */
   41% { transform: rotate(-12deg); }
   44% { transform: rotate(-20deg); }
@@ -847,6 +884,37 @@
   animation: legComedyR 24s linear infinite;
 }
 
+/* Real articulated knee pivots (anatomical backward bend = negative deg!) */
+.shinL, .shinR {
+  transform-box: view-box;
+}
+
+.shinL {
+  transform-origin: 46px 103px;
+  animation: shinComedyL 24s ease-in-out infinite;
+}
+
+.shinR {
+  transform-origin: 62px 102px;
+  animation: shinComedyR 24s ease-in-out infinite;
+}
+
+@keyframes shinComedyL {
+  0%, 19.6% { transform: rotate(0deg); }
+  21.0% { transform: rotate(-10deg); }
+  22.8% { transform: rotate(-20deg); } /* Slight knee flex pressing up */
+  24.4% { transform: rotate(-44deg); } /* REAL 90° lunge: vertical shin, flat boot on floor! */
+  25.6%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes shinComedyR {
+  0%, 19.6% { transform: rotate(0deg); }
+  21.0% { transform: rotate(-12deg); }
+  22.8% { transform: rotate(-22deg); }
+  24.4% { transform: rotate(-78deg); } /* REAL half-kneel: back shin flat along floor! */
+  25.6%, 100% { transform: rotate(0deg); }
+}
+
 @keyframes legComedyL {
   /* Flailing legs during full-body fall! */
   0%, 13.4% { transform: rotate(0deg); }
@@ -854,10 +922,13 @@
   15.0% { transform: rotate(-28deg); }
   15.9% { transform: rotate(28deg); }
   16.8% { transform: rotate(12deg); }
-  18.0%, 21% { transform: rotate(0deg); }
-  22.5% { transform: rotate(18deg); }  /* Funny stretch */
-  24% { transform: rotate(-14deg); }
-  26%, 31% { transform: rotate(0deg); }
+  18.0%, 22.8% { transform: rotate(0deg); }
+  /* Phase 3–4: Lead thigh swings forward into REAL half-kneel lunge, then extends straight! */
+  24.4% { transform: rotate(68deg); }
+  26.2% { transform: rotate(0deg); }
+  27.0% { transform: rotate(16deg); }  /* Quick shake/stretch */
+  28.0% { transform: rotate(-12deg); }
+  29.0%, 31% { transform: rotate(0deg); }
   34.8% { transform: rotate(-18deg); }
   38%, 59.0% { transform: rotate(0deg); }
 
@@ -906,10 +977,13 @@
   15.0% { transform: rotate(26deg); }
   15.9% { transform: rotate(-26deg); }
   16.8% { transform: rotate(-10deg); }
-  18.0%, 21% { transform: rotate(0deg); }
-  22.5% { transform: rotate(-16deg); }
-  24% { transform: rotate(12deg); }
-  26%, 31% { transform: rotate(0deg); }
+  18.0%, 22.8% { transform: rotate(0deg); }
+  /* Phase 3–4: Back thigh stays vertical under hip kneeling on floor, then extends straight! */
+  24.4% { transform: rotate(12deg); }
+  26.2% { transform: rotate(0deg); }
+  27.0% { transform: rotate(-14deg); }
+  28.0% { transform: rotate(10deg); }
+  29.0%, 31% { transform: rotate(0deg); }
   34.8% { transform: rotate(18deg); }
   38%, 59.0% { transform: rotate(0deg); }
 
@@ -966,6 +1040,37 @@
   animation: armComedyR 24s ease-out infinite;
 }
 
+/* Real articulated elbow pivots for push-up bend & knee push-off! */
+.forearmL, .forearmR {
+  transform-box: view-box;
+}
+
+.forearmL {
+  transform-origin: 45.5px 59px;
+  animation: forearmComedyL 24s ease-in-out infinite;
+}
+
+.forearmR {
+  transform-origin: 43px 60px;
+  animation: forearmComedyR 24s ease-in-out infinite;
+}
+
+@keyframes forearmComedyL {
+  0%, 19.5% { transform: rotate(0deg); }
+  21.0% { transform: rotate(42deg); }  /* Bent elbow planting palm under chest */
+  22.8% { transform: rotate(4deg); }   /* Straightens elbow pressing torso up! */
+  24.4% { transform: rotate(20deg); }  /* Presses down off front knee */
+  26.2%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes forearmComedyR {
+  0%, 19.5% { transform: rotate(0deg); }
+  21.0% { transform: rotate(38deg); }
+  22.8% { transform: rotate(4deg); }
+  24.4% { transform: rotate(12deg); }
+  26.2%, 100% { transform: rotate(0deg); }
+}
+
 @keyframes armComedyL {
   /* Panicked flailing arms during full-body fall! */
   0%, 13.4% { transform: rotate(26deg); }
@@ -973,11 +1078,16 @@
   15.0% { transform: rotate(48deg); }
   16.0% { transform: rotate(112deg); }
   16.9% { transform: rotate(84deg); }
-  18.0%, 20% { transform: rotate(26deg); }
-  21.5% { transform: rotate(-30deg); } /* Dusting off! */
-  23% { transform: rotate(12deg); }
-  24.5% { transform: rotate(88deg); }  /* Stretch sky-high */
-  27%, 31% { transform: rotate(24deg); }
+  /* Phase 1–3: Palms plant under chest -> push-up straight -> push off front knee! */
+  18.0%, 19.6% { transform: rotate(10deg); }
+  21.0% { transform: rotate(-18deg); }
+  22.8% { transform: rotate(-24deg); }
+  24.4% { transform: rotate(8deg); }
+  26.2% { transform: rotate(20deg); }
+  27.0% { transform: rotate(-30deg); } /* Dusting off! */
+  27.8% { transform: rotate(12deg); }
+  28.6% { transform: rotate(88deg); }  /* Stretch sky-high */
+  29.8%, 31% { transform: rotate(24deg); }
   33.5%, 36% { transform: rotate(106deg); } /* Jump grab! */
   38%, 67% { transform: rotate(-4deg); }    /* Holding WorkPack to read */
   68.2%, 77.6% { transform: rotate(18deg); }/* Raises phone up to check salary! */
@@ -992,11 +1102,16 @@
   15.0% { transform: rotate(32deg); }
   16.0% { transform: rotate(98deg); }
   16.9% { transform: rotate(74deg); }
-  18.0%, 20% { transform: rotate(22deg); }
-  21.5% { transform: rotate(62deg); }
-  23% { transform: rotate(-16deg); }
-  24.5% { transform: rotate(82deg); }
-  27%, 31% { transform: rotate(20deg); }
+  /* Phase 1–3: Opposite hand pushes off ground -> lifts out of half-kneel! */
+  18.0%, 19.6% { transform: rotate(8deg); }
+  21.0% { transform: rotate(-14deg); }
+  22.8% { transform: rotate(-20deg); }
+  24.4% { transform: rotate(-4deg); }
+  26.2% { transform: rotate(16deg); }
+  27.0% { transform: rotate(62deg); }
+  27.8% { transform: rotate(-16deg); }
+  28.6% { transform: rotate(82deg); }
+  29.8%, 31% { transform: rotate(20deg); }
   33.5%, 36% { transform: rotate(102deg); }
   38%, 77.5% { transform: rotate(-8deg); }
   79.2%, 90% { transform: rotate(108deg); }
@@ -1115,50 +1230,73 @@
 .pGreen { display: block; height: 4px; background-color: #ECFDF5; border: 1px solid #22C55E; }
 .pRedBox { display: block; height: 8px; border: 1px solid #C82823; background-color: rgba(200, 40, 35, 0.14); border-radius: 1px; }
 
-.paper1  { --lx: -120px; --ly: -270px; --sx1: -92px;  --sx2: -148px; --ex: -115px; --r1: -110deg; --r2: -210deg; --r3: -340deg; }
-.paper2  { --lx: -45px;  --ly: -310px; --sx1: -10px;  --sx2: -62px;  --ex: -28px;  --r1: 130deg;  --r2: 240deg;  --r3: 380deg; }
-.paper3  { --lx: 40px;   --ly: -280px; --sx1: 72px;   --sx2: 18px;   --ex: 55px;   --r1: -85deg;  --r2: -195deg; --r3: -310deg; }
-.paper4  { --lx: 115px;  --ly: -245px; --sx1: 145px;  --sx2: 92px;   --ex: 130px;  --r1: 95deg;   --r2: 205deg;  --r3: 325deg; }
-.paper5  { --lx: -190px; --ly: -220px; --sx1: -225px; --sx2: -175px; --ex: -205px; --r1: 145deg;  --r2: 265deg;  --r3: 410deg; }
-.paper6  { --lx: 175px;  --ly: -215px; --sx1: 145px;  --sx2: 198px;  --ex: 162px;  --r1: -135deg; --r2: -250deg; --r3: -375deg; }
-.paper7  { --lx: -82px;  --ly: -255px; --sx1: -50px;  --sx2: -108px; --ex: -68px;  --r1: 160deg;  --r2: 290deg;  --r3: 430deg; }
-.paper8  { --lx: 10px;   --ly: -235px; --sx1: 42px;   --sx2: -18px;  --ex: 24px;   --r1: -120deg; --r2: -225deg; --r3: -355deg; }
-.paper9  { --lx: 84px;   --ly: -295px; --sx1: 52px;   --sx2: 112px;  --ex: 72px;   --r1: 110deg;  --r2: 220deg;  --r3: 345deg; }
-.paper10 { --lx: -155px; --ly: -290px; --sx1: -128px; --sx2: -182px; --ex: -140px; --r1: -150deg; --r2: -275deg; --r3: -420deg; }
+.paper1  { --lx: -135px; --ly: -290px; --sx1: -88px;  --sx2: -172px; --sx3: -118px; --ex: -132px; --r1: -165deg; --r2: -320deg; --r3: -520deg; animation-delay: 0s; }
+.paper2  { --lx: -52px;  --ly: -335px; --sx1: 10px;   --sx2: -86px;  --sx3: -24px;  --ex: -42px;  --r1: 185deg;  --r2: 360deg;  --r3: 590deg;  animation-delay: 0.08s; }
+.paper3  { --lx: 48px;   --ly: -305px; --sx1: 102px;  --sx2: 14px;   --sx3: 82px;   --ex: 64px;   --r1: -145deg; --r2: -295deg; --r3: -490deg; animation-delay: 0.16s; }
+.paper4  { --lx: 132px;  --ly: -265px; --sx1: 178px;  --sx2: 96px;   --sx3: 158px;  --ex: 144px;  --r1: 155deg;  --r2: 325deg;  --r3: 530deg;  animation-delay: 0.05s; }
+.paper5  { --lx: -215px; --ly: -245px; --sx1: -265px; --sx2: -178px; --sx3: -240px; --ex: -218px; --r1: 210deg;  --r2: 410deg;  --r3: 650deg;  animation-delay: 0.22s; }
+.paper6  { --lx: 196px;  --ly: -235px; --sx1: 148px;  --sx2: 232px;  --sx3: 176px;  --ex: 192px;  --r1: -195deg; --r2: -380deg; --r3: -610deg; animation-delay: 0.12s; }
+.paper7  { --lx: -92px;  --ly: -280px; --sx1: -42px;  --sx2: -134px; --sx3: -66px;  --ex: -84px;  --r1: 225deg;  --r2: 430deg;  --r3: 680deg;  animation-delay: 0.28s; }
+.paper8  { --lx: 14px;   --ly: -260px; --sx1: 68px;   --sx2: -36px;  --sx3: 38px;   --ex: 22px;   --r1: -175deg; --r2: -345deg; --r3: -560deg; animation-delay: 0.19s; }
+.paper9  { --lx: 98px;   --ly: -320px; --sx1: 48px;   --sx2: 142px;  --sx3: 78px;   --ex: 92px;   --r1: 170deg;  --r2: 340deg;  --r3: 550deg;  animation-delay: 0.34s; }
+.paper10 { --lx: -174px; --ly: -315px; --sx1: -124px; --sx2: -212px; --sx3: -152px; --ex: -162px; --r1: -215deg; --r2: -420deg; --r3: -660deg; animation-delay: 0.26s; }
 
+/* Brisk, lively toss + cascading 3D-style edge-on paper flips + flutter fall + floor bounce */
 @keyframes paperFlutter {
-  0%, 78.4% {
+  0%, 78.6% {
     opacity: 0;
     transform: translate3d(0, 0, 0) rotate(0deg) scale(0.75);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  /* Fast explosive upward burst! */
+  79.3% {
+    opacity: 1;
+    transform: translate3d(calc(var(--lx) * 0.32), -118px, 0) rotate(calc(var(--r1) * 0.4)) scale(1.06) scaleX(0.75);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  79% {
+  /* Peak altitude with edge-on flip */
+  81.4% {
     opacity: 1;
-    transform: translate3d(calc(var(--lx) * 0.25), -80px, 0) rotate(calc(var(--r1) * 0.3)) scale(1);
+    transform: translate3d(var(--lx), var(--ly), 0) rotate(var(--r1)) scale(1) scaleX(0.38);
+    animation-timing-function: ease-in-out;
+  }
+  /* Lively flutter sway #1 (flipped face) */
+  83.8% {
+    opacity: 1;
+    transform: translate3d(var(--sx1), calc(var(--ly) * 0.72), 0) rotate(var(--r2)) scale(0.98) scaleX(-0.92);
+    animation-timing-function: ease-in-out;
+  }
+  /* Lively flutter sway #2 (edge-on spin flip) */
+  86.4% {
+    opacity: 1;
+    transform: translate3d(var(--sx2), calc(var(--ly) * 0.36), 0) rotate(calc(var(--r2) + 115deg)) scale(0.97) scaleX(0.36);
+    animation-timing-function: ease-in-out;
+  }
+  /* Lively flutter sway #3 (brisk drop) */
+  89.0% {
+    opacity: 1;
+    transform: translate3d(var(--sx3), calc(var(--ly) * 0.02), 0) rotate(calc(var(--r3) - 95deg)) scale(0.96) scaleX(1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  /* Hits floor briskly */
+  91.6% {
+    opacity: 0.96;
+    transform: translate3d(var(--ex), 86px, 0) rotate(var(--r3)) scale(0.95) scaleX(1);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  83.5% {
-    opacity: 1;
-    transform: translate3d(var(--lx), var(--ly), 0) rotate(var(--r1)) scale(1);
-    animation-timing-function: ease-in-out;
+  /* Crisp mini bounce */
+  92.7% {
+    opacity: 0.92;
+    transform: translate3d(var(--ex), 76px, 0) rotate(calc(var(--r3) + 16deg)) scale(0.95) scaleX(0.92);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  88.5% {
-    opacity: 1;
-    transform: translate3d(var(--sx1), calc(var(--ly) * 0.56), 0) rotate(var(--r2)) scale(0.98);
-    animation-timing-function: ease-in-out;
+  93.8% {
+    opacity: 0.88;
+    transform: translate3d(var(--ex), 88px, 0) rotate(var(--r3)) scale(0.94) scaleX(1);
   }
-  93.5% {
-    opacity: 1;
-    transform: translate3d(var(--sx2), calc(var(--ly) * 0.14), 0) rotate(calc(var(--r2) + 45deg)) scale(0.96);
-    animation-timing-function: ease-in;
-  }
-  97.2% {
-    opacity: 0.9;
-    transform: translate3d(var(--ex), 86px, 0) rotate(var(--r3)) scale(0.94);
-  }
-  99.5%, 100% {
+  96.2%, 100% {
     opacity: 0;
-    transform: translate3d(var(--ex), 92px, 0) rotate(var(--r3)) scale(0.92);
+    transform: translate3d(var(--ex), 92px, 0) rotate(var(--r3)) scale(0.92) scaleX(1);
   }
 }
 
