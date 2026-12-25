@@ -41,7 +41,6 @@ import {
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
-import { SpringWidth } from './SpringWidth';
 import {
   CoverPageConfig,
   CoverPageFieldConfig,
@@ -825,7 +824,7 @@ export const CoverPageStudioModal: React.FC = () => {
     workpackSheets.length === 0
       ? 'No sheets in work pack yet. Add sheets from the viewer to export.'
       : `${workpackSheets.length} ${sheetCountLabel} across ${uniqueDocIds.length} ${sourceFileCountLabel}. ${
-          coverPageConfig.enabled ? 'Cover page included.' : 'Cover page off.'
+          coverPageConfig.enabled ? 'Cover page included.' : 'Cover page excluded.'
         }`;
 
   return (
@@ -882,7 +881,7 @@ export const CoverPageStudioModal: React.FC = () => {
 
           {/* Right Header Actions */}
           <div className="cp-hdr-actions">
-            {/* Master Toggle Pill (Toggle Squash + SpringWidth) */}
+            {/* Master Toggle Pill (Toggle Squash + GPU label cross-fade) */}
             <button
               type="button"
               id="cover-page-master-toggle-btn"
@@ -898,14 +897,17 @@ export const CoverPageStudioModal: React.FC = () => {
               <span className="cp-hdr-mini-track" aria-hidden="true">
                 <span
                   key={headerToggleSeq}
-                  className={`cp-hdr-mini-thumb${headerToggleSeq > 0 ? ' cp-switch-thumb--squash' : ''}`}
+                  className={`cp-hdr-mini-thumb${headerToggleSeq > 0 ? ' cp-hdr-mini-thumb--squash' : ''}`}
                 />
               </span>
-              <SpringWidth contentKey={coverPageConfig.enabled ? 'included' : 'off'}>
-                <span className="cp-hdr-switch-label">
-                  {coverPageConfig.enabled ? 'Included in work pack' : 'Cover page off'}
+              <span className="cp-swap-label">
+                <span data-active={coverPageConfig.enabled ? 'true' : 'false'}>
+                  Included in work pack
                 </span>
-              </SpringWidth>
+                <span data-active={coverPageConfig.enabled ? 'false' : 'true'}>
+                  Cover page excluded
+                </span>
+              </span>
             </button>
 
             {/* Templates Menu & Collapsible Reset Group */}
@@ -2564,36 +2566,43 @@ export const CoverPageStudioModal: React.FC = () => {
             ) : (
               <>
                 <span
-                  key={headerToggleSeq > 0 ? `ftr-chip-${headerToggleSeq}` : 'ftr-chip-init'}
-                  className={`cp-ftr-chip${coverPageConfig.enabled ? ' cp-ftr-chip--on' : ''}${
-                    headerToggleSeq > 0 ? ' cp-ftr-chip--pop' : ''
-                  }`}
+                  className={`cp-ftr-chip${coverPageConfig.enabled ? ' cp-ftr-chip--on' : ''}`}
                   aria-hidden="true"
                 >
-                  {coverPageConfig.enabled ? (
-                    <Check size={12} />
-                  ) : (
-                    <EyeOff size={12} />
-                  )}
-                  <SpringWidth contentKey={coverPageConfig.enabled ? 'on' : 'off'}>
-                    <span>{coverPageConfig.enabled ? 'Cover included' : 'Cover off'}</span>
-                  </SpringWidth>
+                  <span
+                    key={headerToggleSeq > 0 ? `ftr-icon-${headerToggleSeq}` : 'ftr-icon-init'}
+                    className={`cp-ftr-chip-icon${headerToggleSeq > 0 ? ' cp-ftr-chip-icon--pop' : ''}`}
+                  >
+                    {coverPageConfig.enabled ? <Check size={12} strokeWidth={2.4} /> : <EyeOff size={12} />}
+                  </span>
+                  <span className="cp-swap-label">
+                    <span data-active={coverPageConfig.enabled ? 'true' : 'false'}>
+                      Cover included
+                    </span>
+                    <span data-active={coverPageConfig.enabled ? 'false' : 'true'}>
+                      Cover excluded
+                    </span>
+                  </span>
                 </span>
 
                 <span className="cp-ftr-sep" aria-hidden="true" />
 
                 <span className="cp-ftr-metric" aria-hidden="true">
                   <Layers size={14} className="cp-ftr-metric-icon" />
-                  <span>
-                    <strong className="cp-ftr-num">
-                      <RollingNumber value={workpackSheets.length} ariaLive="off" />
-                    </strong>{' '}
-                    {sheetCountLabel}
+                  <span className="cp-ftr-stats">
+                    <span className="cp-ftr-stat">
+                      <strong className="cp-ftr-num">
+                        <RollingNumber value={workpackSheets.length} ariaLive="off" />
+                      </strong>
+                      <span>{sheetCountLabel}</span>
+                    </span>
                     <span className="cp-ftr-dot">·</span>
-                    <strong className="cp-ftr-num">
-                      <RollingNumber value={uniqueDocIds.length} ariaLive="off" />
-                    </strong>{' '}
-                    {sourceFileCountLabel}
+                    <span className="cp-ftr-stat">
+                      <strong className="cp-ftr-num">
+                        <RollingNumber value={uniqueDocIds.length} ariaLive="off" />
+                      </strong>
+                      <span>{sourceFileCountLabel}</span>
+                    </span>
                   </span>
                 </span>
               </>
