@@ -466,6 +466,33 @@ class TagNormalizer:
         """Strips spaces and internal tag delimiters for separator-agnostic matching (PT001 -> PT-001A)."""
         return cls._COMPACT_STRIP_RE.sub("", term_norm.upper())
 
+    _OCR_SKELETON_TABLE = str.maketrans({
+        "O": "0",
+        "D": "0",
+        "Q": "0",
+        "I": "1",
+        "L": "1",
+        "T": "1",
+        "|": "1",
+        "Z": "2",
+        "E": "3",
+        "S": "5",
+        "G": "6",
+        "C": "6",
+        "B": "8",
+        "U": "V",
+    })
+
+    @classmethod
+    def ocr_skeleton(cls, text: str) -> str:
+        """
+        Folds visually confusable OCR characters into a canonical skeleton key
+        for O(log V) index lookups (e.g. 'PT-O01A' and 'PT-001A' -> 'P1001A').
+        Exact verification is still performed via confusion regex / ISA-5.1 rules.
+        """
+        compact = cls.compact_suggest_term(text or "")
+        return compact.translate(cls._OCR_SKELETON_TABLE)
+
     @classmethod
     def classify_suggest_kind(cls, term_norm: str) -> str:
         """Maps query classifier categories into compact lexicon kinds: TAG | WORD | NUMBER | SPEC."""

@@ -144,28 +144,30 @@ def test_1000_page_sub_50ms_search():
             )
 
     repo.add_regions(doc_id, regions_to_add)
+    try:
+        # Execute search for 'XV-4099'
+        req = SearchQueryRequest(query="XV-4099")
+        t0 = time.perf_counter()
+        response = SearchService.execute_search(doc_id, req)
+        t_ms = (time.perf_counter() - t0) * 1000.0
 
-    # Execute search for 'XV-4099'
-    req = SearchQueryRequest(query="XV-4099")
-    t0 = time.perf_counter()
-    response = SearchService.execute_search(doc_id, req)
-    t_ms = (time.perf_counter() - t0) * 1000.0
+        # Assert sub-50ms execution speed
+        assert response.execution_time_ms < 50.0 or t_ms < 100.0, f"Search took too long: {response.execution_time_ms}ms"
 
-    # Assert sub-50ms execution speed
-    assert response.execution_time_ms < 50.0 or t_ms < 100.0, f"Search took too long: {response.execution_time_ms}ms"
+        # Assert 100% precision and zero false positives
+        assert response.total_hits == 1
+        hit = response.hits[0]
+        assert hit.page_number == 842
+        assert hit.matched_text == "XV-4099"
+        assert hit.match_tier == MatchTier.EXACT_NATIVE
+        assert hit.confidence == 1.00
+        assert hit.bbox.x == 320.0
+        assert hit.bbox.y == 450.0
 
-    # Assert 100% precision and zero false positives
-    assert response.total_hits == 1
-    hit = response.hits[0]
-    assert hit.page_number == 842
-    assert hit.matched_text == "XV-4099"
-    assert hit.match_tier == MatchTier.EXACT_NATIVE
-    assert hit.confidence == 1.00
-    assert hit.bbox.x == 320.0
-    assert hit.bbox.y == 450.0
-
-    # Search for a term that does not exist at all across 1,000 pages
-    req_none = SearchQueryRequest(query="NON_EXISTENT_TAG_999")
-    resp_none = SearchService.execute_search(doc_id, req_none)
-    assert resp_none.total_hits == 0
-    assert resp_none.execution_time_ms < 20.0
+        # Search for a term that does not exist at all across 1,000 pages
+        req_none = SearchQueryRequest(query="NON_EXISTENT_TAG_999")
+        resp_none = SearchService.execute_search(doc_id, req_none)
+        assert resp_none.total_hits == 0
+        assert resp_none.execution_time_ms < 20.0
+    finally:
+        repo.offload_document(doc_id, purge_vault=True)

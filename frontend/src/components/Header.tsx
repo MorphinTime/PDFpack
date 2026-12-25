@@ -248,8 +248,26 @@ export const Header: React.FC = () => {
     isBackgroundIndexing,
   ]);
 
+  // Global Cmd/Ctrl+K shortcut to focus search bar
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (!inputRef.current?.disabled) {
+          inputRef.current?.focus();
+          inputRef.current?.select();
+        }
+      }
+    };
+    window.document.addEventListener('keydown', onShortcut);
+    return () => window.document.removeEventListener('keydown', onShortcut);
+  }, []);
+
   const applySuggestion = (item: SuggestItem, executeSearch: boolean) => {
-    const nextVal = applySuggestionToQuery(inputVal, item.display_term);
+    const nextVal =
+      item.term_kind === 'PHRASE'
+        ? item.display_term
+        : applySuggestionToQuery(inputVal, item.display_term);
     suggestRequestSeqRef.current += 1;
     suggestAbortRef.current?.abort();
     setInputVal(nextVal);

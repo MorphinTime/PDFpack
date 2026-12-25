@@ -259,6 +259,98 @@ def test_autocomplete_includes_wildcard_regex_ocr_and_fuzzy(tmp_path):
     assert any(i["term"] == "COMPRESSOR" and i["match_type"] == "FUZZY" for i in fuzzy_items)
 
 
+def test_ocr_skeleton_bigrams_and_vault_candidate_pruning(tmp_path):
+    db_file = tmp_path / "test_v3_lexicon.db"
+    r = DurableRepository(db_path=db_file)
+
+    assert TagNormalizer.ocr_skeleton("PT-001A") == TagNormalizer.ocr_skeleton("PT-O01A")
+    assert TagNormalizer.ocr_skeleton("FV-102B") == TagNormalizer.ocr_skeleton("FV-I028")
+
+    doc1 = uuid4()
+    doc2 = uuid4()
+    r.create_document(doc1, "pid_1.pdf", "/tmp/p1.pdf", "s1", 100)
+    r.create_document(doc2, "pid_2.pdf", "/tmp/p2.pdf", "s2", 100)
+    p1 = r.add_page(doc1, PageInventoryRecord(page_number=1, width_points=612, height_points=792, route=PageRoute.NATIVE_DIGITAL))
+    p2 = r.add_page(doc2, PageInventoryRecord(page_number=1, width_points=612, height_points=792, route=PageRoute.NATIVE_DIGITAL))
+
+    ball = _make_region(doc1, p1, "Ball", region_kind="WORD", x=10.0, y=500.0)
+    ball.reading_order = 0
+    valve = _make_region(doc1, p1, "Valve", region_kind="WORD", x=36.0, y=500.0)
+    valve.reading_order = 1
+    far_pump = _make_region(doc1, p1, "Pump", region_kind="WORD", x=400.0, y=100.0)
+    far_pump.reading_order = 2
+    tag = _make_region(doc1, p1, "PT-001A", region_kind="WORD", x=10.0, y=200.0)
+    tag.reading_order = 3
+    r.add_regions(doc1, [ball, valve, far_pump, tag])
+
+    check_block = _make_region(doc2, p2, "Check Valve Assembly", region_kind="BLOCK")
+    r.add_regions(doc2, [check_block])
+
+    # Real bigram phrases match adjacent words, reject distant pairs
+    bg_items, _ = r.suggest_phrases([doc1], "BALL VA")
+    assert [i["term"] for i in bg_items] == ["BALL VALVE"]
+    assert bg_items[0]["term_kind"] == "PHRASE"
+    assert r.suggest_phrases([doc1], "VALVE PU")[0] == []
+
+    # Vault phrase lookup merges doc1 & doc2
+    vault_bg, _ = r.suggest_phrases([doc1, doc2], "CHECK VA")
+    assert [i["term"] for i in vault_bg] == ["CHECK VALVE"]
+
+    # term_skeleton index finds PT-001A from OCR-confused PT-O01A
+    with r._get_connection() as conn:
+        skel = conn.execute(
+            "SELECT term_skeleton FROM search_terms WHERE document_id = ? AND term_norm = 'PT-001A'",
+            (str(doc1),),
+        ).fetchone()[0]
+    assert skel == TagNormalizer.ocr_skeleton("PT-O01A")
+
+    # Single-query vault candidate pruning finds exact doc/page for both exact and OCR skeleton tokens
+    cand = r.get_vault_candidate_pages([doc1, doc2], {"VALVE"}, match_any=True)
+    assert cand == {doc1: {1}, doc2: {1}}
+
+    cand_skel = r.get_vault_candidate_pages(
+        [doc1, doc2],
+        {"PT-O01A"},
+        skeleton_tokens={TagNormalizer.ocr_skeleton("PT-O01A")},
+        match_any=True,
+    )
+    assert cand_skel == {doc1: {1}}
+
+    # Offload purge clears bigrams too
+    r.offload_document(doc1, purge_vault=True)
+    assert r.suggest_phrases([doc1], "BALL VA")[0] == []
+
+
+@pytest.mark.anyio
+async def test_suggest_api_returns_real_phrase_first():
+    org = f"org_bg_{uuid4().hex[:6]}"
+    ws = f"ws_bg_{uuid4().hex[:6]}"
+    doc_id = uuid4()
+    api_repo.create_document(doc_id, "bg.pdf", "/tmp/bg.pdf", "shabg", 100, organization_id=org, workstation_id=ws)
+    p1 = api_repo.add_page(doc_id, PageInventoryRecord(page_number=1, width_points=612, height_points=792, route=PageRoute.NATIVE_DIGITAL))
+
+    b = _make_region(doc_id, p1, "Ball", region_kind="WORD", x=10.0, y=500.0)
+    b.reading_order = 0
+    v = _make_region(doc_id, p1, "Valve", region_kind="WORD", x=36.0, y=500.0)
+    v.reading_order = 1
+    api_repo.add_regions(doc_id, [b, v])
+
+    async def _override():
+        return UserIdentity(user_id="eng_bg", organization_id=org, role="engineer", workstation_id=ws)
+
+    api_v1.dependency_overrides[get_current_identity] = _override
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            resp = await client.get(f"/api/v1/documents/{doc_id}/suggest", params={"q": "BALL VA"})
+            assert resp.status_code == 200
+            items = resp.json()["suggestions"]
+            assert items[0]["term"] == "BALL VALVE"
+            assert items[0]["term_kind"] == "PHRASE"
+    finally:
+        api_v1.dependency_overrides.pop(get_current_identity, None)
+        api_repo.offload_document(doc_id, purge_vault=True)
+
+
 def test_backfill_legacy_document_without_lexicon(tmp_path):
     db_file = tmp_path / "test_backfill.db"
     r = DurableRepository(db_path=db_file)

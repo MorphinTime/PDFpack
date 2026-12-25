@@ -62,6 +62,15 @@ async def suggest_document_terms(
 
     repo.ensure_search_terms_indexed(document_id)
     raw_items, total_candidates = repo.suggest_terms([document_id], effective_token, limit=limit)
+    # Real adjacent phrase suggestions for multi-word input (e.g. "BALL VA" -> "BALL VALVE")
+    if " " in q.strip() and not q.strip().startswith("/") and not q.strip().lower().startswith("regex:"):
+        phrase_items, _ = repo.suggest_phrases([document_id], q, limit=limit)
+        if phrase_items:
+            seen_terms = {it["term"] for it in phrase_items}
+            raw_items = phrase_items + [it for it in raw_items if it["term"] not in seen_terms]
+            total_candidates = len(raw_items)
+            if limit is not None:
+                raw_items = raw_items[:limit]
     elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
     return SearchSuggestResponse(

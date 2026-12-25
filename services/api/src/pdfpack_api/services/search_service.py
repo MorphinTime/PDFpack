@@ -52,6 +52,7 @@ class SearchService:
         cls,
         document_id: UUID,
         request: SearchQueryRequest,
+        candidate_pages_override: Optional[Set[int]] = None,
     ) -> SearchResponse:
         t_start = time.perf_counter()
         doc = repo.get_document(document_id)
@@ -76,18 +77,9 @@ class SearchService:
             allowed_modes.add(MatchTier.FUZZY_CANDIDATE)
 
         # Dynamic Candidate Page Pruning: prune unneeded pages in O(1) for sub-second search on 1000+ sheets
-        candidate_pages = None
-        if detected_mode in ("WORD", "TAG", "SPEC / SYMBOL", "NUMBER"):
-            lookup_tokens = {raw_query, raw_query.upper()}
-            norm_q = TagNormalizer.normalize_text(raw_query)
-            if norm_q:
-                lookup_tokens.add(norm_q)
-                lookup_tokens.update(TagNormalizer.generate_tag_permutations(raw_query))
-                lookup_tokens.add(TagNormalizer.canonicalize_tag(raw_query))
-                lookup_tokens.add(TagNormalizer.disambiguate_isa_tag(raw_query))
-                for part in re.split(r"[\s\-_/.]+", norm_q):
-                    if len(part) >= 2:
-                        lookup_tokens.add(part)
+        candidate_pages = candidate_pages_override
+        if candidate_pages is None and detected_mode in ("WORD", "TAG", "SPEC / SYMBOL", "NUMBER"):
+            lookup_tokens = cls._build_lookup_tokens(raw_query)
 
             # Check OCR lookalike permutations if confusion tier or fuzzy search is active
             w_idx = getattr(repo, "doc_word_index", {}).get(document_id, {})
@@ -98,10 +90,9 @@ class SearchService:
                     if abs(len(w_token) - q_len) <= 2 and confusion_rx.search(w_token):
                         lookup_tokens.add(w_token)
 
-
             candidate_pages = repo.get_candidate_pages(document_id, lookup_tokens, match_any=True)
 
-        elif detected_mode == "PHRASE":
+        elif candidate_pages is None and detected_mode == "PHRASE":
             clean_words = [w for w in re.split(r"\s+", raw_query.strip().strip('"')) if w]
             if clean_words:
                 tokens = {w.upper() for w in clean_words}
@@ -109,7 +100,11 @@ class SearchService:
 
         # Active pages to evaluate: prune if candidates were identified
         if candidate_pages is not None:
-            active_regions_by_page = {p: regions_by_page[p] for p in candidate_pages if p in regions_by_page}
+            active_regions_by_page = (
+                {p: regions_by_page[p] for p in candidate_pages if p in regions_by_page}
+                if candidate_pages
+                else {}
+            )
         else:
             active_regions_by_page = regions_by_page
 
@@ -215,6 +210,21 @@ class SearchService:
         )
 
     @classmethod
+    def _build_lookup_tokens(cls, raw_query: str) -> Set[str]:
+        """Builds normalized lookup tokens & tag permutations for candidate page pruning."""
+        lookup_tokens: Set[str] = {raw_query, raw_query.upper()}
+        norm_q = TagNormalizer.normalize_text(raw_query)
+        if norm_q:
+            lookup_tokens.add(norm_q)
+            lookup_tokens.update(TagNormalizer.generate_tag_permutations(raw_query))
+            lookup_tokens.add(TagNormalizer.canonicalize_tag(raw_query))
+            lookup_tokens.add(TagNormalizer.disambiguate_isa_tag(raw_query))
+            for part in re.split(r"[\s\-_/.]+", norm_q):
+                if len(part) >= 2:
+                    lookup_tokens.add(part)
+        return lookup_tokens
+
+    @classmethod
     def execute_vault_search(
         cls,
         documents: List[dict],
@@ -222,7 +232,8 @@ class SearchService:
     ) -> SearchResponse:
         """
         Executes multi-document search across all indexed drawings in the vault.
-        Strictly enforces tenant isolation and returns cross-document evidence hits.
+        Uses single-query candidate page pruning on search_term_pages / term_skeleton
+        to avoid N+1 SQLite scans and unnecessary region hydration.
         """
         t_start = time.perf_counter()
         search_run_id = uuid4()
@@ -245,6 +256,7 @@ class SearchService:
             else TagNormalizer.classify_query_type(raw_query)
         )
 
+        eligible_doc_ids: List[UUID] = []
         for doc in documents:
             doc_id = doc.get("id")
             if not doc_id:
@@ -254,15 +266,72 @@ class SearchService:
                     doc_id = UUID(doc_id)
                 except ValueError:
                     continue
-
-            # Check if document has been cancelled or in terminal error state
             doc_status = doc.get("status")
             status_val = doc_status.value if hasattr(doc_status, "value") else str(doc_status)
             if status_val in ("CANCELLED", "ERROR"):
                 continue
+            eligible_doc_ids.append(doc_id)
 
+        # Single SQLite round-trip candidate pruning across all eligible vault docs
+        allowed_modes = set(request.modes)
+        if request.include_fuzzy:
+            allowed_modes.add(MatchTier.FUZZY_CANDIDATE)
+
+        vault_candidates: Optional[Dict[UUID, Set[int]]] = None
+        use_skeleton = (
+            not request.include_fuzzy
+            and MatchTier.OCR_CONFUSION in allowed_modes
+        )
+        if (
+            eligible_doc_ids
+            and not request.include_fuzzy
+            and detected_mode in ("WORD", "TAG", "SPEC / SYMBOL", "NUMBER", "PHRASE")
+            and hasattr(repo, "get_vault_candidate_pages")
+        ):
+            if detected_mode == "PHRASE":
+                clean_words = [w.upper() for w in re.split(r"\s+", raw_query.strip().strip('"')) if w]
+                if clean_words:
+                    vault_candidates = repo.get_vault_candidate_pages(
+                        eligible_doc_ids,
+                        set(clean_words),
+                        match_any=False,
+                    )
+            else:
+                lookup_tokens = cls._build_lookup_tokens(raw_query)
+                skel_tokens: Optional[Set[str]] = None
+                if use_skeleton:
+                    q_skel = TagNormalizer.ocr_skeleton(raw_query)
+                    if len(q_skel) >= 2:
+                        skel_tokens = {q_skel}
+                vault_candidates = repo.get_vault_candidate_pages(
+                    eligible_doc_ids,
+                    lookup_tokens,
+                    skeleton_tokens=skel_tokens,
+                    match_any=True,
+                )
+
+        for doc_id in eligible_doc_ids:
             try:
-                res = cls.execute_search(doc_id, request)
+                if vault_candidates is not None and doc_id not in vault_candidates:
+                    # Zero matching pages for this doc — keep fail-closed coverage audit without hydrating regions
+                    docs_scanned += 1
+                    unindexed = [
+                        p["page_number"]
+                        for p in repo.pages.get(doc_id, [])
+                        if p["status"] != PageStatus.INDEXED
+                    ]
+                    if unindexed:
+                        all_unindexed_pages.extend(unindexed)
+                        has_partial_warning = True
+                    continue
+
+                res = cls.execute_search(
+                    doc_id,
+                    request,
+                    candidate_pages_override=(
+                        vault_candidates.get(doc_id) if vault_candidates is not None else None
+                    ),
+                )
                 docs_scanned += 1
                 all_hits.extend(res.hits)
                 total_pages_scanned += (res.pages_scanned or 0)

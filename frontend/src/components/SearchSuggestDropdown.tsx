@@ -22,6 +22,7 @@ const KIND_LABELS: Record<string, string> = {
   WORD: 'Word',
   NUMBER: 'Number',
   SPEC: 'Spec',
+  PHRASE: 'Phrase',
 };
 
 const MATCH_MODE_LABELS: Record<string, string> = {
@@ -245,6 +246,8 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
           {visibleItems.map((item, idx) => {
             const isActive = idx === activeIndex;
             const badgeLabel = MATCH_MODE_LABELS[item.match_type] || KIND_LABELS[item.term_kind] || 'Word';
+            const isOcrOnly =
+              item.source_types.length === 1 && item.source_types[0] === 'OCR';
             const hitText = `${item.hit_count} ${item.hit_count === 1 ? 'hit' : 'hits'}`;
             const locationText =
               scope === 'ALL_VAULT'
@@ -268,9 +271,20 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
                 onClick={() => onSelect(item)}
               >
                 <span className="header-search-suggest-term">
-                  {renderHighlightedTerm(item.display_term, displayNeedle)}
+                  {renderHighlightedTerm(
+                    item.display_term,
+                    item.term_kind === 'PHRASE' ? query.trim() : displayNeedle
+                  )}
                 </span>
                 <span className="header-search-suggest-meta">
+                  {isOcrOnly && (
+                    <span
+                      className="header-search-suggest-kind"
+                      title="Indexed from OCR scan"
+                    >
+                      OCR
+                    </span>
+                  )}
                   <span className="header-search-suggest-kind">{badgeLabel}</span>
                   <span>
                     {hitText} · {locationText}

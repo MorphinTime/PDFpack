@@ -29,7 +29,7 @@ from pdfpack_common.models import (
 )
 from pdfpack_common.normalizer import TagNormalizer
 
-LEXICON_SCHEMA_VERSION = "2"
+LEXICON_SCHEMA_VERSION = "3"
 
 logger = structlog.get_logger("pdfpack_common.repository")
 
@@ -227,21 +227,58 @@ class DurableRepository:
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_stp_doc_page ON search_term_pages(document_id, page_number);")
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS search_terms (
-                    document_id  TEXT    NOT NULL,
-                    term_norm    TEXT    NOT NULL,
-                    term_compact TEXT    NOT NULL,
-                    display_term TEXT    NOT NULL,
-                    term_kind    TEXT    NOT NULL,
-                    hit_count    INTEGER NOT NULL DEFAULT 1,
-                    page_count   INTEGER NOT NULL DEFAULT 1,
-                    source_mask  INTEGER NOT NULL DEFAULT 1,
+                    document_id   TEXT    NOT NULL,
+                    term_norm     TEXT    NOT NULL,
+                    term_compact  TEXT    NOT NULL,
+                    term_skeleton TEXT    NOT NULL DEFAULT '',
+                    display_term  TEXT    NOT NULL,
+                    term_kind     TEXT    NOT NULL,
+                    hit_count     INTEGER NOT NULL DEFAULT 1,
+                    page_count    INTEGER NOT NULL DEFAULT 1,
+                    source_mask   INTEGER NOT NULL DEFAULT 1,
                     PRIMARY KEY (document_id, term_norm)
                 );
                 """)
+                # Safe column migration for existing DBs created before v3
+                cursor.execute("PRAGMA table_info(search_terms);")
+                st_cols = {col["name"] if isinstance(col, sqlite3.Row) else col[1] for col in cursor.fetchall()}
+                if "term_skeleton" not in st_cols:
+                    cursor.execute("ALTER TABLE search_terms ADD COLUMN term_skeleton TEXT NOT NULL DEFAULT '';")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_doc_prefix ON search_terms(document_id, term_norm COLLATE BINARY);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_global_prefix ON search_terms(term_norm COLLATE BINARY, document_id);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_doc_compact ON search_terms(document_id, term_compact COLLATE BINARY);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_global_compact ON search_terms(term_compact COLLATE BINARY, document_id);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_doc_skeleton ON search_terms(document_id, term_skeleton COLLATE BINARY);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_global_skeleton ON search_terms(term_skeleton COLLATE BINARY, document_id);")
+
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS search_bigram_pages (
+                    document_id TEXT    NOT NULL,
+                    phrase_norm TEXT    NOT NULL,
+                    page_number INTEGER NOT NULL,
+                    hit_count   INTEGER NOT NULL DEFAULT 1,
+                    source_mask INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (document_id, phrase_norm, page_number)
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_sbp_doc_page ON search_bigram_pages(document_id, page_number);")
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS search_bigrams (
+                    document_id    TEXT    NOT NULL,
+                    phrase_norm    TEXT    NOT NULL,
+                    phrase_compact TEXT    NOT NULL,
+                    display_phrase TEXT    NOT NULL,
+                    first_term     TEXT    NOT NULL,
+                    second_term    TEXT    NOT NULL,
+                    hit_count      INTEGER NOT NULL DEFAULT 1,
+                    page_count     INTEGER NOT NULL DEFAULT 1,
+                    source_mask    INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (document_id, phrase_norm)
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_sb_doc_prefix ON search_bigrams(document_id, phrase_norm COLLATE BINARY);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_sb_global_prefix ON search_bigrams(phrase_norm COLLATE BINARY, document_id);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_sb_doc_first ON search_bigrams(document_id, first_term COLLATE BINARY, second_term COLLATE BINARY);")
 
                 # Re-backfill documents when lexicon_version changes (new tokenizer rules)
                 cursor.execute("SELECT value FROM schema_meta WHERE key = 'lexicon_version'")
@@ -817,11 +854,103 @@ class DurableRepository:
                 if meta is None:
                     term_meta[t_norm] = {
                         "term_compact": tok["term_compact"],
+                        "term_skeleton": TagNormalizer.ocr_skeleton(t_norm),
                         "display_term": tok["display_term"],
                         "term_kind": tok["term_kind"],
                     }
 
         return per_term_page, term_meta
+
+    @classmethod
+    def _aggregate_bigrams_from_regions(
+        cls,
+        regions: List[PageTextRegion],
+        page_map: Dict[str, int],
+    ) -> Tuple[Dict[Tuple[str, int], Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+        """
+        Extracts adjacent two-word phrase pairs (bigrams) per page for real phrase autocomplete.
+        Uses spatial/reading-order adjacency on atomic regions and whitespace adjacency on composites.
+        """
+        per_phrase_page: Dict[Tuple[str, int], Dict[str, Any]] = {}
+        phrase_meta: Dict[str, Dict[str, Any]] = {}
+        atomic_phrases_on_page: Dict[int, Set[str]] = {}
+
+        def _record_pair(p_num: int, t1: dict, t2: dict, src_bit: int, is_composite: bool) -> None:
+            p_norm = f"{t1['term_norm']} {t2['term_norm']}"
+            if len(p_norm) > 64:
+                return
+            if t1["term_norm"] == t2["term_norm"]:
+                return
+            p_set = atomic_phrases_on_page.setdefault(p_num, set())
+            if is_composite and p_norm in p_set:
+                return
+            if not is_composite:
+                p_set.add(p_norm)
+
+            key = (p_norm, p_num)
+            entry = per_phrase_page.get(key)
+            if entry is None:
+                per_phrase_page[key] = {"hit_count": 1, "source_mask": src_bit}
+            else:
+                entry["hit_count"] += 1
+                entry["source_mask"] |= src_bit
+
+            if p_norm not in phrase_meta:
+                phrase_meta[p_norm] = {
+                    "phrase_compact": f"{t1['term_compact']}{t2['term_compact']}",
+                    "display_phrase": f"{t1['display_term']} {t2['display_term']}",
+                    "first_term": t1["term_norm"],
+                    "second_term": t2["term_norm"],
+                }
+
+        # Group atomic word regions by page for spatial/reading-order pairing
+        atomic_by_page: Dict[int, List[PageTextRegion]] = {}
+        composites: List[PageTextRegion] = []
+        for r in regions:
+            if r.region_kind in ("TAG_STITCHED", "BUBBLE"):
+                continue
+            if r.region_kind in ("BLOCK", "TABLE_ROW", "ANNOTATION") or (r.raw_text and any(c.isspace() for c in r.raw_text.strip())):
+                composites.append(r)
+            else:
+                p_num = page_map.get(str(r.page_id), 1)
+                atomic_by_page.setdefault(p_num, []).append(r)
+
+        for p_num, p_regs in atomic_by_page.items():
+            if len(p_regs) < 2:
+                continue
+            ordered = sorted(p_regs, key=lambda reg: (reg.reading_order, -reg.bbox.y, reg.bbox.x))
+            extracted = []
+            for r in ordered:
+                toks = TagNormalizer.extract_suggest_tokens(r.raw_text, r.normalized_text, r.region_kind)
+                if len(toks) == 1:
+                    src_bit = 2 if str(r.source_type).upper() == "OCR" or r.region_kind == "OCR_WORD" else 1
+                    extracted.append((r, toks[0], src_bit))
+
+            for i in range(len(extracted) - 1):
+                r1, t1, s1 = extracted[i]
+                r2, t2, s2 = extracted[i + 1]
+                has_real_bbox = (r1.bbox.width > 1.5 or r1.bbox.height > 1.5) and (r2.bbox.width > 1.5 or r2.bbox.height > 1.5)
+                if has_real_bbox:
+                    max_h = max(r1.bbox.height, r2.bbox.height, 4.0)
+                    max_w = max(r1.bbox.width, r2.bbox.width, 4.0)
+                    gap_x = r2.bbox.x - (r1.bbox.x + r1.bbox.width)
+                    gap_y = r1.bbox.y - (r2.bbox.y + r2.bbox.height)
+                    same_horiz = abs(r1.bbox.y - r2.bbox.y) <= max_h * 0.9 and (-max_h <= gap_x <= max_h * 4.5)
+                    same_vert = abs(r1.bbox.x - r2.bbox.x) <= max_w * 0.9 and (-max_w <= gap_y <= max_w * 4.5)
+                    if not (same_horiz or same_vert):
+                        continue
+                elif r2.reading_order - r1.reading_order > 1:
+                    continue
+                _record_pair(p_num, t1, t2, s1 | s2, is_composite=False)
+
+        for r in composites:
+            p_num = page_map.get(str(r.page_id), 1)
+            src_bit = 2 if str(r.source_type).upper() == "OCR" or r.region_kind == "OCR_WORD" else 1
+            toks = TagNormalizer.extract_suggest_tokens(r.raw_text, r.normalized_text, r.region_kind)
+            for i in range(len(toks) - 1):
+                _record_pair(p_num, toks[i], toks[i + 1], src_bit, is_composite=True)
+
+        return per_phrase_page, phrase_meta
 
     @classmethod
     def _upsert_search_terms_with_conn(
@@ -884,6 +1013,7 @@ class DurableRepository:
                     doc_id_str,
                     t,
                     meta["term_compact"],
+                    meta["term_skeleton"],
                     meta["display_term"],
                     meta["term_kind"],
                     total_hits,
@@ -895,15 +1025,84 @@ class DurableRepository:
             conn.executemany(
                 """
                 INSERT INTO search_terms
-                    (document_id, term_norm, term_compact, display_term, term_kind, hit_count, page_count, source_mask)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (document_id, term_norm, term_compact, term_skeleton, display_term, term_kind, hit_count, page_count, source_mask)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(document_id, term_norm) DO UPDATE SET
+                    term_skeleton = excluded.term_skeleton,
                     hit_count = excluded.hit_count,
                     page_count = excluded.page_count,
                     source_mask = search_terms.source_mask | excluded.source_mask
                 """,
                 agg_rows,
             )
+
+        # Upsert real phrase / bigram index atomically in the same transaction
+        per_phrase_page, phrase_meta = cls._aggregate_bigrams_from_regions(regions, page_map)
+        if per_phrase_page:
+            sbp_rows = [
+                (doc_id_str, p_norm, p_num, stats["hit_count"], stats["source_mask"])
+                for (p_norm, p_num), stats in per_phrase_page.items()
+            ]
+            conn.executemany(
+                """
+                INSERT INTO search_bigram_pages (document_id, phrase_norm, page_number, hit_count, source_mask)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(document_id, phrase_norm, page_number) DO UPDATE SET
+                    hit_count = search_bigram_pages.hit_count + excluded.hit_count,
+                    source_mask = search_bigram_pages.source_mask | excluded.source_mask
+                """,
+                sbp_rows,
+            )
+            touched_phrases = list(phrase_meta.keys())
+            bg_rows: List[Tuple[str, str, str, str, str, str, int, int, int]] = []
+            for i in range(0, len(touched_phrases), chunk_size):
+                chunk = touched_phrases[i : i + chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                cur.execute(
+                    f"""
+                    SELECT phrase_norm, hit_count, source_mask
+                    FROM search_bigram_pages
+                    WHERE document_id = ? AND phrase_norm IN ({placeholders})
+                    """,
+                    (doc_id_str, *chunk),
+                )
+                p_totals: Dict[str, List[int]] = {}
+                for row in cur.fetchall():
+                    pn = row["phrase_norm"]
+                    acc = p_totals.get(pn)
+                    if acc is None:
+                        p_totals[pn] = [int(row["hit_count"]), 1, int(row["source_mask"])]
+                    else:
+                        acc[0] += int(row["hit_count"])
+                        acc[1] += 1
+                        acc[2] |= int(row["source_mask"])
+                for pn, (th, tp, mask) in p_totals.items():
+                    pm = phrase_meta[pn]
+                    bg_rows.append((
+                        doc_id_str,
+                        pn,
+                        pm["phrase_compact"],
+                        pm["display_phrase"],
+                        pm["first_term"],
+                        pm["second_term"],
+                        th,
+                        tp,
+                        mask,
+                    ))
+            if bg_rows:
+                conn.executemany(
+                    """
+                    INSERT INTO search_bigrams
+                        (document_id, phrase_norm, phrase_compact, display_phrase, first_term, second_term, hit_count, page_count, source_mask)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(document_id, phrase_norm) DO UPDATE SET
+                        hit_count = excluded.hit_count,
+                        page_count = excluded.page_count,
+                        source_mask = search_bigrams.source_mask | excluded.source_mask
+                    """,
+                    bg_rows,
+                )
+
         return len(agg_rows)
 
     def _backfill_missing_search_terms_with_conn(
@@ -934,9 +1133,12 @@ class DurableRepository:
         for d_id in target_docs:
             cur.execute("DELETE FROM search_term_pages WHERE document_id = ?", (d_id,))
             cur.execute("DELETE FROM search_terms WHERE document_id = ?", (d_id,))
+            cur.execute("DELETE FROM search_bigram_pages WHERE document_id = ?", (d_id,))
+            cur.execute("DELETE FROM search_bigrams WHERE document_id = ?", (d_id,))
             cur.execute(
                 """
                 SELECT tr.id, tr.page_id, tr.source_type, tr.raw_text, tr.normalized_text,
+                       tr.bbox_x, tr.bbox_y, tr.bbox_width, tr.bbox_height, tr.reading_order,
                        COALESCE(p.page_number, 1) AS page_number
                 FROM text_regions tr
                 LEFT JOIN pages p ON p.id = tr.page_id
@@ -950,7 +1152,6 @@ class DurableRepository:
 
             page_map: Dict[str, int] = {}
             regions_batch: List[PageTextRegion] = []
-            dummy_bbox = BoundingBox(x=0.0, y=0.0, width=1.0, height=1.0)
             for row in rows:
                 p_id_str = str(row["page_id"])
                 page_map[p_id_str] = int(row["page_number"])
@@ -960,6 +1161,8 @@ class DurableRepository:
                     d_uuid = UUID(d_id)
                 except ValueError:
                     continue
+                bw = float(row["bbox_width"]) if row["bbox_width"] and float(row["bbox_width"]) > 0 else 1.0
+                bh = float(row["bbox_height"]) if row["bbox_height"] and float(row["bbox_height"]) > 0 else 1.0
                 regions_batch.append(
                     PageTextRegion(
                         id=r_uuid,
@@ -968,7 +1171,8 @@ class DurableRepository:
                         source_type="OCR" if str(row["source_type"]).upper() == "OCR" else "NATIVE",
                         raw_text=row["raw_text"] or "",
                         normalized_text=row["normalized_text"] or "",
-                        bbox=dummy_bbox,
+                        bbox=BoundingBox(x=float(row["bbox_x"]), y=float(row["bbox_y"]), width=bw, height=bh),
+                        reading_order=int(row["reading_order"] or 0),
                     )
                 )
 
@@ -1241,10 +1445,34 @@ class DurableRepository:
                         )
                         _merge_rows(cur.fetchall(), "CONTAINS", 3, exact_norm=q_clean, exact_compact=q_compact)
 
-                    # 4. OCR visual confusion (e.g. PT-O01A -> PT-001A, VA1VE -> VALVE) & Fuzzy (Levenshtein <= 1)
+                    # 4. O(log V) OCR visual confusion lookup via term_skeleton index
                     if len(q_compact) >= 3:
-                        q_len = len(q_compact)
+                        q_skel = TagNormalizer.ocr_skeleton(q_clean)
                         confusion_rx = TagNormalizer.build_confusion_boundary_regex(q_clean)
+                        if q_skel:
+                            cur.execute(
+                                f"""
+                                SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                       hit_count, page_count, source_mask
+                                FROM search_terms
+                                WHERE document_id IN ({placeholders})
+                                  AND term_skeleton COLLATE BINARY = ?
+                                """,
+                                (*doc_strs, q_skel),
+                            )
+                            ocr_rows = [
+                                row for row in cur.fetchall()
+                                if row["term_norm"] not in candidates
+                                and (
+                                    confusion_rx.search(row["term_norm"])
+                                    or is_confusion_match(q_clean, row["term_norm"])
+                                )
+                            ]
+                            if ocr_rows:
+                                _merge_rows(ocr_rows, "OCR_CONFUSION", 2, exact_norm=q_clean, exact_compact=q_compact)
+
+                        # 5. Fuzzy (Levenshtein <= 1) over length-bounded bucket with 0.25s guard
+                        q_len = len(q_compact)
                         t_budget = _time.perf_counter()
                         cur.execute(
                             f"""
@@ -1256,7 +1484,6 @@ class DurableRepository:
                             """,
                             (*doc_strs, max(2, q_len - 1), q_len + 1),
                         )
-                        ocr_rows = []
                         fuzzy_rows = []
                         for row in cur.fetchall():
                             if _time.perf_counter() - t_budget > 0.25:
@@ -1264,17 +1491,8 @@ class DurableRepository:
                             t_norm = row["term_norm"]
                             if t_norm in candidates:
                                 continue
-                            t_comp = row["term_compact"]
-                            if (
-                                (len(t_comp) == q_len and confusion_rx.search(t_norm))
-                                or is_confusion_match(q_clean, t_norm)
-                            ):
-                                ocr_rows.append(row)
-                            elif levenshtein_distance(q_compact, t_comp) <= 1:
+                            if levenshtein_distance(q_compact, row["term_compact"]) <= 1:
                                 fuzzy_rows.append(row)
-
-                        if ocr_rows:
-                            _merge_rows(ocr_rows, "OCR_CONFUSION", 2, exact_norm=q_clean, exact_compact=q_compact)
                         if fuzzy_rows:
                             _merge_rows(fuzzy_rows, "FUZZY", 1, exact_norm=q_clean, exact_compact=q_compact)
         except Exception as e:
@@ -1316,6 +1534,201 @@ class DurableRepository:
             })
 
         return (items, total_candidates)
+
+    def suggest_phrases(
+        self,
+        document_ids: List[UUID],
+        query: str,
+        limit: Optional[int] = None,
+    ) -> Tuple[List[dict], int]:
+        """
+        Sub-2ms real phrase autocomplete backed by search_bigrams.
+        Matches e.g. 'BALL VA' -> 'BALL VALVE', 'FEEDWATER P' -> 'FEEDWATER PUMP'.
+        """
+        if not document_ids:
+            return ([], 0)
+        parts = [p for p in re.split(r"\s+", (query or "").strip()) if p]
+        if len(parts) < 2:
+            return ([], 0)
+
+        p1 = TagNormalizer.normalize_suggest_term(parts[-2])
+        p2 = TagNormalizer.normalize_suggest_term(parts[-1])
+        if not p1 or not p2:
+            return ([], 0)
+
+        prefix = f"{p1} {p2}"
+        upper = self._prefix_upper_bound(prefix)
+        doc_strs = [str(d) for d in document_ids]
+        placeholders = ",".join("?" for _ in doc_strs)
+        merged: Dict[str, Dict[str, Any]] = {}
+
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    f"""
+                    SELECT document_id, phrase_norm, display_phrase, hit_count, page_count, source_mask
+                    FROM search_bigrams
+                    WHERE document_id IN ({placeholders})
+                      AND phrase_norm COLLATE BINARY >= ?
+                      AND phrase_norm COLLATE BINARY < ?
+                    ORDER BY hit_count DESC, page_count DESC
+                    """,
+                    (*doc_strs, prefix, upper),
+                )
+                for row in cur.fetchall():
+                    pn = row["phrase_norm"]
+                    m_type = "EXACT" if pn == prefix else "PREFIX"
+                    existing = merged.get(pn)
+                    if existing is None:
+                        merged[pn] = {
+                            "term": pn,
+                            "display_term": row["display_phrase"],
+                            "term_kind": "PHRASE",
+                            "match_type": m_type,
+                            "hit_count": int(row["hit_count"]),
+                            "page_count": int(row["page_count"]),
+                            "doc_ids": {row["document_id"]},
+                            "source_mask": int(row["source_mask"]),
+                        }
+                    elif row["document_id"] not in existing["doc_ids"]:
+                        existing["doc_ids"].add(row["document_id"])
+                        existing["hit_count"] += int(row["hit_count"])
+                        existing["page_count"] += int(row["page_count"])
+                        existing["source_mask"] |= int(row["source_mask"])
+        except Exception as e:
+            logger.debug("suggest_phrases_failed", error=str(e))
+            return ([], 0)
+
+        ranked = sorted(
+            merged.values(),
+            key=lambda it: (
+                -(1 if it["match_type"] == "EXACT" else 0),
+                -len(it["doc_ids"]),
+                -it["page_count"],
+                -it["hit_count"],
+                len(it["term"]),
+                it["term"],
+            ),
+        )
+        total = len(ranked)
+        sliced = ranked if (limit is None or limit <= 0) else ranked[: int(limit)]
+        items = []
+        for entry in sliced:
+            mask = entry["source_mask"]
+            sources: List[str] = []
+            if mask & 1:
+                sources.append("NATIVE")
+            if mask & 2:
+                sources.append("OCR")
+            items.append({
+                "term": entry["term"],
+                "display_term": entry["display_term"],
+                "term_kind": "PHRASE",
+                "match_type": entry["match_type"],
+                "hit_count": entry["hit_count"],
+                "page_count": entry["page_count"],
+                "doc_count": len(entry["doc_ids"]),
+                "source_types": sources or ["NATIVE"],
+            })
+        return (items, total)
+
+    def get_vault_candidate_pages(
+        self,
+        document_ids: List[UUID],
+        lookup_tokens: Set[str],
+        skeleton_tokens: Optional[Set[str]] = None,
+        match_any: bool = True,
+    ) -> Optional[Dict[UUID, Set[int]]]:
+        """
+        Single-round-trip candidate page pruning across multiple vault documents.
+        Uses persistent search_term_pages and search_terms.term_skeleton so zero-match
+        documents are skipped without opening per-doc SQLite connections or hydrating regions.
+        Returns None if any document lacks a persisted lexicon (safe fallback).
+        """
+        if not document_ids or not lookup_tokens:
+            return None
+
+        norm_tokens = list({t.upper().strip() for t in lookup_tokens if t and t.strip()})
+        if not norm_tokens:
+            return None
+
+        doc_strs = [str(d) for d in document_ids]
+        doc_placeholders = ",".join("?" for _ in doc_strs)
+        tok_placeholders = ",".join("?" for _ in norm_tokens)
+
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                # Safety check: if any eligible doc has text_regions without search_terms, fall back
+                cur.execute(
+                    f"""
+                    SELECT 1
+                    FROM text_regions tr
+                    LEFT JOIN search_terms st ON st.document_id = tr.document_id
+                    WHERE tr.document_id IN ({doc_placeholders})
+                      AND st.document_id IS NULL
+                    LIMIT 1
+                    """,
+                    (*doc_strs,),
+                )
+                if cur.fetchone():
+                    return None
+
+                result: Dict[UUID, Set[int]] = {}
+
+                if match_any:
+                    cur.execute(
+                        f"""
+                        SELECT document_id, page_number
+                        FROM search_term_pages
+                        WHERE document_id IN ({doc_placeholders})
+                          AND term_norm IN ({tok_placeholders})
+                        """,
+                        (*doc_strs, *norm_tokens),
+                    )
+                    for row in cur.fetchall():
+                        d_uuid = UUID(str(row["document_id"]))
+                        result.setdefault(d_uuid, set()).add(int(row["page_number"]))
+
+                    if skeleton_tokens:
+                        skels = [s for s in skeleton_tokens if s and len(s) >= 2]
+                        if skels:
+                            sk_placeholders = ",".join("?" for _ in skels)
+                            cur.execute(
+                                f"""
+                                SELECT stp.document_id, stp.page_number
+                                FROM search_terms st
+                                JOIN search_term_pages stp
+                                  ON stp.document_id = st.document_id AND stp.term_norm = st.term_norm
+                                WHERE st.document_id IN ({doc_placeholders})
+                                  AND st.term_skeleton COLLATE BINARY IN ({sk_placeholders})
+                                """,
+                                (*doc_strs, *skels),
+                            )
+                            for row in cur.fetchall():
+                                d_uuid = UUID(str(row["document_id"]))
+                                result.setdefault(d_uuid, set()).add(int(row["page_number"]))
+                else:
+                    cur.execute(
+                        f"""
+                        SELECT document_id, page_number
+                        FROM search_term_pages
+                        WHERE document_id IN ({doc_placeholders})
+                          AND term_norm IN ({tok_placeholders})
+                        GROUP BY document_id, page_number
+                        HAVING COUNT(DISTINCT term_norm) >= ?
+                        """,
+                        (*doc_strs, *norm_tokens, len(norm_tokens)),
+                    )
+                    for row in cur.fetchall():
+                        d_uuid = UUID(str(row["document_id"]))
+                        result.setdefault(d_uuid, set()).add(int(row["page_number"]))
+
+                return result
+        except Exception as e:
+            logger.debug("vault_candidate_pages_fallback", error=str(e))
+            return None
 
     def get_regions(self, doc_id: UUID) -> List[PageTextRegion]:
         cached = self.regions.get(doc_id)
@@ -1646,6 +2059,8 @@ class DurableRepository:
                     try:
                         cursor.execute("DELETE FROM search_term_pages WHERE document_id = ?", (str(doc_id),))
                         cursor.execute("DELETE FROM search_terms WHERE document_id = ?", (str(doc_id),))
+                        cursor.execute("DELETE FROM search_bigram_pages WHERE document_id = ?", (str(doc_id),))
+                        cursor.execute("DELETE FROM search_bigrams WHERE document_id = ?", (str(doc_id),))
                     except Exception:
                         pass
                     cursor.execute("DELETE FROM pages WHERE document_id = ?", (str(doc_id),))
