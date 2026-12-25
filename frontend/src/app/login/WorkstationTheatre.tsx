@@ -307,7 +307,7 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
             ))}
           </div>
 
-          {/* === 2A: REAL GRAVITY DROP & STACK FROM OUTER RIGHT EDGE === */}
+          {/* === 2A: REAL GRAVITY DROP → STACK → CARTOON ENGINEER JUMP, GRAB & CARRY LEFT === */}
           <div className={styles.outgoingLayer} aria-hidden="true">
             <span className={styles.dropShelf} />
             <span className={styles.dropShadow} />
@@ -341,6 +341,64 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
                 </div>
               </div>
             ))}
+
+            {/* Articulated Cartoon Engineer (PDFpack red hard hat + ink linework) */}
+            <div className={styles.engineerTrack}>
+              <span className={styles.engShadow} />
+              <div className={styles.engBody}>
+                {/* Overhead carried WorkPack stack (appears exactly on grab apex) */}
+                <div className={styles.carriedStack}>
+                  <span className={styles.carriedBack} />
+                  <div className={styles.carriedFront}>
+                    <span className={styles.carriedNavy} />
+                    <span className={styles.carriedGreen} />
+                    <span className={styles.carriedLines} />
+                  </div>
+                </div>
+
+                {/* Expressive cartoon character SVG */}
+                <svg
+                  viewBox="0 0 64 76"
+                  className={styles.engSvg}
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                >
+                  {/* Legs (articulated around hip at 32,48) */}
+                  <g className={styles.engLegL}>
+                    <path d="M32 48 L24 63 L19 68" stroke="#161616" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                  </g>
+                  <g className={styles.engLegR}>
+                    <path d="M32 48 L40 63 L45 68" stroke="#161616" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                  </g>
+
+                  {/* Torso */}
+                  <rect x="24" y="29" width="16" height="21" rx="6" fill="#FFFFFF" stroke="#161616" strokeWidth="2.6" />
+                  {/* Small PDFpack red vest stripe */}
+                  <path d="M25 39 H39" stroke="#C82823" strokeWidth="2.4" />
+                  <path d="M32 30 V48" stroke="#161616" strokeWidth="1.2" opacity="0.22" />
+
+                  {/* Arms (articulated around shoulders at 24,33 and 40,33) */}
+                  <g className={styles.engArmL}>
+                    <path d="M24 33 L14 23 L18 12" stroke="#161616" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                  </g>
+                  <g className={styles.engArmR}>
+                    <path d="M40 33 L50 23 L46 12" stroke="#161616" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                  </g>
+
+                  {/* Head */}
+                  <circle cx="32" cy="19" r="9.5" fill="#FFFFFF" stroke="#161616" strokeWidth="2.6" />
+                  {/* Eyes & happy grin */}
+                  <circle cx="28.8" cy="19" r="1.4" fill="#161616" />
+                  <circle cx="34.8" cy="19" r="1.4" fill="#161616" />
+                  <path d="M28.8 23.2 Q32 25.8 35.2 23.2" stroke="#161616" strokeWidth="1.6" strokeLinecap="round" />
+
+                  {/* Red Safety Hard Hat */}
+                  <path d="M22.5 16.2 C22.5 9.2 41.5 9.2 41.5 16.2 Z" fill="#C82823" stroke="#161616" strokeWidth="2.1" strokeLinejoin="round" />
+                  <path d="M20 16.2 H44" stroke="#161616" strokeWidth="2.4" strokeLinecap="round" />
+                  <path d="M32 9.5 V14.2" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
+                </svg>
+              </div>
+            </div>
           </div>
 
           {/* === CENTERED REAL 4-PANE PDFPACK WORKSTATION === */}

@@ -13,8 +13,8 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 24px;
-  padding: 28px 20px;
+  gap: 20px;
+  padding: 20px 24px 104px;
   background-color: var(--canvas);
   background-image: radial-gradient(rgba(22, 22, 22, 0.085) 1px, transparent 1px);
   background-size: 24px 24px;
@@ -375,9 +375,13 @@
 }
 
 /* ==========================================================================
-   2A: REAL GRAVITY DROP & DAMPED-BOUNCE STACK (OUTER RIGHT EDGE)
-   Slides out horizontally → accelerates down under gravity → bounces & stacks
-   Synchronized 6.8s cycle so all 3 sheets pile neatly then clear smoothly
+   2A: GRAVITY DROP → STACK → CARTOON ENGINEER JUMP, GRAB & CARRY LEFT
+   Synchronized 8.6s cycle:
+   0–56%:  3 WorkPacks drop under gravity and stack on right shelf
+   56–62%: Engineer crouches in anticipation right below the stack
+   62–68%: Parabolic jump UP (ease-out) — hands grab stack cleanly at apex
+   68–74%: Gravity fall DOWN (ease-in) + landing squash while holding stack
+   74–96%: Energetic jog LEFT across under the app carrying the stack!
    ========================================================================== */
 
 .outgoingLayer {
@@ -390,12 +394,12 @@
   z-index: 0;
 }
 
-/* Crisp desk shelf line aligned flush with bottom of the app window */
+/* Crisp desk shelf line nudged slightly left to stay well inside the ruler seam */
 .dropShelf {
   position: absolute;
-  left: 16px;
+  left: 8px;
   bottom: 0;
-  width: 118px;
+  width: 102px;
   height: 1.5px;
   background-color: var(--neutral-1);
   border-radius: 99px;
@@ -404,175 +408,423 @@
 /* Soft grounded contact shadow beneath the growing stack */
 .dropShadow {
   position: absolute;
-  left: 22px;
+  left: 14px;
   bottom: -4px;
-  width: 106px;
-  height: 8px;
+  width: 90px;
+  height: 7px;
   border-radius: 50%;
   background: radial-gradient(ellipse, rgba(22, 22, 22, 0.2) 0%, rgba(22, 22, 22, 0) 72%);
   opacity: 0;
-  animation: stackShadowCycle 6.8s ease-out infinite;
+  animation: stackShadowCycle 8.6s ease-out infinite;
 }
 
 @keyframes stackShadowCycle {
-  0%, 14% { opacity: 0; transform: scaleX(0.4); }
-  20% { opacity: 0.7; transform: scaleX(0.95); }
-  84% { opacity: 0.85; transform: scaleX(1.06); }
-  94%, 100% { opacity: 0; transform: scaleX(0.7); }
+  0%, 11% { opacity: 0; transform: scaleX(0.4); }
+  17% { opacity: 0.7; transform: scaleX(0.95); }
+  66% { opacity: 0.85; transform: scaleX(1.05); }
+  69%, 100% { opacity: 0; transform: scaleX(0.5); }
 }
 
 .exportPack {
   position: absolute;
-  top: 138px;
+  top: 148px;
   left: -10px;
-  width: 104px;
-  height: 126px;
+  width: 94px;
+  height: 114px;
   transform-origin: center bottom;
   will-change: transform, opacity;
 }
 
 .dropPack1 {
   z-index: 1;
-  animation: dropStack1 6.8s linear infinite;
+  animation: dropStack1 8.6s linear infinite;
 }
 
 .dropPack2 {
   z-index: 2;
-  animation: dropStack2 6.8s linear infinite;
+  animation: dropStack2 8.6s linear infinite;
 }
 
 .dropPack3 {
   z-index: 3;
-  animation: dropStack3 6.8s linear infinite;
+  animation: dropStack3 8.6s linear infinite;
 }
 
-/* Pack #1 lands flush at bottom shelf (y = 136px) */
+/* Pack #1 lands flush on bottom shelf (y = 138px); vanishes seamlessly at 68% on grab! */
 @keyframes dropStack1 {
   0% {
     opacity: 0;
-    transform: translate3d(-12px, 0px, 0) rotate(0deg) scale(0.92);
+    transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  7% {
+  5.5% {
     opacity: 1;
-    transform: translate3d(26px, 0px, 0) rotate(0deg) scale(1);
+    transform: translate3d(20px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  16% {
+  12.5% {
     opacity: 1;
-    transform: translate3d(34px, 136px, 0) rotate(1.5deg) scale(1.03, 0.94);
+    transform: translate3d(22px, 138px, 0) rotate(1.5deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  19.5% {
+  15.5% {
     opacity: 1;
-    transform: translate3d(34px, 124px, 0) rotate(0deg) scale(0.99, 1.02);
+    transform: translate3d(22px, 127px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(22px, 138px, 0) rotate(0deg) scale(1.01, 0.985);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(22px, 134px, 0) rotate(0deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  22%, 67.5% {
+    opacity: 1;
+    transform: translate3d(22px, 138px, 0) rotate(0deg) scale(1, 1);
+  }
+  68%, 100% {
+    opacity: 0;
+    transform: translate3d(22px, 138px, 0) scale(0.95);
+  }
+}
+
+/* Pack #2 lands on top of Pack #1 (y = 126px) */
+@keyframes dropStack2 {
+  0%, 17% {
+    opacity: 0;
+    transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   22.5% {
     opacity: 1;
-    transform: translate3d(34px, 136px, 0) rotate(0deg) scale(1.01, 0.985);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  25% {
-    opacity: 1;
-    transform: translate3d(34px, 132px, 0) rotate(0deg) scale(1, 1);
+    transform: translate3d(21px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  27.5%, 86% {
+  29.5% {
     opacity: 1;
-    transform: translate3d(34px, 136px, 0) rotate(0deg) scale(1, 1);
-    animation-timing-function: ease-out;
+    transform: translate3d(24px, 126px, 0) rotate(-1.4deg) scale(1.03, 0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  95%, 100% {
+  32.5% {
+    opacity: 1;
+    transform: translate3d(24px, 115px, 0) rotate(0deg) scale(0.99, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(24px, 126px, 0) rotate(0deg) scale(1.01, 0.985);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  37% {
+    opacity: 1;
+    transform: translate3d(24px, 122px, 0) rotate(0deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  39%, 67.5% {
+    opacity: 1;
+    transform: translate3d(24px, 126px, 0) rotate(0deg) scale(1, 1);
+  }
+  68%, 100% {
     opacity: 0;
-    transform: translate3d(34px, 152px, 0) rotate(0deg) scale(0.98);
+    transform: translate3d(24px, 126px, 0) scale(0.95);
   }
 }
 
-/* Pack #2 drops cleanly on top of Pack #1 (y = 122px) */
-@keyframes dropStack2 {
-  0%, 22% {
-    opacity: 0;
-    transform: translate3d(-12px, 0px, 0) rotate(0deg) scale(0.92);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  29% {
-    opacity: 1;
-    transform: translate3d(28px, 0px, 0) rotate(0deg) scale(1);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  38% {
-    opacity: 1;
-    transform: translate3d(36px, 122px, 0) rotate(-1.5deg) scale(1.03, 0.94);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  41.5% {
-    opacity: 1;
-    transform: translate3d(36px, 111px, 0) rotate(0deg) scale(0.99, 1.02);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  44.5% {
-    opacity: 1;
-    transform: translate3d(36px, 122px, 0) rotate(0deg) scale(1.01, 0.985);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  47% {
-    opacity: 1;
-    transform: translate3d(36px, 119px, 0) rotate(0deg) scale(1, 1);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  49.5%, 86% {
-    opacity: 1;
-    transform: translate3d(36px, 122px, 0) rotate(0deg) scale(1, 1);
-    animation-timing-function: ease-out;
-  }
-  95%, 100% {
-    opacity: 0;
-    transform: translate3d(36px, 138px, 0) rotate(0deg) scale(0.98);
-  }
-}
-
-/* Pack #3 drops cleanly on top of Pack #2 (y = 108px) */
+/* Pack #3 lands on top of Pack #2 (y = 114px) */
 @keyframes dropStack3 {
-  0%, 44% {
+  0%, 34% {
     opacity: 0;
-    transform: translate3d(-12px, 0px, 0) rotate(0deg) scale(0.92);
+    transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  51% {
+  39.5% {
     opacity: 1;
-    transform: translate3d(30px, 0px, 0) rotate(0deg) scale(1);
+    transform: translate3d(22px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  60% {
+  46.5% {
     opacity: 1;
-    transform: translate3d(38px, 108px, 0) rotate(1deg) scale(1.03, 0.94);
+    transform: translate3d(26px, 114px, 0) rotate(1.2deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  63.5% {
+  49.5% {
     opacity: 1;
-    transform: translate3d(38px, 98px, 0) rotate(0deg) scale(0.99, 1.02);
+    transform: translate3d(26px, 104px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  66.5% {
+  52% {
     opacity: 1;
-    transform: translate3d(38px, 108px, 0) rotate(0deg) scale(1.01, 0.985);
+    transform: translate3d(26px, 114px, 0) rotate(0deg) scale(1.01, 0.985);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  69% {
+  54% {
     opacity: 1;
-    transform: translate3d(38px, 105px, 0) rotate(0deg) scale(1, 1);
+    transform: translate3d(26px, 111px, 0) rotate(0deg) scale(1, 1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  71.5%, 86% {
+  56%, 67.5% {
     opacity: 1;
-    transform: translate3d(38px, 108px, 0) rotate(0deg) scale(1, 1);
-    animation-timing-function: ease-out;
+    transform: translate3d(26px, 114px, 0) rotate(0deg) scale(1, 1);
   }
-  95%, 100% {
+  68%, 100% {
     opacity: 0;
-    transform: translate3d(38px, 124px, 0) rotate(0deg) scale(0.98);
+    transform: translate3d(26px, 114px, 0) scale(0.95);
   }
+}
+
+/* ==========================================================================
+   CARTOON ENGINEER — Jump UP, Grab WorkPack Stack, Gravity Land & Carry LEFT
+   ========================================================================== */
+
+.engineerTrack {
+  position: absolute;
+  left: 34px;
+  bottom: -94px;
+  width: 60px;
+  height: 76px;
+  z-index: 8;
+  will-change: transform, opacity;
+  animation: engHorizontalRun 8.6s linear infinite;
+}
+
+@keyframes engHorizontalRun {
+  0%, 73.5% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+  75% {
+    opacity: 1;
+    transform: translate3d(-12px, 0px, 0);
+    animation-timing-function: linear;
+  }
+  95% {
+    opacity: 1;
+    transform: translate3d(-860px, 0px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-910px, 0px, 0);
+  }
+}
+
+/* Vertical gravity jump + anticipation crouch + landing squash + running bounce */
+.engBody {
+  position: relative;
+  width: 60px;
+  height: 76px;
+  transform-origin: center bottom;
+  will-change: transform;
+  animation: engJumpGravity 8.6s linear infinite;
+}
+
+@keyframes engJumpGravity {
+  /* Calm idle bob waiting below the shelf */
+  0%, 26% { transform: translate3d(0, 0, 0) scale(1, 1); }
+  30% { transform: translate3d(0, -3px, 0) scale(0.99, 1.02); }
+  35%, 56% { transform: translate3d(0, 0, 0) scale(1, 1); }
+
+  /* Anticipation crouch (knees bend, energy winds up!) */
+  61% {
+    transform: translate3d(0, 4px, 0) scale(1.12, 0.82);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Parabolic jump UP decelerating to apex (grabs stack at 68%!) */
+  67.5% {
+    transform: translate3d(0, -96px, 0) scale(0.94, 1.08);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  /* Gravity drop back DOWN accelerating to floor */
+  72.5% {
+    transform: translate3d(0, 0px, 0) scale(1.14, 0.84);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Rebound settle */
+  74.5% {
+    transform: translate3d(0, -6px, 0) scale(0.98, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  /* Bouncy energetic jog while carrying WorkPack stack LEFT */
+  76.5% { transform: translate3d(0, 0px, 0) rotate(-6deg); }
+  79%   { transform: translate3d(0, -10px, 0) rotate(-8deg); }
+  81.5% { transform: translate3d(0, 0px, 0) rotate(-6deg); }
+  84%   { transform: translate3d(0, -10px, 0) rotate(-8deg); }
+  86.5% { transform: translate3d(0, 0px, 0) rotate(-6deg); }
+  89%   { transform: translate3d(0, -10px, 0) rotate(-8deg); }
+  91.5% { transform: translate3d(0, 0px, 0) rotate(-6deg); }
+  94%   { transform: translate3d(0, -8px, 0) rotate(-7deg); }
+  100%  { transform: translate3d(0, 0px, 0) rotate(0deg); }
+}
+
+.engShadow {
+  position: absolute;
+  left: 10px;
+  bottom: 0;
+  width: 40px;
+  height: 6px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.22) 0%, rgba(22, 22, 22, 0) 75%);
+  animation: engShadowPulse 8.6s ease-out infinite;
+}
+
+@keyframes engShadowPulse {
+  0%, 60% { transform: scale(1); opacity: 0.9; }
+  67.5% { transform: scale(0.45); opacity: 0.3; }
+  72.5% { transform: scale(1.18); opacity: 0.95; }
+  100% { transform: scale(0.95); opacity: 0.8; }
+}
+
+.engSvg {
+  width: 60px;
+  height: 76px;
+  display: block;
+  overflow: visible;
+}
+
+/* Articulated legs */
+.engLegL,
+.engLegR {
+  transform-box: fill-box;
+  transform-origin: center top;
+}
+
+.engLegL {
+  animation: legRunL 8.6s ease-in-out infinite;
+}
+
+.engLegR {
+  animation: legRunR 8.6s ease-in-out infinite;
+}
+
+@keyframes legRunL {
+  0%, 61% { transform: rotate(0deg); }
+  67.5% { transform: rotate(18deg); }
+  73% { transform: rotate(-6deg); }
+  76.5% { transform: rotate(-28deg); }
+  79%   { transform: rotate(28deg); }
+  81.5% { transform: rotate(-28deg); }
+  84%   { transform: rotate(28deg); }
+  86.5% { transform: rotate(-28deg); }
+  89%   { transform: rotate(28deg); }
+  91.5% { transform: rotate(-28deg); }
+  94%   { transform: rotate(24deg); }
+  100%  { transform: rotate(0deg); }
+}
+
+@keyframes legRunR {
+  0%, 61% { transform: rotate(0deg); }
+  67.5% { transform: rotate(-18deg); }
+  73% { transform: rotate(6deg); }
+  76.5% { transform: rotate(28deg); }
+  79%   { transform: rotate(-28deg); }
+  81.5% { transform: rotate(28deg); }
+  84%   { transform: rotate(-28deg); }
+  86.5% { transform: rotate(28deg); }
+  89%   { transform: rotate(-28deg); }
+  91.5% { transform: rotate(28deg); }
+  94%   { transform: rotate(-24deg); }
+  100%  { transform: rotate(0deg); }
+}
+
+/* Articulated arms cheer wide on jump & hold overhead while running */
+.engArmL {
+  transform-box: fill-box;
+  transform-origin: right bottom;
+  animation: armGrabL 8.6s ease-out infinite;
+}
+
+.engArmR {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: armGrabR 8.6s ease-out infinite;
+}
+
+@keyframes armGrabL {
+  0%, 56% { transform: rotate(-28deg); }
+  61% { transform: rotate(-48deg); }
+  67.5%, 95% { transform: rotate(10deg); }
+  100% { transform: rotate(-28deg); }
+}
+
+@keyframes armGrabR {
+  0%, 56% { transform: rotate(28deg); }
+  61% { transform: rotate(48deg); }
+  67.5%, 95% { transform: rotate(-10deg); }
+  100% { transform: rotate(28deg); }
+}
+
+/* Carried WorkPack stack locked in engineer's raised hands from 68% onward */
+.carriedStack {
+  position: absolute;
+  left: -4px;
+  top: -40px;
+  width: 68px;
+  height: 48px;
+  opacity: 0;
+  transform-origin: center bottom;
+  animation: carriedAppear 8.6s linear infinite;
+}
+
+@keyframes carriedAppear {
+  0%, 67.4% { opacity: 0; transform: scale(0.85); }
+  68%, 96% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.85); }
+}
+
+.carriedBack {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  transform: translate(4px, -4px) rotate(3deg);
+  box-shadow: var(--shadow-sm);
+}
+
+.carriedFront {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #1E293B;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.18);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.carriedNavy {
+  display: block;
+  height: 10px;
+  border-radius: 1.5px;
+  background-color: #0F172A;
+}
+
+.carriedGreen {
+  display: block;
+  height: 7px;
+  border-radius: 1.5px;
+  background-color: #ECFDF5;
+  border: 1px solid #22C55E;
+}
+
+.carriedLines {
+  display: block;
+  flex: 1 1 auto;
+  border-radius: 1.5px;
+  background: repeating-linear-gradient(
+    to bottom,
+    #CBD5E1 0px,
+    #CBD5E1 2px,
+    transparent 2px,
+    transparent 5px
+  );
 }
 
 .exportBackSheet {
