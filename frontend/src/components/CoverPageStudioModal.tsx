@@ -36,10 +36,12 @@ import {
   AlertTriangle,
   Search,
   ArrowRight,
+  Loader2,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
+import { SpringWidth } from './SpringWidth';
 import {
   CoverPageConfig,
   CoverPageFieldConfig,
@@ -390,10 +392,14 @@ export const CoverPageStudioModal: React.FC = () => {
   const [templatesList, setTemplatesList] = useState<CoverPageTemplate[]>([]);
   const [dropdownSearch, setDropdownSearch] = useState('');
   const presetMenuRef = useRef<HTMLDivElement | null>(null);
+  const templatesTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const dropdownSearchRef = useRef<HTMLInputElement | null>(null);
   const studioTabsRef = useRef<HTMLDivElement | null>(null);
   const auditGroupRef = useRef<HTMLDivElement | null>(null);
   const auditSortRef = useRef<HTMLDivElement | null>(null);
   const marginSegRef = useRef<HTMLDivElement | null>(null);
+  const [headerToggleSeq, setHeaderToggleSeq] = useState(0);
+  const [resetSpinSeq, setResetSpinSeq] = useState(0);
 
   // Quick save dialog state
   const [quickSaveModalOpen, setQuickSaveModalOpen] = useState(false);
@@ -421,18 +427,39 @@ export const CoverPageStudioModal: React.FC = () => {
     return () => window.removeEventListener(TEMPLATES_CHANGED_EVENT, handleSync);
   }, []);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click & focus filter when opening
   useEffect(() => {
+    if (!presetMenuOpen) return;
+    const focusRaf = window.requestAnimationFrame(() => {
+      dropdownSearchRef.current?.focus();
+    });
     const handleOutsideClick = (e: MouseEvent) => {
       if (presetMenuRef.current && !presetMenuRef.current.contains(e.target as Node)) {
         setPresetMenuOpen(false);
       }
     };
-    if (presetMenuOpen) {
-      document.addEventListener('mousedown', handleOutsideClick);
-    }
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => {
+      window.cancelAnimationFrame(focusRaf);
+      document.removeEventListener('mousedown', handleOutsideClick);
+    };
   }, [presetMenuOpen]);
+
+  // Identify template matching current settings (ignoring enabled flag)
+  const matchingTemplateId = useMemo(() => {
+    const { enabled: _currEnabled, ...currRest } = coverPageConfig;
+    void _currEnabled;
+    const currentKey = JSON.stringify(currRest);
+    for (const tmpl of templatesList) {
+      const merged = { ...DEFAULT_COVER_PAGE_CONFIG, ...tmpl.config };
+      const { enabled: _tmplEnabled, ...tmplRest } = merged;
+      void _tmplEnabled;
+      if (JSON.stringify(tmplRest) === currentKey) {
+        return tmpl.id;
+      }
+    }
+    return null;
+  }, [coverPageConfig, templatesList]);
 
   // Filtered dropdown templates
   const filteredDropdownTemplates = useMemo(() => {
@@ -471,17 +498,27 @@ export const CoverPageStudioModal: React.FC = () => {
     showStudioToast(`Saved template "${created.name}"`);
   };
 
-  // Close on ESC
+  // Close layered overlays first on ESC, then studio modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!coverPageModalOpen) return;
-      if (e.key === 'Escape') {
-        setCoverPageModal(false);
+      if (!coverPageModalOpen || e.key !== 'Escape') return;
+      if (presetMenuOpen) {
+        e.preventDefault();
+        setPresetMenuOpen(false);
+        templatesTriggerRef.current?.focus();
+        return;
       }
+      if (quickSaveModalOpen) {
+        e.preventDefault();
+        setQuickSaveModalOpen(false);
+        return;
+      }
+      if (templateManagerOpen) return;
+      setCoverPageModal(false);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [coverPageModalOpen, setCoverPageModal]);
+  }, [coverPageModalOpen, presetMenuOpen, quickSaveModalOpen, templateManagerOpen, setCoverPageModal]);
 
   // ─── Computed Values for Live Auto Fill (Client Safe) ──────────────────────
   const [nowUtcString, setNowUtcString] = useState<string>('2026-10-25 12:00:00 UTC');
@@ -782,10 +819,20 @@ export const CoverPageStudioModal: React.FC = () => {
 
   if (!shouldRender) return null;
 
+  const sheetCountLabel = workpackSheets.length === 1 ? 'sheet' : 'sheets';
+  const sourceFileCountLabel = uniqueDocIds.length === 1 ? 'source file' : 'source files';
+  const footerStatusAnnouncement =
+    workpackSheets.length === 0
+      ? 'No sheets in work pack yet. Add sheets from the viewer to export.'
+      : `${workpackSheets.length} ${sheetCountLabel} across ${uniqueDocIds.length} ${sourceFileCountLabel}. ${
+          coverPageConfig.enabled ? 'Cover page included.' : 'Cover page off.'
+        }`;
+
   return (
     <div
       role="dialog"
       aria-modal="true"
+      aria-labelledby="cp-studio-title"
       className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       style={{
         zIndex: 1050,
@@ -810,426 +857,263 @@ export const CoverPageStudioModal: React.FC = () => {
         }}
       >
         {/* ── Studio Modal Header ─────────────────────────────────────────── */}
-        <div
-          style={{
-            height: '60px',
-            padding: '0 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            borderBottom: '1px solid var(--neutral-1)',
-            backgroundColor: 'var(--canvas)',
-            flexShrink: 0,
-          }}
-        >
-          {/* Left Title and Badges */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(229, 50, 45, 0.1)',
-                border: '1px solid rgba(229, 50, 45, 0.2)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary)',
-              }}
-            >
-              <FileCheck2 size={20} />
+        <header className="cp-hdr">
+          {/* Left Title and Status Icon */}
+          <div className="cp-hdr-identity">
+            <div className="cp-hdr-icon-tile" aria-hidden="true">
+              <FileCheck2 size={18} />
+              <span
+                key={headerToggleSeq > 0 ? `pip-${headerToggleSeq}` : 'pip-init'}
+                className={`cp-hdr-icon-pip${coverPageConfig.enabled ? ' cp-hdr-icon-pip--on' : ''}${
+                  headerToggleSeq > 0 ? ' cp-hdr-icon-pip--pop' : ''
+                }`}
+              />
             </div>
 
-            <div>
-              <h2 style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
+            <div className="cp-hdr-titles">
+              <h2 id="cp-studio-title" className="cp-hdr-title">
                 Cover Page Studio
               </h2>
-              <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '1px 0 0 0' }}>
+              <p className="cp-hdr-subtitle">
                 Edit your cover sheet with a live preview
               </p>
             </div>
           </div>
 
           {/* Right Header Actions */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            {/* Master Toggle Pill */}
+          <div className="cp-hdr-actions">
+            {/* Master Toggle Pill (Toggle Squash + SpringWidth) */}
             <button
               type="button"
               id="cover-page-master-toggle-btn"
-              className={`btn-press${coverPageConfig.enabled ? ' motion-pop-check' : ''}`}
-              onClick={() => patchConfig({ enabled: !coverPageConfig.enabled })}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '6px 14px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: coverPageConfig.enabled ? 'var(--status-success)' : 'var(--surface-alt)',
-                border: `1px solid ${coverPageConfig.enabled ? 'var(--status-success)' : 'var(--neutral-1)'}`,
-                color: coverPageConfig.enabled ? 'var(--on-primary)' : 'var(--muted)',
-                cursor: 'pointer',
-                fontSize: '12px',
-                fontWeight: 600,
+              role="switch"
+              aria-checked={coverPageConfig.enabled}
+              className="cp-hdr-switch-pill"
+              onClick={() => {
+                setHeaderToggleSeq((s) => s + 1);
+                patchConfig({ enabled: !coverPageConfig.enabled });
               }}
-              title="Toggle inclusion of Cover Page in the exported Work Pack"
+              title="Include or skip the cover page when exporting the work pack"
             >
-              {coverPageConfig.enabled ? <Check size={14} /> : null}
-              <span>{coverPageConfig.enabled ? 'Included in WorkPack' : 'Cover Page OFF'}</span>
+              <span className="cp-hdr-mini-track" aria-hidden="true">
+                <span
+                  key={headerToggleSeq}
+                  className={`cp-hdr-mini-thumb${headerToggleSeq > 0 ? ' cp-switch-thumb--squash' : ''}`}
+                />
+              </span>
+              <SpringWidth contentKey={coverPageConfig.enabled ? 'included' : 'off'}>
+                <span className="cp-hdr-switch-label">
+                  {coverPageConfig.enabled ? 'Included in work pack' : 'Cover page off'}
+                </span>
+              </SpringWidth>
             </button>
 
-            {/* Templates Menu & Manager Trigger */}
-            <div style={{ position: 'relative' }} ref={presetMenuRef}>
-
-              <button
-                type="button"
-                id="cover-page-templates-btn"
-                className="btn-press"
-                onClick={() => setPresetMenuOpen((p) => !p)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: 'var(--surface-alt)',
-                  border: '1px solid var(--neutral-1)',
-                  color: 'var(--ink)',
-                  cursor: 'pointer',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
-                onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--neutral-1)')}
-                title="Select preset or manage custom cover page templates"
-              >
-                <Layers size={14} color="var(--muted)" />
-                <span>Templates</span>
-                {templatesList.length > 0 && (
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 500,
-                      fontFamily: 'var(--font-mono)',
-                      backgroundColor: 'var(--canvas)',
-                      color: 'var(--muted)',
-                      padding: '1px 5px',
-                      borderRadius: 'var(--radius-xs)',
-                      border: '1px solid var(--neutral-1)',
-                    }}
-                  >
-                    {templatesList.length}
-                  </span>
-                )}
-                <ChevronDown size={12} color="var(--muted)" />
-              </button>
-
-              {presetMenuOpen && (
-                <div
-                  className="motion-dropdown-tr"
-                  style={{
-                    position: 'absolute',
-                    top: '100%',
-                    right: 0,
-                    marginTop: '6px',
-                    width: '360px',
-                    backgroundColor: 'var(--surface-alt)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--neutral-1)',
-                    boxShadow: 'var(--shadow-popover)',
-                    padding: '8px',
-                    zIndex: 40,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '4px',
-                  }}
+            {/* Templates Menu & Collapsible Reset Group */}
+            <div className="cp-hdr-tools-group">
+              <div style={{ position: 'relative' }} ref={presetMenuRef}>
+                <button
+                  ref={templatesTriggerRef}
+                  type="button"
+                  id="cover-page-templates-btn"
+                  className="cp-hdr-templates-btn"
+                  data-open={presetMenuOpen ? 'true' : 'false'}
+                  aria-expanded={presetMenuOpen}
+                  aria-haspopup="dialog"
+                  aria-controls="cp-templates-menu"
+                  onClick={() => setPresetMenuOpen((p) => !p)}
+                  title="Choose a template or manage saved templates"
                 >
-                  {/* Dropdown Header & Quick Manage */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '4px 6px 6px',
-                      borderBottom: '1px solid var(--neutral-1)',
-                      marginBottom: '4px',
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 500,
-                        color: 'var(--muted)',
-                      }}
-                    >
-                      Cover page templates
+                  <Layers size={14} className="cp-hdr-templates-icon" aria-hidden="true" />
+                  <span>Templates</span>
+                  {templatesList.length > 0 && (
+                    <span className="cp-hdr-count-badge">
+                      <RollingNumber value={templatesList.length} ariaLive="off" />
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPresetMenuOpen(false);
-                        setTemplateManagerOpen(true);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: 'var(--primary)',
-                        background: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        padding: '2px 4px',
-                      }}
-                    >
-                      <span>Manage Library</span>
-                      <ArrowRight size={12} />
-                    </button>
-                  </div>
+                  )}
+                  <ChevronDown size={13} className="cp-hdr-chevron" aria-hidden="true" />
+                </button>
 
-                  {/* Dropdown Quick Filter */}
-                  <div style={{ position: 'relative', marginBottom: '4px' }}>
-                    <Search
-                      size={12}
-                      style={{
-                        position: 'absolute',
-                        left: '8px',
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        color: 'var(--muted)',
-                      }}
-                    />
-                    <input
-                      type="text"
-                      placeholder="Filter templates..."
-                      value={dropdownSearch}
-                      onChange={(e) => setDropdownSearch(e.target.value)}
-                      onClick={(e) => e.stopPropagation()}
-                      style={{
-                        width: '100%',
-                        padding: '5px 8px 5px 26px',
-                        fontSize: '11px',
-                        borderRadius: '4px',
-                        border: '1px solid var(--neutral-1)',
-                        backgroundColor: 'var(--canvas)',
-                        color: 'var(--ink)',
-                        outline: 'none',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-
-                  {/* Template List Container */}
+                {presetMenuOpen && (
                   <div
-                    style={{
-                      maxHeight: '260px',
-                      overflowY: 'auto',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '3px',
-                    }}
+                    id="cp-templates-menu"
+                    role="dialog"
+                    aria-label="Cover page templates"
+                    className="motion-dropdown-tr cp-tmpl-menu"
                   >
-                    {filteredDropdownTemplates.length === 0 ? (
-                      <div
-                        style={{
-                          padding: '16px 8px',
-                          textAlign: 'center',
-                          fontSize: '11.5px',
-                          color: 'var(--muted)',
+                    {/* Dropdown Header & Quick Manage */}
+                    <div className="cp-tmpl-menu-head">
+                      <span className="cp-tmpl-menu-title">Cover page templates</span>
+                      <button
+                        type="button"
+                        className="cp-tmpl-link-btn"
+                        onClick={() => {
+                          setPresetMenuOpen(false);
+                          setTemplateManagerOpen(true);
                         }}
                       >
-                        No matching templates found.
-                      </div>
-                    ) : (
-                      filteredDropdownTemplates.map((tmpl) => (
+                        <span>Manage library</span>
+                        <ArrowRight size={12} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {/* Dropdown Quick Filter */}
+                    <div className="cp-tmpl-search-wrap">
+                      <label htmlFor="cp-tmpl-filter-input" className="sr-only">
+                        Filter templates
+                      </label>
+                      <Search size={13} className="cp-tmpl-search-icon" aria-hidden="true" />
+                      <input
+                        ref={dropdownSearchRef}
+                        id="cp-tmpl-filter-input"
+                        type="text"
+                        className="cp-input cp-input--compact"
+                        placeholder="Filter templates..."
+                        value={dropdownSearch}
+                        onChange={(e) => setDropdownSearch(e.target.value)}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ paddingLeft: '28px', paddingRight: dropdownSearch ? '28px' : '8px' }}
+                      />
+                      {dropdownSearch && (
                         <button
-                          key={tmpl.id}
                           type="button"
+                          className="cp-tmpl-search-clear"
+                          aria-label="Clear filter"
                           onClick={() => {
-                            applyTemplateConfig(tmpl);
-                            setPresetMenuOpen(false);
+                            setDropdownSearch('');
+                            dropdownSearchRef.current?.focus();
                           }}
-                          style={{
-                            width: '100%',
-                            textAlign: 'left',
-                            padding: '7px 9px',
-                            borderRadius: '6px',
-                            background: 'transparent',
-                            border: 'none',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '2px',
-                            transition: 'background-color 0.1s ease',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--canvas)')}
-                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
-                              {tmpl.name}
-                            </span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <span
-                                style={{
-                                  fontSize: '9px',
-                                  fontWeight: 700,
-                                  padding: '1px 5px',
-                                  borderRadius: '3px',
-                                  backgroundColor: tmpl.isBuiltIn
-                                    ? 'var(--neutral-1)'
-                                    : 'rgba(16, 185, 129, 0.12)',
-                                  color: tmpl.isBuiltIn ? 'var(--muted)' : '#059669',
-                                }}
-                              >
-                                {tmpl.badge}
-                              </span>
-                            </div>
-                          </div>
-                          <span style={{ fontSize: '10.5px', color: 'var(--muted)', lineHeight: 1.3 }}>
-                            {tmpl.description}
-                          </span>
+                          <X size={12} aria-hidden="true" />
                         </button>
-                      ))
-                    )}
-                  </div>
+                      )}
+                    </div>
 
-                  {/* Dropdown Bottom Actions */}
-                  <div
-                    style={{
-                      borderTop: '1px solid var(--neutral-1)',
-                      marginTop: '4px',
-                      paddingTop: '6px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '6px',
+                    {/* Template List Container (Staggered Cascade) */}
+                    <div className="cp-tmpl-list">
+                      {filteredDropdownTemplates.length === 0 ? (
+                        <div className="cp-tmpl-empty">No matching templates found.</div>
+                      ) : (
+                        filteredDropdownTemplates.map((tmpl, idx) => {
+                          const isActiveTemplate = tmpl.id === matchingTemplateId;
+                          return (
+                            <button
+                              key={tmpl.id}
+                              type="button"
+                              className="cp-tmpl-item"
+                              data-active={isActiveTemplate ? 'true' : 'false'}
+                              style={{ animationDelay: `${Math.min(idx, 6) * 45}ms` }}
+                              onClick={() => {
+                                applyTemplateConfig(tmpl);
+                                setPresetMenuOpen(false);
+                                templatesTriggerRef.current?.focus();
+                              }}
+                            >
+                              <div className="cp-tmpl-item-top">
+                                <span className="cp-tmpl-item-name">
+                                  {isActiveTemplate && (
+                                    <Check size={12} className="cp-tmpl-active-check" aria-hidden="true" />
+                                  )}
+                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {tmpl.name}
+                                  </span>
+                                </span>
+                                <span
+                                  className={`cp-tmpl-badge ${
+                                    tmpl.isBuiltIn ? 'cp-tmpl-badge--builtin' : 'cp-tmpl-badge--custom'
+                                  }`}
+                                >
+                                  {tmpl.badge}
+                                </span>
+                              </div>
+                              <span className="cp-tmpl-item-desc">{tmpl.description}</span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {/* Dropdown Bottom Actions */}
+                    <div className="cp-tmpl-menu-foot">
+                      <button
+                        type="button"
+                        className="cp-tmpl-save-btn"
+                        onClick={() => {
+                          setPresetMenuOpen(false);
+                          setQuickSaveName('');
+                          setQuickSaveDesc('');
+                          setQuickSaveBadge('Custom');
+                          setQuickSaveModalOpen(true);
+                        }}
+                      >
+                        <Plus size={13} aria-hidden="true" />
+                        <span>Save as template...</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn-primary btn-arrow-right cp-tmpl-mgr-btn"
+                        onClick={() => {
+                          setPresetMenuOpen(false);
+                          setTemplateManagerOpen(true);
+                        }}
+                      >
+                        <span>Manager</span>
+                        <ArrowRight size={12} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Smoothly Collapsible Reset Defaults Button */}
+              <div className="cp-hdr-reset-slot" data-visible={isModified ? 'true' : 'false'}>
+                <div className="cp-hdr-reset-clip">
+                  <button
+                    type="button"
+                    className="cp-hdr-reset-btn"
+                    tabIndex={isModified ? 0 : -1}
+                    aria-hidden={!isModified}
+                    onClick={async () => {
+                      const confirmed = await confirmDialog({
+                        title: 'Reset cover page?',
+                        message: 'All cover page settings, titles, and fields will return to defaults.',
+                        confirmLabel: 'Reset',
+                        variant: 'warning',
+                      });
+                      if (confirmed) {
+                        setResetSpinSeq((s) => s + 1);
+                        resetCoverPageConfig();
+                      }
                     }}
+                    title="Reset all settings to defaults"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPresetMenuOpen(false);
-                        setQuickSaveName('');
-                        setQuickSaveDesc('');
-                        setQuickSaveBadge('Custom');
-                        setQuickSaveModalOpen(true);
-                      }}
-                      style={{
-                        flex: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '5px',
-                        padding: '6px 8px',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        borderRadius: '4px',
-                        backgroundColor: 'var(--canvas)',
-                        border: '1px solid var(--neutral-1)',
-                        color: 'var(--ink)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <Plus size={12} color="var(--primary)" />
-                      <span>Save Current as New...</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPresetMenuOpen(false);
-                        setTemplateManagerOpen(true);
-                      }}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '4px',
-                        padding: '6px 10px',
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        borderRadius: '4px',
-                        backgroundColor: 'var(--primary)',
-                        border: 'none',
-                        color: '#FFFFFF',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <span>Manager</span>
-                      <ArrowRight size={12} />
-                    </button>
-                  </div>
+                    <RotateCcw
+                      key={resetSpinSeq}
+                      size={13}
+                      aria-hidden="true"
+                      className={resetSpinSeq > 0 ? 'cp-hdr-reset-icon--spin' : undefined}
+                    />
+                    <span>Reset</span>
+                  </button>
                 </div>
-              )}
+              </div>
             </div>
 
-            {/* Reset Defaults Button */}
-            {isModified && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const confirmed = await confirmDialog({
-                    title: 'Reset cover page?',
-                    message: 'All cover page settings, titles, and fields will return to defaults.',
-                    confirmLabel: 'Reset',
-                    variant: 'warning',
-                  });
-                  if (confirmed) {
-                    resetCoverPageConfig();
-                  }
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  padding: '6px 10px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: 'transparent',
-                  border: '1px solid var(--neutral-1)',
-                  color: 'var(--muted)',
-                  cursor: 'pointer',
-                  fontSize: '11.5px',
-                  fontWeight: 600,
-                }}
-                title="Reset all settings to defaults"
-              >
-                <RotateCcw size={13} />
-                <span>Reset</span>
-              </button>
-            )}
+            <div className="cp-hdr-divider" aria-hidden="true" />
 
             {/* Close Button */}
             <button
               type="button"
               id="cover-page-studio-close-btn"
+              className="cp-hdr-close-btn btn-hit-expand"
               onClick={() => setCoverPageModal(false)}
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '6px',
-                backgroundColor: 'transparent',
-                border: 'none',
-                color: 'var(--muted)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = 'var(--neutral-1)';
-                e.currentTarget.style.color = 'var(--ink)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'transparent';
-                e.currentTarget.style.color = 'var(--muted)';
-              }}
-              title="Close Cover Page Studio (Esc)"
+              aria-label="Close Cover Page Studio"
+              title="Close (Esc)"
             >
-              <X size={18} />
+              <X size={18} aria-hidden="true" />
             </button>
           </div>
-        </div>
+        </header>
 
         {/* ── Main Studio Body: Side-by-Side Grid ─────────────────────────── */}
         <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
@@ -2657,50 +2541,74 @@ export const CoverPageStudioModal: React.FC = () => {
         </div>
 
         {/* ── Studio Modal Footer ─────────────────────────────────────────── */}
-        <div
-          style={{
-            height: '56px',
-            padding: '0 20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            borderTop: '1px solid var(--neutral-1)',
-            backgroundColor: 'var(--canvas)',
-            flexShrink: 0,
-          }}
-        >
-          {/* Left Dossier Status */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--muted)' }}>
-            <Layers size={14} color="var(--primary)" />
-            <span>
-              Included in Workpack:{' '}
-              <strong style={{ color: 'var(--ink)' }}>
-                <RollingNumber value={workpackSheets.length} ariaLive="polite" /> Sheets
-              </strong> across{' '}
-              <strong style={{ color: 'var(--ink)' }}>
-                <RollingNumber value={uniqueDocIds.length} ariaLive="polite" /> Master Source Files
-              </strong>
-            </span>
+        <footer className="cp-ftr">
+          {/* Left Work Pack Status Strip */}
+          <div
+            className="cp-ftr-status"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <span className="sr-only">{footerStatusAnnouncement}</span>
+
+            {workpackSheets.length === 0 ? (
+              <>
+                <span className="cp-ftr-chip cp-ftr-chip--warn" aria-hidden="true">
+                  <AlertTriangle size={12} />
+                  <span>No sheets added</span>
+                </span>
+                <span className="cp-ftr-metric" aria-hidden="true">
+                  Add sheets from the viewer to export.
+                </span>
+              </>
+            ) : (
+              <>
+                <span
+                  key={headerToggleSeq > 0 ? `ftr-chip-${headerToggleSeq}` : 'ftr-chip-init'}
+                  className={`cp-ftr-chip${coverPageConfig.enabled ? ' cp-ftr-chip--on' : ''}${
+                    headerToggleSeq > 0 ? ' cp-ftr-chip--pop' : ''
+                  }`}
+                  aria-hidden="true"
+                >
+                  {coverPageConfig.enabled ? (
+                    <Check size={12} />
+                  ) : (
+                    <EyeOff size={12} />
+                  )}
+                  <SpringWidth contentKey={coverPageConfig.enabled ? 'on' : 'off'}>
+                    <span>{coverPageConfig.enabled ? 'Cover included' : 'Cover off'}</span>
+                  </SpringWidth>
+                </span>
+
+                <span className="cp-ftr-sep" aria-hidden="true" />
+
+                <span className="cp-ftr-metric" aria-hidden="true">
+                  <Layers size={14} className="cp-ftr-metric-icon" />
+                  <span>
+                    <strong className="cp-ftr-num">
+                      <RollingNumber value={workpackSheets.length} ariaLive="off" />
+                    </strong>{' '}
+                    {sheetCountLabel}
+                    <span className="cp-ftr-dot">·</span>
+                    <strong className="cp-ftr-num">
+                      <RollingNumber value={uniqueDocIds.length} ariaLive="off" />
+                    </strong>{' '}
+                    {sourceFileCountLabel}
+                  </span>
+                </span>
+              </>
+            )}
           </div>
 
           {/* Right Action Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="cp-ftr-actions">
             <button
               type="button"
               onClick={() => setCoverPageModal(false)}
-              style={{
-                height: '36px',
-                padding: '0 16px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--surface-alt)',
-                border: '1px solid var(--neutral-1)',
-                color: 'var(--ink)',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
+              className="btn-ghost cp-ftr-done-btn"
+              title="Close and keep your edits (Esc)"
             >
-              Done & Save Settings
+              Done
             </button>
 
             <button
@@ -2710,22 +2618,27 @@ export const CoverPageStudioModal: React.FC = () => {
                 triggerExport();
               }}
               disabled={workpackSheets.length === 0 || isExporting}
-              className="btn-primary"
-              style={{
-                height: '36px',
-                padding: '0 18px',
-                fontSize: '12.5px',
-                fontWeight: 600,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
+              className="btn-primary btn-download cp-ftr-export-btn"
+              title={
+                workpackSheets.length === 0
+                  ? 'Add at least one sheet to your work pack before exporting'
+                  : 'Export work pack PDF'
+              }
             >
-              <Download size={14} />
-              <span>Export Work Pack Now</span>
+              {isExporting ? (
+                <>
+                  <Loader2 size={15} className="cp-spin" aria-hidden="true" />
+                  <span>Exporting...</span>
+                </>
+              ) : (
+                <>
+                  <Download size={15} aria-hidden="true" />
+                  <span>Export Work Pack</span>
+                </>
+              )}
             </button>
           </div>
-        </div>
+        </footer>
       </div>
 
       {/* Template Manager Modal */}
@@ -2895,7 +2808,7 @@ export const CoverPageStudioModal: React.FC = () => {
           aria-live="polite"
           style={{
             position: 'absolute',
-            bottom: '64px',
+            bottom: '74px',
             right: '28px',
             backgroundColor: '#0F172A',
             color: '#F8FAFC',
