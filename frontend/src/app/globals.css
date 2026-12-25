@@ -5001,13 +5001,9 @@ button:active:not(:disabled) .switch-thumb {
   flex-shrink: 0;
 }
 
-/* Tab Bar Rail */
+/* Tab Bar Rail (outer scroll wrapper prevents pill clipping on narrow panes) */
 .cp-tabs-bar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 10px;
+  padding: 10px 14px;
   background-color: var(--surface);
   border-bottom: 1px solid var(--neutral-1);
   overflow-x: auto;
@@ -5019,6 +5015,21 @@ button:active:not(:disabled) .switch-thumb {
   display: none;
 }
 
+/* Inner recessed track: width: max-content ensures clientWidth === scrollWidth always */
+.cp-tabs-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  width: max-content;
+  min-width: 100%;
+  background-color: var(--canvas);
+  border: 1px solid var(--border-disabled);
+  border-radius: 10px;
+  box-sizing: border-box;
+}
+
 .cp-tab-btn {
   position: relative;
   z-index: 1;
@@ -5026,15 +5037,15 @@ button:active:not(:disabled) .switch-thumb {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 11px;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: 7px;
   background-color: transparent;
   color: var(--muted);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -5047,12 +5058,29 @@ button:active:not(:disabled) .switch-thumb {
 
 .cp-tab-btn:hover:not([aria-selected='true']) {
   color: var(--ink);
-  background-color: rgba(22, 22, 22, 0.035);
+  background-color: rgba(22, 22, 22, 0.04);
 }
 
 .cp-tab-btn[aria-selected='true'] {
   color: var(--ink);
   font-weight: 600;
+}
+
+/* Reserves bold (600) width so selecting a tab never shifts neighboring tabs */
+.cp-tab-label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.cp-tab-label::after {
+  content: attr(data-label);
+  font-weight: 600;
+  height: 0;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
 }
 
 .cp-tab-btn[aria-selected='true'] .cp-tab-icon {
@@ -5093,15 +5121,15 @@ button:active:not(:disabled) .switch-thumb {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 19px;
-  height: 18px;
+  min-width: 18px;
+  height: 17px;
   padding: 0 5px;
   border-radius: var(--radius-full);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  background-color: var(--bg-surface-hover);
+  background-color: var(--bg-surface-active);
   color: var(--muted);
   border: 1px solid transparent;
   transition:
@@ -5128,30 +5156,19 @@ button:active:not(:disabled) .switch-thumb {
   pointer-events: none;
   z-index: 0;
   overflow: hidden;
-  border-radius: var(--radius-sm);
-  background-color: var(--canvas);
-  border: 1px solid var(--neutral-1);
-  box-shadow: var(--shadow-sm);
+  border-radius: 7px;
+  background-color: var(--surface);
+  border: 1px solid rgba(22, 22, 22, 0.08);
+  box-shadow: 0 1px 3px rgba(22, 22, 22, 0.09), 0 1px 1px rgba(22, 22, 22, 0.04);
   will-change: left, right, scale;
   transition: scale var(--dur-normal) var(--ease-spring);
 }
 
 .cp-glide-pill--tab {
-  background-color: var(--canvas);
-  border: 1px solid var(--neutral-1);
-  box-shadow: var(--shadow-btn-rest);
-}
-
-/* Crisp 2px accent indicator anchored inside bottom of active tab pill */
-.cp-glide-pill--tab::after {
-  content: '';
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 0;
-  height: 2px;
-  border-radius: 2px 2px 0 0;
-  background-color: var(--primary);
+  border-radius: 7px;
+  background-color: var(--surface);
+  border: 1px solid rgba(22, 22, 22, 0.08);
+  box-shadow: 0 1px 3px rgba(22, 22, 22, 0.09), 0 1px 1px rgba(22, 22, 22, 0.04);
 }
 
 .cp-glide-pill--seg {
@@ -5175,7 +5192,8 @@ button:active:not(:disabled) .switch-thumb {
     scale var(--dur-normal) var(--ease-spring);
 }
 
-/* Subtle sink when pressing the currently selected segmented button */
+/* Subtle sink when pressing the currently selected tab or segmented button */
+.cp-tabs-track:has(.cp-tab-btn[aria-selected='true']:active) .cp-glide-pill--tab,
 .cp-seg-track:has(.cp-seg-btn[aria-pressed='true']:active) .cp-glide-pill--seg {
   scale: 0.96 0.93;
   transition-duration: var(--dur-instant);

@@ -106,7 +106,7 @@ const StudioGlidePill: React.FC<{
       if (!target) return;
 
       const left = target.offsetLeft;
-      const right = Math.max(0, container.scrollWidth - (target.offsetLeft + target.offsetWidth));
+      const right = Math.max(0, container.clientWidth - (target.offsetLeft + target.offsetWidth));
       const top = target.offsetTop;
       const height = target.offsetHeight;
 
@@ -138,11 +138,24 @@ const StudioGlidePill: React.FC<{
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => measure(false));
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [containerRef, measure]);
+    if (!container) return;
+    let active = true;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure(false)) : null;
+    if (ro) {
+      ro.observe(container);
+      const target = container.querySelector<HTMLElement>(activeSelector);
+      if (target) ro.observe(target);
+    }
+    if (typeof document !== 'undefined' && 'fonts' in document) {
+      document.fonts.ready.then(() => {
+        if (active) measure(false);
+      });
+    }
+    return () => {
+      active = false;
+      ro?.disconnect();
+    };
+  }, [containerRef, activeSelector, activeKey, measure]);
 
   if (!geom.ready) return null;
 
@@ -347,6 +360,7 @@ export const CoverPageStudioModal: React.FC = () => {
     selectTab(nextTab);
     const tabEl = studioTabsRef.current?.querySelector<HTMLButtonElement>(`#cp-tab-${nextTab}`);
     tabEl?.focus();
+    tabEl?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
   };
 
   useEffect(() => {
@@ -1225,57 +1239,64 @@ export const CoverPageStudioModal: React.FC = () => {
              ══════════════════════════════════════════════════════════════════ */}
           <div className="cp-editor-pane">
             {/* Navigation Tabs Bar */}
-            <div
-              ref={studioTabsRef}
-              className="cp-tabs-bar"
-              role="tablist"
-              aria-label="Cover page sections"
-            >
-              <StudioGlidePill
-                containerRef={studioTabsRef}
-                activeKey={activeTab}
-                activeSelector='[aria-selected="true"]'
-                variant="tab"
-              />
-              {[
-                { id: 'audit' as const, label: 'Audit Table', title: 'Document summary table and rows', icon: <Table size={14} aria-hidden="true" />, count: auditRows.length },
-                { id: 'header' as const, label: 'Header & Frame', title: 'Title, frame color, and margin', icon: <FileText size={14} aria-hidden="true" /> },
-                { id: 'fields' as const, label: 'Document Fields', title: 'Cover sheet metadata fields', icon: <Sliders size={14} aria-hidden="true" />, count: coverPageConfig.provenance_fields.filter((f) => f.visible).length },
-                { id: 'signoff' as const, label: 'Sign-off Grid', title: 'Approval signature boxes', icon: <PenLine size={14} aria-hidden="true" />, count: coverPageConfig.signoff_boxes.filter((b) => b.visible).length },
-                { id: 'status' as const, label: 'Safety Banner', title: 'Verification banner', icon: <ShieldCheck size={14} aria-hidden="true" /> },
-              ].map((tab, tabIdx) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    id={`cp-tab-${tab.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    aria-controls={`cp-panel-${tab.id}`}
-                    tabIndex={isActive ? 0 : -1}
-                    title={tab.title}
-                    className="cp-tab-btn"
-                    onClick={() => selectTab(tab.id)}
-                    onKeyDown={(e) => handleTabKeyDown(e, tabIdx)}
-                  >
-                    <span
-                      key={isActive && tabSwitchSeq > 0 ? `${tab.id}-${tabSwitchSeq}` : tab.id}
-                      className={`cp-tab-icon${isActive && tabSwitchSeq > 0 ? ' cp-tab-icon--pop' : ''}`}
+            <div className="cp-tabs-bar">
+              <div
+                ref={studioTabsRef}
+                className="cp-tabs-track"
+                role="tablist"
+                aria-label="Cover page sections"
+              >
+                <StudioGlidePill
+                  containerRef={studioTabsRef}
+                  activeKey={activeTab}
+                  activeSelector='[aria-selected="true"]'
+                  variant="tab"
+                />
+                {[
+                  { id: 'audit' as const, label: 'Audit Table', title: 'Document summary table and rows', icon: <Table size={13} aria-hidden="true" />, count: auditRows.length },
+                  { id: 'header' as const, label: 'Header & Frame', title: 'Title, frame color, and margin', icon: <FileText size={13} aria-hidden="true" /> },
+                  { id: 'fields' as const, label: 'Document Fields', title: 'Cover sheet metadata fields', icon: <Sliders size={13} aria-hidden="true" />, count: coverPageConfig.provenance_fields.filter((f) => f.visible).length },
+                  { id: 'signoff' as const, label: 'Sign-off Grid', title: 'Approval signature boxes', icon: <PenLine size={13} aria-hidden="true" />, count: coverPageConfig.signoff_boxes.filter((b) => b.visible).length },
+                  { id: 'status' as const, label: 'Safety Banner', title: 'Verification banner', icon: <ShieldCheck size={13} aria-hidden="true" /> },
+                ].map((tab, tabIdx) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      id={`cp-tab-${tab.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      aria-controls={`cp-panel-${tab.id}`}
+                      tabIndex={isActive ? 0 : -1}
+                      title={tab.title}
+                      className="cp-tab-btn"
+                      onClick={(e) => {
+                        selectTab(tab.id);
+                        e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+                      }}
+                      onKeyDown={(e) => handleTabKeyDown(e, tabIdx)}
                     >
-                      {tab.icon}
-                    </span>
-                    <span>{tab.label}</span>
-                    {typeof tab.count === 'number' && (
                       <span
-                        className={`cp-tab-count${tab.count === 0 ? ' cp-tab-count--zero' : ''}`}
+                        key={isActive && tabSwitchSeq > 0 ? `${tab.id}-${tabSwitchSeq}` : tab.id}
+                        className={`cp-tab-icon${isActive && tabSwitchSeq > 0 ? ' cp-tab-icon--pop' : ''}`}
                       >
-                        <RollingNumber value={tab.count} ariaLive="polite" />
+                        {tab.icon}
                       </span>
-                    )}
-                  </button>
-                );
-              })}
+                      <span className="cp-tab-label" data-label={tab.label}>
+                        {tab.label}
+                      </span>
+                      {typeof tab.count === 'number' && (
+                        <span
+                          className={`cp-tab-count${tab.count === 0 ? ' cp-tab-count--zero' : ''}`}
+                        >
+                          <RollingNumber value={tab.count} ariaLive="polite" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Scrollable Form Content */}
