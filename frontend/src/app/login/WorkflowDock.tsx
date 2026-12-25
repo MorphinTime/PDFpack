@@ -1,117 +1,121 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
+import {
+  Upload,
+  Search,
+  SquareSlash,
+  Layers,
+  Pause,
+  Play,
+} from 'lucide-react';
 import styles from './login.module.css';
 
 export type WorkflowStepId = 'upload' | 'search' | 'markup' | 'workpack';
 
-interface WorkflowStep {
+export interface WorkflowStepDef {
   id: WorkflowStepId;
-  index: string;
   label: string;
   description: string;
+  Icon: React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>;
 }
 
-const DEFAULT_SUBLINE = 'One local workspace for P&IDs, scans, and WorkPacks.';
-
-const WORKFLOW_STEPS: WorkflowStep[] = [
+export const WORKFLOW_STEPS: WorkflowStepDef[] = [
   {
     id: 'upload',
-    index: '01',
     label: 'Upload',
-    description: 'Drop in large P&IDs, manuals, or scanned PDFs.',
+    description: 'Drop in P&IDs, manuals, or scanned PDFs',
+    Icon: Upload,
   },
   {
     id: 'search',
-    index: '02',
     label: 'Search',
-    description: 'Find exact tags and lookalikes across every sheet.',
+    description: 'Find exact tags and lookalikes across sheets',
+    Icon: Search,
   },
   {
     id: 'markup',
-    index: '03',
     label: 'Markup',
-    description: 'Box or highlight hits with exact coordinates.',
+    description: 'Box or highlight hits with exact coordinates',
+    Icon: SquareSlash,
   },
   {
     id: 'workpack',
-    index: '04',
     label: 'WorkPack',
-    description: 'Export selected pages with a cover sheet.',
+    description: 'Export selected pages with a cover sheet',
+    Icon: Layers,
   },
 ];
 
 interface WorkflowDockProps {
-  onHighlightStep?: (step: WorkflowStepId | null) => void;
+  activeStep: WorkflowStepId;
+  isPlaying: boolean;
+  stepDurationMs: number;
+  cycleKey: number;
+  onSelectStep: (step: WorkflowStepId) => void;
+  onTogglePlay: () => void;
+  onHoverChange: (hovering: boolean) => void;
 }
 
 /**
- * Full-width bottom engineering dock for the login hero pane.
- * - Replaces the floating corner card so text never collides with the diagonal sheet edge.
- * - Uses ui-effect-skill's "Checkout Steps — Draw, fill, wake" GPU scaleX() connector rail.
- * - Hovering, focusing, or clicking any step previews its one-line role and optionally
- *   highlights the real red-pencil callout box on the P&ID photo.
+ * Light-theme bottom workflow strip using PDFpack's exact design tokens
+ * (--surface, --canvas, --neutral-1, --ink, --primary) and workstation lucide icons.
+ * Auto-advances through Upload -> Search -> Markup -> WorkPack with a GPU scaleX()
+ * progress connector and includes pause/play + direct step selection for accessibility.
  */
-export function WorkflowDock({ onHighlightStep }: WorkflowDockProps) {
-  const [hoveredId, setHoveredId] = useState<WorkflowStepId | null>(null);
-  const [pinnedId, setPinnedId] = useState<WorkflowStepId | null>(null);
-
-  const activeId = hoveredId ?? pinnedId;
-  const activeIdx = activeId
-    ? WORKFLOW_STEPS.findIndex((s) => s.id === activeId)
-    : -1;
-  const activeStep = activeIdx >= 0 ? WORKFLOW_STEPS[activeIdx] : null;
-
-  const notify = (step: WorkflowStepId | null) => {
-    onHighlightStep?.(step);
-  };
-
-  const handleEnter = (id: WorkflowStepId) => {
-    setHoveredId(id);
-    notify(id);
-  };
-
-  const handleLeave = () => {
-    setHoveredId(null);
-    notify(pinnedId);
-  };
-
-  const handleTogglePin = (id: WorkflowStepId) => {
-    setPinnedId((prev) => {
-      const next = prev === id ? null : id;
-      notify(next ?? hoveredId);
-      return next;
-    });
-  };
+export function WorkflowDock({
+  activeStep,
+  isPlaying,
+  stepDurationMs,
+  cycleKey,
+  onSelectStep,
+  onTogglePlay,
+  onHoverChange,
+}: WorkflowDockProps) {
+  const activeIdx = WORKFLOW_STEPS.findIndex((s) => s.id === activeStep);
+  const current = WORKFLOW_STEPS[activeIdx] ?? WORKFLOW_STEPS[0];
 
   return (
     <div
       className={styles.workflowDock}
       data-workflow-dock="true"
-      onMouseLeave={handleLeave}
+      onMouseEnter={() => onHoverChange(true)}
+      onMouseLeave={() => onHoverChange(false)}
     >
       <div className={styles.dockTopRow}>
         <h1 className={styles.dockHeadline}>
           Still missing text in engineering drawings?
         </h1>
-        <p
-          key={activeStep ? activeStep.id : 'default'}
-          className={styles.dockSubline}
-          aria-live="polite"
-        >
-          {activeStep ? activeStep.description : DEFAULT_SUBLINE}
-        </p>
+        <div className={styles.dockMetaRight}>
+          <p
+            key={current.id}
+            className={styles.dockSubline}
+            aria-live="polite"
+          >
+            {current.description}
+          </p>
+          <button
+            type="button"
+            className={styles.dockPlayToggle}
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause workflow preview' : 'Play workflow preview'}
+            aria-pressed={!isPlaying}
+            title={isPlaying ? 'Pause preview' : 'Play preview'}
+          >
+            {isPlaying ? (
+              <Pause size={13} strokeWidth={1.5} aria-hidden="true" />
+            ) : (
+              <Play size={13} strokeWidth={1.5} aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </div>
 
-      <ol
-        className={styles.dockRail}
-        aria-label="PDFpack workflow steps"
-        data-interacting={activeIdx >= 0 ? 'true' : undefined}
-      >
+      <ol className={styles.dockRail} aria-label="PDFpack workflow steps">
         {WORKFLOW_STEPS.map((step, idx) => {
-          const isSelected = activeId === step.id;
-          const isReached = activeIdx >= idx;
-          const isConnectorFilled = activeIdx > idx;
+          const { Icon } = step;
+          const isActive = idx === activeIdx;
+          const isCompleted = idx < activeIdx;
 
           return (
             <li
@@ -127,36 +131,29 @@ export function WorkflowDock({ onHighlightStep }: WorkflowDockProps) {
                 type="button"
                 className={[
                   styles.dockStepBtn,
-                  isSelected ? styles.dockStepBtnActive : '',
-                  isReached ? styles.dockStepBtnReached : '',
-                  styles[`dockWake${idx + 1}`],
+                  isActive ? styles.dockStepBtnActive : '',
+                  isCompleted ? styles.dockStepBtnDone : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
-                aria-pressed={pinnedId === step.id}
-                onMouseEnter={() => handleEnter(step.id)}
-                onFocus={() => handleEnter(step.id)}
-                onBlur={() => {
-                  setHoveredId(null);
-                  notify(pinnedId);
-                }}
-                onClick={() => handleTogglePin(step.id)}
+                aria-current={isActive ? 'step' : undefined}
+                onClick={() => onSelectStep(step.id)}
               >
-                <span className={styles.dockStepNum}>{step.index}</span>
-                <span className={styles.dockStepLabel}>{step.label}</span>
+                <Icon size={14} strokeWidth={1.5} className={styles.dockStepIcon} aria-hidden="true" />
+                <span>{step.label}</span>
               </button>
 
               {idx < WORKFLOW_STEPS.length - 1 && (
                 <span className={styles.dockConnector} aria-hidden="true">
-                  <span
-                    className={[
-                      styles.dockConnectorFill,
-                      styles[`dockFill${idx + 1}`],
-                      isConnectorFilled ? styles.dockConnectorFillOn : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  />
+                  {isCompleted ? (
+                    <span className={`${styles.dockConnectorFill} ${styles.dockConnectorFillDone}`} />
+                  ) : isActive && isPlaying ? (
+                    <span
+                      key={`${step.id}-${cycleKey}`}
+                      className={`${styles.dockConnectorFill} ${styles.dockConnectorFillAnimating}`}
+                      style={{ animationDuration: `${stepDurationMs}ms` }}
+                    />
+                  ) : null}
                 </span>
               )}
             </li>

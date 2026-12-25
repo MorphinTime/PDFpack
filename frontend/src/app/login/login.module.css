@@ -201,6 +201,138 @@
   opacity: 1;
 }
 
+/* Subtle horizontal scan line shown only during the Search step */
+.scanLine {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background-color: var(--primary);
+  box-shadow: 0 12px 28px rgba(200, 40, 35, 0.22);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: heroScanSweep 1450ms var(--ease-standard) 1 both;
+}
+
+@keyframes heroScanSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 60px, 0);
+  }
+  12% {
+    opacity: 0.72;
+  }
+  72% {
+    opacity: 0.72;
+    transform: translate3d(0, 560px, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 560px, 0);
+  }
+}
+
+/* PDFpack-native floating light status card synced with the 4 workflow steps */
+.storyCard {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 210px;
+  padding: 9px 12px;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popover);
+  animation: storyCardIn 220ms var(--ease-standard) both;
+}
+
+@keyframes storyCardIn {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.storyCardIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.storyCardIconPrimary {
+  background-color: var(--danger-surface-tint);
+  border-color: var(--danger-border);
+  color: var(--primary);
+}
+
+.storyCardIconSuccess {
+  background-color: var(--success-surface);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+.storyCardText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.storyCardTitle {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.storyCardMeta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.storyProgressTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background-color: var(--canvas);
+  border-bottom-left-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.storyProgressFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--primary);
+  transform-origin: left center;
+  animation: dockConnectorSweep 2100ms var(--ease-standard) both;
+}
+
 /* Precision SVG overlay locked to the real red-pencil valve box */
 .calloutSvg {
   position: absolute;
@@ -213,10 +345,10 @@
 .calloutPolygon {
   fill: rgba(200, 40, 35, 0);
   stroke: rgba(200, 40, 35, 0);
-  stroke-width: 1.5px;
+  stroke-width: 2px;
   transition:
-    fill var(--dur-fast) var(--ease-standard),
-    stroke var(--dur-fast) var(--ease-standard);
+    fill var(--dur-normal) var(--ease-standard),
+    stroke var(--dur-normal) var(--ease-standard);
 }
 
 .heroOverlay[data-inspecting='true'] .calloutPolygon {
@@ -224,72 +356,68 @@
   stroke: rgba(200, 40, 35, 0.55);
 }
 
-.heroOverlay[data-step-highlight='search'] .calloutPolygon,
-.heroOverlay[data-step-highlight='markup'] .calloutPolygon {
-  fill: rgba(200, 40, 35, 0.14);
-  stroke: rgba(200, 40, 35, 0.85);
-}
-
-.heroOverlay[data-step-highlight='search'] .calloutBadge,
-.heroOverlay[data-step-highlight='markup'] .calloutBadge {
-  border-color: rgba(200, 40, 35, 0.78);
+.heroOverlay[data-box-highlight='true'] .calloutPolygon {
+  fill: rgba(200, 40, 35, 0.12);
+  stroke: var(--primary);
 }
 
 .calloutLeader {
   fill: none;
   stroke: var(--primary);
-  stroke-width: 1.25px;
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: drawLeader 420ms var(--ease-standard) 160ms forwards;
+  stroke-width: 1.5px;
+  opacity: 0;
+  transition: opacity var(--dur-normal) var(--ease-standard);
 }
 
-@keyframes drawLeader {
-  to {
-    stroke-dashoffset: 0;
-  }
+.heroOverlay[data-show-callout='true'] .calloutLeader {
+  opacity: 1;
 }
 
 .calloutAnchor {
   fill: var(--primary);
-  stroke: #FFFFFF;
-  stroke-width: 1.5px;
+  stroke: var(--surface);
+  stroke-width: 1.75px;
   opacity: 0;
-  animation: fadeIn 200ms var(--ease-standard) 120ms forwards;
+  transition: opacity var(--dur-normal) var(--ease-standard);
 }
 
-/* Crisp monospaced hit tag badge (matches globals.css hit-focus-badge DNA) */
+.heroOverlay[data-show-callout='true'] .calloutAnchor {
+  opacity: 1;
+}
+
+/* Mirrors PDFpack's real globals.css .hit-focus-badge (primary red + emerald dot) */
 .calloutBadge {
   position: absolute;
   top: 0;
   left: 0;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 9px;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
   border-radius: var(--radius-full);
-  background-color: #161619;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 3px 10px rgba(16, 16, 18, 0.24);
-  color: #F7F6F2;
+  background-color: var(--primary);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 4px 12px rgba(22, 22, 22, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.88);
+  color: var(--on-primary);
   font-size: 11px;
   line-height: 1;
   white-space: nowrap;
   opacity: 0;
-  transition: opacity 220ms var(--ease-standard) 220ms;
+  transition: opacity var(--dur-normal) var(--ease-standard);
   will-change: transform, opacity;
 }
 
-.calloutBadge[data-ready='true'] {
+.heroOverlay[data-show-callout='true'] .calloutBadge[data-ready='true'] {
   opacity: 1;
 }
 
 .calloutDot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: var(--radius-full);
   background-color: var(--tier-1-native);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
   flex-shrink: 0;
 }
 
@@ -297,37 +425,37 @@
   font-family: var(--font-mono);
   font-weight: 600;
   font-size: 11px;
-  letter-spacing: 0.02em;
-  color: #FFFFFF;
+  color: var(--on-primary);
 }
 
 .calloutDivider {
   width: 1px;
-  height: 10px;
-  background-color: rgba(255, 255, 255, 0.24);
+  height: 11px;
+  background-color: rgba(255, 255, 255, 0.34);
 }
 
 .calloutTier {
-  font-family: var(--font-mono);
-  font-weight: 500;
+  font-family: var(--font-sans);
+  font-weight: 600;
   font-size: 11px;
-  color: rgba(247, 246, 242, 0.82);
+  color: rgba(255, 255, 255, 0.94);
 }
 
-/* Live coordinate readout chip (bottom-right above the dock, desktop hover only) */
+/* Live cursor coordinate readout (light-theme PDFpack pill above the dock) */
 .coordChip {
   position: absolute;
   right: 24px;
-  bottom: 122px;
+  bottom: 128px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
   height: 26px;
   padding: 0 10px;
   border-radius: var(--radius-xs);
-  background-color: rgba(20, 20, 23, 0.9);
-  border: 1px solid rgba(247, 246, 242, 0.16);
-  color: rgba(247, 246, 242, 0.9);
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-sm);
+  color: var(--ink);
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-standard);
 }
@@ -348,8 +476,7 @@
 }
 
 /* ==========================================================================
-   FULL-WIDTH BOTTOM ENGINEERING DOCK (Hook + 4-Step Workflow Stepper)
-   Zero collision over the diagonal sheet edge; GPU scaleX() "Draw, fill, wake"
+   LIGHT-THEME BOTTOM WORKFLOW DOCK — 100% Docs/DESIGN.md tokens
    ========================================================================== */
 
 .workflowDock {
@@ -360,17 +487,18 @@
   z-index: 4;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px 28px 20px;
-  background-color: #141417;
-  border-top: 1px solid rgba(247, 246, 242, 0.14);
-  animation: dockSlideIn 280ms var(--ease-standard) 60ms both;
+  gap: 12px;
+  padding: 16px 24px 18px;
+  background-color: var(--surface);
+  border-top: 1px solid var(--neutral-1);
+  box-shadow: 0 -4px 16px rgba(22, 22, 22, 0.06);
+  animation: dockSlideIn 260ms var(--ease-standard) 40ms both;
 }
 
 @keyframes dockSlideIn {
   from {
     opacity: 0;
-    translate: 0 10px;
+    translate: 0 8px;
   }
   to {
     opacity: 1;
@@ -380,20 +508,27 @@
 
 .dockTopRow {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px 20px;
+  gap: 8px 16px;
   flex-wrap: wrap;
 }
 
 .dockHeadline {
   margin: 0;
-  font-size: clamp(18px, 1.45vw, 21px);
-  font-weight: 500;
+  font-size: clamp(16px, 1.3vw, 19px);
+  font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.02em;
-  color: #F7F6F2;
+  color: var(--ink);
   white-space: nowrap;
+}
+
+.dockMetaRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
 .dockSubline {
@@ -401,8 +536,43 @@
   font-size: 13px;
   font-weight: 400;
   line-height: 1.35;
-  color: rgba(247, 246, 242, 0.72);
+  color: var(--muted);
   animation: fadeIn 180ms var(--ease-standard) both;
+}
+
+.dockPlayToggle {
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-xs);
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+.dockPlayToggle:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-hover);
+  color: var(--ink);
+}
+
+.dockPlayToggle:active {
+  scale: 0.94;
+}
+
+.dockPlayToggle:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
 }
 
 .dockRail {
@@ -427,17 +597,17 @@
 
 .dockStepBtn {
   appearance: none;
-  background: transparent;
-  border: 1px solid rgba(247, 246, 242, 0.16);
-  border-radius: var(--radius-xs);
-  height: 30px;
-  padding: 0 11px;
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-sm);
+  height: 34px;
+  padding: 0 12px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  color: rgba(247, 246, 242, 0.78);
+  color: var(--muted);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -447,87 +617,59 @@
     border-color var(--dur-fast) var(--ease-standard),
     background-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
     scale var(--dur-instant) var(--ease-standard);
 }
 
 .dockStepBtn:hover {
-  border-color: rgba(247, 246, 242, 0.36);
-  background-color: rgba(247, 246, 242, 0.08);
-  color: #FFFFFF;
+  border-color: var(--border-hover);
+  background-color: var(--bg-surface-hover);
+  color: var(--ink);
 }
 
 .dockStepBtn:active {
-  scale: 0.96;
+  scale: 0.97;
 }
 
 .dockStepBtn:focus-visible {
-  outline: 2px solid #F7F6F2;
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
-.dockStepBtnReached {
-  border-color: rgba(200, 40, 35, 0.62);
-  color: #FFFFFF;
-}
-
-.dockStepBtnActive {
-  border-color: var(--primary);
-  background-color: rgba(200, 40, 35, 0.22);
-  color: #FFFFFF;
-}
-
-.dockStepNum {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: rgba(247, 246, 242, 0.48);
+.dockStepIcon {
+  color: var(--muted);
+  flex-shrink: 0;
   transition: color var(--dur-fast) var(--ease-standard);
 }
 
-.dockStepBtnReached .dockStepNum,
-.dockStepBtnActive .dockStepNum {
-  color: #FF8E8A;
+.dockStepBtnDone {
+  background-color: var(--surface);
+  border-color: var(--border-hover);
+  color: var(--ink);
 }
 
-.dockStepLabel {
-  letter-spacing: -0.005em;
+.dockStepBtnDone .dockStepIcon {
+  color: var(--primary);
 }
 
-/* One-shot step "wake" cascade matching ui-effect-skill Checkout Steps */
-@keyframes dockStepWake {
-  from {
-    opacity: 0.35;
-    border-color: rgba(247, 246, 242, 0.08);
-  }
-  to {
-    opacity: 1;
-    border-color: rgba(247, 246, 242, 0.18);
-  }
+.dockStepBtnActive {
+  background-color: var(--danger-surface-tint);
+  border-color: var(--primary);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
 }
 
-.dockRail:not([data-interacting='true']) .dockWake1 {
-  animation: dockStepWake 240ms var(--ease-standard) 120ms both;
-}
-
-.dockRail:not([data-interacting='true']) .dockWake2 {
-  animation: dockStepWake 240ms var(--ease-standard) 260ms both;
-}
-
-.dockRail:not([data-interacting='true']) .dockWake3 {
-  animation: dockStepWake 240ms var(--ease-standard) 400ms both;
-}
-
-.dockRail:not([data-interacting='true']) .dockWake4 {
-  animation: dockStepWake 240ms var(--ease-standard) 540ms both;
+.dockStepBtnActive .dockStepIcon {
+  color: var(--primary);
 }
 
 .dockConnector {
   position: relative;
   flex: 1 1 auto;
-  height: 1px;
+  height: 2px;
   margin: 0 10px;
-  background-color: rgba(247, 246, 242, 0.14);
+  border-radius: var(--radius-full);
+  background-color: var(--neutral-1);
   overflow: hidden;
   min-width: 12px;
 }
@@ -538,15 +680,19 @@
   background-color: var(--primary);
   transform-origin: left center;
   transform: scaleX(0);
-  transition: transform 240ms var(--ease-standard);
   will-change: transform;
 }
 
-.dockConnectorFillOn {
+.dockConnectorFillDone {
   transform: scaleX(1);
 }
 
-/* One-shot GPU scaleX() "Draw, fill, wake" sweep across the 3 connectors on mount */
+.dockConnectorFillAnimating {
+  animation-name: dockConnectorSweep;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
 @keyframes dockConnectorSweep {
   from {
     transform: scaleX(0);
@@ -554,18 +700,6 @@
   to {
     transform: scaleX(1);
   }
-}
-
-.dockRail:not([data-interacting='true']) .dockFill1 {
-  animation: dockConnectorSweep 400ms var(--ease-standard) 180ms both;
-}
-
-.dockRail:not([data-interacting='true']) .dockFill2 {
-  animation: dockConnectorSweep 400ms var(--ease-standard) 320ms both;
-}
-
-.dockRail:not([data-interacting='true']) .dockFill3 {
-  animation: dockConnectorSweep 400ms var(--ease-standard) 460ms both;
 }
 
 /* ==========================================================================
@@ -1192,6 +1326,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .workflowDock,
+  .storyCard,
   .dockSubline,
   .stagger1,
   .stagger2,
@@ -1203,29 +1338,14 @@
     translate: none;
   }
 
-  .dockRail:not([data-interacting='true']) .dockWake1,
-  .dockRail:not([data-interacting='true']) .dockWake2,
-  .dockRail:not([data-interacting='true']) .dockWake3,
-  .dockRail:not([data-interacting='true']) .dockWake4 {
-    animation: none;
-    opacity: 1;
+  .scanLine {
+    display: none;
   }
 
-  .dockRail:not([data-interacting='true']) .dockFill1,
-  .dockRail:not([data-interacting='true']) .dockFill2,
-  .dockRail:not([data-interacting='true']) .dockFill3 {
+  .storyProgressFill,
+  .dockConnectorFillAnimating {
     animation: none;
     transform: scaleX(1);
-  }
-
-  .calloutLeader {
-    stroke-dashoffset: 0;
-    animation: none;
-  }
-
-  .calloutAnchor {
-    opacity: 1;
-    animation: none;
   }
 
   .crosshairH,
@@ -1236,7 +1356,8 @@
 
   .submitBtn:active:not(:disabled),
   .toggleBtn:active:not(:disabled),
-  .dockStepBtn:active {
+  .dockStepBtn:active,
+  .dockPlayToggle:active {
     scale: 1;
   }
 }

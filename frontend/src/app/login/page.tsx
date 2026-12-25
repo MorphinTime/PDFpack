@@ -15,8 +15,14 @@ import { loginWithPassword } from '../../lib/api';
 import packageJson from '../../../package.json';
 import { BrandMark } from './BrandMark';
 import { DraftingHeroOverlay } from './DraftingHeroOverlay';
-import { WorkflowDock, type WorkflowStepId } from './WorkflowDock';
+import {
+  WorkflowDock,
+  WORKFLOW_STEPS,
+  type WorkflowStepId,
+} from './WorkflowDock';
 import styles from './login.module.css';
+
+const STEP_DURATION_MS = 2800;
 
 function sanitizeReturnUrl(from: string | null): string {
   if (!from) return '/';
@@ -35,7 +41,10 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
   const [curtainState, setCurtainState] = useState<'idle' | 'open' | 'closing' | 'peek'>('idle');
-  const [highlightedStep, setHighlightedStep] = useState<WorkflowStepId | null>(null);
+  const [activeStep, setActiveStep] = useState<WorkflowStepId>('markup');
+  const [cycleKey, setCycleKey] = useState(0);
+  const [isAutoPlaying, setIsAutoPlaying] = useState(true);
+  const [isDockHovered, setIsDockHovered] = useState(false);
   const curtainTimerRef = useRef<number | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const visualPaneRef = useRef<HTMLElement | null>(null);
@@ -78,6 +87,39 @@ export default function LoginPage() {
       }
     };
   }, []);
+
+  // Auto-advance the 4-step workflow showcase like a crisp vector looping GIF
+  const isShowcasePlaying = isAutoPlaying && !isDockHovered && curtainState === 'idle';
+  useEffect(() => {
+    if (!isShowcasePlaying) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+
+    const timer = window.setTimeout(() => {
+      setActiveStep((prev) => {
+        const idx = WORKFLOW_STEPS.findIndex((s) => s.id === prev);
+        return WORKFLOW_STEPS[(idx + 1) % WORKFLOW_STEPS.length].id;
+      });
+      setCycleKey((k) => k + 1);
+    }, STEP_DURATION_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [activeStep, isShowcasePlaying]);
+
+  const handleSelectStep = (step: WorkflowStepId) => {
+    setActiveStep(step);
+    setCycleKey((k) => k + 1);
+    setIsAutoPlaying(false);
+  };
+
+  const handleTogglePlay = () => {
+    setIsAutoPlaying((prev) => {
+      const next = !prev;
+      if (next) setCycleKey((k) => k + 1);
+      return next;
+    });
+  };
 
   // Move focus to the error banner once after a failed submit (WCAG error summary pattern)
   useEffect(() => {
@@ -189,10 +231,18 @@ export default function LoginPage() {
         <div className={styles.heroGrain} aria-hidden="true" />
         <div className={styles.visualScrim} aria-hidden="true" />
 
-        <DraftingHeroOverlay highlightedStep={highlightedStep} />
+        <DraftingHeroOverlay activeStep={activeStep} cycleKey={cycleKey} />
 
-        {/* Flush full-width bottom engineering dock: hook + 4-step workflow rail */}
-        <WorkflowDock onHighlightStep={setHighlightedStep} />
+        {/* Light-theme bottom workflow strip matching PDFpack design system */}
+        <WorkflowDock
+          activeStep={activeStep}
+          isPlaying={isShowcasePlaying}
+          stepDurationMs={STEP_DURATION_MS}
+          cycleKey={cycleKey}
+          onSelectStep={handleSelectStep}
+          onTogglePlay={handleTogglePlay}
+          onHoverChange={setIsDockHovered}
+        />
       </section>
 
       {/* Right Zone: Vellum Sign-in Sheet with Ruler Seam */}

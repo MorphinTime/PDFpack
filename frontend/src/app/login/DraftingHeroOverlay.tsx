@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { FileText, Search, SquareSlash, Layers, Check } from 'lucide-react';
 import type { WorkflowStepId } from './WorkflowDock';
 import styles from './login.module.css';
 
@@ -44,18 +45,58 @@ function projectCoverPoint(
 }
 
 interface DraftingHeroOverlayProps {
-  highlightedStep?: WorkflowStepId | null;
+  activeStep: WorkflowStepId;
+  cycleKey: number;
+}
+
+const STEP_STATUS: Record<
+  WorkflowStepId,
+  { label: string; meta: string; badgeTone: 'neutral' | 'primary' | 'success' }
+> = {
+  upload: {
+    label: 'P&ID-042.pdf',
+    meta: '24 pages indexed locally',
+    badgeTone: 'neutral',
+  },
+  search: {
+    label: 'Search "FCV-104B"',
+    meta: '1 exact match',
+    badgeTone: 'primary',
+  },
+  markup: {
+    label: 'CAD box applied',
+    meta: 'X 438 · Y 0610',
+    badgeTone: 'primary',
+  },
+  workpack: {
+    label: 'WorkPack ready',
+    meta: '1 sheet + cover',
+    badgeTone: 'success',
+  },
+};
+
+function renderStepIcon(step: WorkflowStepId) {
+  switch (step) {
+    case 'upload':
+      return <FileText size={14} strokeWidth={1.5} aria-hidden="true" />;
+    case 'search':
+      return <Search size={14} strokeWidth={1.5} aria-hidden="true" />;
+    case 'markup':
+      return <SquareSlash size={14} strokeWidth={1.5} aria-hidden="true" />;
+    case 'workpack':
+      return <Layers size={14} strokeWidth={1.5} aria-hidden="true" />;
+  }
 }
 
 /**
- * Interactive drafting-table overlay for the login hero photo.
- * - Locks a precision SVG leader line & callout tag onto the real red box in login-hero.jpg
- *   using exact object-fit: cover projection math via ResizeObserver.
- * - Plays a one-shot Geist Mono tag decode (React Bits DecryptedText pattern) on mount.
- * - Tracks desktop pointer hover with a GPU-composited hairline crosshair + X/Y readout
- *   (React Bits Crosshair pattern) with zero React re-renders per frame.
+ * Animated drafting-table overlay synced with WorkflowDock.
+ * Runs like a crisp vector looping GIF on top of the studio P&ID photo:
+ * - upload:   PDFpack status card shows sheet indexing progress bar
+ * - search:   subtle horizontal scan line sweeps down & decodes FCV-104B
+ * - markup:   exact red-pencil polygon + PDFpack-native .hit-focus-badge lock in
+ * - workpack: sheet marked ready with emerald check state
  */
-export function DraftingHeroOverlay({ highlightedStep = null }: DraftingHeroOverlayProps) {
+export function DraftingHeroOverlay({ activeStep, cycleKey }: DraftingHeroOverlayProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const polygonRef = useRef<SVGPolygonElement | null>(null);
@@ -65,7 +106,6 @@ export function DraftingHeroOverlay({ highlightedStep = null }: DraftingHeroOver
   const tagTextRef = useRef<HTMLSpanElement | null>(null);
   const crossXRef = useRef<HTMLDivElement | null>(null);
   const crossYRef = useRef<HTMLDivElement | null>(null);
-  const coordChipRef = useRef<HTMLDivElement | null>(null);
   const coordValueRef = useRef<HTMLSpanElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const pendingPointerRef = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -110,13 +150,11 @@ export function DraftingHeroOverlay({ highlightedStep = null }: DraftingHeroOver
       }
 
       // Leader drops cleanly straight down into the open white vellum bay below the red box
-      // keeping the pill clear of both the left sheet border and the dashed line on the right
-      const elbowX = anchorX;
       const elbowY = anchorY + 34;
       if (leaderRef.current) {
         leaderRef.current.setAttribute(
           'd',
-          `M ${anchorX.toFixed(1)} ${anchorY.toFixed(1)} L ${elbowX.toFixed(1)} ${elbowY.toFixed(1)}`
+          `M ${anchorX.toFixed(1)} ${anchorY.toFixed(1)} L ${anchorX.toFixed(1)} ${elbowY.toFixed(1)}`
         );
       }
 
@@ -135,51 +173,46 @@ export function DraftingHeroOverlay({ highlightedStep = null }: DraftingHeroOver
     };
   }, []);
 
-  // One-shot monospaced tag decode on mount (skipped under prefers-reduced-motion)
+  // Re-run short Geist Mono decode whenever the loop enters "search"
   useEffect(() => {
     const tagEl = tagTextRef.current;
     if (!tagEl) return;
 
     const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) {
+    if (prefersReduced || activeStep !== 'search') {
       tagEl.textContent = TARGET_TAG;
       return;
     }
 
     let frameId = 0;
-    let startTimer = 0;
-    const durationMs = 460;
-
-    startTimer = window.setTimeout(() => {
-      const start = performance.now();
-      const step = (now: number) => {
-        const progress = Math.min(1, (now - start) / durationMs);
-        const settledCount = Math.floor(progress * TARGET_TAG.length);
-        let out = '';
-        for (let i = 0; i < TARGET_TAG.length; i += 1) {
-          const ch = TARGET_TAG[i];
-          if (i < settledCount || ch === '-') {
-            out += ch;
-          } else {
-            const idx = Math.floor(((now * 0.045) + i * 7) % SCRAMBLE_GLYPHS.length);
-            out += SCRAMBLE_GLYPHS[idx];
-          }
-        }
-        tagEl.textContent = out;
-        if (progress < 1) {
-          frameId = window.requestAnimationFrame(step);
+    const durationMs = 420;
+    const start = performance.now();
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / durationMs);
+      const settledCount = Math.floor(progress * TARGET_TAG.length);
+      let out = '';
+      for (let i = 0; i < TARGET_TAG.length; i += 1) {
+        const ch = TARGET_TAG[i];
+        if (i < settledCount || ch === '-') {
+          out += ch;
         } else {
-          tagEl.textContent = TARGET_TAG;
+          const idx = Math.floor((now * 0.045 + i * 7) % SCRAMBLE_GLYPHS.length);
+          out += SCRAMBLE_GLYPHS[idx];
         }
-      };
-      frameId = window.requestAnimationFrame(step);
-    }, 220);
+      }
+      tagEl.textContent = out;
+      if (progress < 1) {
+        frameId = window.requestAnimationFrame(step);
+      } else {
+        tagEl.textContent = TARGET_TAG;
+      }
+    };
+    frameId = window.requestAnimationFrame(step);
 
     return () => {
-      window.clearTimeout(startTimer);
       window.cancelAnimationFrame(frameId);
     };
-  }, []);
+  }, [activeStep, cycleKey]);
 
   // Direct DOM pointer crosshair listener attached to the parent visualPane
   useEffect(() => {
@@ -202,7 +235,6 @@ export function DraftingHeroOverlay({ highlightedStep = null }: DraftingHeroOver
         crossYRef.current.style.transform = `translate3d(${p.x.toFixed(1)}px, 0, 0)`;
       }
       if (coordValueRef.current) {
-        // Scale to normalized drawing units (0..864, 0..1152) matching sheet dimensions
         const scale = Math.max(p.w / HERO_NATURAL_WIDTH, p.h / HERO_NATURAL_HEIGHT);
         const drawnW = HERO_NATURAL_WIDTH * scale;
         const drawnH = HERO_NATURAL_HEIGHT * scale;
@@ -248,25 +280,59 @@ export function DraftingHeroOverlay({ highlightedStep = null }: DraftingHeroOver
     };
   }, []);
 
-  const stepHighlight =
-    highlightedStep === 'search' || highlightedStep === 'markup'
-      ? highlightedStep
-      : undefined;
+  const status = STEP_STATUS[activeStep];
+  const showCallout = activeStep === 'search' || activeStep === 'markup' || activeStep === 'workpack';
+  const showBoxHighlight = activeStep === 'markup' || activeStep === 'workpack';
 
   return (
     <div
       ref={rootRef}
       className={styles.heroOverlay}
-      data-step-highlight={stepHighlight}
+      data-active-step={activeStep}
+      data-show-callout={showCallout ? 'true' : undefined}
+      data-box-highlight={showBoxHighlight ? 'true' : undefined}
       aria-hidden="true"
     >
       {/* Subtle top drafting registration ticks */}
       <span className={`${styles.regTick} ${styles.regTickTL}`} />
       <span className={`${styles.regTick} ${styles.regTickTR}`} />
 
-      {/* Pointer-driven hairline crosshair (hidden on touch & reduced motion) */}
+      {/* Search step: single clean horizontal scan line sweeping down the drawing */}
+      {activeStep === 'search' && (
+        <div key={`scan-${cycleKey}`} className={styles.scanLine} />
+      )}
+
+      {/* Pointer-driven hairline crosshair (desktop hover only) */}
       <div ref={crossXRef} className={styles.crosshairH} />
       <div ref={crossYRef} className={styles.crosshairV} />
+
+      {/* PDFpack-native floating light-surface step status card (top-left) */}
+      <div key={`${activeStep}-${cycleKey}`} className={styles.storyCard}>
+        <span
+          className={[
+            styles.storyCardIcon,
+            status.badgeTone === 'primary' ? styles.storyCardIconPrimary : '',
+            status.badgeTone === 'success' ? styles.storyCardIconSuccess : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          {activeStep === 'workpack' ? (
+            <Check size={14} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            renderStepIcon(activeStep)
+          )}
+        </span>
+        <div className={styles.storyCardText}>
+          <span className={styles.storyCardTitle}>{status.label}</span>
+          <span className={styles.storyCardMeta}>{status.meta}</span>
+        </div>
+        {activeStep === 'upload' && (
+          <span className={styles.storyProgressTrack}>
+            <span className={styles.storyProgressFill} />
+          </span>
+        )}
+      </div>
 
       {/* Precision SVG overlay locked to the real red-pencil valve box */}
       <svg ref={svgRef} className={styles.calloutSvg} preserveAspectRatio="none">
@@ -275,18 +341,20 @@ export function DraftingHeroOverlay({ highlightedStep = null }: DraftingHeroOver
         <circle ref={anchorDotRef} r="3.5" className={styles.calloutAnchor} />
       </svg>
 
-      {/* Monospaced coordinate tag badge */}
+      {/* Matches PDFpack's real globals.css .hit-focus-badge (primary red + emerald dot) */}
       <div ref={badgeRef} className={styles.calloutBadge}>
         <span className={styles.calloutDot} />
         <span ref={tagTextRef} className={styles.calloutTag}>
           {TARGET_TAG}
         </span>
         <span className={styles.calloutDivider} />
-        <span className={styles.calloutTier}>EXACT</span>
+        <span className={styles.calloutTier}>
+          {activeStep === 'workpack' ? 'PACKED' : 'EXACT'}
+        </span>
       </div>
 
-      {/* Live cursor coordinate readout (bottom-right, desktop hover only) */}
-      <div ref={coordChipRef} className={styles.coordChip}>
+      {/* Live cursor coordinate readout (light-theme PDFpack pill above the dock) */}
+      <div className={styles.coordChip}>
         <span className={styles.coordDot} />
         <span ref={coordValueRef} className={styles.coordValue}>
           X 438  Y 0610
