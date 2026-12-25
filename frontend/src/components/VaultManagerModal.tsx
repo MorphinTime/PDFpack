@@ -555,20 +555,21 @@ export const VaultManagerModal: React.FC = () => {
               <Search size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
               <input
                 type="text"
-                placeholder="Search drawings, UUID, or hash..."
+                placeholder="Search vault"
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
+                className="cp-input"
                 style={{
                   border: 'none',
                   background: 'transparent',
-                  outline: 'none',
-                  fontSize: '12.5px',
+                  fontSize: '13px',
                   fontFamily: 'var(--font-sans)',
                   color: 'var(--ink)',
                   width: '100%',
                   height: '100%',
                   padding: 0,
                   margin: 0,
+                  boxShadow: 'none',
                 }}
               />
               {searchFilter && (
@@ -638,14 +639,15 @@ export const VaultManagerModal: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <span>All Documents</span>
+                <span>All documents</span>
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 700,
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
                     padding: '1px 6px',
-                    borderRadius: '10px',
-                    backgroundColor: activeTab === 'ALL' ? 'var(--canvas)' : 'rgba(0,0,0,0.05)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeTab === 'ALL' ? 'var(--canvas)' : 'rgba(0,0,0,0.04)',
                     color: activeTab === 'ALL' ? 'var(--ink)' : 'var(--muted)',
                   }}
                 >
@@ -677,15 +679,16 @@ export const VaultManagerModal: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669', flexShrink: 0 }} />
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--status-success)', flexShrink: 0 }} />
                 <span>Audited</span>
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 700,
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
                     padding: '1px 6px',
-                    borderRadius: '10px',
-                    backgroundColor: activeTab === 'AUDITED' ? '#ECFDF5' : 'rgba(0,0,0,0.05)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeTab === 'AUDITED' ? 'var(--success-surface)' : 'rgba(0,0,0,0.04)',
                     color: activeTab === 'AUDITED' ? 'var(--success-text)' : 'var(--muted)',
                   }}
                 >
@@ -722,10 +725,11 @@ export const VaultManagerModal: React.FC = () => {
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 700,
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
                     padding: '1px 6px',
-                    borderRadius: '10px',
-                    backgroundColor: activeTab === 'WARNINGS' ? '#FEF3C7' : 'rgba(0,0,0,0.05)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeTab === 'WARNINGS' ? '#FEF3C7' : 'rgba(0,0,0,0.04)',
                     color: activeTab === 'WARNINGS' ? '#B45309' : 'var(--muted)',
                   }}
                 >
@@ -757,15 +761,16 @@ export const VaultManagerModal: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <Layers size={13} color={activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
+                <Layers size={14} strokeWidth={1.5} color={activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
                 <span>In WorkPack</span>
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 700,
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
                     padding: '1px 6px',
-                    borderRadius: '10px',
-                    backgroundColor: activeTab === 'IN_PACK' ? 'rgba(229, 50, 45, 0.1)' : 'rgba(0,0,0,0.05)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeTab === 'IN_PACK' ? 'var(--danger-surface)' : 'rgba(0,0,0,0.04)',
                     color: activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)',
                   }}
                 >
@@ -807,7 +812,7 @@ export const VaultManagerModal: React.FC = () => {
               title="Upload one or more PDF files"
             >
               <Upload size={14} style={{ flexShrink: 0 }} />
-              <span>Upload File</span>
+              <span>Upload PDF</span>
             </button>
 
             {/* Empty Vault Safe Utility Trigger - 36px Height */}
@@ -819,22 +824,22 @@ export const VaultManagerModal: React.FC = () => {
               style={{
                 height: '36px',
                 padding: '0 14px',
-                fontSize: '12.5px',
-                fontWeight: 600,
+                fontSize: '13px',
+                fontWeight: 500,
                 color: 'var(--muted)',
                 border: '1px solid var(--neutral-1)',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '8px',
                 backgroundColor: 'var(--canvas)',
                 boxSizing: 'border-box',
                 whiteSpace: 'nowrap',
               }}
-              title="Open total vault purge console"
+              title="Empty all files from the vault"
             >
-              <Flame size={14} color="#B91C1C" style={{ flexShrink: 0 }} />
-              <span>Empty Vault...</span>
+              <Flame size={14} strokeWidth={1.5} color="var(--muted)" style={{ flexShrink: 0 }} />
+              <span>Empty vault</span>
             </button>
           </div>
         </div>
@@ -918,7 +923,7 @@ export const VaultManagerModal: React.FC = () => {
                   alignItems: 'center',
                   gap: '6px',
                 }}
-                title="Add all pages from selected PDFs to the work pack"
+                title="Add all pages from selected PDFs to the WorkPack"
               >
                 {isAddingBulkToPack ? (
                   <Loader2 size={13} className="spin-slow" />
@@ -991,13 +996,13 @@ export const VaultManagerModal: React.FC = () => {
               >
                 <Database size={28} />
               </div>
-              <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--ink)' }}>
-                {searchFilter ? 'No Matching Master Documents' : 'Deterministic Vault Is Empty'}
+              <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)' }}>
+                {searchFilter ? 'No matching documents' : 'Vault is empty'}
               </div>
               <p style={{ fontSize: '13px', maxWidth: '440px', lineHeight: '1.6', margin: 0, color: 'var(--body)' }}>
                 {searchFilter
-                  ? `No drawing masters in the vault match "${searchFilter}". Try adjusting your keywords or clearing the filter.`
-                  : 'No master drawings stored in the vault yet. Use "+ Batch Upload PDFs" or "Select PDF File" from the main workstation to ingest drawings with cryptographic SHA-256 validation.'}
+                  ? `No PDFs in the vault match "${searchFilter}". Try another term or clear the filter.`
+                  : 'No PDFs are stored yet. Use "Select PDF" or "Batch upload" on the main screen to add files.'}
               </p>
               {searchFilter ? (
                 <button
@@ -1060,28 +1065,28 @@ export const VaultManagerModal: React.FC = () => {
                   </th>
 
                   {/* Thumbnail */}
-                  <th style={{ width: '78px', padding: '12px 8px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
-                    PREVIEW
+                  <th style={{ width: '78px', padding: '12px 8px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px' }}>
+                    Preview
                   </th>
 
                   {/* Document & Metadata */}
-                  <th style={{ width: 'auto', padding: '12px 16px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
-                    DRAWING PACKAGE / MASTER FILENAME
+                  <th style={{ width: 'auto', padding: '12px 16px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px' }}>
+                    File name
                   </th>
 
                   {/* Sheets */}
-                  <th style={{ width: '116px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>
-                    SHEETS
+                  <th style={{ width: '116px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px', whiteSpace: 'nowrap' }}>
+                    Sheets
                   </th>
 
                   {/* WorkPack Binder Status */}
-                  <th style={{ width: '164px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>
-                    WORKPACK BINDER
+                  <th style={{ width: '164px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px', whiteSpace: 'nowrap' }}>
+                    WorkPack
                   </th>
 
                   {/* Management Actions */}
-                  <th style={{ width: '80px', padding: '12px 16px', textAlign: 'center', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em', whiteSpace: 'nowrap' }}>
-                    ACTIONS
+                  <th style={{ width: '80px', padding: '12px 16px', textAlign: 'center', color: 'var(--muted)', fontWeight: 500, fontSize: '12px', whiteSpace: 'nowrap' }}>
+                    Actions
                   </th>
                 </tr>
               </thead>
@@ -1179,11 +1184,10 @@ export const VaultManagerModal: React.FC = () => {
                               setVaultModal(false);
                             }}
                             style={{
-                              fontSize: '13.5px',
-                              fontWeight: 600,
+                              fontSize: '14px',
+                              fontWeight: 500,
                               color: isCurrent ? 'var(--primary)' : 'var(--ink)',
                               cursor: 'pointer',
-                              letterSpacing: '-0.01em',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
@@ -1197,19 +1201,19 @@ export const VaultManagerModal: React.FC = () => {
                           {isCurrent && (
                             <span
                               style={{
-                                fontSize: '10.5px',
-                                fontWeight: 700,
+                                fontSize: '11px',
+                                fontWeight: 500,
                                 alignItems: 'center',
-                                padding: '1px 6px',
-                                borderRadius: '3px',
-                                backgroundColor: 'rgba(229, 50, 45, 0.1)',
+                                padding: '2px 6px',
+                                borderRadius: 'var(--radius-xs)',
+                                backgroundColor: 'var(--danger-surface)',
                                 color: 'var(--primary)',
-                                border: '1px solid rgba(229, 50, 45, 0.22)',
+                                border: '1px solid var(--danger-border)',
                                 flexShrink: 0,
                                 whiteSpace: 'nowrap',
                               }}
                             >
-                              Active in Viewer
+                              Open
                             </span>
                           )}
                         </div>
@@ -1464,11 +1468,11 @@ export const VaultManagerModal: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span>
-              Displaying <strong><RollingNumber value={filteredDocuments.length} ariaLive="polite" /></strong> of{' '}
-              <strong><RollingNumber value={vaultDocuments.length} ariaLive="polite" /></strong> master document(s) in vault
+              Showing <strong><RollingNumber value={filteredDocuments.length} ariaLive="polite" /></strong> of{' '}
+              <strong><RollingNumber value={vaultDocuments.length} ariaLive="polite" /></strong> {vaultDocuments.length === 1 ? 'document' : 'documents'}
             </span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
-            <span style={{ fontSize: '11px', color: 'var(--faint)' }}>Press ESC or click outside to dismiss</span>
+            <span style={{ fontSize: '12px', color: 'var(--faint)' }}>Press Esc to close</span>
           </div>
 
           <button
@@ -1476,14 +1480,14 @@ export const VaultManagerModal: React.FC = () => {
             onClick={() => setVaultModal(false)}
             className="btn-secondary"
             style={{
-              height: '34px',
-              padding: '0 18px',
-              fontSize: '12.5px',
-              fontWeight: 600,
-              borderRadius: '6px',
+              height: '36px',
+              padding: '0 16px',
+              fontSize: '13px',
+              fontWeight: 500,
+              borderRadius: 'var(--radius-sm)',
             }}
           >
-            Close Console
+            Close
           </button>
         </div>
 
@@ -1503,7 +1507,6 @@ export const VaultManagerModal: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'center',
               zIndex: 300,
-              backdropFilter: 'blur(4px)',
               animation: 'fadeIn 0.15s ease-out',
             }}
           >
@@ -1512,41 +1515,42 @@ export const VaultManagerModal: React.FC = () => {
                 width: '500px',
                 maxWidth: '92vw',
                 backgroundColor: 'var(--surface-alt)',
-                border: '1.5px solid #DC2626',
-                borderRadius: '8px',
+                border: '1px solid var(--primary)',
+                borderRadius: 'var(--radius-md)',
                 padding: '24px',
-                boxShadow: '0 20px 48px rgba(0,0,0,0.3)',
+                boxShadow: 'var(--shadow-popover)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#B91C1C', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: 'var(--danger-text)', marginBottom: '12px' }}>
                 <div
                   style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '8px',
-                    backgroundColor: '#FEE2E2',
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'var(--danger-surface)',
+                    border: '1px solid var(--danger-border)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     flexShrink: 0,
                   }}
                 >
-                  <Flame size={20} color="#DC2626" />
+                  <Flame size={18} strokeWidth={1.5} color="var(--primary)" />
                 </div>
                 <div>
-                  <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0, color: '#991B1B' }}>
-                    Hazard Warning: Purge Entire Vault
+                  <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0, color: 'var(--danger-text-strong)' }}>
+                    Empty entire vault?
                   </h3>
                 </div>
               </div>
 
               <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: '1.5', margin: '0 0 16px 0' }}>
-                You are about to permanently delete <strong>ALL {vaultDocuments.length} master PDFs</strong>, their cryptographic hashes, OCR text indices, and all compiled WorkPack binder sheets. This action cannot be undone.
+                This permanently deletes <strong>all {vaultDocuments.length} PDFs</strong>, their checksums, search indexes, and WorkPack sheets. You cannot undo this action.
               </p>
 
               <div style={{ marginBottom: '20px', backgroundColor: 'var(--danger-surface)', padding: '12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--danger-border)' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--danger-text-strong)', marginBottom: '8px' }}>
-                  To confirm destruction, type <strong>PURGE ALL</strong> below:
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--danger-text-strong)', marginBottom: '8px' }}>
+                  Type <strong>PURGE ALL</strong> to confirm
                 </label>
                 <input
                   type="text"
@@ -1554,15 +1558,14 @@ export const VaultManagerModal: React.FC = () => {
                   onChange={(e) => setEmptyConfirmationText(e.target.value)}
                   placeholder="PURGE ALL"
                   autoFocus
+                  className="cp-input"
                   style={{
                     width: '100%',
-                    padding: '9px 12px',
+                    padding: '8px 12px',
                     fontSize: '13px',
-                    border: '1.5px solid var(--primary)',
+                    border: '1px solid var(--primary)',
                     borderRadius: 'var(--radius-xs)',
-                    outline: 'none',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
+                    fontWeight: 600,
                     backgroundColor: 'var(--surface)',
                     color: 'var(--danger-text-strong)',
                   }}

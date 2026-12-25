@@ -168,10 +168,9 @@ export const BatchUploadModal: React.FC = () => {
                 id="batch-modal-title"
                 style={{
                   fontSize: '16px',
-                  fontWeight: 700,
+                  fontWeight: 600,
                   color: 'var(--ink)',
                   margin: 0,
-                  letterSpacing: '-0.02em',
                 }}
               >
                 {batchUploadState.isActive ? (
@@ -202,10 +201,10 @@ export const BatchUploadModal: React.FC = () => {
                 backgroundColor: 'rgba(0, 0, 0, 0.04)',
                 border: '1px solid var(--neutral-1)',
                 fontSize: '13px',
-                fontWeight: 700,
+                fontWeight: 500,
                 fontFamily: 'var(--font-mono)',
                 color: 'var(--ink)',
-                letterSpacing: '-0.02em',
+                fontVariantNumeric: 'tabular-nums',
               }}
             >
               <RollingNumber value={batchUploadState.overallPercent} suffix="%" ariaLive="polite" />
@@ -247,14 +246,16 @@ export const BatchUploadModal: React.FC = () => {
           <div
             style={{
               height: '100%',
-              width: `${batchUploadState.overallPercent}%`,
+              width: '100%',
+              transform: `scaleX(${Math.max(0, Math.min(1, batchUploadState.overallPercent / 100))})`,
+              transformOrigin: 'left center',
               backgroundColor:
                 !batchUploadState.isActive && batchUploadState.failedCount > 0
-                  ? '#D97706'
+                  ? 'var(--status-warning)'
                   : !batchUploadState.isActive
-                    ? '#059669'
+                    ? 'var(--status-success)'
                     : 'var(--primary)',
-              transition: 'width 240ms var(--ease-standard)',
+              transition: 'transform 200ms var(--ease-standard)',
             }}
           />
         </div>
@@ -373,12 +374,12 @@ export const BatchUploadModal: React.FC = () => {
                 {/* Left: Status Icon & File Info */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
                   <div style={{ flexShrink: 0 }}>
-                    {item.status === 'completed' && <CheckCircle2 size={16} color="#059669" />}
-                    {item.status === 'uploading' && <Loader2 size={16} className="spin-slow" color="#2563EB" />}
-                    {item.status === 'processing' && <Loader2 size={16} className="spin-slow" color="#D97706" />}
-                    {item.status === 'pending' && <Clock size={16} color="var(--faint)" />}
-                    {item.status === 'error' && <AlertTriangle size={16} color="#DC2626" />}
-                    {item.status === 'cancelled' && <XCircle size={16} color="var(--faint)" />}
+                    {item.status === 'completed' && <CheckCircle2 size={16} strokeWidth={1.5} color="var(--status-success)" />}
+                    {item.status === 'uploading' && <Loader2 size={16} strokeWidth={1.5} className="spin-slow" color="var(--primary)" />}
+                    {item.status === 'processing' && <Loader2 size={16} strokeWidth={1.5} className="spin-slow" color="var(--status-warning)" />}
+                    {item.status === 'pending' && <Clock size={16} strokeWidth={1.5} color="var(--faint)" />}
+                    {item.status === 'error' && <AlertTriangle size={16} strokeWidth={1.5} color="var(--danger-text)" />}
+                    {item.status === 'cancelled' && <XCircle size={16} strokeWidth={1.5} color="var(--faint)" />}
                   </div>
 
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -455,10 +456,12 @@ export const BatchUploadModal: React.FC = () => {
                         <div
                           style={{
                             height: '100%',
-                            width: `${item.progressPercent}%`,
+                            width: '100%',
+                            transform: `scaleX(${Math.max(0, Math.min(1, item.progressPercent / 100))})`,
+                            transformOrigin: 'left center',
                             backgroundColor: 'var(--primary)',
                             borderRadius: '3px',
-                            transition: 'width 0.2s ease',
+                            transition: 'transform 200ms var(--ease-standard)',
                           }}
                         />
                       </div>
@@ -494,7 +497,7 @@ export const BatchUploadModal: React.FC = () => {
                         borderRadius: '4px',
                         border: 'none',
                         cursor: 'pointer',
-                        boxShadow: '0 1px 3px rgba(229, 50, 45, 0.2)',
+                        boxShadow: 'var(--shadow-sm)',
                       }}
                       title="Open document immediately in workstation viewport"
                     >
@@ -506,45 +509,45 @@ export const BatchUploadModal: React.FC = () => {
                   {item.status === 'error' && (
                     <span
                       style={{
-                        fontSize: '10.5px',
-                        fontWeight: 600,
-                        color: '#DC2626',
-                        backgroundColor: '#FEE2E2',
+                        fontSize: '11px',
+                        fontWeight: 500,
+                        color: 'var(--danger-text)',
+                        backgroundColor: 'var(--danger-surface)',
                         padding: '2px 8px',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-xs)',
                       }}
                     >
-                      FAILED
+                      Failed
                     </span>
                   )}
 
                   {item.status === 'cancelled' && (
                     <span
                       style={{
-                        fontSize: '10.5px',
+                        fontSize: '11px',
                         fontWeight: 500,
                         color: 'var(--faint)',
                         backgroundColor: 'rgba(0, 0, 0, 0.04)',
                         padding: '2px 8px',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-xs)',
                       }}
                     >
-                      CANCELLED
+                      Cancelled
                     </span>
                   )}
 
                   {item.status === 'pending' && (
                     <span
                       style={{
-                        fontSize: '10.5px',
+                        fontSize: '11px',
                         fontWeight: 500,
                         color: 'var(--faint)',
                         backgroundColor: 'rgba(0, 0, 0, 0.04)',
                         padding: '2px 8px',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-xs)',
                       }}
                     >
-                      QUEUED
+                      Queued
                     </span>
                   )}
                 </div>

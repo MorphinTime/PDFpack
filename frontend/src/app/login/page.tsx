@@ -318,7 +318,7 @@ export default function LoginPage() {
         </div>
 
         <footer className={styles.authFooter}>
-          <span>Local PDF search and work packs</span>
+          <span>Local PDF search and WorkPacks</span>
           <span className={styles.versionText}>v{packageJson.version}</span>
         </footer>
       </main>

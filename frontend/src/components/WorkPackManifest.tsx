@@ -152,8 +152,8 @@ export const WorkPackManifest: React.FC = () => {
     <aside
       className={`side-pane side-pane--right${isWorkPackManifestCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isWorkPackManifestCollapsed ? '44px' : '350px',
-        minWidth: isWorkPackManifestCollapsed ? '44px' : '350px',
+        width: isWorkPackManifestCollapsed ? '44px' : 'var(--right-panel-width)',
+        minWidth: isWorkPackManifestCollapsed ? '44px' : 'var(--right-panel-width)',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
         fontFamily: 'var(--font-sans)',
@@ -167,8 +167,8 @@ export const WorkPackManifest: React.FC = () => {
         onClick={toggleWorkPackManifest}
         tabIndex={isWorkPackManifestCollapsed ? 0 : -1}
         aria-hidden={!isWorkPackManifestCollapsed}
-        title="Expand WorkPack Compiler"
-        aria-label="Expand WorkPack Compiler"
+        title="Expand WorkPack"
+        aria-label="Expand WorkPack"
       >
         <span className="pane-expand-icon" aria-hidden="true">
           <PanelRightOpen size={15} />
@@ -176,12 +176,12 @@ export const WorkPackManifest: React.FC = () => {
         <span
           style={{
             writingMode: 'vertical-rl',
-            fontSize: '11.5px',
-            fontWeight: 600,
+            fontSize: '12px',
+            fontWeight: 500,
             color: 'var(--ink)',
           }}
         >
-          Work pack
+          WorkPack
         </span>
         {workpackSheets.length > 0 && (
           <span
@@ -210,7 +210,7 @@ export const WorkPackManifest: React.FC = () => {
         className="side-pane-inner"
         aria-hidden={isWorkPackManifestCollapsed}
         style={{
-          width: '350px',
+          width: 'var(--right-panel-width)',
         }}
       >
       {/* Manifest Header */}
@@ -241,35 +241,35 @@ export const WorkPackManifest: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                Work pack
+                WorkPack
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', lineHeight: 1.2 }}>
               <span
                 data-workpack-drop="header-count"
                 className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
-                style={{ fontSize: '13.5px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap', display: 'inline-block' }}
+                style={{ fontSize: '14px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap', display: 'inline-block' }}
               >
                 <RollingNumber value={workpackSheets.length} ariaLive="polite" />{' '}
-                {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
+                {workpackSheets.length === 1 ? 'sheet' : 'sheets'}
               </span>
               {uniqueDocIds.length > 0 && (
                 <span
                   style={{
-                    fontSize: '10.5px',
-                    fontWeight: 600,
+                    fontSize: '11px',
+                    fontWeight: 500,
                     lineHeight: 1.2,
                     color: 'var(--muted)',
                     backgroundColor: 'var(--canvas)',
                     border: '1px solid var(--neutral-1)',
-                    padding: '1px 6px',
-                    borderRadius: '4px',
+                    padding: '2px 6px',
+                    borderRadius: 'var(--radius-xs)',
                     whiteSpace: 'nowrap',
                   }}
                   title={`Assembled from: ${uniqueDocNames.join(', ')}`}
                 >
                   <RollingNumber value={uniqueDocIds.length} ariaLive="off" />{' '}
-                  {uniqueDocIds.length === 1 ? 'File' : 'Files'}
+                  {uniqueDocIds.length === 1 ? 'file' : 'files'}
                 </span>
               )}
             </div>
@@ -434,13 +434,13 @@ export const WorkPackManifest: React.FC = () => {
               </div>
             </div>
             <span className="ready-search-title">
-              WorkPack Binder Empty
+              WorkPack empty
             </span>
             <span className="ready-search-divider" aria-hidden="true" />
             <span className="ready-search-subtitle">
               Check boxes on page thumbnails or press{' '}
               <kbd className="ready-search-kbd">Space</kbd>{' '}
-              to compile sheets across documents into your work pack.
+              to add sheets across PDFs into your WorkPack
             </span>
             {!document && (
               <button
@@ -655,7 +655,7 @@ export const WorkPackManifest: React.FC = () => {
                         whiteSpace: 'nowrap',
                         flexShrink: 0,
                       }}
-                      title={`Order #${idx + 1} in work pack`}
+                      title={`Order #${idx + 1} in WorkPack`}
                     >
                       <RollingNumber prefix="#" value={idx + 1} ariaLive="off" />
                     </span>
@@ -846,7 +846,7 @@ export const WorkPackManifest: React.FC = () => {
                         thumbnailUrl: thumbUrl,
                       });
                     }}
-                    aria-label="Remove sheet from work pack"
+                    aria-label="Remove sheet from WorkPack"
                     style={{
                       width: '22px',
                       height: '22px',
@@ -927,7 +927,7 @@ export const WorkPackManifest: React.FC = () => {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
               <Settings2 size={14} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} />
-              <span>Customize Cover Page</span>
+              <span>Customize cover page</span>
             </div>
             <Maximize2 size={12} color="var(--muted)" />
           </button>
@@ -1002,18 +1002,18 @@ export const WorkPackManifest: React.FC = () => {
           style={{
             width: '100%',
             height: '44px',
-            fontSize: '13.5px',
-            fontWeight: 600,
+            fontSize: '14px',
+            fontWeight: 500,
           }}
         >
           {isExporting ? (
-            <>Slicing Stream Container...</>
+            <>Exporting WorkPack...</>
           ) : (
             <>
-              <Download size={16} />
+              <Download size={16} strokeWidth={1.5} />
               <span>
-                Export Work Pack ({workpackSheets.length} {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
-                {uniqueDocIds.length > 1 ? ` · ${uniqueDocIds.length} Files` : ''})
+                Export WorkPack ({workpackSheets.length} {workpackSheets.length === 1 ? 'sheet' : 'sheets'}
+                {uniqueDocIds.length > 1 ? ` · ${uniqueDocIds.length} files` : ''})
               </span>
             </>
           )}

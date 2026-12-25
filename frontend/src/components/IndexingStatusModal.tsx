@@ -470,15 +470,17 @@ export const IndexingStatusModal: React.FC = () => {
             >
               <div
                 style={{
-                  width: `${isBypassed ? 0 : clampedProgress}%`,
+                  width: '100%',
                   height: '100%',
+                  transform: `scaleX(${Math.max(0, Math.min(1, (isBypassed ? 0 : clampedProgress) / 100))})`,
+                  transformOrigin: 'left center',
                   backgroundColor: isCompleted
                     ? 'var(--status-success)'
                     : isStopped || health === 'warnings'
                       ? 'var(--status-warning)'
                       : 'var(--primary)',
                   borderRadius: 'var(--radius-full)',
-                  transition: 'width 240ms var(--ease-standard)',
+                  transition: 'transform 200ms var(--ease-standard)',
                 }}
               />
             </div>

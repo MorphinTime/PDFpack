@@ -197,6 +197,7 @@ interface WorkstationState {
   setExportMarkupStyle: (style: MarkupStyle) => void;
   setExportMarkupScope: (scope: 'ALL_HITS' | 'VERIFIED_ONLY') => void;
   toggleHitExclusionForExport: (hitIndex: number) => void;
+  markHitVerified: (hitIndex: number) => void;
   includeAllHitsForExport: (targetIndices?: number[]) => void;
   excludeAllHitsForExport: (targetIndices?: number[]) => void;
 
@@ -493,6 +494,17 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
           : [...state.excludedHitIndicesForExport, hitIndex],
       };
     }),
+  markHitVerified: (hitIndex) =>
+    set((state) => ({
+      searchResponse: {
+        ...state.searchResponse,
+        hits: state.searchResponse.hits.map((hit, idx) =>
+          idx === hitIndex
+            ? { ...hit, requires_verification: false, verification_status: 'ACCEPTED' }
+            : hit
+        ),
+      },
+    })),
   includeAllHitsForExport: (targetIndices?: number[]) =>
     set((state) => {
       if (!targetIndices) {
@@ -1399,7 +1411,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({ isExporting: true });
     try {
       const res = await exportMultiDocumentWorkPack({
-        title: workpackSheets.length === 1 ? `${workpackSheets[0].documentName} Pack` : 'Lossless Multi-Source Work Pack',
+        title: workpackSheets.length === 1 ? `${workpackSheets[0].documentName} Pack` : 'Multi-Source WorkPack',
         items: exportItems,
         insert_manifest_cover: coverPageConfig.enabled,
         allow_duplicates: false,

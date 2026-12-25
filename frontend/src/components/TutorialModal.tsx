@@ -9,13 +9,14 @@ import {
   Copy,
   Database,
   Download,
+  FileCheck2,
   FileText,
   FolderOpen,
   Keyboard,
   Layers,
+  PanelLeftClose,
   ScanSearch,
   ShieldCheck,
-  Sparkles,
   X,
   Zap,
 } from 'lucide-react';
@@ -354,9 +355,11 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
           <div
             style={{
               height: '100%',
-              width: `${progressPercent}%`,
+              width: '100%',
+              transform: `scaleX(${Math.max(0, Math.min(1, progressPercent / 100))})`,
+              transformOrigin: 'left center',
               backgroundColor: 'var(--primary)',
-              transition: 'width 240ms var(--ease-standard)',
+              transition: 'transform 200ms var(--ease-standard)',
             }}
           />
         </div>
@@ -531,8 +534,8 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                     {[
                       { num: '1', label: 'Pages', desc: 'Thumbnails & page picks' },
                       { num: '2', label: 'Viewport', desc: 'Zoom & highlight boxes' },
-                      { num: '3', label: 'Evidence', desc: 'Ranked match list' },
-                      { num: '4', label: 'Work pack', desc: 'Order, cover & export' },
+                      { num: '3', label: 'Matches', desc: 'Ranked match list' },
+                      { num: '4', label: 'WorkPack', desc: 'Order, cover & export' },
                     ].map((pane) => (
                       <div
                         key={pane.num}
@@ -582,9 +585,9 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                     body="PDFs, OCR, and exports stay inside your environment with no cloud calls."
                   />
                   <InfoCard
-                    icon={<Sparkles size={15} color="var(--primary)" aria-hidden="true" />}
+                    icon={<PanelLeftClose size={16} strokeWidth={1.5} color="var(--muted)" aria-hidden="true" />}
                     title="Collapsible side panes"
-                    body="Collapse Pages, Evidence, or Work pack when you need more room to inspect a large drawing."
+                    body="Collapse Pages, Matches, or WorkPack when you need more room to inspect a large drawing."
                   />
                 </div>
               </div>
@@ -797,7 +800,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                     lineHeight: 1.45,
                   }}
                 >
-                  Tip: In the Evidence pane, uncheck any hit you want to leave out of exported markup boxes. Press <kbd style={{ ...kbdStyle, height: '20px', minWidth: '20px', fontSize: '10.5px' }}>H</kbd> to hide or show boxes while inspecting the drawing.
+                  Tip: In the Matches pane, uncheck any hit you want to leave out of exported markup boxes. Press <kbd style={{ ...kbdStyle, height: '20px', minWidth: '20px', fontSize: '11px' }}>H</kbd> to hide or show boxes while inspecting the drawing.
                 </div>
               </div>
             )}
@@ -808,19 +811,19 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                   badge="1"
                   icon={<Layers size={15} color="var(--primary)" aria-hidden="true" />}
                   title="Select pages across PDFs"
-                  body="Use the Pages rail checkboxes or press Space on the active page. You can switch PDFs in the vault and keep adding sheets into one combined work pack."
+                  body="Use the Pages rail checkboxes or press Space on the active page. You can switch PDFs in the vault and keep adding sheets into one combined WorkPack."
                 />
                 <StepRow
                   badge="2"
-                  icon={<FileText size={15} color="var(--tier-2-ocr)" aria-hidden="true" />}
+                  icon={<FileText size={16} strokeWidth={1.5} color="var(--muted)" aria-hidden="true" />}
                   title="Reorder and sort sheets"
-                  body="Drag rows inside the Work pack pane to set your export order, or use the quick sort and reverse buttons."
+                  body="Drag rows inside the WorkPack pane to set your export order, or use the quick sort and reverse buttons."
                 />
                 <StepRow
                   badge="3"
-                  icon={<Sparkles size={15} color="var(--status-warning)" aria-hidden="true" />}
+                  icon={<FileCheck2 size={16} strokeWidth={1.5} color="var(--muted)" aria-hidden="true" />}
                   title="Design a cover page"
-                  body="Open Cover Page Studio from the Work pack pane to edit headers, sign-off boxes, and audit tables. Save layouts as reusable templates."
+                  body="Open Cover Page Studio from the WorkPack pane to edit headers, sign-off boxes, and audit tables. Save layouts as reusable templates."
                 />
               </div>
             )}

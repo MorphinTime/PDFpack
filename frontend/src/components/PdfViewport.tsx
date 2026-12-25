@@ -71,7 +71,7 @@ const PREVIEW_RESOLUTIONS: PreviewResolutionOption[] = [
   {
     dpi: 300,
     label: '300 DPI',
-    tier: 'Ultra CAD',
+    tier: 'Max',
   },
 ];
 
@@ -1247,8 +1247,8 @@ export const PdfViewport: React.FC = () => {
                   padding: '6px 16px',
                 }}
               >
-                <Lock size={12} color="#059669" />
-                <span>Zero Data Retention • Strict Privacy Guarantee</span>
+                <Lock size={12} strokeWidth={1.5} color="var(--success-text)" />
+                <span>Local session only</span>
               </div>
             </div>
           ) : (
@@ -1740,14 +1740,12 @@ export const PdfViewport: React.FC = () => {
                   >
                     <span
                       style={{
-                        fontSize: '11px',
-                        fontWeight: 700,
+                        fontSize: '12px',
+                        fontWeight: 500,
                         color: 'var(--muted)',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.04em',
                       }}
                     >
-                      Preview Resolution
+                      Preview resolution
                     </span>
                   </div>
 
@@ -1917,7 +1915,7 @@ export const PdfViewport: React.FC = () => {
                 exportMarkupStyle === 'CALLOUT_BOX'
                   ? 'var(--primary)'
                   : exportMarkupStyle === 'HIGHLIGHT'
-                    ? '#D97706'
+                    ? '#B45309'
                     : 'var(--muted)',
               flexShrink: 0,
             }}
@@ -2569,7 +2567,7 @@ export const PdfViewport: React.FC = () => {
         {/* Right Vertical Controls Toolbar: Docked, 42px width matching top toolbar height */}
         <aside
           style={{
-            width: '42px',
+            width: '44px',
             borderLeft: '1px solid var(--neutral-1)',
             backgroundColor: 'var(--surface-alt)',
             display: 'flex',
@@ -2636,7 +2634,7 @@ export const PdfViewport: React.FC = () => {
                   justifyContent: 'center',
                   padding: 0,
                 }}
-                title="Pointer / Selection Tool (V)"
+                title="Pointer / Selection tool"
               >
                 <MousePointer size={14} />
               </button>
@@ -2664,7 +2662,7 @@ export const PdfViewport: React.FC = () => {
                   justifyContent: 'center',
                   padding: 0,
                 }}
-                title="Pan Hand Tool (H)"
+                title="Pan hand tool"
               >
                 <Hand size={14} />
               </button>
@@ -2841,15 +2839,15 @@ export const PdfViewport: React.FC = () => {
                     backgroundColor: 'var(--primary)',
                     color: 'var(--on-primary)',
                     borderRadius: 'var(--radius-full)',
-                    fontSize: '9px',
-                    fontWeight: 700,
+                    fontSize: '11px',
+                    fontWeight: 600,
                     fontFamily: 'var(--font-mono)',
-                    minWidth: '14px',
-                    height: '14px',
+                    minWidth: '16px',
+                    height: '16px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    padding: '0 2px',
+                    padding: '0 4px',
                     lineHeight: 1,
                   }}
                 >

@@ -21,7 +21,7 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
     shortTitle: 'Overview',
     title: 'How PDFpack works',
     summary:
-      'PDFpack searches engineering drawings and scanned PDFs on your machine, marks each match with its exact page coordinates, and exports selected pages as clean work packs.',
+      'PDFpack searches engineering drawings and scanned PDFs on your machine, marks each match with its exact page coordinates, and exports selected pages as WorkPacks.',
   },
   {
     id: 'vault',
@@ -46,8 +46,8 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   },
   {
     id: 'workpack',
-    shortTitle: 'Work pack',
-    title: 'Build packs and cover pages',
+    shortTitle: 'WorkPack',
+    title: 'Build WorkPacks and cover pages',
     summary:
       'Pick pages from one or more PDFs, reorder them, and customize the cover page before exporting.',
   },
@@ -152,9 +152,9 @@ export interface ShortcutItem {
 
 export const SHORTCUT_ITEMS: ShortcutItem[] = [
   { keys: ['J', 'K'], action: 'Jump to next or previous match' },
-  { keys: ['Space'], action: 'Add or remove the current page in your work pack' },
+  { keys: ['Space'], action: 'Add or remove the current page in your WorkPack' },
   { keys: ['H'], action: 'Show or hide match highlight boxes' },
-  { keys: ['E'], action: 'Export the current work pack' },
+  { keys: ['E'], action: 'Export the current WorkPack' },
   { keys: ['V'], action: 'Open or close the Vault' },
   { keys: ['?'], action: 'Open this guide' },
   { keys: ['Esc'], action: 'Close the active modal or clear search' },

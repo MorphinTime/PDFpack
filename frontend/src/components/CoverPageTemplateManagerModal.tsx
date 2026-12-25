@@ -592,7 +592,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   id="cp-tm-search"
                   type="text"
                   className="cp-tm-search-input"
-                  placeholder="Search by name or tag..."
+                  placeholder="Search templates"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={(e) => {
@@ -1030,7 +1030,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                       <div className="cp-tm-accordion-clip">
                         <div className="cp-tm-kv-card cp-tm-kv-card--nested">
                           {visibleFields.length === 0 ? (
-                            <div className="cp-tm-kv-empty">All header fields are hidden.</div>
+                            <div className="cp-tm-kv-empty">All header fields are hidden</div>
                           ) : (
                             visibleFields.map((field, i) => (
                               <div key={`${field.label}-${i}`} className="cp-tm-kv-row">

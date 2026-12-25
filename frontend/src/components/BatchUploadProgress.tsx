@@ -95,14 +95,16 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
           <div
             style={{
               height: '100%',
-              width: `${batchUploadState.overallPercent}%`,
+              width: '100%',
+              transform: `scaleX(${Math.max(0, Math.min(1, batchUploadState.overallPercent / 100))})`,
+              transformOrigin: 'left center',
               backgroundColor:
                 !batchUploadState.isActive && batchUploadState.failedCount > 0
-                  ? '#D97706'
+                  ? 'var(--status-warning)'
                   : !batchUploadState.isActive
-                    ? '#059669'
+                    ? 'var(--status-success)'
                     : 'var(--primary)',
-              transition: 'width 240ms var(--ease-standard)',
+              transition: 'transform 200ms var(--ease-standard)',
             }}
           />
         </div>
@@ -303,9 +305,9 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-                    {item.status === 'completed' && <CheckCircle2 size={13} color="#059669" />}
-                    {item.status === 'uploading' && <Loader2 size={13} className="spin-slow" color="#2563EB" />}
-                    {item.status === 'processing' && <Loader2 size={13} className="spin-slow" color="#D97706" />}
+                    {item.status === 'completed' && <CheckCircle2 size={14} strokeWidth={1.5} color="var(--status-success)" />}
+                    {item.status === 'uploading' && <Loader2 size={14} strokeWidth={1.5} className="spin-slow" color="var(--primary)" />}
+                    {item.status === 'processing' && <Loader2 size={14} strokeWidth={1.5} className="spin-slow" color="var(--status-warning)" />}
                     {item.status === 'pending' && <Clock size={13} color="var(--faint)" />}
                     {item.status === 'error' && <AlertTriangle size={13} color="#DC2626" />}
                     {item.status === 'cancelled' && <XCircle size={13} color="var(--faint)" />}
@@ -592,8 +594,8 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
               ) : (
                 <span>
                   {batchUploadState.failedCount === 0
-                    ? 'All documents cryptographically verified via SHA-256 and vector-indexed into secure local vault storage.'
-                    : `${batchUploadState.failedCount} drawing(s) encountered errors during transfer or indexing. Inspect individual item statuses below.`}
+                    ? 'All files passed SHA-256 verification and are indexed in local storage.'
+                    : `${batchUploadState.failedCount} ${batchUploadState.failedCount === 1 ? 'file' : 'files'} failed during upload or indexing. Check the list below.`}
                 </span>
               )}
             </div>
@@ -756,9 +758,9 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                   {/* Left: Status Icon & File Info */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
                     <div style={{ flexShrink: 0 }}>
-                      {item.status === 'completed' && <CheckCircle2 size={16} color="#059669" />}
-                      {item.status === 'uploading' && <Loader2 size={16} className="spin-slow" color="#2563EB" />}
-                      {item.status === 'processing' && <Loader2 size={16} className="spin-slow" color="#D97706" />}
+                    {item.status === 'completed' && <CheckCircle2 size={16} strokeWidth={1.5} color="var(--status-success)" />}
+                    {item.status === 'uploading' && <Loader2 size={16} strokeWidth={1.5} className="spin-slow" color="var(--primary)" />}
+                    {item.status === 'processing' && <Loader2 size={16} strokeWidth={1.5} className="spin-slow" color="var(--status-warning)" />}
                       {item.status === 'pending' && <Clock size={16} color="var(--faint)" />}
                       {item.status === 'error' && <AlertTriangle size={16} color="#DC2626" />}
                       {item.status === 'cancelled' && <XCircle size={16} color="var(--faint)" />}
@@ -848,10 +850,10 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                           <div
                             style={{
                               height: '100%',
-                              width: `${item.progressPercent}%`,
-                              backgroundColor: 'var(--primary)',
-                              borderRadius: '3px',
-                              transition: 'width 0.2s ease',
+                            transition: 'transform 200ms var(--ease-standard)',
+                            transform: `scaleX(${Math.max(0, Math.min(1, item.progressPercent / 100))})`,
+                            transformOrigin: 'left center',
+                            width: '100%',
                             }}
                           />
                         </div>
@@ -902,7 +904,7 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                               borderRadius: '4px',
                               border: 'none',
                               cursor: 'pointer',
-                              boxShadow: '0 1px 3px rgba(229, 50, 45, 0.2)',
+                            boxShadow: 'var(--shadow-sm)',
                             }}
                             title="Open document in workstation viewport"
                           >

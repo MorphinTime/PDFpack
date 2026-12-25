@@ -643,7 +643,7 @@ export async function uploadDocument(
 
     // 2. Complete and assemble chunks
     if (onProgress) {
-      onProgress(90, 'ASSEMBLING & CRYPTOGRAPHIC VERIFICATION', {
+      onProgress(90, 'Assembling and verifying WorkPack', {
         uploadedBytes: file.size,
         totalBytes: file.size,
         currentChunk: totalChunks,

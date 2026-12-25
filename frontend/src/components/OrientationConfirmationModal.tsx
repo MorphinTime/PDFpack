@@ -68,6 +68,19 @@ export const OrientationConfirmationModal: React.FC = () => {
     };
   }, [pendingUploadFile, isOrientationModalOpen]);
 
+  // Close on Escape key
+  useEffect(() => {
+    if (!isOrientationModalOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelPendingUpload();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOrientationModalOpen, cancelPendingUpload]);
+
   const { shouldRender, isExiting } = useModalPresence(isOrientationModalOpen);
 
   if (!shouldRender || !pendingUploadFile) {
@@ -124,6 +137,9 @@ export const OrientationConfirmationModal: React.FC = () => {
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="orientation-modal-title"
         className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '580px',
@@ -160,7 +176,7 @@ export const OrientationConfirmationModal: React.FC = () => {
               <Compass size={20} />
             </div>
             <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+              <h3 id="orientation-modal-title" style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
                 Check page orientation
               </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '2px 0 0' }}>
@@ -204,13 +220,13 @@ export const OrientationConfirmationModal: React.FC = () => {
               gap: '10px',
               padding: '10px 14px',
               backgroundColor: 'var(--surface-alt)',
-              borderRadius: 'var(--radius-none)',
+              borderRadius: 'var(--radius-sm)',
               border: '1px solid var(--neutral-1)',
               fontSize: '13px',
               color: 'var(--ink)',
             }}
           >
-            <FileText size={16} color="var(--primary)" />
+            <FileText size={16} strokeWidth={1.5} color="var(--muted)" />
             <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {pendingUploadFile.name}
             </span>
@@ -228,8 +244,8 @@ export const OrientationConfirmationModal: React.FC = () => {
             style={{
               position: 'relative',
               height: '280px',
-              backgroundColor: '#EBEBEF',
-              borderRadius: 'var(--radius-none)',
+              backgroundColor: 'var(--bg-surface-active)',
+              borderRadius: 'var(--radius-sm)',
               border: '1px solid var(--neutral-1)',
               display: 'flex',
               alignItems: 'center',
@@ -281,13 +297,13 @@ export const OrientationConfirmationModal: React.FC = () => {
                 borderRadius: 'var(--radius-full)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
-                color: rotation === 0 ? '#059669' : 'var(--primary)',
-                fontSize: '11px',
-                fontWeight: 600,
+                color: rotation === 0 ? 'var(--success-text)' : 'var(--primary)',
+                fontSize: '12px',
+                fontWeight: 500,
                 display: 'flex',
                 alignItems: 'center',
-                gap: '5px',
-                boxShadow: '0 2px 6px rgba(0, 0, 0, 0.08)',
+                gap: '4px',
+                boxShadow: 'var(--shadow-sm)',
               }}
             >
               <RotateCw size={12} />
@@ -309,14 +325,14 @@ export const OrientationConfirmationModal: React.FC = () => {
               className="btn-ghost"
               style={{
                 height: '36px',
-                padding: '0 10px',
+                padding: '0 12px',
                 fontSize: '12px',
-                fontWeight: 600,
+                fontWeight: 500,
                 backgroundColor: 'var(--surface-alt)',
               }}
               title="Rotate Left 90°"
             >
-              <RotateCcw size={14} color="var(--primary)" />
+              <RotateCcw size={14} strokeWidth={1.5} color="var(--muted)" />
               <span>Left 90°</span>
             </button>
 
@@ -326,14 +342,14 @@ export const OrientationConfirmationModal: React.FC = () => {
               className="btn-ghost"
               style={{
                 height: '36px',
-                padding: '0 10px',
+                padding: '0 12px',
                 fontSize: '12px',
-                fontWeight: 600,
+                fontWeight: 500,
                 backgroundColor: 'var(--surface-alt)',
               }}
               title="Rotate Right 90°"
             >
-              <RotateCw size={14} color="var(--primary)" />
+              <RotateCw size={14} strokeWidth={1.5} color="var(--muted)" />
               <span>Right 90°</span>
             </button>
 
@@ -343,14 +359,14 @@ export const OrientationConfirmationModal: React.FC = () => {
               className="btn-ghost"
               style={{
                 height: '36px',
-                padding: '0 10px',
+                padding: '0 12px',
                 fontSize: '12px',
-                fontWeight: 600,
+                fontWeight: 500,
                 backgroundColor: 'var(--surface-alt)',
               }}
               title="Flip Upside Down 180°"
             >
-              <RefreshCw size={14} color="var(--primary)" />
+              <RefreshCw size={14} strokeWidth={1.5} color="var(--muted)" />
               <span>Flip 180°</span>
             </button>
 
@@ -397,21 +413,21 @@ export const OrientationConfirmationModal: React.FC = () => {
             />
             <div style={{ flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                  Engineering Blueprint / Multi-Directional Drawing
+                <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)' }}>
+                  Engineering drawing (multi-angle OCR)
                 </span>
                 <span
                   className="badge-secondary"
                   style={{
-                    fontSize: '10px',
-                    fontWeight: 600,
+                    fontSize: '11px',
+                    fontWeight: 500,
                     padding: '2px 8px',
                     backgroundColor: '#FEF9E7',
                     borderColor: 'rgba(217, 119, 6, 0.3)',
                     color: '#B45309',
                   }}
                 >
-                  Dual-Scan 0° &amp; 90°
+                  0° and 90°
                 </span>
               </div>
               <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '4px 0 0', lineHeight: 1.45 }}>
@@ -477,7 +493,7 @@ export const OrientationConfirmationModal: React.FC = () => {
                 e.currentTarget.style.borderColor = 'var(--neutral-1)';
               }}
             >
-              <Zap size={15} color="#D97706" />
+              <Zap size={15} strokeWidth={1.5} color="var(--muted)" />
               <span>Quick open</span>
             </button>
 
@@ -486,8 +502,8 @@ export const OrientationConfirmationModal: React.FC = () => {
               onClick={handleConfirm}
               className="btn-primary"
               style={{
-                height: '38px',
-                padding: '0 18px',
+                height: '36px',
+                padding: '0 16px',
                 fontSize: '13px',
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -495,10 +511,10 @@ export const OrientationConfirmationModal: React.FC = () => {
                 whiteSpace: 'nowrap',
                 flexShrink: 0,
               }}
-              title="Full Ingestion: Runs native text extraction and high-resolution OCR for full tag and phrase search."
+              title="Run text extraction and OCR so every page is searchable"
             >
-              <CheckCircle2 size={16} />
-              <span>Confirm &amp; Index</span>
+              <CheckCircle2 size={16} strokeWidth={1.5} />
+              <span>Confirm &amp; index</span>
             </button>
           </div>
         </div>

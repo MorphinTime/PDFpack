@@ -121,8 +121,8 @@ export const ThumbnailRail: React.FC = () => {
           style={{
             writingMode: 'vertical-rl',
             transform: 'rotate(180deg)',
-            fontSize: '11.5px',
-            fontWeight: 600,
+            fontSize: '12px',
+            fontWeight: 500,
             color: 'var(--ink)',
           }}
         >
@@ -224,11 +224,11 @@ export const ThumbnailRail: React.FC = () => {
             </div>
           </div>
           <span className="ready-search-title">
-            No Document Open
+            No document open
           </span>
           <span className="ready-search-divider" aria-hidden="true" />
           <span className="ready-search-subtitle">
-            Upload a PDF to browse its pages.
+            Upload a PDF to browse its pages
           </span>
           <button
             type="button"

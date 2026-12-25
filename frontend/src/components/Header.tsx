@@ -117,21 +117,21 @@ export const Header: React.FC = () => {
   const searchPlaceholder = useMemo(() => {
     if (searchScope === 'ALL_VAULT') {
       if (vaultDocuments.length === 0) {
-        return 'Vault empty. Upload PDFs...';
+        return 'Vault empty';
       }
       const count = vaultDocuments.length;
-      return `Search ${count} vault ${count === 1 ? 'PDF' : 'PDFs'}...`;
+      return `Search ${count} vault ${count === 1 ? 'PDF' : 'PDFs'}`;
     }
 
     if (!document) {
-      return 'Open a PDF to search...';
+      return 'Open a PDF to search';
     }
 
     if (document.indexing_bypassed) {
-      return isBackgroundIndexing ? 'Indexing pages...' : 'Not indexed yet';
+      return isBackgroundIndexing ? 'Indexing pages' : 'Not indexed yet';
     }
 
-    return 'Search active PDF...';
+    return 'Search active PDF';
   }, [searchScope, vaultDocuments.length, document, isBackgroundIndexing]);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -391,7 +391,7 @@ export const Header: React.FC = () => {
                           >
                             {doc.filename}
                           </div>
-                          <div style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <span><RollingNumber value={doc.total_pages} ariaLive="off" /> pages</span>
                             <span>•</span>
                             <span style={{ textTransform: 'lowercase' }}>{doc.status}</span>
@@ -411,7 +411,7 @@ export const Header: React.FC = () => {
                               color: 'var(--primary)',
                               border: '1px solid rgba(229, 50, 45, 0.2)',
                             }}
-                            title={`${docSheetsCount} sheet(s) in work pack`}
+                            title={`${docSheetsCount} ${docSheetsCount === 1 ? 'sheet' : 'sheets'} in WorkPack`}
                           >
                             <RollingNumber value={docSheetsCount} ariaLive="off" /> in pack
                           </span>
@@ -571,7 +571,7 @@ export const Header: React.FC = () => {
             className="header-btn header-btn-vault"
             title="Open vault (V)"
           >
-            <Database size={13} color="var(--primary)" />
+            <Database size={14} strokeWidth={1.5} color="var(--muted)" />
             <span>Vault</span>
             {vaultDocuments.length > 0 && (
               <span

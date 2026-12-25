@@ -3,13 +3,13 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://pdfpack.online"),
-  title: "PDFpack | Local PDF text search and work pack builder",
+  title: "PDFpack | Local PDF search and WorkPack builder",
   description:
-    "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into clean work packs.",
+    "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into WorkPacks.",
   openGraph: {
-    title: "PDFpack | Local PDF text search and work pack builder",
+    title: "PDFpack | Local PDF search and WorkPack builder",
     description:
-      "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into clean work packs.",
+      "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into WorkPacks.",
     url: "/",
     siteName: "PDFpack",
     type: "website",
@@ -18,15 +18,15 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "PDFpack workstation searching a scanned engineering drawing",
+        alt: "Layered vellum P&ID engineering drawings with a red callout box around a valve symbol",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "PDFpack | Local PDF text search and work pack builder",
+    title: "PDFpack | Local PDF search and WorkPack builder",
     description:
-      "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into clean work packs.",
+      "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into WorkPacks.",
     images: ["/og-image.png"],
   },
   icons: {

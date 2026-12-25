@@ -34,12 +34,11 @@ export const AboutModal: React.FC = () => {
   const handleCopyDiagnostics = () => {
     const diagnosticInfo = [
       'PDFpack Workstation',
-      'Version: 1.0.0 (Production Release)',
-      'Build: 2026.10-PROD',
-      'Architect: Janak Rathod',
-      'Data Governance: 100% Local Air-Gapped (Zero Cloud Ingestion)',
+      `Version: ${packageJson.version}`,
+      'Author: Janak Rathod',
+      'Storage: Local only (no external cloud calls)',
       'Standards: OSHA 1910.119 PSM | ISA-5.1 | ISO 19005-1 | FIPS 180-4',
-      'Security: Cryptographic SHA-256 Tamper-Evident Seal',
+      'Integrity: SHA-256 checksum verification',
     ].join('\n');
 
     navigator.clipboard.writeText(diagnosticInfo);
@@ -59,6 +58,9 @@ export const AboutModal: React.FC = () => {
       }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="about-modal-title"
         className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '560px',
@@ -96,11 +98,11 @@ export const AboutModal: React.FC = () => {
               P
             </div>
             <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+              <h3 id="about-modal-title" style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
                 PDFpack
               </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Local PDF search and work pack builder
+                Local PDF search and WorkPack builder
               </p>
             </div>
           </div>
@@ -151,7 +153,7 @@ export const AboutModal: React.FC = () => {
                     justifyContent: 'center',
                     color: 'var(--primary)',
                     fontSize: '13px',
-                    fontWeight: 700,
+                    fontWeight: 600,
                   }}
                 >
                   JR
@@ -168,7 +170,7 @@ export const AboutModal: React.FC = () => {
             </div>
 
             <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: '1.5', margin: 0 }}>
-              Built for searching large technical drawings and scanned PDFs locally, checking exact match locations, and exporting selected pages as clean work packs.
+              Built for searching large technical drawings and scanned PDFs locally, checking exact match locations, and exporting selected pages as clean WorkPacks.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px' }}>
@@ -202,98 +204,98 @@ export const AboutModal: React.FC = () => {
           >
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-none)',
+                padding: '12px 16px',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '3px',
+                gap: '4px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 800 }}>
-                Data Governance
+              <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
+                Data storage
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 400 }}>
-                100% Local Air-Gapped
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                Local session only
               </span>
             </div>
 
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-none)',
+                padding: '12px 16px',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '3px',
+                gap: '4px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 800 }}>
-                Security Architecture
+              <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
+                Integrity checks
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 400, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                Cryptographic Audit Vault
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                SHA-256 audit vault
               </span>
             </div>
 
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-none)',
+                padding: '12px 16px',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '3px',
+                gap: '4px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 800 }}>
-                Coordinate Precision
+              <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
+                Coordinate mapping
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 400 }}>
-                Sub-Millimeter Affine Matrix
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                Affine PDF transform
               </span>
             </div>
 
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-none)',
+                padding: '12px 16px',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '3px',
+                gap: '4px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 800 }}>
-                Search Taxonomy
+              <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
+                Search ranking
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 400 }}>
-                5-Tier Match Hierarchy
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                Five match tiers
               </span>
             </div>
           </div>
 
-          {/* Compliance Assurance Banner */}
+          {/* Standards Supported Banner */}
           <div
             style={{
-              padding: '14px 16px',
-              borderRadius: 'var(--radius-none)',
+              padding: '16px',
+              borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--surface-alt)',
               border: '1px solid var(--neutral-1)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '10px',
+              gap: '12px',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Award size={15} color="var(--primary)" />
-                <span style={{ fontSize: '12px', color: 'var(--ink)', fontWeight: 600 }}>
-                  Enforced Industry Standards
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Award size={16} strokeWidth={1.5} color="var(--muted)" />
+                <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                  Enforced industry standards
                 </span>
               </div>
             </div>

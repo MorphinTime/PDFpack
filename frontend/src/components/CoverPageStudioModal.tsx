@@ -27,8 +27,8 @@ import {
   Ruler,
   Maximize2,
   Minimize2,
+  BookmarkPlus,
   Check,
-  Sparkles,
   Info,
   Clock,
   UserCheck,
@@ -919,7 +919,7 @@ export const CoverPageStudioModal: React.FC = () => {
   const sourceFileCountLabel = uniqueDocIds.length === 1 ? 'source file' : 'source files';
   const footerStatusAnnouncement =
     workpackSheets.length === 0
-      ? 'No sheets in work pack yet. Add sheets from the viewer to export.'
+      ? 'No sheets in WorkPack yet. Add sheets from the viewer to export.'
       : `${workpackSheets.length} ${sheetCountLabel} across ${uniqueDocIds.length} ${sourceFileCountLabel}. ${
           coverPageConfig.enabled ? 'Cover page included.' : 'Cover page excluded.'
         }`;
@@ -989,7 +989,7 @@ export const CoverPageStudioModal: React.FC = () => {
                 setHeaderToggleSeq((s) => s + 1);
                 patchConfig({ enabled: !coverPageConfig.enabled });
               }}
-              title="Include or skip the cover page when exporting the work pack"
+              title="Include or skip the cover page when exporting the WorkPack"
             >
               <span className="cp-hdr-mini-track" aria-hidden="true">
                 <span
@@ -999,7 +999,7 @@ export const CoverPageStudioModal: React.FC = () => {
               </span>
               <span className="cp-swap-label">
                 <span data-active={coverPageConfig.enabled ? 'true' : 'false'}>
-                  Included in work pack
+                  Included in WorkPack
                 </span>
                 <span data-active={coverPageConfig.enabled ? 'false' : 'true'}>
                   Cover page excluded
@@ -1080,7 +1080,7 @@ export const CoverPageStudioModal: React.FC = () => {
                             : undefined
                         }
                         className="cp-tmpl-search-input"
-                        placeholder="Filter by name or tag..."
+                        placeholder="Filter templates"
                         value={dropdownSearch}
                         onChange={(e) => {
                           setDropdownSearch(e.target.value);
@@ -1145,7 +1145,7 @@ export const CoverPageStudioModal: React.FC = () => {
                       {dropdownListMeta.items.length === 0 ? (
                         <div className="cp-tmpl-empty">
                           <span className="cp-tmpl-empty-title">No matching templates</span>
-                          <span>Try another keyword or clear the filter.</span>
+                          <span>Try another keyword or clear the filter</span>
                         </div>
                       ) : (
                         dropdownListMeta.items.map((tmpl, flatIdx) => {
@@ -1648,7 +1648,7 @@ export const CoverPageStudioModal: React.FC = () => {
                                           <AuditCustomTextInput
                                             value={row.filename}
                                             ariaLabel={`Document name for row ${row.idx}`}
-                                            placeholder="Document or standard name..."
+                        placeholder="Document or standard name"
                                             onChange={(val) => patchCustomAuditRow(row.id, { document_name: val })}
                                           />
                                         ) : (
@@ -1734,7 +1734,7 @@ export const CoverPageStudioModal: React.FC = () => {
                         type="text"
                         value={coverPageConfig.header.title}
                         onChange={(e) => patchHeader('title', e.target.value)}
-                        placeholder="Enter cover sheet title..."
+                        placeholder="Cover sheet title"
                         className="cp-input"
                       />
                     </div>
@@ -1748,7 +1748,7 @@ export const CoverPageStudioModal: React.FC = () => {
                         type="text"
                         value={coverPageConfig.header.subtitle}
                         onChange={(e) => patchHeader('subtitle', e.target.value)}
-                        placeholder="Enter subtitle..."
+                        placeholder="Subtitle"
                         className="cp-input"
                       />
                     </div>
@@ -1947,7 +1947,7 @@ export const CoverPageStudioModal: React.FC = () => {
                                     aria-label={`Field ${idx + 1} label`}
                                     value={f.label}
                                     onChange={(e) => patchField(idx, { label: e.target.value })}
-                                    placeholder="Field label..."
+                                    placeholder="Field label"
                                     className="cp-input cp-input--compact"
                                     style={{ fontWeight: 600 }}
                                   />
@@ -2828,8 +2828,8 @@ export const CoverPageStudioModal: React.FC = () => {
               className="btn-primary btn-download cp-ftr-export-btn"
               title={
                 workpackSheets.length === 0
-                  ? 'Add at least one sheet to your work pack before exporting'
-                  : 'Export work pack PDF'
+                  ? 'Add at least one sheet to your WorkPack before exporting'
+                  : 'Export WorkPack PDF'
               }
             >
               {isExporting ? (
@@ -2840,7 +2840,7 @@ export const CoverPageStudioModal: React.FC = () => {
               ) : (
                 <>
                   <Download size={15} aria-hidden="true" />
-                  <span>Export Work Pack</span>
+                  <span>Export WorkPack</span>
                 </>
               )}
             </button>
@@ -2866,8 +2866,7 @@ export const CoverPageStudioModal: React.FC = () => {
           style={{
             position: 'fixed',
             inset: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.7)',
-            backdropFilter: 'blur(4px)',
+            backgroundColor: 'rgba(22, 22, 22, 0.56)',
             zIndex: 130,
             display: 'flex',
             alignItems: 'center',
@@ -2880,25 +2879,26 @@ export const CoverPageStudioModal: React.FC = () => {
             style={{
               width: '440px',
               maxWidth: '92vw',
-              backgroundColor: '#FFFFFF',
-              borderRadius: '10px',
+              backgroundColor: 'var(--surface)',
+              borderRadius: 'var(--radius-md)',
               border: '1px solid var(--neutral-1)',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.1)',
-              padding: '22px',
-              color: 'var(--ink, #161616)',
+              boxShadow: 'var(--shadow-popover)',
+              padding: '24px',
+              color: 'var(--ink)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Sparkles size={16} color="var(--primary)" />
-                <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ink)' }}>
-                  Save As Cover Page Template
+                <BookmarkPlus size={16} strokeWidth={1.5} color="var(--muted)" />
+                <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--ink)' }}>
+                  Save cover page template
                 </h4>
               </div>
               <button
                 type="button"
                 onClick={() => setQuickSaveModalOpen(false)}
+                aria-label="Close save dialog"
                 style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer' }}
               >
                 <X size={16} />
@@ -2907,48 +2907,40 @@ export const CoverPageStudioModal: React.FC = () => {
 
             <form onSubmit={handleQuickSaveTemplate}>
               <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--muted)', marginBottom: '4px', textTransform: 'uppercase' }}>
-                  Template Name *
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginBottom: '4px' }}>
+                  Template name
                 </label>
                 <input
                   type="text"
                   required
                   autoFocus
-                  placeholder="e.g. Hazardous Area Package Manifest"
+                  placeholder="Example: Hazardous area package"
                   value={quickSaveName}
                   onChange={(e) => setQuickSaveName(e.target.value)}
+                  className="cp-input"
                   style={{
                     width: '100%',
-                    padding: '8px 10px',
-                    fontSize: '12px',
-                    borderRadius: 'var(--radius-xs)',
-                    border: '1px solid var(--neutral-1)',
-                    backgroundColor: 'var(--surface-alt)',
-                    color: 'var(--ink)',
-                    outline: 'none',
+                    padding: '8px 12px',
+                    fontSize: '13px',
                     boxSizing: 'border-box',
                   }}
                 />
               </div>
 
               <div style={{ marginBottom: '16px' }}>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--muted)', marginBottom: '4px', textTransform: 'uppercase' }}>
-                  Category / Badge
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginBottom: '4px' }}>
+                  Tag
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. QA, Safety, Offshore, Client Pack"
+                  placeholder="Example: Safety, QA, Offshore"
                   value={quickSaveBadge}
                   onChange={(e) => setQuickSaveBadge(e.target.value)}
+                  className="cp-input"
                   style={{
                     width: '100%',
-                    padding: '8px 10px',
-                    fontSize: '12px',
-                    borderRadius: 'var(--radius-xs)',
-                    border: '1px solid var(--neutral-1)',
-                    backgroundColor: 'var(--surface-alt)',
-                    color: 'var(--ink)',
-                    outline: 'none',
+                    padding: '8px 12px',
+                    fontSize: '13px',
                     boxSizing: 'border-box',
                   }}
                 />
@@ -2994,14 +2986,14 @@ export const CoverPageStudioModal: React.FC = () => {
             position: 'absolute',
             bottom: '74px',
             right: '28px',
-            backgroundColor: '#0F172A',
-            color: '#F8FAFC',
-            border: '1px solid #334155',
-            borderRadius: '8px',
+            backgroundColor: '#161616',
+            color: '#FFFFFF',
+            border: '1px solid #33333B',
+            borderRadius: 'var(--radius-sm)',
             padding: '10px 16px',
             fontSize: '12px',
-            fontWeight: 600,
-            boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.5)',
+            fontWeight: 500,
+            boxShadow: 'var(--shadow-popover)',
             display: 'flex',
             alignItems: 'center',
             gap: '8px',

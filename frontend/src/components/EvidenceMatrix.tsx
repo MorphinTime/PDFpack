@@ -35,6 +35,7 @@ export const EvidenceMatrix: React.FC = () => {
     searchResponse,
     activeHitIndex,
     setActiveHit,
+    markHitVerified,
     clearSearch,
     exportMarkupStyle,
     excludedHitIndicesForExport,
@@ -62,49 +63,49 @@ export const EvidenceMatrix: React.FC = () => {
 
     if (reason === 'TIMEOUT') {
       return {
-        icon: <Clock size={28} color="#D97706" />,
+        icon: <Clock size={24} strokeWidth={1.5} color="var(--status-warning)" />,
         iconBg: 'rgba(217, 119, 6, 0.08)',
         iconBorder: 'rgba(217, 119, 6, 0.2)',
-        title: 'Search Timed Out',
+        title: 'Search timed out',
         titleColor: '#B45309',
-        subtitle: 'The regex pattern exceeded the 1.5s evaluation budget.',
-        badge: { label: 'TIMEOUT', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+        subtitle: 'The regex pattern exceeded the 1.5s budget',
+        badge: { label: 'Timeout', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
       };
     }
 
     if (searchScope === 'ALL_VAULT') {
       if (reason === 'NO_INDEXED_CONTENT' || vaultDocuments.length === 0) {
         return {
-          icon: <Database size={28} color="#D97706" />,
+          icon: <Database size={24} strokeWidth={1.5} color="var(--status-warning)" />,
           iconBg: 'rgba(217, 119, 6, 0.08)',
           iconBorder: 'rgba(217, 119, 6, 0.2)',
-          title: 'No Indexed Vault Content',
+          title: 'No indexed vault content',
           titleColor: '#B45309',
-          subtitle: 'Your vault contains no indexed documents. Upload drawings and run indexing to search across the vault.',
-          badge: { label: 'EMPTY VAULT', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+          subtitle: 'Upload PDFs and index them to search across the vault',
+          badge: { label: 'Empty vault', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
         };
       }
 
       if (reason === 'PARTIAL_COVERAGE') {
         return {
-          icon: <ShieldAlert size={28} color="#D97706" />,
+          icon: <ShieldAlert size={24} strokeWidth={1.5} color="var(--status-warning)" />,
           iconBg: 'rgba(217, 119, 6, 0.08)',
           iconBorder: 'rgba(217, 119, 6, 0.2)',
-          title: 'No Matches Found in Vault',
+          title: 'No matches in vault',
           titleColor: '#92400E',
-          subtitle: `Scanned ${pagesScanned} sheet${pagesScanned !== 1 ? 's' : ''} across vault documents. Some sheets could not be evaluated.`,
-          badge: { label: 'PARTIAL VAULT COVERAGE', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+          subtitle: `Scanned ${pagesScanned} ${pagesScanned === 1 ? 'sheet' : 'sheets'}. Some sheets could not be read.`,
+          badge: { label: 'Partial coverage', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
         };
       }
 
       return {
-        icon: <ScanSearch size={24} color="var(--primary)" />,
-        iconBg: '#FDF2F2',
-        iconBorder: 'rgba(229, 50, 45, 0.2)',
+        icon: <ScanSearch size={24} strokeWidth={1.5} color="var(--primary)" />,
+        iconBg: 'var(--danger-surface)',
+        iconBorder: 'var(--danger-border)',
         title: 'No matches in vault',
         titleColor: 'var(--ink)',
-        subtitle: `Checked ${pagesScanned} page${pagesScanned !== 1 ? 's' : ''} across ${vaultDocuments.length} PDFs. "${query}" was not found.`,
-        badge: { label: 'All vault checked', bg: '#F0FDF4', color: '#059669', border: '1px solid rgba(5, 150, 105, 0.25)' },
+        subtitle: `Checked ${pagesScanned} ${pagesScanned === 1 ? 'page' : 'pages'} across ${vaultDocuments.length} PDFs. "${query}" was not found.`,
+        badge: { label: 'All vault checked', bg: 'var(--success-surface)', color: 'var(--success-text)', border: '1px solid var(--success-border)' },
       };
     }
 
@@ -461,17 +462,15 @@ export const EvidenceMatrix: React.FC = () => {
 
                     {/* Title + Coverage Badge */}
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 700, color: cfg.titleColor, textAlign: 'center' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: cfg.titleColor, textAlign: 'center' }}>
                         {cfg.title}
                       </span>
                       <span
                         style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
+                          fontSize: '11px',
+                          fontWeight: 500,
                           padding: '2px 8px',
-                          borderRadius: '10px',
-                          letterSpacing: '0.04em',
-                          textTransform: 'uppercase',
+                          borderRadius: 'var(--radius-xs)',
                           backgroundColor: cfg.badge.bg,
                           color: cfg.badge.color,
                           border: cfg.badge.border,
@@ -663,8 +662,8 @@ export const EvidenceMatrix: React.FC = () => {
                         e.currentTarget.style.borderColor = 'var(--neutral-1)';
                       }}
                     >
-                      <X size={12} strokeWidth={2.2} />
-                      Clear Search &amp; Start Over
+                      <X size={12} strokeWidth={2} />
+                      Clear search
                     </button>
                   </div>
                 </div>
@@ -1219,8 +1218,7 @@ export const EvidenceMatrix: React.FC = () => {
                               'ACCEPTED',
                               'Lead Engineer'
                             );
-                            hit.requires_verification = false;
-                            hit.verification_status = 'ACCEPTED';
+                            markHitVerified(idx);
                             setActiveHit(idx);
                           } catch (err) {
                             console.error('Failed to verify hit:', err);
@@ -1232,7 +1230,7 @@ export const EvidenceMatrix: React.FC = () => {
                         borderRadius: 'var(--radius-xs)',
                         fontSize: '11px',
                         fontWeight: 500,
-                        backgroundColor: '#059669',
+                        backgroundColor: 'var(--success-text)',
                         color: '#ffffff',
                         border: 'none',
                         cursor: 'pointer',
