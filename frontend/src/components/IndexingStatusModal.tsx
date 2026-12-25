@@ -247,25 +247,12 @@ export const IndexingStatusModal: React.FC = () => {
                 <AlertTriangle size={18} />
               )}
             </div>
-            <div>
-              <h3
-                id="indexing-status-title"
-                style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}
-              >
-                Indexing status
-              </h3>
-              <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '2px 0 0' }}>
-                {isCompleted
-                  ? 'All pages are ready to search.'
-                  : isBypassed
-                    ? 'Index this PDF to search text and scanned drawings.'
-                    : isStopped
-                      ? 'Indexing was paused before all pages finished.'
-                      : health === 'warnings'
-                        ? 'Some pages could not be indexed. Review them before exporting.'
-                        : 'Reading text and preparing pages for search.'}
-              </p>
-            </div>
+            <h3
+              id="indexing-status-title"
+              style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}
+            >
+              Indexing status
+            </h3>
           </div>
 
           <button
