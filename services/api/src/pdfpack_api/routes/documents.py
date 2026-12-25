@@ -6,7 +6,11 @@ Strictly implements Docs/Architecture.md Section 6.1 (Endpoints 1 & 2).
 from __future__ import annotations
 
 import asyncio
+import json
+import shutil
+import time
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 from pydantic import BaseModel
 from fastapi import APIRouter, UploadFile, File, Form, BackgroundTasks, HTTPException, status, Response, Query, Depends
@@ -64,6 +68,29 @@ class ChunkedUploadInit(BaseModel):
     total_chunks: int
 
 
+def _normalize_page_orientations(raw: Any) -> dict[int, int]:
+    """Parses optional per-page orientation overrides into a clean {page: 0|90|180|270} map."""
+    if not raw:
+        return {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except Exception:
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[int, int] = {}
+    for k, v in raw.items():
+        try:
+            page_num = int(k)
+            deg = int(v) % 360
+            if page_num >= 1 and deg in (0, 90, 180, 270):
+                result[page_num] = deg
+        except (TypeError, ValueError):
+            continue
+    return result
+
+
 class ChunkedUploadComplete(BaseModel):
     upload_id: str
     filename: str
@@ -71,16 +98,264 @@ class ChunkedUploadComplete(BaseModel):
     orientation: int = 0
     is_engineering_drawing: bool = False
     skip_indexing: bool = False
+    page_orientations: dict[str, int] | None = None
 
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
+_PREVIEW_SESSION_ROOT = Path("/tmp/pdfpack_quick_preview")
+_PREVIEW_SESSION_TTL_SEC = 15 * 60  # 15 minutes
+_THUMB_MAX_DIM_PX = 220
+
+
+def _sweep_stale_preview_sessions() -> None:
+    if not _PREVIEW_SESSION_ROOT.exists():
+        return
+    cutoff = time.time() - _PREVIEW_SESSION_TTL_SEC
+    for entry in _PREVIEW_SESSION_ROOT.iterdir():
+        try:
+            if entry.is_dir() and entry.stat().st_mtime < cutoff:
+                shutil.rmtree(entry, ignore_errors=True)
+        except Exception:
+            continue
+
+
+def _get_preview_session_dir(session_id: str) -> Path:
+    try:
+        safe_id = str(UUID(session_id))
+    except (ValueError, AttributeError):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid preview session ID.")
+    session_dir = _PREVIEW_SESSION_ROOT / safe_id
+    if not session_dir.exists() or not (session_dir / "source.pdf").exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preview session expired or not found.")
+    return session_dir
+
+
+@router.post("/quick-preview-session")
+async def create_quick_preview_session(file: UploadFile = File(...)):
+    """
+    Uploads the PDF ONCE into a short-lived temp session, returning page count,
+    per-page layout geometry, and a session_id for instant GET page/thumbnail fetches.
+    """
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid file format. Only PDF documents are supported.",
+        )
+
+    _sweep_stale_preview_sessions()
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    while chunk := await file.read(1024 * 1024):
+        if total_bytes == 0 and not chunk.startswith(b"%PDF-"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PDF file.")
+        total_bytes += len(chunk)
+        if total_bytes > MAX_PREVIEW_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Preview file exceeds maximum limit of {MAX_PREVIEW_BYTES // (1024 * 1024)} MB.",
+            )
+        chunks.append(chunk)
+
+    if total_bytes == 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PDF file.")
+
+    session_id = str(uuid4())
+    session_dir = _PREVIEW_SESSION_ROOT / session_id
+    source_path = session_dir / "source.pdf"
+    content = b"".join(chunks)
+
+    doc = None
+    try:
+        session_dir.mkdir(parents=True, exist_ok=True)
+        source_path.write_bytes(content)
+
+        doc = pymupdf.open(str(source_path))
+        if doc.page_count < 1:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PDF has no pages.")
+
+        pages: list[dict[str, Any]] = []
+        for idx in range(doc.page_count):
+            page = doc[idx]
+            rect = page.rect
+            w = round(float(rect.width), 1)
+            h = round(float(rect.height), 1)
+            layout = "landscape" if w > h else "portrait" if h > w else "square"
+            pages.append({
+                "page": idx + 1,
+                "width": w,
+                "height": h,
+                "pdf_rotation": int(page.rotation or 0) % 360,
+                "layout": layout,
+            })
+
+        return {
+            "session_id": session_id,
+            "page_count": doc.page_count,
+            "pages": pages,
+        }
+    except HTTPException:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        raise
+    except Exception as e:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        logger.warning("quick_preview_session_failed", error=str(e))
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unable to inspect PDF pages.")
+    finally:
+        if doc is not None:
+            doc.close()
+
+
+@router.get("/quick-preview-session/{session_id}/page/{page_number}")
+async def get_quick_preview_session_page(
+    session_id: str,
+    page_number: int,
+    thumb: bool = Query(False),
+):
+    """
+    Renders (and caches) a single page or tiny filmstrip thumbnail directly from
+    the uploaded preview session. Zero re-upload per page.
+    """
+    if page_number < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid page number.")
+
+    session_dir = _get_preview_session_dir(session_id)
+    mode = "thumb" if thumb else "full"
+    cache_path = session_dir / f"p_{page_number}_{mode}.jpg"
+
+    headers = {"Cache-Control": "private, max-age=600, immutable"}
+    if cache_path.exists():
+        return Response(content=cache_path.read_bytes(), media_type="image/jpeg", headers=headers)
+
+    source_path = session_dir / "source.pdf"
+
+    def _render() -> bytes:
+        doc = pymupdf.open(str(source_path))
+        try:
+            if page_number > doc.page_count:
+                raise IndexError("Page out of range")
+            pdf_page = doc[page_number - 1]
+            rect = pdf_page.rect
+            max_pt = max(rect.width, rect.height, 1.0)
+            if thumb:
+                scale = _THUMB_MAX_DIM_PX / max_pt
+                jpg_quality = 70
+            else:
+                scale = min(1.0, MAX_PREVIEW_DIM_PX / max_pt)
+                jpg_quality = 82
+            mat = pymupdf.Matrix(scale, scale)
+            pix = pdf_page.get_pixmap(matrix=mat, alpha=False)
+            data = pix.tobytes("jpeg", jpg_quality=jpg_quality)
+            try:
+                cache_path.write_bytes(data)
+            except Exception:
+                pass
+            return data
+        finally:
+            doc.close()
+
+    try:
+        img_bytes = await asyncio.to_thread(_render)
+        return Response(content=img_bytes, media_type="image/jpeg", headers=headers)
+    except IndexError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found.")
+    except Exception as e:
+        logger.warning("quick_preview_session_render_failed", error=str(e), page=page_number)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unable to render PDF page.")
+
+
+@router.delete("/quick-preview-session/{session_id}")
+async def delete_quick_preview_session(session_id: str):
+    """Best-effort cleanup when the orientation modal closes."""
+    try:
+        safe_id = str(UUID(session_id))
+    except (ValueError, AttributeError):
+        return {"deleted": False}
+    session_dir = _PREVIEW_SESSION_ROOT / safe_id
+    if session_dir.exists():
+        shutil.rmtree(session_dir, ignore_errors=True)
+        return {"deleted": True}
+    return {"deleted": False}
+
+
+@router.post("/quick-preview-meta")
+async def generate_quick_preview_meta(file: UploadFile = File(...)):
+    """
+    Returns page count and lightweight visual geometry for every page so the client
+    can spot mixed-orientation sheets (e.g. portrait page 1, landscape page 3/7).
+    """
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid file format. Only PDF documents are supported.",
+        )
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    while chunk := await file.read(1024 * 1024):
+        if total_bytes == 0 and not chunk.startswith(b"%PDF-"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid PDF file.",
+            )
+        total_bytes += len(chunk)
+        if total_bytes > MAX_PREVIEW_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Preview file exceeds maximum limit of {MAX_PREVIEW_BYTES // (1024 * 1024)} MB.",
+            )
+        chunks.append(chunk)
+
+    if total_bytes == 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PDF file.")
+
+    doc = None
+    try:
+        doc = pymupdf.open(stream=b"".join(chunks), filetype="pdf")
+        if doc.page_count < 1:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PDF has no pages.")
+
+        pages: list[dict[str, Any]] = []
+        for idx in range(doc.page_count):
+            page = doc[idx]
+            rect = page.rect
+            w = round(float(rect.width), 1)
+            h = round(float(rect.height), 1)
+            layout = "landscape" if w > h else "portrait" if h > w else "square"
+            pages.append({
+                "page": idx + 1,
+                "width": w,
+                "height": h,
+                "pdf_rotation": int(page.rotation or 0) % 360,
+                "layout": layout,
+            })
+
+        return {
+            "page_count": doc.page_count,
+            "pages": pages,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("quick_preview_meta_failed", error=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unable to inspect PDF pages.",
+        )
+    finally:
+        if doc is not None:
+            doc.close()
+
 
 @router.post("/quick-preview")
-async def generate_quick_preview(file: UploadFile = File(...)):
+async def generate_quick_preview(
+    file: UploadFile = File(...),
+    page: int = Query(1, ge=1),
+):
     """
-    Renders Page 1 thumbnail at 72 DPI (bounded by size and pixel caps) for
-    instant client orientation confirmation.
+    Renders a requested page thumbnail (default page 1) at 72 DPI (bounded by size
+    and pixel caps) for instant client orientation confirmation.
     """
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -117,15 +392,23 @@ async def generate_quick_preview(file: UploadFile = File(...)):
         if doc.page_count < 1:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PDF has no pages.")
 
-        page = doc[0]
-        rect = page.rect
+        page_idx = min(max(page - 1, 0), doc.page_count - 1)
+        pdf_page = doc[page_idx]
+        rect = pdf_page.rect
         base_scale = 72.0 / 72.0
         max_pt = max(rect.width, rect.height, 1.0)
         scale = min(base_scale, MAX_PREVIEW_DIM_PX / max_pt)
         mat = pymupdf.Matrix(scale, scale)
-        pix = page.get_pixmap(matrix=mat, alpha=False)
+        pix = pdf_page.get_pixmap(matrix=mat, alpha=False)
         img_bytes = pix.tobytes("jpeg")
-        return Response(content=img_bytes, media_type="image/jpeg")
+        return Response(
+            content=img_bytes,
+            media_type="image/jpeg",
+            headers={
+                "X-PDF-Page-Count": str(doc.page_count),
+                "X-PDF-Page-Number": str(page_idx + 1),
+            },
+        )
     except HTTPException:
         raise
     except Exception as e:
@@ -330,12 +613,14 @@ async def complete_chunked_upload(
         )
 
         # Dispatch to Worker Fleet if available and indexing requested, otherwise execute pipeline
+        page_overrides = _normalize_page_orientations(payload.page_orientations)
         if not payload.skip_indexing and TaskQueue.is_worker_fleet_active():
             TaskQueue.publish_task(
                 document_id=doc_id,
                 pdf_path=str(vault_path),
                 orientation=payload.orientation,
                 is_engineering_drawing=payload.is_engineering_drawing,
+                page_orientations=page_overrides,
             )
         else:
             background_tasks.add_task(
@@ -345,6 +630,7 @@ async def complete_chunked_upload(
                 user_orientation=payload.orientation,
                 is_engineering_drawing=payload.is_engineering_drawing,
                 skip_indexing=payload.skip_indexing,
+                page_orientations=page_overrides,
             )
 
         return {
@@ -365,6 +651,7 @@ async def upload_document(
     orientation: int = Form(0),
     is_engineering_drawing: bool = Form(False),
     skip_indexing: bool = Form(False),
+    page_orientations: str | None = Form(None),
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """
@@ -395,12 +682,14 @@ async def upload_document(
         )
 
         # Dispatch to Worker Fleet if available and indexing requested, otherwise execute pipeline
+        page_overrides = _normalize_page_orientations(page_orientations)
         if not skip_indexing and TaskQueue.is_worker_fleet_active():
             TaskQueue.publish_task(
                 document_id=doc_id,
                 pdf_path=str(vault_path),
                 orientation=orientation,
                 is_engineering_drawing=is_engineering_drawing,
+                page_orientations=page_overrides,
             )
         else:
             background_tasks.add_task(
@@ -410,6 +699,7 @@ async def upload_document(
                 user_orientation=orientation,
                 is_engineering_drawing=is_engineering_drawing,
                 skip_indexing=skip_indexing,
+                page_orientations=page_overrides,
             )
 
         return {
@@ -543,6 +833,7 @@ async def trigger_document_indexing(
     background_tasks: BackgroundTasks,
     orientation: int = Query(0),
     is_engineering_drawing: bool = Query(False),
+    page_orientations: str | None = Query(None),
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """
@@ -565,12 +856,14 @@ async def trigger_document_indexing(
     details.pop("indexing_bypassed", None)
     repo.update_document_status(document_id, DocStatus.VALIDATING, details=details)
 
+    page_overrides = _normalize_page_orientations(page_orientations)
     if TaskQueue.is_worker_fleet_active():
         TaskQueue.publish_task(
             document_id=document_id,
             pdf_path=str(pdf_path),
             orientation=orientation,
             is_engineering_drawing=is_engineering_drawing,
+            page_orientations=page_overrides,
         )
     else:
         background_tasks.add_task(
@@ -580,6 +873,7 @@ async def trigger_document_indexing(
             user_orientation=orientation,
             is_engineering_drawing=is_engineering_drawing,
             skip_indexing=False,
+            page_orientations=page_overrides,
         )
 
     return {

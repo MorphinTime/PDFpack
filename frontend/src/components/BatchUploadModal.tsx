@@ -2,6 +2,8 @@
 
 import React, { useRef, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 import {
   X,
   Loader2,
@@ -11,10 +13,8 @@ import {
   Clock,
   XCircle,
   Eye,
-  UploadCloud,
   Plus,
   ShieldCheck,
-  Check,
 } from 'lucide-react';
 
 export const BatchUploadModal: React.FC = () => {
@@ -42,7 +42,9 @@ export const BatchUploadModal: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [batchModalOpen, setBatchModal]);
 
-  if (!batchModalOpen || !batchUploadState) return null;
+  const { shouldRender, isExiting } = useModalPresence(batchModalOpen);
+
+  if (!shouldRender || !batchUploadState) return null;
 
   const formatBytes = (bytes: number) => {
     if (!bytes || bytes === 0) return '0 B';
@@ -72,13 +74,13 @@ export const BatchUploadModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={() => setBatchModal(false)}
       role="dialog"
       aria-modal="true"
       aria-labelledby="batch-modal-title"
       style={{
-        zIndex: 200,
+        zIndex: 1100,
       }}
     >
       {/* Hidden File Input for Adding More Files */}
@@ -92,7 +94,7 @@ export const BatchUploadModal: React.FC = () => {
       />
 
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: 'min(760px, 94vw)',
           maxHeight: 'min(86vh, 720px)',
@@ -105,7 +107,6 @@ export const BatchUploadModal: React.FC = () => {
           border: '1px solid var(--neutral-1)',
           backgroundColor: 'var(--surface-alt)',
           position: 'relative',
-          animation: 'fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -136,13 +137,12 @@ export const BatchUploadModal: React.FC = () => {
                   : batchUploadState.failedCount > 0
                     ? 'rgba(217, 119, 6, 0.12)'
                     : 'rgba(5, 150, 105, 0.12)',
-                border: `1px solid ${
-                  batchUploadState.isActive
-                    ? 'rgba(229, 50, 45, 0.25)'
-                    : batchUploadState.failedCount > 0
-                      ? 'rgba(217, 119, 6, 0.3)'
-                      : 'rgba(5, 150, 105, 0.3)'
-                }`,
+                border: `1px solid ${batchUploadState.isActive
+                  ? 'rgba(229, 50, 45, 0.25)'
+                  : batchUploadState.failedCount > 0
+                    ? 'rgba(217, 119, 6, 0.3)'
+                    : 'rgba(5, 150, 105, 0.3)'
+                  }`,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -164,70 +164,31 @@ export const BatchUploadModal: React.FC = () => {
             </div>
 
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2
-                  id="batch-modal-title"
-                  style={{
-                    fontSize: '16px',
-                    fontWeight: 700,
-                    color: 'var(--ink)',
-                    margin: 0,
-                    letterSpacing: '-0.02em',
-                  }}
-                >
-                  {batchUploadState.isActive
-                    ? `Batch PDF Ingestion (${batchUploadState.current} of ${batchUploadState.total})`
-                    : batchUploadState.failedCount > 0
-                      ? `Batch Ingestion Finished (${batchUploadState.completedCount}/${batchUploadState.total} Succeeded)`
-                      : `Batch Ingestion Complete (${batchUploadState.completedCount} Files Verified)`}
-                </h2>
-
+              <h2
+                id="batch-modal-title"
+                style={{
+                  fontSize: '16px',
+                  fontWeight: 600,
+                  color: 'var(--ink)',
+                  margin: 0,
+                }}
+              >
                 {batchUploadState.isActive ? (
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 500,
-                      padding: '2px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                      color: 'var(--primary)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: '6px',
-                        height: '6px',
-                        borderRadius: '50%',
-                        backgroundColor: 'var(--primary)',
-                        display: 'inline-block',
-                      }}
-                    />
-                    Uploading
-                  </span>
+                  <>
+                    Batch PDF Ingestion (<RollingNumber value={batchUploadState.current} ariaLive="polite" /> of{' '}
+                    <RollingNumber value={batchUploadState.total} ariaLive="off" />)
+                  </>
+                ) : batchUploadState.failedCount > 0 ? (
+                  <>
+                    Batch Ingestion Finished (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" />/
+                    <RollingNumber value={batchUploadState.total} ariaLive="off" /> Succeeded)
+                  </>
                 ) : (
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 500,
-                      padding: '2px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor:
-                        batchUploadState.failedCount > 0 ? '#FEF3C7' : '#DCFCE7',
-                      color:
-                        batchUploadState.failedCount > 0 ? '#92400E' : '#166534',
-                    }}
-                  >
-                    {batchUploadState.failedCount > 0 ? 'Finished with errors' : 'Done'}
-                  </span>
+                  <>
+                    Batch Ingestion Complete (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> Files Verified)
+                  </>
                 )}
-              </div>
-
-              <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                SHA-256 cryptographic verification & vector index extraction directly into your private session Vault.
-              </p>
+              </h2>
             </div>
           </div>
 
@@ -240,13 +201,13 @@ export const BatchUploadModal: React.FC = () => {
                 backgroundColor: 'rgba(0, 0, 0, 0.04)',
                 border: '1px solid var(--neutral-1)',
                 fontSize: '13px',
-                fontWeight: 700,
+                fontWeight: 500,
                 fontFamily: 'var(--font-mono)',
                 color: 'var(--ink)',
-                letterSpacing: '-0.02em',
+                fontVariantNumeric: 'tabular-nums',
               }}
             >
-              {batchUploadState.overallPercent}%
+              <RollingNumber value={batchUploadState.overallPercent} suffix="%" ariaLive="polite" />
             </div>
 
             <button
@@ -285,14 +246,16 @@ export const BatchUploadModal: React.FC = () => {
           <div
             style={{
               height: '100%',
-              width: `${batchUploadState.overallPercent}%`,
+              width: '100%',
+              transform: `scaleX(${Math.max(0, Math.min(1, batchUploadState.overallPercent / 100))})`,
+              transformOrigin: 'left center',
               backgroundColor:
                 !batchUploadState.isActive && batchUploadState.failedCount > 0
-                  ? '#D97706'
+                  ? 'var(--status-warning)'
                   : !batchUploadState.isActive
-                    ? '#059669'
+                    ? 'var(--status-success)'
                     : 'var(--primary)',
-              transition: 'width 240ms var(--ease-standard)',
+              transition: 'transform 200ms var(--ease-standard)',
             }}
           />
         </div>
@@ -333,7 +296,7 @@ export const BatchUploadModal: React.FC = () => {
                   <>
                     <span>•</span>
                     <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--ink)' }}>
-                      {batchUploadState.speedMBps} MB/s
+                      <RollingNumber value={batchUploadState.speedMBps} suffix=" MB/s" ariaLive="off" />
                     </span>
                   </>
                 )}
@@ -341,7 +304,7 @@ export const BatchUploadModal: React.FC = () => {
             ) : (
               <span>
                 {batchUploadState.failedCount === 0
-                  ? 'All documents successfully indexed and ready for deterministic CAD search.'
+                  ? 'All documents successfully indexed and ready for search.'
                   : `${batchUploadState.failedCount} drawing(s) encountered errors during ingestion. See details below.`}
               </span>
             )}
@@ -358,7 +321,7 @@ export const BatchUploadModal: React.FC = () => {
                 borderRadius: '4px',
               }}
             >
-              {batchUploadState.completedCount} Ready
+              <RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> Ready
             </span>
             {batchUploadState.failedCount > 0 && (
               <span
@@ -371,7 +334,7 @@ export const BatchUploadModal: React.FC = () => {
                   borderRadius: '4px',
                 }}
               >
-                {batchUploadState.failedCount} Failed
+                <RollingNumber value={batchUploadState.failedCount} ariaLive="polite" /> Failed
               </span>
             )}
           </div>
@@ -411,12 +374,12 @@ export const BatchUploadModal: React.FC = () => {
                 {/* Left: Status Icon & File Info */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
                   <div style={{ flexShrink: 0 }}>
-                    {item.status === 'completed' && <CheckCircle2 size={16} color="#059669" />}
-                    {item.status === 'uploading' && <Loader2 size={16} className="spin-slow" color="#2563EB" />}
-                    {item.status === 'processing' && <Loader2 size={16} className="spin-slow" color="#D97706" />}
-                    {item.status === 'pending' && <Clock size={16} color="var(--faint)" />}
-                    {item.status === 'error' && <AlertTriangle size={16} color="#DC2626" />}
-                    {item.status === 'cancelled' && <XCircle size={16} color="var(--faint)" />}
+                    {item.status === 'completed' && <CheckCircle2 size={16} strokeWidth={1.5} color="var(--status-success)" />}
+                    {item.status === 'uploading' && <Loader2 size={16} strokeWidth={1.5} className="spin-slow" color="var(--primary)" />}
+                    {item.status === 'processing' && <Loader2 size={16} strokeWidth={1.5} className="spin-slow" color="var(--status-warning)" />}
+                    {item.status === 'pending' && <Clock size={16} strokeWidth={1.5} color="var(--faint)" />}
+                    {item.status === 'error' && <AlertTriangle size={16} strokeWidth={1.5} color="var(--danger-text)" />}
+                    {item.status === 'cancelled' && <XCircle size={16} strokeWidth={1.5} color="var(--faint)" />}
                   </div>
 
                   <div style={{ minWidth: 0, flex: 1 }}>
@@ -493,10 +456,12 @@ export const BatchUploadModal: React.FC = () => {
                         <div
                           style={{
                             height: '100%',
-                            width: `${item.progressPercent}%`,
+                            width: '100%',
+                            transform: `scaleX(${Math.max(0, Math.min(1, item.progressPercent / 100))})`,
+                            transformOrigin: 'left center',
                             backgroundColor: 'var(--primary)',
                             borderRadius: '3px',
-                            transition: 'width 0.2s ease',
+                            transition: 'transform 200ms var(--ease-standard)',
                           }}
                         />
                       </div>
@@ -515,91 +480,74 @@ export const BatchUploadModal: React.FC = () => {
                     </div>
                   )}
 
-                  {item.status === 'completed' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <span
-                        style={{
-                          fontSize: '10.5px',
-                          fontWeight: 600,
-                          color: '#059669',
-                          backgroundColor: '#DCFCE7',
-                          padding: '2px 8px',
-                          borderRadius: '4px',
-                        }}
-                      >
-                        READY
-                      </span>
-
-                      {item.documentId && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDocument(item.documentId!)}
-                          style={{
-                            height: '26px',
-                            padding: '0 10px',
-                            fontSize: '11.5px',
-                            fontWeight: 600,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            color: 'var(--surface-alt)',
-                            backgroundColor: 'var(--primary)',
-                            borderRadius: '4px',
-                            border: 'none',
-                            cursor: 'pointer',
-                            boxShadow: '0 1px 3px rgba(229, 50, 45, 0.2)',
-                          }}
-                          title="Open document immediately in workstation viewport"
-                        >
-                          <Eye size={12} />
-                          <span>Open</span>
-                        </button>
-                      )}
-                    </div>
+                  {item.status === 'completed' && item.documentId && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDocument(item.documentId!)}
+                      style={{
+                        height: '26px',
+                        padding: '0 10px',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        color: 'var(--surface-alt)',
+                        backgroundColor: 'var(--primary)',
+                        borderRadius: '4px',
+                        border: 'none',
+                        cursor: 'pointer',
+                        boxShadow: 'var(--shadow-sm)',
+                      }}
+                      title="Open document immediately in workstation viewport"
+                    >
+                      <Eye size={12} />
+                      <span>Open</span>
+                    </button>
                   )}
 
                   {item.status === 'error' && (
                     <span
                       style={{
-                        fontSize: '10.5px',
-                        fontWeight: 600,
-                        color: '#DC2626',
-                        backgroundColor: '#FEE2E2',
+                        fontSize: '11px',
+                        fontWeight: 500,
+                        color: 'var(--danger-text)',
+                        backgroundColor: 'var(--danger-surface)',
                         padding: '2px 8px',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-xs)',
                       }}
                     >
-                      FAILED
+                      Failed
                     </span>
                   )}
 
                   {item.status === 'cancelled' && (
                     <span
                       style={{
-                        fontSize: '10.5px',
+                        fontSize: '11px',
                         fontWeight: 500,
                         color: 'var(--faint)',
                         backgroundColor: 'rgba(0, 0, 0, 0.04)',
                         padding: '2px 8px',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-xs)',
                       }}
                     >
-                      CANCELLED
+                      Cancelled
                     </span>
                   )}
 
                   {item.status === 'pending' && (
                     <span
                       style={{
-                        fontSize: '10.5px',
+                        fontSize: '11px',
                         fontWeight: 500,
                         color: 'var(--faint)',
                         backgroundColor: 'rgba(0, 0, 0, 0.04)',
                         padding: '2px 8px',
-                        borderRadius: '4px',
+                        borderRadius: 'var(--radius-xs)',
                       }}
                     >
-                      QUEUED
+                      Queued
                     </span>
                   )}
                 </div>

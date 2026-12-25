@@ -58,6 +58,7 @@ class DocumentService:
         user_orientation: int = 0,
         is_engineering_drawing: bool = False,
         skip_indexing: bool = False,
+        page_orientations: Optional[dict[int, int]] = None,
     ) -> None:
         """
         Background pipeline:
@@ -207,12 +208,17 @@ class DocumentService:
                         page_id=p_id,
                     )
                 elif inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED):
+                    page_orientation = (
+                        page_orientations.get(p_num, user_orientation)
+                        if page_orientations
+                        else user_orientation
+                    )
                     return TiledOCREngine.process_page_ocr(
                         pdf_path=pdf_path,
                         page_number=p_num,
                         document_id=document_id,
                         page_id=p_id,
-                        user_orientation=user_orientation,
+                        user_orientation=page_orientation,
                         is_engineering_drawing=is_engineering_drawing or inv_rec.is_large_format,
                     )
                 return []

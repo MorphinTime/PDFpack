@@ -83,13 +83,13 @@ export interface CoverPageConfig {
 export const DEFAULT_COVER_PAGE_CONFIG: CoverPageConfig = {
   enabled: true,
   header: {
-    title: 'Enter Cover Page Title Here',
-    subtitle: 'Enter Cover Page Subtitle Here',
+    title: 'WorkPack Cover Sheet',
+    subtitle: 'Selected sheets and source document index',
     title_font_size: 13.0,
     subtitle_font_size: 9.0,
   },
   provenance_fields: [
-    { label: 'Work-Pack Identifier:', value: null, visible: true },
+    { label: 'WorkPack Identifier:', value: null, visible: true },
     { label: 'Generation Timestamp:', value: null, visible: true },
     { label: 'Master Source File:', value: null, visible: true },
     { label: 'Constituent Sheets Exported:', value: null, visible: true },
@@ -125,17 +125,17 @@ export interface CoverPageTemplate {
 export const BUILTIN_PRESET_TEMPLATES: CoverPageTemplate[] = [
   {
     id: 'preset-industrial-standard',
-    name: 'Industrial Standard',
+    name: 'Standard WorkPack',
     badge: 'Standard',
     isBuiltIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-    description: 'Standard air-gapped industrial export certificate with full audit trail and 3-tier PE sign-off.',
+    description: 'Standard local export cover sheet with source index and three sign-off lines.',
     config: {
       ...DEFAULT_COVER_PAGE_CONFIG,
       header: {
-        title: 'Enter Cover Page Title Here',
-        subtitle: 'Enter Cover Page Subtitle Here',
+        title: 'WorkPack Cover Sheet',
+        subtitle: 'Selected sheets and source document index',
         title_font_size: 13.0,
         subtitle_font_size: 9.0,
       },
@@ -155,12 +155,12 @@ export const BUILTIN_PRESET_TEMPLATES: CoverPageTemplate[] = [
     isBuiltIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-    description: 'Enhanced for hazardous environments, featuring rigorous LOTO sign-offs and explicit inspection rows.',
+    description: 'For safety reviews and isolation packs, with four sign-off roles listed by slice.',
     config: {
       ...DEFAULT_COVER_PAGE_CONFIG,
       header: {
-        title: 'SAFETY & CRITICAL ISOLATION WORK PACK MANIFEST',
-        subtitle: 'Lossless Engineering Extraction · Verified Against Master Technical Vault',
+        title: 'Safety & Isolation WorkPack',
+        subtitle: 'Selected sheets verified against source vault files',
         title_font_size: 13.5,
         subtitle_font_size: 9.0,
       },
@@ -181,22 +181,22 @@ export const BUILTIN_PRESET_TEMPLATES: CoverPageTemplate[] = [
   },
   {
     id: 'preset-executive-dossier',
-    name: 'Executive Engineering Dossier',
-    badge: 'Executive',
+    name: 'Project Review Summary',
+    badge: 'Review',
     isBuiltIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-    description: 'Clean high-level presentation for executive stakeholders, highlighting master sources and PE authorization.',
+    description: 'Summary layout highlighting source files and two reviewer sign-off lines.',
     config: {
       ...DEFAULT_COVER_PAGE_CONFIG,
       header: {
-        title: 'ENGINEERING WORK-PACK DOSSIER CERTIFICATE',
-        subtitle: 'Compiled Technical Documentation & Verified Slices',
+        title: 'Engineering WorkPack Summary',
+        subtitle: 'Compiled drawings and selected sheet index',
         title_font_size: 14.0,
         subtitle_font_size: 9.5,
       },
       provenance_fields: [
-        { label: 'Work-Pack Identifier:', value: null, visible: true },
+        { label: 'WorkPack Identifier:', value: null, visible: true },
         { label: 'Generation Timestamp:', value: null, visible: true },
         { label: 'Authorized Reviewer:', value: null, visible: true },
         { label: 'Master Source Files:', value: null, visible: true },
@@ -217,17 +217,17 @@ export const BUILTIN_PRESET_TEMPLATES: CoverPageTemplate[] = [
   },
   {
     id: 'preset-minimalist-airgap-slip',
-    name: 'Minimalist Air-Gap Slip',
+    name: 'Minimal Transmittal Slip',
     badge: 'Minimal',
     isBuiltIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-    description: 'Compact and ink-efficient cover slip focusing strictly on source traceability without signature boxes.',
+    description: 'Compact ink-saving cover slip showing source traceability without sign-off boxes.',
     config: {
       ...DEFAULT_COVER_PAGE_CONFIG,
       header: {
-        title: 'TECHNICAL DOSSIER TRANSMITTAL SLIP',
-        subtitle: 'Air-Gapped Page Extraction Log',
+        title: 'Document Transmittal Slip',
+        subtitle: 'Local page extraction log',
         title_font_size: 12.0,
         subtitle_font_size: 8.5,
       },
@@ -247,17 +247,17 @@ export const BUILTIN_PRESET_TEMPLATES: CoverPageTemplate[] = [
     isBuiltIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-    description: 'Tailored for field turnarounds, commissioning runs, and subcontractor punch-list verifications.',
+    description: 'Tailored for field commissioning, turnarounds, and punch-list checks.',
     config: {
       ...DEFAULT_COVER_PAGE_CONFIG,
       header: {
-        title: 'FACILITY COMMISSIONING & STARTUP WORK PACK',
-        subtitle: 'Field-Verified Technical Documentation & Punch-List Slices',
+        title: 'Field Commissioning WorkPack',
+        subtitle: 'Selected sheets and punch-list reference index',
         title_font_size: 13.5,
         subtitle_font_size: 9.0,
       },
       provenance_fields: [
-        { label: 'Work-Pack Identifier:', value: null, visible: true },
+        { label: 'WorkPack Identifier:', value: null, visible: true },
         { label: 'Facility Unit / Tag:', value: null, visible: true },
         { label: 'Commissioning Stage:', value: 'Cold Loop / Dry Run', visible: true },
         { label: 'Constituent Sheets Exported:', value: null, visible: true },

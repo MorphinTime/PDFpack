@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
 import { ShieldAlert, X, FileQuestion, ArrowRight, Lock, CheckCircle2 } from 'lucide-react';
 
 export const FailClosedAlertModal: React.FC = () => {
@@ -20,7 +21,21 @@ export const FailClosedAlertModal: React.FC = () => {
   const [overrideReason, setOverrideReason] = useState('');
   const [overrideError, setOverrideError] = useState<string | null>(null);
 
-  if (!warningDrawerOpen || !document) return null;
+  const { shouldRender, isExiting } = useModalPresence(warningDrawerOpen);
+
+  useEffect(() => {
+    if (!warningDrawerOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setWarningDrawer(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [warningDrawerOpen, setWarningDrawer]);
+
+  if (!shouldRender || !document) return null;
 
   const unindexed = document.unindexed_pages || [];
 
@@ -43,11 +58,14 @@ export const FailClosedAlertModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={() => setWarningDrawer(false)}
     >
       <div
-        className="modal-surface"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="fail-closed-title"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '620px',
           maxWidth: '96vw',
@@ -84,7 +102,7 @@ export const FailClosedAlertModal: React.FC = () => {
               <ShieldAlert size={20} />
             </div>
             <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+              <h3 id="fail-closed-title" style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
                 Unindexed pages found
               </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
@@ -133,8 +151,8 @@ export const FailClosedAlertModal: React.FC = () => {
             </span>
 
             {unindexed.length === 0 ? (
-              <div style={{ padding: '20px', color: '#059669', fontSize: '13px', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', backgroundColor: 'var(--surface-alt)', borderRadius: 'var(--radius-none)', border: '1px solid var(--neutral-1)' }}>
-                <CheckCircle2 size={18} /> All pages in this document have been fully verified with 100% deterministic coverage.
+              <div style={{ padding: '20px', color: 'var(--success-text)', fontSize: '13px', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', backgroundColor: 'var(--surface-alt)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--neutral-1)' }}>
+                <CheckCircle2 size={18} strokeWidth={1.5} /> All pages in this document are indexed and ready to search.
               </div>
             ) : (
               unindexed.map((pageNum) => {
@@ -148,24 +166,24 @@ export const FailClosedAlertModal: React.FC = () => {
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      padding: '12px 14px',
+                      padding: '12px 16px',
                       backgroundColor: 'var(--surface-alt)',
-                      borderRadius: 'var(--radius-none)',
+                      borderRadius: 'var(--radius-sm)',
                       border: '1px solid var(--neutral-1)',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <FileQuestion size={18} color="#D97706" />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <FileQuestion size={18} strokeWidth={1.5} color="var(--status-warning)" />
                       <div>
-                        <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>
+                        <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--ink)' }}>
                           Sheet {pageNum}
                         </span>
                         <span
                           className="font-mono"
                           style={{
                             display: 'block',
-                            fontSize: '11px',
-                            color: '#D97706',
+                            fontSize: '12px',
+                            color: 'var(--status-warning)',
                             marginTop: '2px',
                           }}
                         >
@@ -203,9 +221,9 @@ export const FailClosedAlertModal: React.FC = () => {
               style={{
                 marginTop: '10px',
                 padding: '16px',
-                backgroundColor: '#FDF2F2',
-                borderRadius: 'var(--radius-none)',
-                border: '1px solid rgba(229, 50, 45, 0.3)',
+                backgroundColor: 'var(--danger-surface)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--danger-border)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '12px',
@@ -229,37 +247,31 @@ export const FailClosedAlertModal: React.FC = () => {
                   type="text"
                   value={authorizedBy}
                   onChange={(e) => setAuthorizedBy(e.target.value)}
+                  className="cp-input"
                   style={{
                     width: '100%',
                     padding: '8px 12px',
                     fontSize: '13px',
                     backgroundColor: 'var(--surface-alt)',
-                    border: '1px solid var(--neutral-1)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: 'var(--ink)',
-                    outline: 'none',
                   }}
                 />
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: 'var(--ink)', marginBottom: '4px' }}>
-                  Override Justification / Field Verification Details:
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--ink)', marginBottom: '4px' }}>
+                  Override reason
                 </label>
                 <textarea
                   rows={2}
                   value={overrideReason}
-                  placeholder="e.g., Physical line walk-down completed; valve isolation confirmed in field."
+                  placeholder="Example: field check completed and valve isolation confirmed"
                   onChange={(e) => setOverrideReason(e.target.value)}
+                  className="cp-input"
                   style={{
                     width: '100%',
                     padding: '8px 12px',
                     fontSize: '13px',
                     backgroundColor: 'var(--surface-alt)',
-                    border: '1px solid var(--neutral-1)',
-                    borderRadius: 'var(--radius-sm)',
-                    color: 'var(--ink)',
-                    outline: 'none',
                     resize: 'none',
                   }}
                 />
@@ -310,7 +322,7 @@ export const FailClosedAlertModal: React.FC = () => {
               color: 'var(--body)',
             }}
           >
-            Acknowledge &amp; Close
+            Acknowledge &amp; close
           </button>
         </div>
       </div>

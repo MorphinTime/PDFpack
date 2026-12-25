@@ -12,10 +12,19 @@ import { ExportResultModal } from '../components/ExportResultModal';
 import { IndexingStatusModal } from '../components/IndexingStatusModal';
 import { OrientationConfirmationModal } from '../components/OrientationConfirmationModal';
 import { AboutModal } from '../components/AboutModal';
+import { TutorialModal } from '../components/TutorialModal';
+import { TUTORIAL_STORAGE_KEY } from '../components/tutorialContent';
 import { VaultManagerModal } from '../components/VaultManagerModal';
 import { CoverPageStudioModal } from '../components/CoverPageStudioModal';
 import { BatchUploadModal } from '../components/BatchUploadModal';
+import { GlobalConfirmModal, isConfirmDialogOpen } from '../components/ConfirmModal';
 import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
+import {
+  SheetFlightOverlay,
+  launchSheetFlight,
+  launchSheetReturnFlight,
+} from '../components/SheetFlightOverlay';
+import { CadStampOverlay } from '../components/CadStampOverlay';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
 function WorkstationContent() {
@@ -30,6 +39,7 @@ function WorkstationContent() {
     setWarningDrawer,
     setExportModal,
     setIndexingModal,
+    setTutorialModal,
     vaultModalOpen,
     setVaultModal,
     setCoverPageModal,
@@ -41,7 +51,10 @@ function WorkstationContent() {
   // Hydrate saved pane collapse state on client mount (avoids SSR mismatch)
   useEffect(() => {
     hydratePaneLayout();
-  }, [hydratePaneLayout]);
+    if (typeof window !== 'undefined' && localStorage.getItem(TUTORIAL_STORAGE_KEY) !== 'true') {
+      setTutorialModal(true, 0);
+    }
+  }, [hydratePaneLayout, setTutorialModal]);
 
   // Auto-restore document from URL (?documentId=...) or localStorage on mount
   useEffect(() => {
@@ -66,12 +79,20 @@ function WorkstationContent() {
       }
 
       if (e.key === 'Escape') {
+        if (isConfirmDialogOpen()) return;
         setWarningDrawer(false);
         setExportModal(false);
         setIndexingModal(false);
+        setTutorialModal(false);
         setVaultModal(false);
         setCoverPageModal(false);
         cancelPendingUpload();
+        return;
+      }
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setTutorialModal(true, 0);
         return;
       }
 
@@ -95,7 +116,28 @@ function WorkstationContent() {
 
       if (e.code === 'Space') {
         e.preventDefault();
+        const isAlreadySelected = useWorkstationStore
+          .getState()
+          .selectedPages.includes(activePageNumber);
+        const itemId = `${document.document_id}_p${activePageNumber}`;
+        const wpThumbRect = isAlreadySelected
+          ? window.document
+              .querySelector<HTMLElement>(`[data-workpack-sheet-thumb="${itemId}"]`)
+              ?.getBoundingClientRect() ?? null
+          : null;
         togglePageSelection(activePageNumber);
+        if (!isAlreadySelected) {
+          launchSheetFlight({
+            documentId: document.document_id,
+            pageNumber: activePageNumber,
+          });
+        } else {
+          launchSheetReturnFlight({
+            documentId: document.document_id,
+            pageNumber: activePageNumber,
+            sourceRect: wpThumbRect,
+          });
+        }
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
         triggerExport();
@@ -117,6 +159,7 @@ function WorkstationContent() {
     setWarningDrawer,
     setExportModal,
     setIndexingModal,
+    setTutorialModal,
     toggleHighlights,
     vaultModalOpen,
     setVaultModal,
@@ -169,9 +212,13 @@ function WorkstationContent() {
       <IndexingStatusModal />
       <OrientationConfirmationModal />
       <AboutModal />
+      <TutorialModal />
       <VaultManagerModal />
       <CoverPageStudioModal />
       <BatchUploadModal />
+      <GlobalConfirmModal />
+      <SheetFlightOverlay />
+      <CadStampOverlay />
     </div>
   );
 }

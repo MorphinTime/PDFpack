@@ -182,3 +182,126 @@ export function deleteCustomTemplate(id: string): boolean {
   saveCustomTemplates(filtered);
   return true;
 }
+
+/**
+ * Restores a previously deleted custom template back into storage (used for undo).
+ */
+export function restoreCustomTemplate(template: CoverPageTemplate, index?: number): boolean {
+  if (template.isBuiltIn) return false;
+  const existing = getCustomTemplates();
+  if (existing.some((t) => t.id === template.id)) return false;
+
+  const insertAt =
+    typeof index === 'number' && index >= 0 && index <= existing.length ? index : 0;
+  const next = [...existing];
+  next.splice(insertAt, 0, template);
+  saveCustomTemplates(next);
+  return true;
+}
+
+const KNOWN_FRAME_COLORS: Array<{ name: string; rgb: [number, number, number] | null; hex: string }> = [
+  { name: 'Navy Steel', rgb: null, hex: '#263B5C' },
+  { name: 'Dark Slate', rgb: [0.12, 0.16, 0.24], hex: '#1E293B' },
+  { name: 'Obsidian Black', rgb: [0.08, 0.08, 0.1], hex: '#14141A' },
+  { name: 'Industrial Red', rgb: [0.8, 0.15, 0.15], hex: '#DC2626' },
+  { name: 'Ocean Cyan', rgb: [0.05, 0.4, 0.55], hex: '#0891B2' },
+  { name: 'Forest Emerald', rgb: [0.05, 0.45, 0.25], hex: '#059669' },
+  { name: 'Steel Blue', rgb: [0.12, 0.2, 0.35], hex: '#1F3359' },
+  { name: 'Dossier Slate', rgb: [0.15, 0.23, 0.36], hex: '#263B5C' },
+  { name: 'Air-Gap Gray', rgb: [0.3, 0.35, 0.45], hex: '#4D5973' },
+];
+
+export function resolveFrameColorHex(rgb?: [number, number, number] | null): string {
+  if (!rgb) return '#263B5C';
+  const toHex = (v: number) =>
+    Math.max(0, Math.min(255, Math.round(v * 255)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(rgb[0])}${toHex(rgb[1])}${toHex(rgb[2])}`.toUpperCase();
+}
+
+export function resolveFrameColorName(rgb?: [number, number, number] | null): string {
+  if (!rgb) return 'Navy Steel';
+  const match = KNOWN_FRAME_COLORS.find(
+    (c) =>
+      c.rgb &&
+      Math.abs(c.rgb[0] - rgb[0]) < 0.02 &&
+      Math.abs(c.rgb[1] - rgb[1]) < 0.02 &&
+      Math.abs(c.rgb[2] - rgb[2]) < 0.02
+  );
+  if (match) return match.name;
+  return resolveFrameColorHex(rgb);
+}
+
+const SORT_LABELS: Record<string, string> = {
+  idx: 'Original order',
+  doc_type: 'Document type',
+  document_name: 'File name',
+  slices: 'Sheet count',
+};
+
+export interface TemplateSummary {
+  merged: CoverPageConfig;
+  rowModeLabel: string;
+  isBySlice: boolean;
+  sortLabel: string;
+  sortOrder: 'asc' | 'desc';
+  hasBanner: boolean;
+  hasAuditTable: boolean;
+  hasSignoffGrid: boolean;
+  visibleSignoffs: number;
+  signoffRoles: string[];
+  visibleFieldsCount: number;
+  frameHex: string;
+  frameName: string;
+  marginPt: number;
+}
+
+export function summarizeTemplate(template: CoverPageTemplate): TemplateSummary {
+  const merged: CoverPageConfig = {
+    ...DEFAULT_COVER_PAGE_CONFIG,
+    ...template.config,
+    header: {
+      ...DEFAULT_COVER_PAGE_CONFIG.header,
+      ...(template.config?.header ?? {}),
+    },
+    provenance_fields:
+      template.config?.provenance_fields ?? DEFAULT_COVER_PAGE_CONFIG.provenance_fields,
+    signoff_boxes:
+      template.config?.signoff_boxes ?? DEFAULT_COVER_PAGE_CONFIG.signoff_boxes,
+  };
+
+  const isBySlice = merged.audit_table_row_mode === 'by_slice';
+  const visibleSignoffBoxes = merged.signoff_boxes.filter((b) => b.visible);
+  const visibleFields = merged.provenance_fields.filter((f) => f.visible);
+  const sortByKey = merged.audit_table_sort_by || 'idx';
+
+  return {
+    merged,
+    rowModeLabel: isBySlice ? 'By slice' : 'By document',
+    isBySlice,
+    sortLabel: SORT_LABELS[sortByKey] ?? 'Original order',
+    sortOrder: merged.audit_table_sort_order === 'desc' ? 'desc' : 'asc',
+    hasBanner: merged.show_status_banner !== false,
+    hasAuditTable: merged.show_audit_table !== false,
+    hasSignoffGrid: merged.show_signoff_grid !== false,
+    visibleSignoffs: visibleSignoffBoxes.length,
+    signoffRoles: visibleSignoffBoxes.map((b) => b.role_label),
+    visibleFieldsCount: visibleFields.length,
+    frameHex: resolveFrameColorHex(merged.frame_color),
+    frameName: resolveFrameColorName(merged.frame_color),
+    marginPt: Math.round(merged.margin ?? 36),
+  };
+}
+
+export function isConfigMatchingTemplate(
+  currentConfig: CoverPageConfig,
+  template: CoverPageTemplate
+): boolean {
+  const { enabled: _currEnabled, ...currRest } = currentConfig;
+  void _currEnabled;
+  const merged = { ...DEFAULT_COVER_PAGE_CONFIG, ...template.config };
+  const { enabled: _tmplEnabled, ...tmplRest } = merged;
+  void _tmplEnabled;
+  return JSON.stringify(tmplRest) === JSON.stringify(currRest);
+}

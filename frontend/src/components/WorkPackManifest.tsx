@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
+import { confirmDialog } from './ConfirmModal';
+import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOverlay';
+import { RollingNumber } from './RollingNumber';
 import {
   Download,
   ShieldCheck,
@@ -19,6 +22,7 @@ import {
   Settings2,
   Maximize2,
   ExternalLink,
+  ArrowRight,
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react';
@@ -40,11 +44,13 @@ export const WorkPackManifest: React.FC = () => {
     isExporting,
     activePageNumber,
     searchResponse,
-    excludedHitIndicesForExport,
+    exportMarkupStyle,
+    attachedMarkups,
     coverPageConfig,
     setCoverPageConfig,
     resetCoverPageConfig,
     setCoverPageModal,
+    setVaultModal,
     isWorkPackManifestCollapsed,
     toggleWorkPackManifest,
   } = useWorkstationStore();
@@ -53,6 +59,60 @@ export const WorkPackManifest: React.FC = () => {
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null);
   const [dropPosition, setDropPosition] = useState<'before' | 'after' | null>(null);
+
+  // Sheet attachment landing feedback (triggered when a flying sheet arrives)
+  const [landedSheetId, setLandedSheetId] = useState<string | null>(null);
+  const [countBumpTick, setCountBumpTick] = useState(0);
+  const sheetListContainerRef = useRef<HTMLDivElement>(null);
+  const sheetCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const landedTimerRef = useRef<number | null>(null);
+
+  // Auto-scroll the active sheet card to the vertical center of the WorkPack pane
+  // whenever the active document or page changes (driven by Page Rail, PDF Viewport, or EvidenceMatrix).
+  useEffect(() => {
+    const activeDocId = document?.document_id;
+    if (!activeDocId) return;
+    const activeSheet = workpackSheets.find(
+      (s) => s.documentId === activeDocId && s.pageNumber === activePageNumber
+    );
+    if (!activeSheet) return;
+    const container = sheetListContainerRef.current;
+    const card = sheetCardRefs.current.get(activeSheet.id);
+    if (!container || !card) return;
+
+    const targetScrollTop =
+      card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+    const clampedTop = Math.max(
+      0,
+      Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
+    );
+
+    if (Math.abs(clampedTop - container.scrollTop) > 4) {
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      container.scrollTo({ top: clampedTop, behavior: prefersReduced ? 'auto' : 'smooth' });
+    }
+  }, [document?.document_id, activePageNumber, workpackSheets]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeSheetLanded((itemId) => {
+      setLandedSheetId(itemId);
+      setCountBumpTick((t) => t + 1);
+      if (landedTimerRef.current) {
+        window.clearTimeout(landedTimerRef.current);
+      }
+      landedTimerRef.current = window.setTimeout(() => {
+        setLandedSheetId((prev) => (prev === itemId ? null : prev));
+      }, 950);
+    });
+    return () => {
+      unsubscribe();
+      if (landedTimerRef.current) {
+        window.clearTimeout(landedTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleDragStart = (e: React.DragEvent, index: number) => {
     e.dataTransfer.setData('text/plain', String(index));
@@ -121,81 +181,67 @@ export const WorkPackManifest: React.FC = () => {
 
   return (
     <aside
+      className={`side-pane side-pane--right${isWorkPackManifestCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isWorkPackManifestCollapsed ? '36px' : '350px',
-        minWidth: isWorkPackManifestCollapsed ? '36px' : '350px',
-        flexShrink: 0,
-        height: 'calc(100vh - var(--header-height) - var(--footer-height))',
+        width: isWorkPackManifestCollapsed ? '44px' : 'var(--right-panel-width)',
+        minWidth: isWorkPackManifestCollapsed ? '44px' : 'var(--right-panel-width)',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        userSelect: 'none',
         fontFamily: 'var(--font-sans)',
       }}
     >
-      {/* Collapsed Vertical Strip */}
-      {isWorkPackManifestCollapsed && (
-        <button
-          type="button"
-          onClick={toggleWorkPackManifest}
-          title="Expand WorkPack Compiler"
-          aria-label="Expand WorkPack Compiler"
+      {/* Collapsed Vertical Strip (kept mounted for smooth crossfade) */}
+      <button
+        type="button"
+        className="side-pane-strip"
+        data-workpack-drop="strip"
+        onClick={toggleWorkPackManifest}
+        tabIndex={isWorkPackManifestCollapsed ? 0 : -1}
+        aria-hidden={!isWorkPackManifestCollapsed}
+        title="Expand WorkPack"
+        aria-label="Expand WorkPack"
+      >
+        <span className="pane-expand-icon" aria-hidden="true">
+          <PanelRightOpen size={15} />
+        </span>
+        <span
           style={{
-            flex: 1,
-            width: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '12px 0',
-            background: 'transparent',
-            border: 'none',
-            cursor: 'pointer',
-            color: 'var(--muted)',
+            writingMode: 'vertical-rl',
+            fontSize: '12px',
+            fontWeight: 500,
+            color: 'var(--ink)',
           }}
         >
-          <PanelRightOpen size={15} color="var(--muted)" />
+          WorkPack
+        </span>
+        {workpackSheets.length > 0 && (
           <span
+            data-workpack-drop="strip-badge"
+            className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
             style={{
-              writingMode: 'vertical-rl',
               fontSize: '11px',
-              fontWeight: 500,
-              color: 'var(--ink)',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--primary)',
+              backgroundColor: 'var(--danger-surface)',
+              border: '1px solid var(--danger-border)',
+              borderRadius: 'var(--radius-xs)',
+              padding: '2px 5px',
+              lineHeight: 1.1,
             }}
+            title={`${workpackSheets.length} sheets queued`}
           >
-            Work pack
+            <RollingNumber value={workpackSheets.length} ariaLive="polite" />
           </span>
-          {workpackSheets.length > 0 && (
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 500,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--primary)',
-                backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.2)',
-                borderRadius: 'var(--radius-xs)',
-                padding: '2px 4px',
-                lineHeight: 1.1,
-              }}
-              title={`${workpackSheets.length} sheets queued`}
-            >
-              {workpackSheets.length}
-            </span>
-          )}
-        </button>
-      )}
+        )}
+      </button>
 
-      {/* Expanded Pane Content (kept mounted to preserve drag/drop & state) */}
+      {/* Expanded Pane Content (fixed inner width prevents squish during transition) */}
       <div
+        className="side-pane-inner"
+        aria-hidden={isWorkPackManifestCollapsed}
         style={{
-          display: isWorkPackManifestCollapsed ? 'none' : 'flex',
-          flexDirection: 'column',
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
+          width: 'var(--right-panel-width)',
         }}
       >
       {/* Manifest Header */}
@@ -205,7 +251,7 @@ export const WorkPackManifest: React.FC = () => {
           minHeight: 'var(--pane-header-height)',
           flexShrink: 0,
           boxSizing: 'border-box',
-          padding: '0 12px 0 16px',
+          padding: '0 10px 0 16px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           flexDirection: 'column',
@@ -226,29 +272,35 @@ export const WorkPackManifest: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                Work pack
+                WorkPack
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', lineHeight: 1.2 }}>
-              <span style={{ fontSize: '13.5px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
-                {workpackSheets.length} {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
+              <span
+                data-workpack-drop="header-count"
+                className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
+                style={{ fontSize: '14px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap', display: 'inline-block' }}
+              >
+                <RollingNumber value={workpackSheets.length} ariaLive="polite" />{' '}
+                {workpackSheets.length === 1 ? 'sheet' : 'sheets'}
               </span>
               {uniqueDocIds.length > 0 && (
                 <span
                   style={{
-                    fontSize: '10.5px',
-                    fontWeight: 600,
+                    fontSize: '11px',
+                    fontWeight: 500,
                     lineHeight: 1.2,
                     color: 'var(--muted)',
                     backgroundColor: 'var(--canvas)',
                     border: '1px solid var(--neutral-1)',
-                    padding: '1px 6px',
-                    borderRadius: '4px',
+                    padding: '2px 6px',
+                    borderRadius: 'var(--radius-xs)',
                     whiteSpace: 'nowrap',
                   }}
                   title={`Assembled from: ${uniqueDocNames.join(', ')}`}
                 >
-                  {uniqueDocIds.length} {uniqueDocIds.length === 1 ? 'File' : 'Files'}
+                  <RollingNumber value={uniqueDocIds.length} ariaLive="off" />{' '}
+                  {uniqueDocIds.length === 1 ? 'file' : 'files'}
                 </span>
               )}
             </div>
@@ -258,14 +310,20 @@ export const WorkPackManifest: React.FC = () => {
             {workpackSheets.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('Clear all sheets from your compiled WorkPack?')) {
+                onClick={async () => {
+                  const confirmed = await confirmDialog({
+                    title: 'Clear WorkPack?',
+                    message: 'This removes all sheets from your compiled WorkPack.',
+                    confirmLabel: 'Clear all',
+                    variant: 'danger',
+                  });
+                  if (confirmed) {
                     clearWorkpack();
                   }
                 }}
                 className="btn-muted"
                 style={{
-                  height: '26px',
+                  height: '28px',
                   padding: '0 8px',
                   fontSize: '11px',
                   display: 'inline-flex',
@@ -281,35 +339,12 @@ export const WorkPackManifest: React.FC = () => {
             )}
             <button
               type="button"
+              className="pane-collapse-btn pane-collapse-btn--right"
               onClick={toggleWorkPackManifest}
               title="Collapse WorkPack Compiler"
               aria-label="Collapse WorkPack Compiler"
-              style={{
-                width: '26px',
-                height: '26px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'transparent',
-                border: '1px solid transparent',
-                borderRadius: 'var(--radius-xs)',
-                color: 'var(--muted)',
-                cursor: 'pointer',
-                padding: 0,
-                flexShrink: 0,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                e.currentTarget.style.color = 'var(--ink)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'transparent';
-                e.currentTarget.style.borderColor = 'transparent';
-                e.currentTarget.style.color = 'var(--muted)';
-              }}
             >
-              <PanelRightClose size={14} />
+              <PanelRightClose size={15} />
             </button>
           </div>
         </div>
@@ -339,6 +374,7 @@ export const WorkPackManifest: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
               <button
                 type="button"
+                className="btn-press"
                 onClick={() => sortSelectedPages('asc')}
                 style={{
                   height: '24px',
@@ -353,7 +389,6 @@ export const WorkPackManifest: React.FC = () => {
                   borderRadius: 'var(--radius-xs)',
                   color: 'var(--ink)',
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.borderColor = 'var(--primary)';
@@ -371,6 +406,7 @@ export const WorkPackManifest: React.FC = () => {
 
               <button
                 type="button"
+                className="btn-press"
                 onClick={() => reverseSelectedPages()}
                 style={{
                   height: '24px',
@@ -385,7 +421,6 @@ export const WorkPackManifest: React.FC = () => {
                   borderRadius: 'var(--radius-xs)',
                   color: 'var(--ink)',
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
                 }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.borderColor = 'var(--primary)';
@@ -407,7 +442,10 @@ export const WorkPackManifest: React.FC = () => {
 
       {/* Selected Sheets List */}
       <div
+        ref={sheetListContainerRef}
+        data-workpack-drop="list"
         style={{
+          position: 'relative',
           flex: 1,
           overflowY: 'auto',
           padding: '8px',
@@ -419,55 +457,34 @@ export const WorkPackManifest: React.FC = () => {
       >
         {workpackSheets.length === 0 ? (
           <div
-            style={{
-              margin: '20px 4px',
-              padding: '36px 16px',
-              textAlign: 'center',
-              backgroundColor: 'var(--surface-alt)',
-              border: '1.5px dashed var(--neutral-1)',
-              borderRadius: 'var(--radius-sm)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '12px',
-            }}
+            key="workpack-empty"
+            className="ready-search-state ready-search-state--centered"
+            style={{ ['--pane-parent-pad-top' as string]: '8px' } as React.CSSProperties}
           >
-            <div
-              style={{
-                width: '46px',
-                height: '46px',
-                borderRadius: '50%',
-                backgroundColor: 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Layers size={22} color="var(--primary)" />
+            <div className="ready-search-icon-wrap" aria-hidden="true">
+              <div className="ready-search-icon-badge">
+                <Layers size={24} strokeWidth={1.9} />
+              </div>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--ink)' }}>
-                WorkPack Binder Empty
-              </span>
-              <span style={{ fontSize: '11.5px', color: 'var(--muted)', lineHeight: '1.5', maxWidth: '240px' }}>
-                Check boxes on page thumbnails or press{' '}
-                <kbd
-                  style={{
-                    padding: '2px 6px',
-                    fontSize: '10.5px',
-                    fontWeight: 600,
-                    backgroundColor: 'var(--canvas)',
-                    border: '1px solid var(--neutral-1)',
-                    borderRadius: '3px',
-                    color: 'var(--ink)',
-                  }}
-                >
-                  Space
-                </kbd>{' '}
-                to compile sheets across documents into your work pack.
-              </span>
-            </div>
+            <span className="ready-search-title">
+              WorkPack empty
+            </span>
+            <span className="ready-search-divider" aria-hidden="true" />
+            <span className="ready-search-subtitle">
+              Check boxes on page thumbnails or press{' '}
+              <kbd className="ready-search-kbd">Space</kbd>{' '}
+              to add sheets across PDFs into your WorkPack
+            </span>
+            {!document && (
+              <button
+                type="button"
+                onClick={() => setVaultModal(true)}
+                className="btn-muted ready-search-cta"
+              >
+                <span>Open vault</span>
+                <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+              </button>
+            )}
           </div>
         ) : (
           workpackSheets.map((sheet, idx) => {
@@ -479,43 +496,104 @@ export const WorkPackManifest: React.FC = () => {
             const isCurrentActivePage = isCurrentActiveDoc && activePageNumber === sheet.pageNumber;
 
             const thumbUrl = getPageThumbnailUrl(sheet.documentId, sheet.pageNumber);
+            const visibleCount = Math.min(workpackSheets.length, 10);
+            const cardIdx = Math.min(idx, 9);
+            const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
+
+            // Durable attached markups for this sheet (persists across file switches & search clears)
+            const sheetAttachedMarkups = attachedMarkups.filter(
+              (m) =>
+                m.documentId.toLowerCase() === sheet.documentId.toLowerCase() &&
+                m.pageNumber === sheet.pageNumber
+            );
+            const cadAttachedCount = sheetAttachedMarkups.filter(
+              (m) => m.style === 'CALLOUT_BOX'
+            ).length;
+            const hlAttachedCount = sheetAttachedMarkups.filter(
+              (m) => m.style === 'HIGHLIGHT'
+            ).length;
+            const totalAttachedCount = sheetAttachedMarkups.length;
+
+            // Live search matches currently on this sheet (optional secondary context)
+            const liveSheetHitCount = (searchResponse?.hits || []).filter((h) => {
+              const hitDocId = h.document_id || document?.document_id;
+              return (
+                hitDocId &&
+                hitDocId.toLowerCase() === sheet.documentId.toLowerCase() &&
+                h.page_number === sheet.pageNumber
+              );
+            }).length;
+
+            const isCadChip = cadAttachedCount > 0 || (totalAttachedCount === 0 && exportMarkupStyle === 'CALLOUT_BOX');
+            const chipLabel =
+              cadAttachedCount > 0 && hlAttachedCount > 0
+                ? `${totalAttachedCount} marks`
+                : cadAttachedCount > 0
+                  ? cadAttachedCount > 1
+                    ? `CAD Box ${cadAttachedCount}`
+                    : 'CAD Box'
+                  : hlAttachedCount > 1
+                    ? `Highlight ${hlAttachedCount}`
+                    : 'Highlight';
+            const hasAppliedMarkup = totalAttachedCount > 0;
+            const markupSummaryText =
+              totalAttachedCount === 0
+                ? 'None'
+                : cadAttachedCount > 0 && hlAttachedCount > 0
+                  ? `${cadAttachedCount} Box, ${hlAttachedCount} HL`
+                  : cadAttachedCount > 0
+                    ? `${cadAttachedCount} CAD Box`
+                    : `${hlAttachedCount} Highlight`;
 
             return (
               <div
                 key={sheet.id}
-                draggable
-                onDragStart={(e) => handleDragStart(e, idx)}
-                onDragOver={(e) => handleDragOver(e, idx)}
-                onDragLeave={handleDragLeave}
-                onDrop={(e) => handleDrop(e, idx)}
-                onDragEnd={handleDragEnd}
-                onClick={() => switchDocumentAndPage(sheet.documentId, sheet.pageNumber)}
-                title={
-                  isCurrentActiveDoc
-                    ? `${sheet.documentName} · Sheet ${sheet.pageNumber}`
-                    : `Switch to ${sheet.documentName} · Sheet ${sheet.pageNumber}`
-                }
-                style={{
-                  position: 'relative',
-                  borderRadius: '6px',
-                  padding: '7px 8px 7px 9px',
-                  backgroundColor: isCurrentActivePage ? '#FFFFFF' : '#FAFAFC',
-                  border: isCurrentActivePage
-                    ? '1px solid rgba(229, 50, 45, 0.35)'
-                    : '1px solid var(--neutral-1)',
-                  boxShadow: isCurrentActivePage
-                    ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
-                    : isCurrentActiveDoc
-                      ? 'inset 2px 0 0 rgba(229, 50, 45, 0.35)'
-                      : 'none',
-                  opacity: isDraggingThis ? 0.3 : 1,
-                  transform: isDraggingThis ? 'scale(0.98)' : 'none',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  cursor: 'pointer',
-                  transition: 'background-color 0.12s ease, border-color 0.12s ease',
+                ref={(el) => {
+                  if (el) {
+                    sheetCardRefs.current.set(sheet.id, el);
+                  } else {
+                    sheetCardRefs.current.delete(sheet.id);
+                  }
                 }}
+                className="pane-card-slot"
+                style={{
+                  ['--card-i' as any]: cardIdx,
+                  ['--card-rev-i' as any]: revIdx,
+                } as React.CSSProperties}
+              >
+                <div
+                  className={`pane-card-item${isCurrentActivePage ? ' pane-card-item--active' : ''}${landedSheetId === sheet.id ? ' workpack-sheet-landed' : ''}`}
+                  draggable
+                  onDragStart={(e) => handleDragStart(e, idx)}
+                  onDragOver={(e) => handleDragOver(e, idx)}
+                  onDragLeave={handleDragLeave}
+                  onDrop={(e) => handleDrop(e, idx)}
+                  onDragEnd={handleDragEnd}
+                  onClick={() => switchDocumentAndPage(sheet.documentId, sheet.pageNumber)}
+                  title={
+                    isCurrentActiveDoc
+                      ? `${sheet.documentName} · Sheet ${sheet.pageNumber}`
+                      : `Switch to ${sheet.documentName} · Sheet ${sheet.pageNumber}`
+                  }
+                  style={{
+                    position: 'relative',
+                    borderRadius: '6px',
+                    padding: '8px 10px 8px 8px',
+                    backgroundColor: isCurrentActivePage ? '#FFFFFF' : '#FAFAFC',
+                    border: isCurrentActivePage
+                      ? '1px solid rgba(229, 50, 45, 0.35)'
+                      : '1px solid var(--neutral-1)',
+                    boxShadow: isCurrentActivePage
+                      ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
+                      : isCurrentActiveDoc
+                        ? 'inset 2px 0 0 rgba(229, 50, 45, 0.35)'
+                        : 'none',
+                    opacity: isDraggingThis ? 0.3 : 1,
+                    transform: isDraggingThis ? 'scale(0.98)' : 'none',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    cursor: 'pointer',
+                  }}
                 onMouseEnter={(e) => {
                   if (!isCurrentActivePage) {
                     e.currentTarget.style.backgroundColor = '#FFFFFF';
@@ -561,312 +639,443 @@ export const WorkPackManifest: React.FC = () => {
                   />
                 )}
 
-                {/* Left Grip Handle */}
+                {/* Primary Row: Drag Handle + Thumbnail + Clean 2-Line Info + Markup Status Chip */}
                 <div
                   style={{
-                    cursor: 'grab',
-                    color: 'var(--faint)',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    width: '12px',
-                    flexShrink: 0,
-                    opacity: 0.5,
-                    transition: 'opacity 0.12s ease, color 0.12s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.opacity = '1';
-                    e.currentTarget.style.color = 'var(--ink)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.opacity = '0.5';
-                    e.currentTarget.style.color = 'var(--faint)';
-                  }}
-                  title="Drag to reorder"
-                >
-                  <GripVertical size={14} />
-                </div>
-
-                {/* Compact Sheet Thumbnail */}
-                <div
-                  style={{
-                    width: '36px',
-                    height: '44px',
-                    borderRadius: '3px',
-                    border: '1px solid var(--neutral-1)',
-                    backgroundColor: '#FFFFFF',
-                    overflow: 'hidden',
-                    flexShrink: 0,
-                    position: 'relative',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
+                    gap: '8px',
+                    minWidth: 0,
                   }}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={thumbUrl}
-                    alt={`Sheet ${sheet.pageNumber}`}
-                    loading="lazy"
-                    style={{
-                      position: 'relative',
-                      zIndex: 2,
-                      maxWidth: '100%',
-                      maxHeight: '100%',
-                      objectFit: 'contain',
-                      display: 'block',
-                    }}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLElement).style.display = 'none';
-                    }}
-                  />
-
-                  {/* Fallback view when image is hidden/loading */}
+                  {/* Left Grip Handle */}
                   <div
                     style={{
-                      position: 'absolute',
-                      inset: 0,
+                      cursor: 'grab',
+                      color: 'var(--faint)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      backgroundColor: 'var(--canvas)',
-                      zIndex: 1,
+                      width: '12px',
+                      flexShrink: 0,
+                      opacity: 0.5,
+                      transition: 'opacity 0.12s ease, color 0.12s ease',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.opacity = '1';
+                      e.currentTarget.style.color = 'var(--ink)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.opacity = '0.5';
+                      e.currentTarget.style.color = 'var(--faint)';
+                    }}
+                    title="Drag to reorder"
+                  >
+                    <GripVertical size={14} />
+                  </div>
+
+                  {/* Compact Sheet Thumbnail */}
+                  <div
+                    data-workpack-sheet-thumb={sheet.id}
+                    style={{
+                      width: '34px',
+                      height: '42px',
+                      borderRadius: '3px',
+                      border: '1px solid var(--neutral-1)',
+                      backgroundColor: '#FFFFFF',
+                      overflow: 'hidden',
+                      flexShrink: 0,
+                      position: 'relative',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
                     }}
                   >
-                    <FileText size={14} color="var(--faint)" />
-                  </div>
-                </div>
-
-                {/* Center: Clean 2-Line Hierarchy */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'center',
-                    minWidth: 0,
-                    flex: 1,
-                    gap: '3px',
-                  }}
-                >
-                  {/* Row 1: Primary Order Number & Secondary Sheet Reference */}
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0 }}>
-                    <span
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={thumbUrl}
+                      alt={`Sheet ${sheet.pageNumber}`}
+                      loading="lazy"
                       style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '13.5px',
-                        fontWeight: 700,
-                        lineHeight: 1.2,
-                        color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
+                        position: 'relative',
+                        zIndex: 2,
+                        maxWidth: '100%',
+                        maxHeight: '100%',
+                        objectFit: 'contain',
+                        display: 'block',
                       }}
-                      title={`Order #${idx + 1} in work pack`}
-                    >
-                      #{idx + 1}
-                    </span>
+                      onError={(e) => {
+                        (e.currentTarget as HTMLElement).style.display = 'none';
+                      }}
+                    />
 
-                    <span
+                    {/* Fallback view when image is hidden/loading */}
+                    <div
                       style={{
-                        fontSize: '11.5px',
-                        fontWeight: 500,
-                        lineHeight: 1.2,
-                        color: 'var(--muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: 'var(--canvas)',
+                        zIndex: 1,
                       }}
                     >
-                      {sheet.sliceName || `Sheet ${sheet.pageNumber}`}
-                    </span>
-
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        fontWeight: 500,
-                        lineHeight: 1.2,
-                        fontFamily: 'var(--font-mono)',
-                        color: 'var(--faint)',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {sheet.totalDocumentPages
-                        ? `(${sheet.pageNumber}/${sheet.totalDocumentPages})`
-                        : `(p.${sheet.pageNumber})`}
-                    </span>
+                      <FileText size={14} color="var(--faint)" />
+                    </div>
                   </div>
 
-                  {/* Row 2: Source Filename & Optional Type */}
+                  {/* Center: Clean 2-Line Hierarchy */}
                   <div
                     style={{
                       display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
                       minWidth: 0,
-                      fontSize: '11px',
-                      lineHeight: 1.2,
-                      color: 'var(--muted)',
+                      flex: 1,
+                      gap: '3px',
                     }}
                   >
-
-                    <span
+                    {/* Row 1: Primary Order + Sheet label + Markup status chip */}
+                    <div
                       style={{
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '6px',
                         minWidth: 0,
                       }}
-                      title={sheet.documentName}
                     >
-                      {sheet.documentName}
-                    </span>
-
-                    {sheet.documentType && (
-                      <>
-                        <span style={{ color: 'var(--faint)', flexShrink: 0 }}>·</span>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0 }}>
                         <span
                           style={{
-                            fontSize: '10px',
-                            color: 'var(--faint)',
+                            fontFamily: 'var(--font-mono)',
+                            fontSize: '13px',
+                            fontWeight: 700,
+                            lineHeight: 1.2,
+                            color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
                             whiteSpace: 'nowrap',
                             flexShrink: 0,
                           }}
+                          title={`Order #${idx + 1} in WorkPack`}
                         >
-                          {sheet.documentType}
+                          <RollingNumber prefix="#" value={idx + 1} ariaLive="off" />
                         </span>
-                      </>
-                    )}
+
+                        <span
+                          style={{
+                            fontSize: '12.5px',
+                            fontWeight: 600,
+                            lineHeight: 1.2,
+                            color: 'var(--ink)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {sheet.sliceName || <>Sheet <RollingNumber value={sheet.pageNumber} ariaLive="off" /></>}
+                        </span>
+                      </div>
+
+                      {/* Scannable durable markup chip (survives file switches & search clears) */}
+                      {hasAppliedMarkup && (
+                        <span
+                          className={`hit-status-chip${
+                            isCadChip ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
+                          }`}
+                          title={sheetAttachedMarkups.map((m) => m.matchedText).join(', ')}
+                        >
+                          <span>{chipLabel}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Row 2: Full-width source filename (no filler text) */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        minWidth: 0,
+                        fontSize: '11px',
+                        lineHeight: 1.25,
+                        color: 'var(--muted)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          minWidth: 0,
+                        }}
+                        title={sheet.documentName}
+                      >
+                        {sheet.documentName}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Right Action Row: Compact Inline Controls */}
+                {/* Expandable Details Drawer (reuses EvidenceMatrix Card Expand 350ms + Accordion Reveal) */}
                 <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '2px',
-                    flexShrink: 0,
-                  }}
+                  className="hit-card-expand"
+                  data-open={isCurrentActivePage ? 'true' : 'false'}
+                  aria-hidden={!isCurrentActivePage}
                 >
-                  {workpackSheets.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          moveSelectedPage(idx, 'up');
-                        }}
-                        disabled={isFirst}
-                        aria-label="Move sheet up"
-                        style={{
-                          width: '22px',
-                          height: '22px',
-                          padding: 0,
-                          backgroundColor: 'transparent',
-                          border: '1px solid transparent',
-                          borderRadius: '4px',
-                          color: isFirst ? 'var(--neutral-1)' : 'var(--muted)',
-                          cursor: isFirst ? 'not-allowed' : 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          transition: 'all 0.12s ease',
-                          opacity: isFirst ? 0.35 : 1,
-                        }}
-                        onMouseEnter={(e) => {
-                          if (!isFirst) {
-                            e.currentTarget.style.backgroundColor = 'var(--canvas)';
-                            e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                            e.currentTarget.style.color = 'var(--ink)';
-                          }
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = 'transparent';
-                          e.currentTarget.style.borderColor = 'transparent';
-                          e.currentTarget.style.color = isFirst ? 'var(--neutral-1)' : 'var(--muted)';
-                        }}
-                        title={isFirst ? 'First sheet' : 'Move up'}
-                      >
-                        <ChevronUp size={13} />
-                      </button>
+                  <div className="hit-card-expand-clip">
+                    <div className="hit-card-expand-inner">
+                      <div className="hit-card-meta-grid">
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 500,
+                              color: 'var(--faint)',
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            Page
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              fontFamily: 'var(--font-mono)',
+                              color: 'var(--ink)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {sheet.totalDocumentPages ? (
+                              <>
+                                <RollingNumber value={sheet.pageNumber} ariaLive="off" /> of{' '}
+                                <RollingNumber value={sheet.totalDocumentPages} ariaLive="off" />
+                              </>
+                            ) : (
+                              <>p.<RollingNumber value={sheet.pageNumber} ariaLive="off" /></>
+                            )}
+                          </span>
+                        </div>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          moveSelectedPage(idx, 'down');
-                        }}
-                        disabled={isLast}
-                        aria-label="Move sheet down"
-                        style={{
-                          width: '22px',
-                          height: '22px',
-                          padding: 0,
-                          backgroundColor: 'transparent',
-                          border: '1px solid transparent',
-                          borderRadius: '4px',
-                          color: isLast ? 'var(--neutral-1)' : 'var(--muted)',
-                          cursor: isLast ? 'not-allowed' : 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          transition: 'all 0.12s ease',
-                          opacity: isLast ? 0.35 : 1,
-                        }}
-                        onMouseEnter={(e) => {
-                          if (!isLast) {
-                            e.currentTarget.style.backgroundColor = 'var(--canvas)';
-                            e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                            e.currentTarget.style.color = 'var(--ink)';
-                          }
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = 'transparent';
-                          e.currentTarget.style.borderColor = 'transparent';
-                          e.currentTarget.style.color = isLast ? 'var(--neutral-1)' : 'var(--muted)';
-                        }}
-                        title={isLast ? 'Last sheet' : 'Move down'}
-                      >
-                        <ChevronDown size={13} />
-                      </button>
-                    </>
-                  )}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 500,
+                              color: 'var(--faint)',
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            Matches
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: liveSheetHitCount > 0 ? 'var(--ink)' : 'var(--muted)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {liveSheetHitCount > 0 ? (
+                              <>
+                                <RollingNumber value={liveSheetHitCount} ariaLive="off" /> found
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </span>
+                        </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeWorkpackSheet(sheet.id);
-                    }}
-                    aria-label="Remove sheet from work pack"
-                    style={{
-                      width: '22px',
-                      height: '22px',
-                      padding: 0,
-                      backgroundColor: 'transparent',
-                      border: '1px solid transparent',
-                      borderRadius: '4px',
-                      color: 'var(--faint)',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      transition: 'all 0.12s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = 'rgba(229, 50, 45, 0.08)';
-                      e.currentTarget.style.borderColor = 'rgba(229, 50, 45, 0.2)';
-                      e.currentTarget.style.color = 'var(--primary)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = 'transparent';
-                      e.currentTarget.style.borderColor = 'transparent';
-                      e.currentTarget.style.color = 'var(--faint)';
-                    }}
-                    title="Remove sheet"
-                  >
-                    <Trash2 size={12.5} />
-                  </button>
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'flex-end',
+                            gap: '2px',
+                            minWidth: 0,
+                            textAlign: 'right',
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 500,
+                              color: 'var(--faint)',
+                              lineHeight: 1.2,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            Markup
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: hasAppliedMarkup
+                                ? isCadChip
+                                  ? 'var(--danger-text)'
+                                  : '#92400E'
+                                : 'var(--muted)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {markupSummaryText}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Durable preview of attached search values on this sheet */}
+                      {sheetAttachedMarkups.length > 0 && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: '4px',
+                            paddingTop: '2px',
+                          }}
+                        >
+                          {sheetAttachedMarkups.slice(0, 4).map((m) => (
+                            <span
+                              key={m.id}
+                              className={`hit-status-chip${
+                                m.style === 'CALLOUT_BOX'
+                                  ? ' hit-status-chip--cad'
+                                  : ' hit-status-chip--highlight'
+                              }`}
+                              title={`${m.style === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}: ${m.matchedText}`}
+                              style={{ maxWidth: '100%' }}
+                            >
+                              <span
+                                style={{
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                  maxWidth: '120px',
+                                }}
+                              >
+                                {m.matchedText}
+                              </span>
+                            </span>
+                          ))}
+                          {sheetAttachedMarkups.length > 4 && (
+                            <span className="hit-status-chip hit-status-chip--neutral">
+                              <span>+{sheetAttachedMarkups.length - 4}</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="hit-card-actions-row">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
+                          {workpackSheets.length > 1 && (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                              <button
+                                type="button"
+                                className="btn-press btn-reorder-up btn-hit-expand"
+                                tabIndex={isCurrentActivePage ? 0 : -1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveSelectedPage(idx, 'up');
+                                }}
+                                disabled={isFirst}
+                                aria-label="Move sheet up"
+                                style={{
+                                  width: '26px',
+                                  height: '26px',
+                                  padding: 0,
+                                  backgroundColor: 'var(--surface)',
+                                  border: '1px solid var(--neutral-1)',
+                                  borderRadius: '6px',
+                                  color: isFirst ? 'var(--neutral-1)' : 'var(--muted)',
+                                  cursor: isFirst ? 'not-allowed' : 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  opacity: isFirst ? 0.45 : 1,
+                                }}
+                                title={isFirst ? 'First sheet' : 'Move up'}
+                              >
+                                <ChevronUp size={13} />
+                              </button>
+
+                              <button
+                                type="button"
+                                className="btn-press btn-reorder-down btn-hit-expand"
+                                tabIndex={isCurrentActivePage ? 0 : -1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  moveSelectedPage(idx, 'down');
+                                }}
+                                disabled={isLast}
+                                aria-label="Move sheet down"
+                                style={{
+                                  width: '26px',
+                                  height: '26px',
+                                  padding: 0,
+                                  backgroundColor: 'var(--surface)',
+                                  border: '1px solid var(--neutral-1)',
+                                  borderRadius: '6px',
+                                  color: isLast ? 'var(--neutral-1)' : 'var(--muted)',
+                                  cursor: isLast ? 'not-allowed' : 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  opacity: isLast ? 0.45 : 1,
+                                }}
+                                title={isLast ? 'Last sheet' : 'Move down'}
+                              >
+                                <ChevronDown size={13} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="btn-press btn-danger-icon"
+                          tabIndex={isCurrentActivePage ? 0 : -1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const thumbRect =
+                              window.document
+                                .querySelector<HTMLElement>(`[data-workpack-sheet-thumb="${sheet.id}"]`)
+                                ?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect();
+                            removeWorkpackSheet(sheet.id);
+                            launchSheetReturnFlight({
+                              documentId: sheet.documentId,
+                              pageNumber: sheet.pageNumber,
+                              sourceRect: thumbRect,
+                              thumbnailUrl: thumbUrl,
+                            });
+                          }}
+                          aria-label={`Remove Sheet ${sheet.pageNumber} from WorkPack`}
+                          style={{
+                            height: '26px',
+                            padding: '0 8px',
+                            backgroundColor: 'var(--surface)',
+                            border: '1px solid var(--neutral-1)',
+                            borderRadius: '6px',
+                            color: 'var(--muted)',
+                            fontSize: '11.5px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            flexShrink: 0,
+                          }}
+                          title="Remove from WorkPack"
+                        >
+                          <Trash2 size={12} />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
                 </div>
               </div>
             );
@@ -890,6 +1099,7 @@ export const WorkPackManifest: React.FC = () => {
           <button
             type="button"
             id="open-cover-page-studio-btn"
+            className="btn-press btn-expand-icon"
             onClick={() => setCoverPageModal(true)}
             style={{
               flex: 1,
@@ -905,7 +1115,6 @@ export const WorkPackManifest: React.FC = () => {
               fontSize: '11.5px',
               fontWeight: 600,
               cursor: 'pointer',
-              transition: 'all 0.15s ease',
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
@@ -919,7 +1128,7 @@ export const WorkPackManifest: React.FC = () => {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
               <Settings2 size={14} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} />
-              <span>Customize Cover Page</span>
+              <span>Customize cover page</span>
             </div>
             <Maximize2 size={12} color="var(--muted)" />
           </button>
@@ -929,6 +1138,7 @@ export const WorkPackManifest: React.FC = () => {
             type="button"
             role="switch"
             id="toggle-cover-page-btn"
+            className="btn-press"
             aria-checked={coverPageConfig.enabled}
             aria-label={coverPageConfig.enabled ? 'Disable Cover Page' : 'Enable Cover Page'}
             title={coverPageConfig.enabled ? 'Cover Page: ON (Click to turn off)' : 'Cover Page: OFF (Click to turn on)'}
@@ -939,45 +1149,44 @@ export const WorkPackManifest: React.FC = () => {
               padding: 0,
               borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--canvas)',
-              border: `1px solid ${coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.35)' : 'var(--neutral-1)'}`,
+              border: `1px solid ${coverPageConfig.enabled ? 'var(--success-border)' : 'var(--neutral-1)'}`,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
               cursor: 'pointer',
-              transition: 'all 0.15s ease',
               flexShrink: 0,
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-              e.currentTarget.style.borderColor = coverPageConfig.enabled ? '#059669' : 'var(--primary)';
+              e.currentTarget.style.borderColor = coverPageConfig.enabled ? 'var(--status-success)' : 'var(--primary)';
             }}
             onMouseLeave={(e) => {
               e.currentTarget.style.backgroundColor = 'var(--canvas)';
-              e.currentTarget.style.borderColor = coverPageConfig.enabled ? 'rgba(5, 150, 105, 0.35)' : 'var(--neutral-1)';
+              e.currentTarget.style.borderColor = coverPageConfig.enabled ? 'var(--success-border)' : 'var(--neutral-1)';
             }}
           >
             <div
+              className="switch-track"
               style={{
                 width: '28px',
                 height: '16px',
-                borderRadius: '9999px',
-                backgroundColor: coverPageConfig.enabled ? '#059669' : '#D1D5DB',
+                borderRadius: 'var(--radius-full)',
+                backgroundColor: coverPageConfig.enabled ? 'var(--status-success)' : 'var(--switch-track-off)',
                 position: 'relative',
-                transition: 'background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                 boxShadow: coverPageConfig.enabled ? 'inset 0 1px 2px rgba(0, 0, 0, 0.12)' : 'inset 0 1px 2px rgba(0, 0, 0, 0.08)',
               }}
             >
               <div
+                className="switch-thumb"
                 style={{
                   width: '12px',
                   height: '12px',
-                  borderRadius: '50%',
-                  backgroundColor: '#FFFFFF',
+                  borderRadius: 'var(--radius-full)',
+                  backgroundColor: 'var(--surface)',
                   position: 'absolute',
                   top: '2px',
                   left: '2px',
                   transform: coverPageConfig.enabled ? 'translateX(12px)' : 'translateX(0px)',
-                  transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                   boxShadow: '0 1px 2.5px rgba(0, 0, 0, 0.25)',
                 }}
               />
@@ -990,22 +1199,22 @@ export const WorkPackManifest: React.FC = () => {
           type="button"
           onClick={() => triggerExport()}
           disabled={workpackSheets.length === 0 || isExporting}
-          className="btn-primary"
+          className="btn-primary btn-download"
           style={{
             width: '100%',
             height: '44px',
-            fontSize: '13.5px',
-            fontWeight: 600,
+            fontSize: '14px',
+            fontWeight: 500,
           }}
         >
           {isExporting ? (
-            <>Slicing Stream Container...</>
+            <>Exporting WorkPack...</>
           ) : (
             <>
-              <Download size={16} />
+              <Download size={16} strokeWidth={1.5} />
               <span>
-                Export Work Pack ({workpackSheets.length} {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
-                {uniqueDocIds.length > 1 ? ` · ${uniqueDocIds.length} Files` : ''})
+                Export WorkPack ({workpackSheets.length} {workpackSheets.length === 1 ? 'sheet' : 'sheets'}
+                {uniqueDocIds.length > 1 ? ` · ${uniqueDocIds.length} files` : ''})
               </span>
             </>
           )}

@@ -104,6 +104,25 @@ export interface ManualAnnotation {
   created_at: number;
 }
 
+/**
+ * Durable markup record attached by the user to a specific document page.
+ * Persists independently of the active search query, active PDF, and search scope.
+ */
+export interface AttachedMarkupRecord {
+  id: string;
+  documentId: string;
+  documentName?: string;
+  pageNumber: number;
+  matchedText: string;
+  matchTier: MatchTier;
+  confidence: number;
+  bbox: BoundingBox;
+  style: 'CALLOUT_BOX' | 'HIGHLIGHT';
+  query?: string;
+  createdAt: number;
+  hit: SearchHit;
+}
+
 export interface ExportRequestPayload {
   selected_pages: number[];
   preserve_order?: boolean;

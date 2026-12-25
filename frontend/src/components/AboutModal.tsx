@@ -3,6 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import packageJson from '../../package.json';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
+import { SpringWidth } from './SpringWidth';
 import {
   X,
   ShieldCheck,
@@ -15,6 +17,7 @@ import {
 
 export const AboutModal: React.FC = () => {
   const { aboutModalOpen, setAboutModal } = useWorkstationStore();
+  const { shouldRender, isExiting } = useModalPresence(aboutModalOpen);
   const [copied, setCopied] = useState(false);
 
   // Close on Escape key
@@ -31,12 +34,11 @@ export const AboutModal: React.FC = () => {
   const handleCopyDiagnostics = () => {
     const diagnosticInfo = [
       'PDFpack Workstation',
-      'Version: 1.0.0 (Production Release)',
-      'Build: 2026.10-PROD',
-      'Architect: Janak Rathod',
-      'Data Governance: 100% Local Air-Gapped (Zero Cloud Ingestion)',
+      `Version: ${packageJson.version}`,
+      'Author: Janak Rathod',
+      'Storage: Local only (no external cloud calls)',
       'Standards: OSHA 1910.119 PSM | ISA-5.1 | ISO 19005-1 | FIPS 180-4',
-      'Security: Cryptographic SHA-256 Tamper-Evident Seal',
+      'Integrity: SHA-256 checksum verification',
     ].join('\n');
 
     navigator.clipboard.writeText(diagnosticInfo);
@@ -44,11 +46,11 @@ export const AboutModal: React.FC = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  if (!aboutModalOpen) return null;
+  if (!shouldRender) return null;
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           setAboutModal(false);
@@ -56,7 +58,10 @@ export const AboutModal: React.FC = () => {
       }}
     >
       <div
-        className="modal-surface"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="about-modal-title"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '560px',
           maxWidth: '96vw',
@@ -93,24 +98,11 @@ export const AboutModal: React.FC = () => {
               P
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
-                  PDFpack
-                </h3>
-                <span
-                  className="badge-secondary"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    fontFamily: 'var(--font-mono)',
-                    padding: '2px 8px',
-                  }}
-                >
-                  v{packageJson.version}
-                </span>
-              </div>
+              <h3 id="about-modal-title" style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
+                PDFpack
+              </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Local PDF search and work pack builder
+                Local PDF search and WorkPack builder
               </p>
             </div>
           </div>
@@ -161,7 +153,7 @@ export const AboutModal: React.FC = () => {
                     justifyContent: 'center',
                     color: 'var(--primary)',
                     fontSize: '13px',
-                    fontWeight: 700,
+                    fontWeight: 600,
                   }}
                 >
                   JR
@@ -178,7 +170,7 @@ export const AboutModal: React.FC = () => {
             </div>
 
             <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: '1.5', margin: 0 }}>
-              Built for searching large technical drawings and scanned PDFs locally, checking exact match locations, and exporting selected pages as clean work packs.
+              Built for searching large technical drawings and scanned PDFs locally, checking exact match locations, and exporting selected pages as clean WorkPacks.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px' }}>
@@ -212,110 +204,98 @@ export const AboutModal: React.FC = () => {
           >
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-none)',
+                padding: '12px 16px',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '3px',
+                gap: '4px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
-                Data Governance
+              <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
+                Data storage
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 600 }}>
-                100% Local Air-Gapped
-              </span>
-              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                Zero Cloud Upload • Zero Telemetry Bleed
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                Local session only
               </span>
             </div>
 
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-none)',
+                padding: '12px 16px',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '3px',
+                gap: '4px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
-                Security Architecture
+              <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
+                Integrity checks
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                Cryptographic Audit Vault
-              </span>
-              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                Immutable FIPS 180-4 Fingerprint
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                SHA-256 audit vault
               </span>
             </div>
 
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-none)',
+                padding: '12px 16px',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '3px',
+                gap: '4px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
-                Coordinate Precision
+              <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
+                Coordinate mapping
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 600 }}>
-                Sub-Millimeter Affine Matrix
-              </span>
-              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                Multi-angle 72 DPI spatial transform
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                Affine PDF transform
               </span>
             </div>
 
             <div
               style={{
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-none)',
+                padding: '12px 16px',
+                borderRadius: 'var(--radius-sm)',
                 backgroundColor: 'var(--surface-alt)',
                 border: '1px solid var(--neutral-1)',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '3px',
+                gap: '4px',
               }}
             >
-              <span style={{ fontSize: '10px', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 700 }}>
-                Search Taxonomy
+              <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 500 }}>
+                Search ranking
               </span>
-              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 600 }}>
-                5-Tier Match Hierarchy
-              </span>
-              <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                Zero false-positive promotion guarantee
+              <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                Five match tiers
               </span>
             </div>
           </div>
 
-          {/* Compliance Assurance Banner */}
+          {/* Standards Supported Banner */}
           <div
             style={{
-              padding: '14px 16px',
-              borderRadius: 'var(--radius-none)',
+              padding: '16px',
+              borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--surface-alt)',
               border: '1px solid var(--neutral-1)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '10px',
+              gap: '12px',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Award size={15} color="var(--primary)" />
-                <span style={{ fontSize: '12px', color: 'var(--ink)', fontWeight: 600 }}>
-                  Enforced Industry Standards
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Award size={16} strokeWidth={1.5} color="var(--muted)" />
+                <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
+                  Enforced industry standards
                 </span>
               </div>
             </div>
@@ -344,9 +324,6 @@ export const AboutModal: React.FC = () => {
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   OSHA 1910
                 </span>
-                <span style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px' }}>
-                  PSM Gate
-                </span>
               </div>
 
               <div
@@ -365,9 +342,6 @@ export const AboutModal: React.FC = () => {
               >
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   ISA-5.1
-                </span>
-                <span style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px' }}>
-                  P&amp;ID Tagging
                 </span>
               </div>
 
@@ -388,9 +362,6 @@ export const AboutModal: React.FC = () => {
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   ISO 19005-1
                 </span>
-                <span style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px' }}>
-                  PDF/A Stream
-                </span>
               </div>
 
               <div
@@ -410,9 +381,6 @@ export const AboutModal: React.FC = () => {
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-mono)' }}>
                   FIPS 180-4
                 </span>
-                <span style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px' }}>
-                  SHA-256 Vault
-                </span>
               </div>
             </div>
           </div>
@@ -429,22 +397,33 @@ export const AboutModal: React.FC = () => {
             justifyContent: 'space-between',
           }}
         >
-          {/* Action: Copy Diagnostic Info */}
-          <button
-            type="button"
-            onClick={handleCopyDiagnostics}
-            className="btn-ghost"
-            style={{
-              height: '32px',
-              padding: '0 12px',
-              fontSize: '12px',
-              borderRadius: 'var(--radius-sm)',
-            }}
-            title="Copy system and build diagnostics to clipboard"
-          >
-            {copied ? <Check size={13} color="#059669" /> : <Copy size={13} />}
-            <span>{copied ? 'Copied Diagnostics' : 'Copy System Info'}</span>
-          </button>
+          {/* Action: Copy Diagnostic Info (Copy-to-Check Morph + SpringWidth) */}
+          <SpringWidth>
+            <button
+              type="button"
+              onClick={handleCopyDiagnostics}
+              className="btn-ghost"
+              style={{
+                height: '32px',
+                padding: '0 12px',
+                fontSize: '12px',
+                borderRadius: 'var(--radius-sm)',
+                color: copied ? 'var(--success-text)' : undefined,
+                borderColor: copied ? 'var(--success-border)' : undefined,
+                backgroundColor: copied ? 'var(--success-surface)' : undefined,
+              }}
+              title="Copy system and build diagnostics to clipboard"
+            >
+              {copied ? (
+                <Check key="check" size={13} color="var(--success-text)" className="motion-pop-check" />
+              ) : (
+                <Copy key="copy" size={13} />
+              )}
+              <span key={copied ? 'copied-lbl' : 'copy-lbl'} className="motion-chip-swap">
+                {copied ? 'Copied Diagnostics' : 'Copy System Info'}
+              </span>
+            </button>
+          </SpringWidth>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <span style={{ fontSize: '12px', color: 'var(--faint)' }}>

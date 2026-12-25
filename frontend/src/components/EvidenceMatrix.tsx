@@ -1,18 +1,21 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { MatchTier } from '../types';
+import { getPageThumbnailUrl } from '../lib/api';
+import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay';
+import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverlay';
+import { ExportMarkupBar } from './ExportMarkupBar';
+import { RollingNumber } from './RollingNumber';
 import {
   Target,
   Search,
   FileQuestion,
   ArrowRight,
-  ChevronUp,
-  ChevronDown,
   X,
-  Square,
-  CheckSquare,
+  Plus,
+  Check,
   AlertCircle,
   Clock,
   ScanSearch,
@@ -28,13 +31,19 @@ export const EvidenceMatrix: React.FC = () => {
   const {
     document,
     activePageNumber,
+    rotation,
+    pageOrientations,
+    manualAnnotations,
+    attachedMarkups,
+    removeAttachedMarkup,
+    clearAttachedMarkupsForSheet,
     searchQuery,
     searchScope,
+    setSearchScope,
     searchResponse,
     activeHitIndex,
     setActiveHit,
-    jumpToNextHit,
-    jumpToPrevHit,
+    markHitVerified,
     clearSearch,
     exportMarkupStyle,
     excludedHitIndicesForExport,
@@ -44,11 +53,67 @@ export const EvidenceMatrix: React.FC = () => {
     isSearching,
     lastSearchQuery,
     vaultDocuments,
+    setTutorialModal,
     isEvidenceMatrixCollapsed,
     toggleEvidenceMatrix,
+    workpackSheets,
+    toggleWorkpackSheetForDoc,
+    startIndexingForDocument,
+    isBackgroundIndexing,
   } = useWorkstationStore();
 
-  const [activeTab, setActiveTab] = useState<'ALL' | 'EXACT' | 'LOOKALIKE'>('ALL');
+  const hitListContainerRef = React.useRef<HTMLDivElement>(null);
+  const hitCardRefs = React.useRef<Map<number, HTMLDivElement>>(new Map());
+  const prevActiveHitRef = React.useRef<number>(activeHitIndex);
+
+  // Auto-scroll the active match card to the vertical center of the pane
+  // whenever activeHitIndex changes (driven by Page Rail, PDF Viewport, WorkPack, or keyboard nav).
+  React.useEffect(() => {
+    const prevIdx = prevActiveHitRef.current;
+    prevActiveHitRef.current = activeHitIndex;
+    if (isEvidenceMatrixCollapsed || activeHitIndex < 0) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const scrollToCard = (behavior: ScrollBehavior) => {
+      const container = hitListContainerRef.current;
+      const card = hitCardRefs.current.get(activeHitIndex);
+      if (!container || !card) return;
+
+      // Use layout offsetTop rather than getBoundingClientRect so active expand/pop
+      // animations never skew the scroll target (matches ThumbnailRail.tsx).
+      const targetScrollTop =
+        card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+      const clampedTop = Math.max(
+        0,
+        Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
+      );
+
+      if (Math.abs(clampedTop - container.scrollTop) > 4) {
+        container.scrollTo({ top: clampedTop, behavior });
+      }
+    };
+
+    const rafId = window.requestAnimationFrame(() => {
+      scrollToCard(prefersReduced ? 'auto' : 'smooth');
+    });
+
+    // If a previously open card sits ABOVE the new target, its 350ms collapse shifts
+    // offsetTop upward — settle cleanly right after the Card Expand transition completes.
+    let settleTimer: number | null = null;
+    if (prevIdx >= 0 && prevIdx < activeHitIndex && !prefersReduced) {
+      settleTimer = window.setTimeout(() => {
+        scrollToCard('smooth');
+      }, 360);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+    };
+  }, [activeHitIndex, searchResponse.hits, isEvidenceMatrixCollapsed]);
 
   // Smart zero-result diagnostics helper
   const getZeroResultConfig = () => {
@@ -56,53 +121,52 @@ export const EvidenceMatrix: React.FC = () => {
     const query = lastSearchQuery || searchQuery;
     const pagesScanned = searchResponse.pages_scanned ?? 0;
     const unindexedCount = searchResponse.unindexed_pages?.length ?? 0;
-    const execMs = searchResponse.execution_time_ms ?? 0;
 
     if (reason === 'TIMEOUT') {
       return {
-        icon: <Clock size={28} color="#D97706" />,
+        icon: <Clock size={24} strokeWidth={1.5} color="var(--status-warning)" />,
         iconBg: 'rgba(217, 119, 6, 0.08)',
         iconBorder: 'rgba(217, 119, 6, 0.2)',
-        title: 'Search Timed Out',
+        title: 'Search timed out',
         titleColor: '#B45309',
-        subtitle: 'The regex pattern exceeded the 1.5s evaluation budget.',
-        badge: { label: 'TIMEOUT', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+        subtitle: 'The regex pattern exceeded the 1.5s budget',
+        badge: { label: 'Timeout', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
       };
     }
 
     if (searchScope === 'ALL_VAULT') {
       if (reason === 'NO_INDEXED_CONTENT' || vaultDocuments.length === 0) {
         return {
-          icon: <Database size={28} color="#D97706" />,
+          icon: <Database size={24} strokeWidth={1.5} color="var(--status-warning)" />,
           iconBg: 'rgba(217, 119, 6, 0.08)',
           iconBorder: 'rgba(217, 119, 6, 0.2)',
-          title: 'No Indexed Vault Content',
+          title: 'No indexed vault content',
           titleColor: '#B45309',
-          subtitle: 'Your vault contains no indexed documents. Upload drawings and run indexing to search across the vault.',
-          badge: { label: 'EMPTY VAULT', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+          subtitle: 'Upload PDFs and index them to search across the vault',
+          badge: { label: 'Empty vault', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
         };
       }
 
       if (reason === 'PARTIAL_COVERAGE') {
         return {
-          icon: <ShieldAlert size={28} color="#D97706" />,
+          icon: <ShieldAlert size={24} strokeWidth={1.5} color="var(--status-warning)" />,
           iconBg: 'rgba(217, 119, 6, 0.08)',
           iconBorder: 'rgba(217, 119, 6, 0.2)',
-          title: 'No Matches Found in Vault',
+          title: 'No matches in vault',
           titleColor: '#92400E',
-          subtitle: `Scanned ${pagesScanned} sheet${pagesScanned !== 1 ? 's' : ''} across vault documents. Some sheets could not be evaluated.`,
-          badge: { label: 'PARTIAL VAULT COVERAGE', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+          subtitle: `Scanned ${pagesScanned} ${pagesScanned === 1 ? 'sheet' : 'sheets'}. Some sheets could not be read.`,
+          badge: { label: 'Partial coverage', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
         };
       }
 
       return {
-        icon: <ScanSearch size={24} color="var(--primary)" />,
-        iconBg: '#FDF2F2',
-        iconBorder: 'rgba(229, 50, 45, 0.2)',
+        icon: <ScanSearch size={24} strokeWidth={1.5} color="var(--primary)" />,
+        iconBg: 'var(--danger-surface)',
+        iconBorder: 'var(--danger-border)',
         title: 'No matches in vault',
         titleColor: 'var(--ink)',
-        subtitle: `Checked ${pagesScanned} page${pagesScanned !== 1 ? 's' : ''} across ${vaultDocuments.length} PDFs. "${query}" was not found.`,
-        badge: { label: 'All vault checked', bg: '#F0FDF4', color: '#059669', border: '1px solid rgba(5, 150, 105, 0.25)' },
+        subtitle: `Checked ${pagesScanned} ${pagesScanned === 1 ? 'page' : 'pages'} across ${vaultDocuments.length} PDFs. "${query}" was not found.`,
+        badge: { label: 'All vault checked', bg: 'var(--success-surface)', color: 'var(--success-text)', border: '1px solid var(--success-border)' },
       };
     }
 
@@ -142,152 +206,142 @@ export const EvidenceMatrix: React.FC = () => {
     };
   };
 
-  const filteredHits = searchResponse.hits.filter((h) => {
-    if (activeTab === 'EXACT') {
-      return h.match_tier === 'EXACT_NATIVE' || h.match_tier === 'EXACT_OCR';
-    }
-    if (activeTab === 'LOOKALIKE') {
-      return h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE';
-    }
-    return true;
-  });
-
   const getTierBadge = (tier: MatchTier) => {
     switch (tier) {
       case 'EXACT_NATIVE':
         return {
           label: 'Native',
-          bg: '#F0FDF4',
-          color: '#059669',
-          border: '1px solid rgba(5, 150, 105, 0.3)',
+          bg: 'var(--success-surface)',
+          color: 'var(--success-text)',
+          dotColor: '#059669',
+          border: '1px solid var(--success-border)',
         };
       case 'EXACT_OCR':
         return {
           label: 'OCR',
           bg: '#F0F9FF',
-          color: '#0284C7',
+          color: '#0369A1',
+          dotColor: '#0284C7',
           border: '1px solid rgba(2, 132, 199, 0.3)',
         };
       case 'NORMALIZED_VARIANT':
         return {
           label: 'Variant',
           bg: '#FEF9E7',
-          color: '#D97706',
+          color: '#B45309',
+          dotColor: '#D97706',
           border: '1px solid rgba(217, 119, 6, 0.3)',
         };
       case 'OCR_CONFUSION':
         return {
           label: 'Lookalike',
           bg: '#F5F3FF',
-          color: '#7C3AED',
+          color: '#6D28D9',
+          dotColor: '#7C3AED',
           border: '1px solid rgba(124, 58, 237, 0.3)',
         };
       case 'FUZZY_CANDIDATE':
         return {
           label: 'Fuzzy',
           bg: '#FFF7ED',
-          color: '#EA580C',
+          color: '#C2410C',
+          dotColor: '#EA580C',
           border: '1px solid rgba(234, 88, 12, 0.3)',
         };
     }
   };
 
-  const exactCount = searchResponse.hits.filter(
-    (h) => h.match_tier === 'EXACT_NATIVE' || h.match_tier === 'EXACT_OCR'
-  ).length;
-  const lookalikeCount = searchResponse.hits.filter(
-    (h) => h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE'
-  ).length;
-
-  const filteredIndices = filteredHits
-    .map((h) => searchResponse.hits.indexOf(h))
-    .filter((i) => i >= 0);
-  const includedInFilteredCount = filteredIndices.filter(
+  const allHitIndices = searchResponse.hits.map((_, i) => i);
+  const includedHitsCount = allHitIndices.filter(
     (idx) => !excludedHitIndicesForExport.includes(idx)
   ).length;
+  const workpackPageSet = new Set(
+    workpackSheets.map((s) => `${s.documentId}::${s.pageNumber}`)
+  );
+  const isShowingSheetInspector = Boolean(
+    document &&
+      !isSearching &&
+      !lastSearchQuery &&
+      !searchQuery.trim() &&
+      searchResponse.hits.length === 0
+  );
 
-  const uniqueDocsCount = new Set(
-    searchResponse.hits.map((h) => h.document_id || h.filename).filter(Boolean)
-  ).size;
+  const formatSearchType = (value?: string) => {
+    if (!value) return 'Auto';
+    const map: Record<string, string> = {
+      AUTO: 'Auto',
+      WORD: 'Word',
+      PHRASE: 'Phrase',
+      REGEX: 'Regex',
+      FUZZY: 'Fuzzy',
+      BOOLEAN: 'Boolean',
+      WILDCARD: 'Wildcard',
+    };
+    const key = value.toUpperCase();
+    return map[key] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replace(/_/g, ' ');
+  };
 
   return (
     <section
+      className={`side-pane side-pane--right${isEvidenceMatrixCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isEvidenceMatrixCollapsed ? '36px' : '340px',
-        minWidth: isEvidenceMatrixCollapsed ? '36px' : '340px',
-        flexShrink: 0,
-        height: 'calc(100vh - var(--header-height) - var(--footer-height))',
+        width: isEvidenceMatrixCollapsed ? '44px' : '340px',
+        minWidth: isEvidenceMatrixCollapsed ? '44px' : '340px',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
         borderRight: '1px solid var(--neutral-1)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        userSelect: 'none',
         fontFamily: 'var(--font-sans)',
       }}
     >
-      {/* Collapsed Vertical Strip */}
-      {isEvidenceMatrixCollapsed && (
-        <button
-          type="button"
-          onClick={toggleEvidenceMatrix}
-          title="Expand Matches panel"
-          aria-label="Expand Matches panel"
+      {/* Collapsed Vertical Strip (kept mounted for smooth crossfade) */}
+      <button
+        type="button"
+        className="side-pane-strip"
+        onClick={toggleEvidenceMatrix}
+        tabIndex={isEvidenceMatrixCollapsed ? 0 : -1}
+        aria-hidden={!isEvidenceMatrixCollapsed}
+        title="Expand Matches panel"
+        aria-label="Expand Matches panel"
+      >
+        <span className="pane-expand-icon" aria-hidden="true">
+          <PanelRightOpen size={15} />
+        </span>
+        <span
           style={{
-            flex: 1,
-            width: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '12px 0',
-            background: 'transparent',
-            border: 'none',
-            cursor: 'pointer',
-            color: 'var(--muted)',
+            writingMode: 'vertical-rl',
+            fontSize: '11.5px',
+            fontWeight: 600,
+            color: 'var(--ink)',
           }}
         >
-          <PanelRightOpen size={15} color="var(--muted)" />
+          Matches
+        </span>
+        {searchResponse.total_hits > 0 && (
           <span
             style={{
-              writingMode: 'vertical-rl',
               fontSize: '11px',
-              fontWeight: 500,
-              color: 'var(--ink)',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--primary)',
+              backgroundColor: 'var(--danger-surface)',
+              border: '1px solid var(--danger-border)',
+              borderRadius: 'var(--radius-xs)',
+              padding: '2px 5px',
+              lineHeight: 1.1,
             }}
+            title={`${searchResponse.total_hits} matches`}
           >
-            Matches
+            <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />
           </span>
-          {searchResponse.total_hits > 0 && (
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 500,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--primary)',
-                backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.2)',
-                borderRadius: 'var(--radius-xs)',
-                padding: '2px 4px',
-                lineHeight: 1.1,
-              }}
-              title={`${searchResponse.total_hits} matches`}
-            >
-              {searchResponse.total_hits}
-            </span>
-          )}
-        </button>
-      )}
+        )}
+      </button>
 
-      {/* Expanded Pane Content (kept mounted to preserve scroll, tabs & state) */}
+      {/* Expanded Pane Content (fixed inner width prevents squish during transition) */}
       <div
+        className="side-pane-inner"
+        aria-hidden={isEvidenceMatrixCollapsed}
         style={{
-          display: isEvidenceMatrixCollapsed ? 'none' : 'flex',
-          flexDirection: 'column',
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
+          width: '340px',
         }}
       >
       {/* Pane Header Cockpit */}
@@ -297,12 +351,11 @@ export const EvidenceMatrix: React.FC = () => {
           minHeight: 'var(--pane-header-height)',
           flexShrink: 0,
           boxSizing: 'border-box',
-          padding: '0 12px 0 14px',
+          padding: '0 10px 0 14px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'center',
-          gap: '3px',
           backgroundColor: 'var(--surface-alt)',
         }}
       >
@@ -329,449 +382,47 @@ export const EvidenceMatrix: React.FC = () => {
               minWidth: 0,
             }}
           >
-            {searchResponse.total_hits} {searchResponse.total_hits === 1 ? 'match' : 'matches'}
-          </span>
-
-          {/* Right: Stepper Pill, Clear Button & Collapse */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-            {searchResponse.hits.length > 0 && (
+            {isShowingSheetInspector ? (
+              'Sheet details'
+            ) : (
               <>
-                <div
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    backgroundColor: 'var(--canvas)',
-                    border: '1px solid var(--neutral-1)',
-                    borderRadius: 'var(--radius-xs)',
-                    height: '22px',
-                    overflow: 'hidden',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={jumpToPrevHit}
-                    style={{
-                      width: '20px',
-                      height: '22px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'transparent',
-                      border: 'none',
-                      borderRight: '1px solid var(--neutral-1)',
-                      cursor: 'pointer',
-                      color: 'var(--muted)',
-                      padding: 0,
-                      transition: 'background-color 0.15s ease, color 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-                      e.currentTarget.style.color = 'var(--ink)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = 'transparent';
-                      e.currentTarget.style.color = 'var(--muted)';
-                    }}
-                    title="Previous match (K)"
-                    aria-label="Previous match"
-                  >
-                    <ChevronUp size={11} />
-                  </button>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontFamily: 'var(--font-mono)',
-                      fontWeight: 600,
-                      color: 'var(--ink)',
-                      padding: '0 5px',
-                      whiteSpace: 'nowrap',
-                      lineHeight: '22px',
-                      userSelect: 'none',
-                    }}
-                    title={`Match ${activeHitIndex >= 0 ? activeHitIndex + 1 : 1} of ${searchResponse.hits.length}`}
-                  >
-                    {activeHitIndex >= 0 ? activeHitIndex + 1 : 1}/{searchResponse.hits.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={jumpToNextHit}
-                    style={{
-                      width: '20px',
-                      height: '22px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: 'transparent',
-                      border: 'none',
-                      borderLeft: '1px solid var(--neutral-1)',
-                      cursor: 'pointer',
-                      color: 'var(--muted)',
-                      padding: 0,
-                      transition: 'background-color 0.15s ease, color 0.15s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-                      e.currentTarget.style.color = 'var(--ink)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = 'transparent';
-                      e.currentTarget.style.color = 'var(--muted)';
-                    }}
-                    title="Next match (J)"
-                    aria-label="Next match"
-                  >
-                    <ChevronDown size={11} />
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={clearSearch}
-                  style={{
-                    height: '22px',
-                    padding: '0 6px',
-                    fontSize: '10.5px',
-                    fontWeight: 500,
-                    borderRadius: 'var(--radius-xs)',
-                    color: 'var(--muted)',
-                    border: '1px solid var(--neutral-1)',
-                    background: 'var(--canvas)',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '3px',
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s ease',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                    e.currentTarget.style.color = 'var(--primary)';
-                    e.currentTarget.style.borderColor = 'rgba(229, 50, 45, 0.3)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = 'var(--canvas)';
-                    e.currentTarget.style.color = 'var(--muted)';
-                    e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                  }}
-                  title="Clear search results"
-                  aria-label="Clear search results"
-                >
-                  <X size={10} strokeWidth={2.2} />
-                  <span>Clear</span>
-                </button>
+                <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />{' '}
+                {searchResponse.total_hits === 1 ? 'match' : 'matches'}
               </>
             )}
+          </span>
 
+          {/* Right: Collapse Action */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
             <button
               type="button"
+              className="pane-collapse-btn pane-collapse-btn--right"
               onClick={toggleEvidenceMatrix}
               title="Collapse Matches panel"
               aria-label="Collapse Matches panel"
-              style={{
-                width: '26px',
-                height: '26px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: 'transparent',
-                border: '1px solid transparent',
-                borderRadius: 'var(--radius-xs)',
-                color: 'var(--muted)',
-                cursor: 'pointer',
-                padding: 0,
-                flexShrink: 0,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                e.currentTarget.style.color = 'var(--ink)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'transparent';
-                e.currentTarget.style.borderColor = 'transparent';
-                e.currentTarget.style.color = 'var(--muted)';
-              }}
             >
-              <PanelRightClose size={14} />
+              <PanelRightClose size={15} />
             </button>
           </div>
-        </div>
-
-        {/* Row 2: Scope Badges & Search Latency */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            minWidth: 0,
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-              minWidth: 0,
-              overflow: 'hidden',
-            }}
-          >
-            {searchScope === 'ALL_VAULT' ? (
-              <span
-                style={{
-                  fontSize: '10.5px',
-                  fontWeight: 500,
-                  lineHeight: 1.2,
-                  padding: '2px 6px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                  color: 'var(--primary)',
-                  border: '1px solid rgba(229, 50, 45, 0.2)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '3px',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-                title={`Vault search across ${uniqueDocsCount} PDFs`}
-              >
-                <Database size={10} />
-                <span>{uniqueDocsCount > 1 ? `${uniqueDocsCount} PDFs` : 'Vault'}</span>
-              </span>
-            ) : (
-              <span
-                style={{
-                  fontSize: '10.5px',
-                  fontWeight: 500,
-                  lineHeight: 1.2,
-                  padding: '2px 6px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'var(--canvas)',
-                  color: 'var(--muted)',
-                  border: '1px solid var(--neutral-1)',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-                title="Active PDF search"
-              >
-                Active PDF
-              </span>
-            )}
-
-            {searchResponse.search_type_applied && !['WORD', 'AUTO'].includes(searchResponse.search_type_applied) && (
-              <span
-                style={{
-                  fontSize: '10px',
-                  fontWeight: 500,
-                  lineHeight: 1.2,
-                  padding: '2px 5px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'var(--surface)',
-                  border: '1px solid var(--neutral-1)',
-                  color: 'var(--muted)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {searchResponse.search_type_applied}
-              </span>
-            )}
-          </div>
-
-          {searchResponse.execution_time_ms !== undefined && searchResponse.hits.length > 0 && (
-            <span
-              style={{
-                fontSize: '10.5px',
-                lineHeight: 1.2,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--faint)',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-              title={`Search time: ${
-                typeof searchResponse.execution_time_ms === 'number'
-                  ? `${Math.round(searchResponse.execution_time_ms)}ms`
-                  : `${searchResponse.execution_time_ms}ms`
-              }`}
-            >
-              {typeof searchResponse.execution_time_ms === 'number'
-                ? `${Math.round(searchResponse.execution_time_ms)}ms`
-                : `${searchResponse.execution_time_ms}ms`}
-            </span>
-          )}
         </div>
       </div>
 
-      {/* Filter Tabs (Sleek Segmented Control) */}
-      {searchResponse.hits.length > 0 && (
-        <div
-          style={{
-            padding: '6px 14px',
-            borderBottom: '1px solid var(--neutral-1)',
-            backgroundColor: 'var(--canvas)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              padding: '2px',
-              backgroundColor: 'var(--surface-alt)',
-              borderRadius: 'var(--radius-xs)',
-              border: '1px solid var(--neutral-1)',
-              gap: '2px',
-            }}
-          >
-            {(['ALL', 'EXACT', 'LOOKALIKE'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab)}
-                style={{
-                  flex: 1,
-                  padding: '3px 6px',
-                  borderRadius: '3px',
-                  fontSize: '10.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  border: 'none',
-                  backgroundColor: activeTab === tab ? '#FFFFFF' : 'transparent',
-                  color: activeTab === tab ? 'var(--ink)' : 'var(--muted)',
-                  boxShadow: activeTab === tab ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.15s ease',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  textAlign: 'center',
-                }}
-              >
-                {tab === 'ALL'
-                  ? `All (${searchResponse.hits.length})`
-                  : tab === 'EXACT'
-                    ? `Exact (${exactCount})`
-                    : `Lookalike (${lookalikeCount})`}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Export Markup Batch Actions Bar (Compact Single-Line Toolbar) */}
+      {/* Export Markup Batch Actions Bar */}
       {searchResponse.hits.length > 0 && exportMarkupStyle !== 'NONE' && (
-        <div
-          style={{
-            padding: '6px 14px',
-            backgroundColor: 'var(--surface-alt)',
-            borderBottom: '1px solid var(--neutral-1)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            boxSizing: 'border-box',
-          }}
-        >
-          {/* Left: Mode Badge & Counter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                color: 'var(--muted)',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              Export
-            </span>
-            <span
-              style={{
-                fontSize: '10px',
-                fontWeight: 700,
-                padding: '1.5px 6px',
-                borderRadius: '3px',
-                backgroundColor: exportMarkupStyle === 'CALLOUT_BOX' ? '#FEF2F2' : '#FFFBEB',
-                color: exportMarkupStyle === 'CALLOUT_BOX' ? '#DC2626' : '#D97706',
-                border: `1px solid ${exportMarkupStyle === 'CALLOUT_BOX' ? '#FCA5A5' : '#FDE68A'}`,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}
-            </span>
-            <span
-              style={{
-                fontSize: '10.5px',
-                fontFamily: 'var(--font-mono)',
-                color: includedInFilteredCount > 0 ? 'var(--ink)' : 'var(--faint)',
-                fontWeight: 600,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              ({includedInFilteredCount}/{filteredHits.length})
-            </span>
-          </div>
-
-          {/* Right: Quick Batch Actions */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-            <button
-              type="button"
-              onClick={() => includeAllHitsForExport(filteredIndices)}
-              disabled={includedInFilteredCount === filteredHits.length}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '3px',
-                height: '22px',
-                padding: '0 6px',
-                borderRadius: 'var(--radius-xs)',
-                fontSize: '10.5px',
-                fontWeight: 600,
-                backgroundColor:
-                  includedInFilteredCount === filteredHits.length ? 'transparent' : 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                color:
-                  includedInFilteredCount === filteredHits.length ? 'var(--faint)' : 'var(--primary)',
-                cursor: includedInFilteredCount === filteredHits.length ? 'default' : 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-              title="Include all visible matches in PDF export markup"
-            >
-              <CheckSquare size={11} strokeWidth={2.4} />
-              <span>All</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => excludeAllHitsForExport(filteredIndices)}
-              disabled={includedInFilteredCount === 0}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '3px',
-                height: '22px',
-                padding: '0 6px',
-                borderRadius: 'var(--radius-xs)',
-                fontSize: '10.5px',
-                fontWeight: 600,
-                backgroundColor:
-                  includedInFilteredCount === 0 ? 'transparent' : 'var(--canvas)',
-                border: '1px solid var(--neutral-1)',
-                color: includedInFilteredCount === 0 ? 'var(--faint)' : 'var(--muted)',
-                cursor: includedInFilteredCount === 0 ? 'default' : 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-              title="Exclude all visible matches from PDF export markup"
-            >
-              <Square size={11} strokeWidth={2} />
-              <span>None</span>
-            </button>
-          </div>
-        </div>
+        <ExportMarkupBar
+          markupStyle={exportMarkupStyle}
+          includedCount={includedHitsCount}
+          totalCount={searchResponse.hits.length}
+          onSelectAll={() => includeAllHitsForExport(allHitIndices)}
+          onSelectNone={() => excludeAllHitsForExport(allHitIndices)}
+        />
       )}
 
       {/* Hit Cards List */}
       <div
+        ref={hitListContainerRef}
         style={{
+          position: 'relative',
           flex: 1,
           overflowY: 'auto',
           padding: '12px 10px',
@@ -783,23 +434,30 @@ export const EvidenceMatrix: React.FC = () => {
       >
         {!document && searchScope !== 'ALL_VAULT' && searchResponse.hits.length === 0 ? (
           <div
-            style={{
-              padding: '36px 16px',
-              textAlign: 'center',
-              color: 'var(--muted)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '10px',
-            }}
+            key="no-doc"
+            className="ready-search-state"
+            style={{ ['--pane-parent-pad-top' as string]: '12px' } as React.CSSProperties}
           >
-            <Search size={28} color="var(--faint)" />
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
+            <div className="ready-search-icon-wrap" aria-hidden="true">
+              <div className="ready-search-icon-badge">
+                <Search size={24} strokeWidth={1.9} />
+              </div>
+            </div>
+            <span className="ready-search-title">
               No Document Active
             </span>
-            <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
+            <span className="ready-search-divider" aria-hidden="true" />
+            <span className="ready-search-subtitle">
               Upload an engineering drawing book or switch search mode to &quot;All Vault PDFs&quot; to search across all drawings.
             </span>
+            <button
+              type="button"
+              onClick={() => setSearchScope('ALL_VAULT')}
+              className="btn-muted ready-search-cta"
+            >
+              <span>Search entire vault</span>
+              <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+            </button>
           </div>
         ) : searchResponse.hits.length === 0 ? (
           isSearching ? (
@@ -880,17 +538,15 @@ export const EvidenceMatrix: React.FC = () => {
 
                     {/* Title + Coverage Badge */}
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 700, color: cfg.titleColor, textAlign: 'center' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: cfg.titleColor, textAlign: 'center' }}>
                         {cfg.title}
                       </span>
                       <span
                         style={{
-                          fontSize: '10px',
-                          fontWeight: 700,
+                          fontSize: '11px',
+                          fontWeight: 500,
                           padding: '2px 8px',
-                          borderRadius: '10px',
-                          letterSpacing: '0.04em',
-                          textTransform: 'uppercase',
+                          borderRadius: 'var(--radius-xs)',
                           backgroundColor: cfg.badge.bg,
                           color: cfg.badge.color,
                           border: cfg.badge.border,
@@ -970,7 +626,7 @@ export const EvidenceMatrix: React.FC = () => {
                           }}
                         >
                           <Clock size={9} />
-                          {Math.round(searchResponse.execution_time_ms)}ms
+                          <RollingNumber value={Math.round(searchResponse.execution_time_ms)} suffix="ms" ariaLive="off" />
                         </span>
                         {searchScope === 'ALL_VAULT' && (
                           <span
@@ -985,7 +641,7 @@ export const EvidenceMatrix: React.FC = () => {
                             }}
                           >
                             <Database size={9} />
-                            {searchResponse.documents_scanned ?? vaultDocuments.length} docs
+                            <RollingNumber value={searchResponse.documents_scanned ?? vaultDocuments.length} suffix=" docs" ariaLive="off" />
                           </span>
                         )}
                         {(searchResponse.pages_scanned ?? 0) > 0 && (
@@ -1001,7 +657,7 @@ export const EvidenceMatrix: React.FC = () => {
                             }}
                           >
                             <Target size={9} />
-                            {searchResponse.pages_scanned} pg
+                            <RollingNumber value={searchResponse.pages_scanned ?? 0} suffix=" pg" ariaLive="off" />
                           </span>
                         )}
                         {(searchResponse.regions_scanned ?? 0) > 0 && (
@@ -1017,23 +673,44 @@ export const EvidenceMatrix: React.FC = () => {
                             }}
                           >
                             <ScanSearch size={9} />
-                            {(searchResponse.regions_scanned ?? 0).toLocaleString()} rgn
+                            <RollingNumber value={(searchResponse.regions_scanned ?? 0).toLocaleString()} suffix=" rgn" ariaLive="off" />
                           </span>
                         )}
                       </div>
                     )}
                   </div>
 
-                  {/* Clear Search CTA */}
+                  {/* Action CTA */}
                   <div
                     style={{
                       padding: '12px 14px',
                       borderTop: '1px solid var(--neutral-1)',
                       backgroundColor: 'var(--canvas)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
                     }}
                   >
+                    {searchScope === 'ACTIVE_DOC' &&
+                      document?.indexing_bypassed &&
+                      !isBackgroundIndexing && (
+                        <button
+                          type="button"
+                          className="btn-primary btn-press"
+                          onClick={startIndexingForDocument}
+                          style={{
+                            width: '100%',
+                            height: '34px',
+                            fontSize: '12px',
+                          }}
+                        >
+                          <Zap size={13} aria-hidden="true" />
+                          <span>Index now</span>
+                        </button>
+                      )}
                     <button
                       type="button"
+                      className="btn-press-soft"
                       onClick={clearSearch}
                       style={{
                         width: '100%',
@@ -1049,7 +726,6 @@ export const EvidenceMatrix: React.FC = () => {
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '6px',
-                        transition: 'all 0.15s ease',
                       }}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.backgroundColor = 'var(--canvas)';
@@ -1062,55 +738,575 @@ export const EvidenceMatrix: React.FC = () => {
                         e.currentTarget.style.borderColor = 'var(--neutral-1)';
                       }}
                     >
-                      <X size={12} strokeWidth={2.2} />
-                      Clear Search &amp; Start Over
+                      <X size={12} strokeWidth={2} />
+                      Clear search
                     </button>
                   </div>
                 </div>
               );
             })()
+          ) : isShowingSheetInspector && document ? (
+            // Active Sheet Details Inspector (when no search is active)
+            (() => {
+              const currentPageMeta = (document.pages || []).find(
+                (p) => p.page_number === activePageNumber
+              );
+              const wpIndex = workpackSheets.findIndex(
+                (s) =>
+                  s.documentId.toLowerCase() === document.document_id.toLowerCase() &&
+                  s.pageNumber === activePageNumber
+              );
+              const isSheetInWorkPack = wpIndex >= 0;
+              const pageManualCount = (manualAnnotations || []).filter(
+                (a) =>
+                  a.page_number === activePageNumber &&
+                  (!a.document_id ||
+                    a.document_id.toLowerCase() === document.document_id.toLowerCase())
+              ).length;
+              const hasPageOverride = Object.prototype.hasOwnProperty.call(
+                pageOrientations,
+                activePageNumber
+              );
+              const effectiveRotation = hasPageOverride
+                ? pageOrientations[activePageNumber]
+                : rotation;
+              const formatRoute = (route?: string) => {
+                if (route === 'LARGE_DRAWING') return 'A0 Drawing';
+                if (route === 'SCANNED_RASTER') return 'Scanned';
+                return 'Digital';
+              };
+              const pageAttachedMarkups = attachedMarkups.filter(
+                (m) =>
+                  m.documentId.toLowerCase() === document.document_id.toLowerCase() &&
+                  m.pageNumber === activePageNumber
+              );
+              const hasWarning = currentPageMeta?.status === 'PARTIAL_WARNING';
+
+              return (
+                <>
+                  {/* Outer slot keyed stably so switching sheets never replays entrance fade */}
+                  <div key="sheet-inspector-slot" className="pane-card-slot">
+                    <div
+                      key={`${document.document_id}-${activePageNumber}`}
+                      className="pane-card-item pane-card-item--active"
+                      style={{
+                        borderRadius: '6px',
+                        padding: '10px 11px 10px 13px',
+                        backgroundColor: '#FFFFFF',
+                        border: '1px solid rgba(229, 50, 45, 0.35)',
+                        boxShadow:
+                          'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                        position: 'relative',
+                      }}
+                    >
+                      {/* Row 1: Sheet title + WorkPack status chip */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          minWidth: 0,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: '13.5px',
+                            fontWeight: 600,
+                            color: 'var(--ink)',
+                            letterSpacing: '-0.01em',
+                            lineHeight: 1.25,
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          Sheet <RollingNumber value={activePageNumber} ariaLive="polite" />
+                        </span>
+
+                        <span
+                          className={`hit-status-chip${
+                            isSheetInWorkPack ? ' hit-status-chip--pack' : ' hit-status-chip--neutral'
+                          }`}
+                        >
+                          {isSheetInWorkPack && (
+                            <Check size={10} strokeWidth={2.8} aria-hidden="true" />
+                          )}
+                          <span>
+                            {isSheetInWorkPack ? `In pack #${wpIndex + 1}` : 'Not in pack'}
+                          </span>
+                        </span>
+                      </div>
+
+                      {/* Row 2: Source filename */}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          fontSize: '11px',
+                          lineHeight: 1.3,
+                          color: 'var(--muted)',
+                          minWidth: 0,
+                        }}
+                      >
+                        <FileText
+                          size={11}
+                          color="var(--ink)"
+                          style={{ flexShrink: 0 }}
+                          aria-hidden="true"
+                        />
+                        <span
+                          title={document.filename}
+                          style={{
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            minWidth: 0,
+                          }}
+                        >
+                          {document.filename}
+                        </span>
+                      </div>
+
+                      {/* Metadata Grid (reuses EvidenceMatrix card layout) */}
+                      <div
+                        className="hit-card-meta-grid"
+                        style={{
+                          marginTop: '4px',
+                          paddingTop: '8px',
+                          borderTop: '1px solid var(--neutral-1)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                          <span style={{ fontSize: '10.5px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1.2 }}>
+                            Page
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              fontFamily: 'var(--font-mono)',
+                              color: 'var(--ink)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            <RollingNumber value={activePageNumber} ariaLive="off" /> of{' '}
+                            <RollingNumber value={document.total_pages} ariaLive="off" />
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                          <span style={{ fontSize: '10.5px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1.2 }}>
+                            Format
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: 'var(--ink)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {formatRoute(currentPageMeta?.route)}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'flex-end',
+                            gap: '2px',
+                            minWidth: 0,
+                            textAlign: 'right',
+                          }}
+                        >
+                          <span style={{ fontSize: '10.5px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1.2 }}>
+                            Size
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              fontFamily: 'var(--font-mono)',
+                              color: 'var(--ink)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {currentPageMeta
+                              ? `${Math.round(currentPageMeta.width_points)}×${Math.round(currentPageMeta.height_points)}`
+                              : '—'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Optional contextual notes (only when present) */}
+                      {(effectiveRotation !== 0 || pageManualCount > 0) && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: '6px',
+                            paddingTop: '2px',
+                          }}
+                        >
+                          {pageManualCount > 0 && (
+                            <span className="hit-status-chip hit-status-chip--cad">
+                              <span>
+                                {pageManualCount} manual markup{pageManualCount === 1 ? '' : 's'}
+                              </span>
+                            </span>
+                          )}
+                          {effectiveRotation !== 0 && (
+                            <span className="hit-status-chip hit-status-chip--neutral">
+                              <span>Rotated {effectiveRotation}°</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {hasWarning && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '5px 8px',
+                            borderRadius: 'var(--radius-xs)',
+                            backgroundColor: '#FEF9E7',
+                            border: '1px solid rgba(217, 119, 6, 0.35)',
+                            fontSize: '11px',
+                            color: '#B45309',
+                            lineHeight: 1.3,
+                          }}
+                        >
+                          <AlertCircle size={12} color="#D97706" style={{ flexShrink: 0 }} />
+                          <span>{currentPageMeta?.warning_details || 'Page OCR warning'}</span>
+                        </div>
+                      )}
+
+                      {/* Attached Markups inside the Sheet Details card */}
+                      {pageAttachedMarkups.length > 0 && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '5px',
+                            marginTop: '2px',
+                            paddingTop: '8px',
+                            borderTop: '1px solid var(--neutral-1)',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: '10.5px',
+                                fontWeight: 500,
+                                color: 'var(--faint)',
+                                lineHeight: 1.2,
+                              }}
+                            >
+                              Attached markups (<RollingNumber value={pageAttachedMarkups.length} ariaLive="off" />)
+                            </span>
+                            {pageAttachedMarkups.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  clearAttachedMarkupsForSheet(document.document_id, activePageNumber)
+                                }
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  padding: '0 2px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 500,
+                                  color: 'var(--faint)',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Clear all
+                              </button>
+                            )}
+                          </div>
+
+                          {pageAttachedMarkups.map((markup) => {
+                            const isCad = markup.style === 'CALLOUT_BOX';
+                            return (
+                              <div
+                                key={markup.id}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: '6px',
+                                  padding: '5px 6px 5px 8px',
+                                  borderRadius: '5px',
+                                  backgroundColor: 'var(--canvas)',
+                                  border: '1px solid var(--neutral-1)',
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    minWidth: 0,
+                                    flex: 1,
+                                  }}
+                                >
+                                  <span
+                                    title={markup.matchedText}
+                                    style={{
+                                      fontSize: '12px',
+                                      fontWeight: 600,
+                                      color: 'var(--ink)',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                      minWidth: 0,
+                                    }}
+                                  >
+                                    {markup.matchedText}
+                                  </span>
+                                  <span
+                                    className={`hit-status-chip${
+                                      isCad ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
+                                    }`}
+                                    title={
+                                      markup.query &&
+                                      markup.query.toLowerCase() !== markup.matchedText.toLowerCase()
+                                        ? `From search: ${markup.query}`
+                                        : undefined
+                                    }
+                                  >
+                                    <span>{isCad ? 'CAD Box' : 'Highlight'}</span>
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  className="btn-press"
+                                  aria-label={`Remove ${isCad ? 'CAD Box' : 'Highlight'} from ${markup.matchedText}`}
+                                  title="Remove this markup"
+                                  onClick={() => removeAttachedMarkup(markup.id)}
+                                  style={{
+                                    width: '22px',
+                                    height: '22px',
+                                    padding: 0,
+                                    borderRadius: 'var(--radius-xs)',
+                                    border: '1px solid transparent',
+                                    backgroundColor: 'transparent',
+                                    color: 'var(--faint)',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <X size={12} strokeWidth={2} />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Primary Action Row */}
+                      <div className="hit-card-actions-row">
+                        <button
+                          type="button"
+                          className="workpack-toggle-btn"
+                          aria-pressed={isSheetInWorkPack}
+                          aria-label={
+                            isSheetInWorkPack
+                              ? `Sheet ${activePageNumber} is in WorkPack. Remove from WorkPack`
+                              : `Add Sheet ${activePageNumber} to WorkPack`
+                          }
+                          title={
+                            isSheetInWorkPack
+                              ? 'In WorkPack — click to remove this sheet'
+                              : 'Add this sheet to WorkPack'
+                          }
+                          onClick={async (e) => {
+                            const btnEl = e.currentTarget;
+                            const btnRect = btnEl.getBoundingClientRect();
+                            const thumbUrl = getPageThumbnailUrl(
+                              document.document_id,
+                              activePageNumber
+                            );
+                            const wpThumbRect = isSheetInWorkPack
+                              ? window.document
+                                  .querySelector<HTMLElement>(
+                                    `[data-workpack-sheet-thumb="${document.document_id}_p${activePageNumber}"], [data-workpack-sheet-thumb="${document.document_id}_pg${activePageNumber}"]`
+                                  )
+                                  ?.getBoundingClientRect() ?? null
+                              : null;
+                            const outcome = await toggleWorkpackSheetForDoc(
+                              document.document_id,
+                              activePageNumber,
+                              { filename: document.filename }
+                            );
+                            if (outcome === 'added') {
+                              triggerMarkupButtonPulse(btnEl, 'apply', 'WORKPACK');
+                              launchSheetFlight({
+                                documentId: document.document_id,
+                                pageNumber: activePageNumber,
+                                sourceRect: btnRect,
+                                thumbnailUrl: thumbUrl,
+                              });
+                            } else if (outcome === 'removed') {
+                              triggerMarkupButtonPulse(btnEl, 'remove', 'WORKPACK');
+                              launchSheetReturnFlight({
+                                documentId: document.document_id,
+                                pageNumber: activePageNumber,
+                                sourceRect: wpThumbRect || btnRect,
+                                thumbnailUrl: thumbUrl,
+                              });
+                            }
+                          }}
+                        >
+                          {isSheetInWorkPack ? (
+                            <Check size={12} strokeWidth={2.6} aria-hidden="true" />
+                          ) : (
+                            <Plus size={12} strokeWidth={2.5} aria-hidden="true" />
+                          )}
+                          <span>{isSheetInWorkPack ? 'In WorkPack' : 'Add to WorkPack'}</span>
+                        </button>
+
+                        {document.indexing_bypassed && !isBackgroundIndexing && (
+                          <button
+                            type="button"
+                            className="btn-primary btn-press"
+                            onClick={startIndexingForDocument}
+                            style={{ height: '28px', padding: '0 10px', fontSize: '11.5px' }}
+                          >
+                            <Zap size={12} aria-hidden="true" />
+                            <span>Index now</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quiet Search Prompt below the active sheet card */}
+                  <div
+                    style={{
+                      marginTop: '6px',
+                      padding: '16px 14px',
+                      borderRadius: '6px',
+                      border: '1px dashed var(--neutral-1)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.55)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <Search size={18} strokeWidth={1.75} color="var(--faint)" aria-hidden="true" />
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
+                      {searchScope === 'ALL_VAULT'
+                        ? 'Search across your vault'
+                        : document.indexing_bypassed
+                          ? isBackgroundIndexing
+                            ? 'Indexing PDF'
+                            : 'Not indexed yet'
+                          : 'Ready to search'}
+                    </span>
+                    <span style={{ fontSize: '11.5px', color: 'var(--muted)', lineHeight: 1.45 }}>
+                      {searchScope === 'ALL_VAULT'
+                        ? `Enter a tag or term above to list matches across all ${vaultDocuments.length} PDFs.`
+                        : document.indexing_bypassed
+                          ? isBackgroundIndexing
+                            ? 'Matches appear here automatically as pages finish indexing.'
+                            : 'Index this PDF to search text and scanned pages.'
+                          : 'Enter a tag or term above to view matches here.'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTutorialModal(true, 2)}
+                      className="btn-muted"
+                      style={{ marginTop: '2px', height: '28px', padding: '0 10px', fontSize: '11.5px' }}
+                    >
+                      <span>See search syntax</span>
+                      <ArrowRight size={12} strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                  </div>
+                </>
+              );
+            })()
           ) : (
             // Ready to search state (no query entered yet)
             <div
-              style={{
-                padding: '36px 16px',
-                textAlign: 'center',
-                color: 'var(--muted)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '10px',
-              }}
+              key={searchScope}
+              className="ready-search-state"
+              style={{ ['--pane-parent-pad-top' as string]: '12px' } as React.CSSProperties}
             >
-              <Search size={28} color="var(--faint)" />
-              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-                {searchScope === 'ALL_VAULT' ? 'Ready to Search Entire Vault' : 'Ready to Search Document'}
+              <div className="ready-search-icon-wrap" aria-hidden="true">
+                <div className="ready-search-icon-badge">
+                  <Search size={24} strokeWidth={1.9} />
+                </div>
+              </div>
+              <span className="ready-search-title">
+                {searchScope === 'ALL_VAULT'
+                  ? 'Ready to Search Entire Vault'
+                  : document?.indexing_bypassed
+                    ? isBackgroundIndexing
+                      ? 'Indexing PDF'
+                      : 'Not indexed yet'
+                    : 'Ready to Search Document'}
               </span>
-              <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: '1.4' }}>
+              <span className="ready-search-divider" aria-hidden="true" />
+              <span className="ready-search-subtitle">
                 {searchScope === 'ALL_VAULT'
                   ? `Enter a tag, word, or pattern above to search across all ${vaultDocuments.length} drawings in your vault.`
-                  : 'Enter an equipment tag or query string above to search across all sheets.'}
+                  : document?.indexing_bypassed
+                    ? isBackgroundIndexing
+                      ? 'Search unlocks automatically as pages finish indexing. Follow progress in the footer.'
+                      : 'This PDF opened without OCR. Index it to search text and scanned pages.'
+                    : 'Enter an equipment tag or query string above to search across all sheets.'}
               </span>
+              {searchScope === 'ACTIVE_DOC' && document?.indexing_bypassed && !isBackgroundIndexing ? (
+                <button
+                  type="button"
+                  onClick={startIndexingForDocument}
+                  className="btn-primary btn-press ready-search-cta"
+                >
+                  <Zap size={13} aria-hidden="true" />
+                  <span>Index now</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setTutorialModal(true, 2)}
+                  className="btn-muted ready-search-cta"
+                >
+                  <span>See search syntax</span>
+                  <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              )}
             </div>
           )
-        ) : filteredHits.length === 0 ? (
-          <div style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: '13px' }}>
-            No hits in the selected tab category.
-          </div>
         ) : (
-          filteredHits.map((hit, idx) => {
-            const globalIndex = searchResponse.hits.indexOf(hit);
-            const isTarget = activeHitIndex === (globalIndex >= 0 ? globalIndex : idx);
+          searchResponse.hits.map((hit, idx) => {
+            const globalIndex = idx;
+            const isTarget = activeHitIndex === idx;
             const badge = getTierBadge(hit.match_tier);
             const isExcluded = globalIndex >= 0 && excludedHitIndicesForExport.includes(globalIndex);
             const isVaultMode = searchScope === 'ALL_VAULT' || Boolean(hit.filename);
             const docName = hit.filename || document?.filename || 'Document';
-            const isDifferentDoc = Boolean(hit.document_id && document && hit.document_id !== document.document_id);
-            const isCurrentSheet = Boolean(
-              document &&
-              (!hit.document_id || hit.document_id === document.document_id) &&
-              hit.page_number === activePageNumber
-            );
 
             // Filter out synthetic fallback snippets that repeat the matched token and sheet
             const isSyntheticSnippet =
@@ -1119,33 +1315,54 @@ export const EvidenceMatrix: React.FC = () => {
               hit.context_snippet.trim().toLowerCase() === hit.matched_text.trim().toLowerCase();
             const hasRealContext = !isSyntheticSnippet && hit.context_snippet.trim().length > 0;
 
-            const isExcludedForExport = isExcluded && exportMarkupStyle !== 'NONE';
+            const targetDocId = hit.document_id || document?.document_id;
+            const isInWorkPack = Boolean(
+              targetDocId && workpackPageSet.has(`${targetDocId}::${hit.page_number}`)
+            );
+            const confidencePct = Math.round(hit.confidence * 100);
+            const isNotableTier = hit.match_tier !== 'EXACT_NATIVE';
+            const isMarkedForExport = !isExcluded && exportMarkupStyle !== 'NONE';
             const exportLabel = exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight';
+            const visibleCount = Math.min(searchResponse.hits.length, 10);
+            const cardIdx = Math.min(idx, 9);
+            const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
 
             return (
               <div
-                key={idx}
-                onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
-                style={{
-                  borderRadius: '6px',
-                  padding: '8px 10px 8px 12px',
-                  backgroundColor: isTarget ? '#FFFFFF' : '#FAFAFC',
-                  border: isTarget
-                    ? '1px solid rgba(229, 50, 45, 0.35)'
-                    : isExcludedForExport
-                      ? '1px dashed var(--neutral-1)'
-                      : '1px solid var(--neutral-1)',
-                  boxShadow: isTarget
-                    ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
-                    : 'none',
-                  opacity: isExcludedForExport && !isTarget ? 0.6 : 1,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '4px',
-                  transition: 'background-color 0.12s ease, border-color 0.12s ease, opacity 0.12s ease',
-                  position: 'relative',
+                key={`${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${idx}`}
+                ref={(el) => {
+                  if (el) {
+                    hitCardRefs.current.set(idx, el);
+                  } else {
+                    hitCardRefs.current.delete(idx);
+                  }
                 }}
+                className="pane-card-slot"
+                style={{
+                  ['--card-i' as any]: cardIdx,
+                  ['--card-rev-i' as any]: revIdx,
+                } as React.CSSProperties}
+              >
+                <div
+                  className={`pane-card-item${isTarget ? ' pane-card-item--active' : ''}`}
+                  onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
+                  style={{
+                    borderRadius: '6px',
+                    padding: '9px 10px 9px 12px',
+                    backgroundColor: isTarget ? '#FFFFFF' : '#FAFAFC',
+                    border: isTarget
+                      ? '1px solid rgba(229, 50, 45, 0.35)'
+                      : '1px solid var(--neutral-1)',
+                    boxShadow: isTarget
+                      ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
+                      : 'none',
+                    opacity: 1,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px',
+                    position: 'relative',
+                  }}
                 onMouseEnter={(e) => {
                   if (!isTarget) {
                     e.currentTarget.style.backgroundColor = '#FFFFFF';
@@ -1158,136 +1375,14 @@ export const EvidenceMatrix: React.FC = () => {
                     e.currentTarget.style.borderColor = 'var(--neutral-1)';
                   }
                 }}
-                title={`${docName} · Sheet ${hit.page_number}`}
               >
-                {/* Row 1: Matched Text + Tier Indicator + Export Toggle */}
+                {/* Row 1: Matched text (+ non-native dot) and read-only status chips when collapsed */}
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     gap: '8px',
-                    minWidth: 0,
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: '13.5px',
-                      fontWeight: 600,
-                      color: isExcludedForExport ? 'var(--muted)' : 'var(--ink)',
-                      textDecoration: isExcludedForExport ? 'line-through' : 'none',
-                      letterSpacing: '-0.01em',
-                      lineHeight: 1.25,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      minWidth: 0,
-                    }}
-                    title={hit.matched_text}
-                  >
-                    {hit.matched_text}
-                  </span>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    {/* Quiet tier dot + label + confidence */}
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '10.5px',
-                        fontWeight: 500,
-                        lineHeight: 1.2,
-                        color: 'var(--muted)',
-                        whiteSpace: 'nowrap',
-                      }}
-                      title={`${badge.label} match (${Math.round(hit.confidence * 100)}%)`}
-                    >
-                      <span
-                        style={{
-                          width: '6px',
-                          height: '6px',
-                          borderRadius: '50%',
-                          backgroundColor: badge.color,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span>{badge.label}</span>
-                      <span
-                        style={{
-                          fontFamily: 'var(--font-mono)',
-                          fontSize: '10.5px',
-                          fontWeight: 600,
-                          color: badge.color,
-                        }}
-                      >
-                        {Math.round(hit.confidence * 100)}%
-                      </span>
-                    </span>
-
-                    {/* Compact export include/exclude toggle */}
-                    {exportMarkupStyle !== 'NONE' && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (globalIndex >= 0) {
-                            toggleHitExclusionForExport(globalIndex);
-                          } else {
-                            toggleHitExclusionForExport(idx);
-                          }
-                        }}
-                        aria-label={
-                          isExcluded
-                            ? `Include in ${exportLabel} export`
-                            : `Exclude from ${exportLabel} export`
-                        }
-                        aria-pressed={!isExcluded}
-                        title={
-                          isExcluded
-                            ? `Excluded from ${exportLabel} export — click to include`
-                            : `Included in ${exportLabel} export — click to exclude`
-                        }
-                        style={{
-                          width: '20px',
-                          height: '20px',
-                          padding: 0,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          borderRadius: '4px',
-                          border: 'none',
-                          backgroundColor: !isExcluded
-                            ? (exportMarkupStyle === 'CALLOUT_BOX' ? 'rgba(229, 50, 45, 0.08)' : 'rgba(217, 119, 6, 0.1)')
-                            : 'transparent',
-                          color: !isExcluded
-                            ? (exportMarkupStyle === 'CALLOUT_BOX' ? 'var(--primary)' : '#D97706')
-                            : 'var(--faint)',
-                          cursor: 'pointer',
-                          flexShrink: 0,
-                          transition: 'background-color 0.12s ease, color 0.12s ease',
-                        }}
-                      >
-                        {!isExcluded ? (
-                          <CheckSquare size={14} strokeWidth={2.2} />
-                        ) : (
-                          <Square size={14} strokeWidth={1.8} />
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Row 2: Source File, Sheet & Quiet Coordinates */}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
-                    fontSize: '11px',
-                    lineHeight: 1.25,
-                    color: 'var(--muted)',
                     minWidth: 0,
                   }}
                 >
@@ -1295,72 +1390,375 @@ export const EvidenceMatrix: React.FC = () => {
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '5px',
+                      gap: '6px',
                       minWidth: 0,
                       flex: 1,
                     }}
                   >
-                    {isVaultMode && (
-                      <>
-                        <FileText
-                          size={11}
-                          color={isTarget ? 'var(--ink)' : 'var(--faint)'}
-                          style={{ flexShrink: 0 }}
-                        />
-                        <span
-                          style={{
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            minWidth: 0,
-                          }}
-                          title={docName}
-                        >
-                          {docName}
-                        </span>
-                        <span style={{ color: 'var(--faint)', flexShrink: 0 }}>·</span>
-                      </>
-                    )}
                     <span
                       style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '10.5px',
-                        fontWeight: 500,
-                        color: isTarget ? 'var(--ink)' : 'var(--muted)',
+                        fontSize: '13.5px',
+                        fontWeight: 600,
+                        color: 'var(--ink)',
+                        textDecoration: 'none',
+                        letterSpacing: '-0.01em',
+                        lineHeight: 1.25,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
-                        flexShrink: 0,
+                        minWidth: 0,
                       }}
                     >
-                      Sheet {hit.page_number}
+                      {hit.matched_text}
                     </span>
+                    {isNotableTier && (
+                      <span
+                        title={`${badge.label} ${confidencePct}%`}
+                        aria-label={`${badge.label} match, ${confidencePct}% confidence`}
+                        style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          backgroundColor: badge.dotColor,
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
                   </div>
 
-                  {(isDifferentDoc || !isCurrentSheet) && (
-                    <span
+                  {/* Read-only status tags on unselected cards; interactive toggles live inside the expanded drawer */}
+                  {!isTarget ? (
+                    <div
                       style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '10px',
-                        color: 'var(--faint)',
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '3px',
+                        gap: '4px',
+                        flexShrink: 0,
                       }}
                     >
-                      {isDifferentDoc ? (
-                        <>
-                          <span>Open PDF</span>
-                          <ArrowRight size={10} />
-                        </>
-                      ) : (
-                        <>
-                          <span>Go to p.{hit.page_number}</span>
-                          <ArrowRight size={10} />
-                        </>
+                      <span
+                        className={`hit-status-chip${isInWorkPack ? ' hit-status-chip--pack' : ' hit-status-chip--neutral'}`}
+                      >
+                        {isInWorkPack && <Check size={10} strokeWidth={2.8} aria-hidden="true" />}
+                        <span>{isInWorkPack ? 'In pack' : 'Not in pack'}</span>
+                      </span>
+                      {isMarkedForExport && (
+                        <span
+                          className={`hit-status-chip${
+                            exportMarkupStyle === 'CALLOUT_BOX'
+                              ? ' hit-status-chip--cad'
+                              : ' hit-status-chip--highlight'
+                          }`}
+                        >
+                          <span>{exportLabel}</span>
+                        </span>
                       )}
+                    </div>
+                  ) : isNotableTier ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontSize: '10.5px',
+                        fontWeight: 500,
+                        color: badge.color,
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <span>{badge.label}</span>
+                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+                        <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
+                      </span>
                     </span>
+                  ) : null}
+                </div>
+
+                {/* Row 2: Dedicated full-width filename + sheet number in both collapsed and selected states */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontSize: '11px',
+                    lineHeight: 1.3,
+                    color: 'var(--muted)',
+                    minWidth: 0,
+                  }}
+                >
+                  {isVaultMode && (
+                    <>
+                      <FileText
+                        size={11}
+                        color={isTarget ? 'var(--ink)' : 'var(--faint)'}
+                        style={{ flexShrink: 0 }}
+                        aria-hidden="true"
+                      />
+                      <span
+                        title={docName}
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          minWidth: 0,
+                          flex: '0 1 auto',
+                        }}
+                      >
+                        {docName}
+                      </span>
+                      <span style={{ color: 'var(--faint)', flexShrink: 0 }} aria-hidden="true">
+                        ·
+                      </span>
+                    </>
                   )}
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '10.5px',
+                      fontWeight: 500,
+                      color: isTarget ? 'var(--ink)' : 'var(--muted)',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                    }}
+                  >
+                    Sheet <RollingNumber value={hit.page_number} ariaLive="off" />
+                  </span>
+                </div>
+
+                {/* Expandable Card Details: metadata diagnostics + labeled interactive toggles */}
+                <div
+                  className="hit-card-expand"
+                  data-open={isTarget ? 'true' : 'false'}
+                  aria-hidden={!isTarget}
+                >
+                  <div className="hit-card-expand-clip">
+                    <div className="hit-card-expand-inner">
+                      <div className="hit-card-meta-grid">
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 500,
+                              color: 'var(--faint)',
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            Match
+                          </span>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: badge.color,
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: '6px',
+                                height: '6px',
+                                borderRadius: '50%',
+                                backgroundColor: badge.dotColor,
+                                flexShrink: 0,
+                              }}
+                              aria-hidden="true"
+                            />
+                            <span>{badge.label}</span>
+                            <span style={{ fontFamily: 'var(--font-mono)' }}>
+                              <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
+                            </span>
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 500,
+                              color: 'var(--faint)',
+                              lineHeight: 1.2,
+                            }}
+                          >
+                            Type
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: 'var(--ink)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {hit.is_phrase ? 'Phrase' : 'Single term'}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'flex-end',
+                            gap: '2px',
+                            minWidth: 0,
+                            textAlign: 'right',
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 500,
+                              color: 'var(--faint)',
+                              lineHeight: 1.2,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            Search mode
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              fontFamily: 'var(--font-mono)',
+                              color: 'var(--ink)',
+                              lineHeight: 1.3,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {formatSearchType(searchResponse.search_type_applied)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="hit-card-actions-row">
+                        <button
+                          type="button"
+                          className="workpack-toggle-btn"
+                          tabIndex={isTarget ? 0 : -1}
+                          aria-pressed={isInWorkPack}
+                          aria-label={
+                            isInWorkPack
+                              ? `Sheet ${hit.page_number} is in WorkPack. Remove from WorkPack`
+                              : `Add Sheet ${hit.page_number} to WorkPack`
+                          }
+                          title={
+                            isInWorkPack
+                              ? 'In WorkPack — click to remove this sheet'
+                              : 'Add this sheet to WorkPack'
+                          }
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            if (!targetDocId) return;
+                            const btnEl = e.currentTarget;
+                            const btnRect = btnEl.getBoundingClientRect();
+                            const thumbUrl = getPageThumbnailUrl(targetDocId, hit.page_number);
+                            const wpThumbRect = isInWorkPack
+                              ? window.document
+                                  .querySelector<HTMLElement>(
+                                    `[data-workpack-sheet-thumb="${targetDocId}_p${hit.page_number}"], [data-workpack-sheet-thumb="${targetDocId}_pg${hit.page_number}"]`
+                                  )
+                                  ?.getBoundingClientRect() ?? null
+                              : null;
+                            const outcome = await toggleWorkpackSheetForDoc(
+                              targetDocId,
+                              hit.page_number,
+                              { filename: docName }
+                            );
+                            if (outcome === 'added') {
+                              triggerMarkupButtonPulse(btnEl, 'apply', 'WORKPACK');
+                              launchSheetFlight({
+                                documentId: targetDocId,
+                                pageNumber: hit.page_number,
+                                sourceRect: btnRect,
+                                thumbnailUrl: thumbUrl,
+                              });
+                            } else if (outcome === 'removed') {
+                              triggerMarkupButtonPulse(btnEl, 'remove', 'WORKPACK');
+                              launchSheetReturnFlight({
+                                documentId: targetDocId,
+                                pageNumber: hit.page_number,
+                                sourceRect: wpThumbRect || btnRect,
+                                thumbnailUrl: thumbUrl,
+                              });
+                            }
+                          }}
+                        >
+                          {isInWorkPack ? (
+                            <Check size={12} strokeWidth={2.6} aria-hidden="true" />
+                          ) : (
+                            <Plus size={12} strokeWidth={2.5} aria-hidden="true" />
+                          )}
+                          <span>{isInWorkPack ? 'In WorkPack' : 'Add to WorkPack'}</span>
+                        </button>
+
+                        {exportMarkupStyle !== 'NONE' && (
+                          <button
+                            type="button"
+                            className={`hit-card-markup-btn${exportMarkupStyle !== 'CALLOUT_BOX' ? ' hit-card-markup-btn--highlight' : ''}`}
+                            tabIndex={isTarget ? 0 : -1}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const targetIdx = globalIndex >= 0 ? globalIndex : idx;
+                              const btnEl = e.currentTarget;
+                              const btnRect = btnEl.getBoundingClientRect();
+                              const stampStyle: 'CALLOUT_BOX' | 'HIGHLIGHT' =
+                                exportMarkupStyle === 'CALLOUT_BOX' ? 'CALLOUT_BOX' : 'HIGHLIGHT';
+                              const action: 'apply' | 'remove' = isExcluded ? 'apply' : 'remove';
+
+                              toggleHitExclusionForExport(targetIdx);
+                              triggerMarkupButtonPulse(btnEl, action, stampStyle);
+                              launchCadStampFlight({
+                                style: stampStyle,
+                                action,
+                                hitIndex: targetIdx,
+                                sourceRect: btnRect,
+                              });
+                            }}
+                            aria-label={
+                              isExcluded
+                                ? `Apply ${exportLabel} to this match`
+                                : `Remove ${exportLabel} from this match`
+                            }
+                            aria-pressed={!isExcluded}
+                            title={
+                              isExcluded
+                                ? `Click to apply ${exportLabel} for export`
+                                : `${exportLabel} applied — click to remove`
+                            }
+                          >
+                            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                              <rect
+                                className="export-check-box"
+                                x="1.75"
+                                y="1.75"
+                                width="16.5"
+                                height="16.5"
+                                rx="4.25"
+                                strokeWidth="1.9"
+                              />
+                              <path
+                                className="export-check-tick"
+                                d="M5.75 10.25L8.75 13.25L14.25 7"
+                                strokeWidth="2.3"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                            <span>{exportLabel}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Real Surrounding Context (only when actual sentence/table text exists) */}
@@ -1414,8 +1812,7 @@ export const EvidenceMatrix: React.FC = () => {
                               'ACCEPTED',
                               'Lead Engineer'
                             );
-                            hit.requires_verification = false;
-                            hit.verification_status = 'ACCEPTED';
+                            markHitVerified(idx);
                             setActiveHit(idx);
                           } catch (err) {
                             console.error('Failed to verify hit:', err);
@@ -1427,7 +1824,7 @@ export const EvidenceMatrix: React.FC = () => {
                         borderRadius: 'var(--radius-xs)',
                         fontSize: '11px',
                         fontWeight: 500,
-                        backgroundColor: '#059669',
+                        backgroundColor: 'var(--success-text)',
                         color: '#ffffff',
                         border: 'none',
                         cursor: 'pointer',
@@ -1437,6 +1834,7 @@ export const EvidenceMatrix: React.FC = () => {
                     </button>
                   </div>
                 )}
+                </div>
               </div>
             );
           })

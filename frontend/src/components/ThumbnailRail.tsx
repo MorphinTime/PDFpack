@@ -1,8 +1,14 @@
 'use client';
 
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
+import {
+  launchSheetFlight,
+  launchSheetReturnFlight,
+  subscribeSheetReturned,
+} from './SheetFlightOverlay';
+import { RollingNumber } from './RollingNumber';
 import {
   AlertTriangle,
   CheckSquare,
@@ -10,6 +16,7 @@ import {
   FileImage,
   Layers,
   FileText,
+  ArrowRight,
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
@@ -24,31 +31,63 @@ export const ThumbnailRail: React.FC = () => {
     togglePageSelection,
     isThumbnailRailCollapsed,
     toggleThumbnailRail,
+    setVaultModal,
+    rotation,
+    pageOrientations,
   } = useWorkstationStore();
 
   // Ref for the scrollable list container
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   // Map of page number → card DOM element for targeted scroll
   const pageCardRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const [returnedItemId, setReturnedItemId] = useState<string | null>(null);
+  const returnedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = subscribeSheetReturned((itemId) => {
+      setReturnedItemId(itemId);
+      if (returnedTimerRef.current) {
+        window.clearTimeout(returnedTimerRef.current);
+      }
+      returnedTimerRef.current = window.setTimeout(() => {
+        setReturnedItemId((prev) => (prev === itemId ? null : prev));
+      }, 750);
+    });
+    return () => {
+      unsubscribe();
+      if (returnedTimerRef.current) {
+        window.clearTimeout(returnedTimerRef.current);
+      }
+    };
+  }, []);
 
   // Auto-scroll the active page card to the vertical centre of the rail
-  // whenever activePageNumber changes (e.g. driven by EvidenceMatrix hit click).
+  // whenever activePageNumber changes or the rail expands.
   useEffect(() => {
-    const container = scrollContainerRef.current;
-    const card = pageCardRefs.current.get(activePageNumber);
-    if (!container || !card) return;
+    if (isThumbnailRailCollapsed) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      const card = pageCardRefs.current.get(activePageNumber);
+      if (!container || !card) return;
 
-    // scrollIntoView with block:'center' handles the centering natively,
-    // but we scope it to the rail container so it never jolts the outer page.
-    const containerRect = container.getBoundingClientRect();
-    const cardRect = card.getBoundingClientRect();
+      // Use layout offsetTop rather than getBoundingClientRect so active enter/pop
+      // scale/translate animations never skew the scroll target.
+      const targetScrollTop =
+        card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+      const clampedTop = Math.max(
+        0,
+        Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
+      );
 
-    const relativeTop = cardRect.top - containerRect.top + container.scrollTop;
-    const targetScrollTop =
-      relativeTop - container.clientHeight / 2 + card.offsetHeight / 2;
-
-    container.scrollTo({ top: targetScrollTop, behavior: 'smooth' });
-  }, [activePageNumber]);
+      if (Math.abs(clampedTop - container.scrollTop) > 4) {
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        container.scrollTo({ top: clampedTop, behavior: prefersReduced ? 'auto' : 'smooth' });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activePageNumber, isThumbnailRailCollapsed]);
 
   // Map hits per page (filtered to active document in vault mode)
   const hitsByPage = React.useMemo(() => {
@@ -65,91 +104,77 @@ export const ThumbnailRail: React.FC = () => {
 
   return (
     <aside
+      className={`side-pane side-pane--left${isThumbnailRailCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isThumbnailRailCollapsed ? '36px' : 'var(--left-rail-width)',
-        minWidth: isThumbnailRailCollapsed ? '36px' : 'var(--left-rail-width)',
-        flexShrink: 0,
-        height: 'calc(100vh - var(--header-height) - var(--footer-height))',
+        width: isThumbnailRailCollapsed ? '44px' : 'var(--left-rail-width)',
+        minWidth: isThumbnailRailCollapsed ? '44px' : 'var(--left-rail-width)',
         backgroundColor: isThumbnailRailCollapsed ? 'var(--surface-alt)' : 'var(--canvas)',
         borderRight: '1px solid var(--neutral-1)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        userSelect: 'none',
       }}
     >
-      {/* Collapsed Vertical Strip */}
-      {isThumbnailRailCollapsed && (
-        <button
-          type="button"
-          onClick={toggleThumbnailRail}
-          title="Expand Pages rail"
-          aria-label="Expand Pages rail"
+      {/* Collapsed Vertical Strip (kept mounted for smooth crossfade) */}
+      <button
+        type="button"
+        className="side-pane-strip"
+        data-pages-drop="strip"
+        onClick={toggleThumbnailRail}
+        tabIndex={isThumbnailRailCollapsed ? 0 : -1}
+        aria-hidden={!isThumbnailRailCollapsed}
+        title="Expand Pages rail"
+        aria-label="Expand Pages rail"
+      >
+        <span className="pane-expand-icon" aria-hidden="true">
+          <PanelLeftOpen size={15} />
+        </span>
+        <span
           style={{
-            flex: 1,
-            width: '100%',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '12px 0',
-            background: 'transparent',
-            border: 'none',
-            cursor: 'pointer',
-            color: 'var(--muted)',
+            writingMode: 'vertical-rl',
+            transform: 'rotate(180deg)',
+            fontSize: '12px',
+            fontWeight: 500,
+            color: 'var(--ink)',
           }}
         >
-          <PanelLeftOpen size={15} color="var(--muted)" />
+          Pages
+        </span>
+        {document && selectedPages.length > 0 && (
           <span
+            data-pages-drop="strip-badge"
             style={{
-              writingMode: 'vertical-rl',
-              transform: 'rotate(180deg)',
               fontSize: '11px',
-              fontWeight: 500,
-              color: 'var(--ink)',
+              fontWeight: 600,
+              fontFamily: 'var(--font-mono)',
+              color: 'var(--primary)',
+              backgroundColor: 'var(--danger-surface)',
+              border: '1px solid var(--danger-border)',
+              borderRadius: 'var(--radius-xs)',
+              padding: '2px 5px',
+              lineHeight: 1.1,
             }}
+            title={`${selectedPages.length} selected`}
           >
-            Pages
+            <RollingNumber value={selectedPages.length} ariaLive="polite" />
           </span>
-          {document && selectedPages.length > 0 && (
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 500,
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--primary)',
-                backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.2)',
-                borderRadius: 'var(--radius-xs)',
-                padding: '2px 4px',
-                lineHeight: 1.1,
-              }}
-              title={`${selectedPages.length} selected`}
-            >
-              {selectedPages.length}
-            </span>
-          )}
-        </button>
-      )}
+        )}
+      </button>
 
-      {/* Expanded Pane Content (kept mounted to preserve scroll & state) */}
+      {/* Expanded Pane Content (fixed inner width prevents squish during transition) */}
       <div
+        className="side-pane-inner"
+        aria-hidden={isThumbnailRailCollapsed}
         style={{
-          display: isThumbnailRailCollapsed ? 'none' : 'flex',
-          flexDirection: 'column',
-          flex: 1,
-          minHeight: 0,
-          overflow: 'hidden',
+          width: 'var(--left-rail-width)',
         }}
       >
       {/* Rail Header */}
       <div
+        data-pages-drop="rail-header"
         style={{
           height: 'var(--pane-header-height)',
           minHeight: 'var(--pane-header-height)',
           flexShrink: 0,
           boxSizing: 'border-box',
-          padding: '0 12px 0 16px',
+          padding: '0 10px 0 16px',
           borderBottom: '1px solid var(--neutral-1)',
           display: 'flex',
           alignItems: 'center',
@@ -171,7 +196,7 @@ export const ThumbnailRail: React.FC = () => {
             minWidth: 0,
           }}
         >
-          Pages {document ? `(${document.total_pages})` : ''}
+          Pages {document ? <> (<RollingNumber value={document.total_pages} ariaLive="off" />)</> : ''}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           {document && (
@@ -184,70 +209,51 @@ export const ThumbnailRail: React.FC = () => {
                 whiteSpace: 'nowrap',
               }}
             >
-              {selectedPages.length} selected
+              <RollingNumber value={selectedPages.length} ariaLive="polite" /> selected
             </span>
           )}
           <button
             type="button"
+            className="pane-collapse-btn pane-collapse-btn--left"
             onClick={toggleThumbnailRail}
             title="Collapse Pages rail"
             aria-label="Collapse Pages rail"
-            style={{
-              width: '26px',
-              height: '26px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: 'transparent',
-              border: '1px solid transparent',
-              borderRadius: 'var(--radius-xs)',
-              color: 'var(--muted)',
-              cursor: 'pointer',
-              padding: 0,
-              flexShrink: 0,
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-              e.currentTarget.style.borderColor = 'var(--neutral-1)';
-              e.currentTarget.style.color = 'var(--ink)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'transparent';
-              e.currentTarget.style.borderColor = 'transparent';
-              e.currentTarget.style.color = 'var(--muted)';
-            }}
           >
-            <PanelLeftClose size={14} />
+            <PanelLeftClose size={15} />
           </button>
         </div>
       </div>
 
       {/* Content */}
       {!document ? (
-        <div
-          style={{
-            flex: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '24px 16px',
-            textAlign: 'center',
-            color: 'var(--muted)',
-          }}
-        >
-          <FileText size={28} style={{ marginBottom: '12px', color: 'var(--faint)' }} />
-          <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--ink)' }}>
+        <div key="rail-empty" className="ready-search-state ready-search-state--centered">
+          <div className="ready-search-icon-wrap" aria-hidden="true">
+            <div className="ready-search-icon-badge">
+              <FileText size={24} strokeWidth={1.9} />
+            </div>
+          </div>
+          <span className="ready-search-title">
             No document open
           </span>
-          <span style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px', lineHeight: '1.4' }}>
+          <span className="ready-search-divider" aria-hidden="true" />
+          <span className="ready-search-subtitle">
             Upload a PDF to browse its pages
           </span>
+          <button
+            type="button"
+            onClick={() => setVaultModal(true)}
+            className="btn-muted ready-search-cta"
+          >
+            <span>Open vault</span>
+            <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+          </button>
         </div>
       ) : (
         <div
           ref={scrollContainerRef}
+          data-pages-drop="list"
           style={{
+            position: 'relative',
             flex: 1,
             overflowY: 'auto',
             padding: '12px 10px',
@@ -256,53 +262,108 @@ export const ThumbnailRail: React.FC = () => {
             gap: '10px',
           }}
         >
-          {(document.pages || []).map((pg) => {
+          {(document.pages || []).map((pg, idx, arr) => {
             const isActive = pg.page_number === activePageNumber;
             const hitInfo = hitsByPage.get(pg.page_number);
             const isSelected = selectedPages.includes(pg.page_number);
             const hasWarning = pg.status === 'PARTIAL_WARNING';
             const thumbUrl = getPageThumbnailUrl(document.document_id, pg.page_number);
+            const hasPageOverride = Object.prototype.hasOwnProperty.call(
+              pageOrientations,
+              pg.page_number
+            );
+            const effectiveRotation = hasPageOverride
+              ? pageOrientations[pg.page_number]
+              : rotation;
+            const isSideways = effectiveRotation === 90 || effectiveRotation === 270;
+            const visibleCount = Math.min(arr.length, 10);
+            const cardIdx = Math.min(idx, 9);
+            const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
 
             return (
               <div
-                key={pg.page_number}
-                ref={(el) => {
-                  if (el) {
-                    pageCardRefs.current.set(pg.page_number, el);
-                  } else {
-                    pageCardRefs.current.delete(pg.page_number);
-                  }
-                }}
-                onClick={() => setActivePage(pg.page_number)}
+                key={`${document.document_id}-${pg.page_number}`}
+                className="pane-card-slot"
                 style={{
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '8px',
-                  backgroundColor: 'var(--surface-alt)',
-                  border: isActive
-                    ? '1.5px solid var(--primary)'
-                    : hasWarning
-                    ? '1px solid rgba(217, 119, 6, 0.5)'
-                    : '1px solid var(--neutral-1)',
-                  boxShadow: isActive ? 'var(--shadow-card)' : 'none',
-                  cursor: 'pointer',
-                  transition: 'border-color 150ms var(--ease-standard), box-shadow 150ms var(--ease-standard)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                }}
+                  ['--card-i' as any]: cardIdx,
+                  ['--card-rev-i' as any]: revIdx,
+                } as React.CSSProperties}
               >
+                <div
+                  className={`pane-card-item${isActive ? ' pane-card-item--active' : ''}${returnedItemId === `${document.document_id}_p${pg.page_number}` ? ' rail-sheet-returned' : ''}`}
+                  ref={(el) => {
+                    if (el) {
+                      pageCardRefs.current.set(pg.page_number, el);
+                    } else {
+                      pageCardRefs.current.delete(pg.page_number);
+                    }
+                  }}
+                  onClick={() => setActivePage(pg.page_number)}
+                  style={{
+                    position: 'relative',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '8px',
+                    backgroundColor: 'var(--surface-alt)',
+                    border: isActive
+                      ? '1px solid var(--primary)'
+                      : hasWarning
+                      ? '1px solid rgba(217, 119, 6, 0.5)'
+                      : '1px solid var(--neutral-1)',
+                    boxShadow: isActive
+                      ? 'inset 0 0 0 0.5px var(--primary), var(--shadow-card)'
+                      : 'none',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
                 {/* Card Header */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <button
                       type="button"
+                      className={`btn-press btn-hit-expand${isSelected ? ' motion-pop-check' : ''}`}
+                      aria-pressed={isSelected}
+                      aria-label={
+                        isSelected
+                          ? `Remove Sheet ${pg.page_number} from WorkPack`
+                          : `Add Sheet ${pg.page_number} to WorkPack`
+                      }
+                      title={
+                        isSelected
+                          ? 'In WorkPack — click to remove'
+                          : 'Add sheet to WorkPack'
+                      }
                       onClick={(e) => {
                         e.stopPropagation();
+                        const wasSelected = isSelected;
+                        const itemId = `${document.document_id}_p${pg.page_number}`;
+                        const wpThumbRect = wasSelected
+                          ? window.document
+                              .querySelector<HTMLElement>(`[data-workpack-sheet-thumb="${itemId}"]`)
+                              ?.getBoundingClientRect() ?? null
+                          : null;
                         togglePageSelection(pg.page_number);
+                        if (!wasSelected) {
+                          launchSheetFlight({
+                            documentId: document.document_id,
+                            pageNumber: pg.page_number,
+                            thumbnailUrl: thumbUrl,
+                          });
+                        } else {
+                          launchSheetReturnFlight({
+                            documentId: document.document_id,
+                            pageNumber: pg.page_number,
+                            sourceRect: wpThumbRect,
+                            thumbnailUrl: thumbUrl,
+                          });
+                        }
                       }}
                       style={{
                         background: 'transparent',
                         border: 'none',
+                        borderRadius: 'var(--radius-xs)',
                         cursor: 'pointer',
                         padding: 0,
                         display: 'flex',
@@ -320,7 +381,7 @@ export const ThumbnailRail: React.FC = () => {
                         color: isActive ? 'var(--primary)' : 'var(--ink)',
                       }}
                     >
-                      Sheet {pg.page_number}
+                      Sheet <RollingNumber value={pg.page_number} ariaLive="off" />
                     </span>
                   </div>
 
@@ -338,7 +399,7 @@ export const ThumbnailRail: React.FC = () => {
                         border: '1px solid rgba(229, 50, 45, 0.25)',
                       }}
                     >
-                      {hitInfo.count} {hitInfo.count === 1 ? 'hit' : 'hits'}
+                      <RollingNumber value={hitInfo.count} ariaLive="off" /> {hitInfo.count === 1 ? 'hit' : 'hits'}
                     </span>
                   )}
 
@@ -352,7 +413,9 @@ export const ThumbnailRail: React.FC = () => {
 
                 {/* Real Mini Page Preview Image */}
                 <div
+                  data-sheet-thumb={`${document.document_id}_p${pg.page_number}`}
                   style={{
+                    position: 'relative',
                     width: '100%',
                     height: '84px',
                     backgroundColor: 'var(--canvas)',
@@ -369,11 +432,38 @@ export const ThumbnailRail: React.FC = () => {
                     alt={`Sheet ${pg.page_number}`}
                     loading="lazy"
                     style={{
-                      maxWidth: '100%',
-                      maxHeight: '100%',
+                      maxWidth: isSideways ? '74px' : '100%',
+                      maxHeight: isSideways ? '190px' : '100%',
                       objectFit: 'contain',
+                      transform: effectiveRotation !== 0 ? `rotate(${effectiveRotation}deg)` : undefined,
+                      transition: 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
                   />
+                  {effectiveRotation !== 0 && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '4px',
+                        right: '4px',
+                        padding: '1px 5px',
+                        borderRadius: 'var(--radius-full)',
+                        backgroundColor: hasPageOverride ? 'var(--primary)' : 'rgba(22, 22, 22, 0.72)',
+                        color: '#FFFFFF',
+                        fontSize: '9.5px',
+                        fontWeight: 600,
+                        fontFamily: 'var(--font-mono)',
+                        lineHeight: 1.3,
+                        pointerEvents: 'none',
+                      }}
+                      title={
+                        hasPageOverride
+                          ? `Page override: ${effectiveRotation}°`
+                          : `Document rotation: ${effectiveRotation}°`
+                      }
+                    >
+                      {effectiveRotation}°
+                    </span>
+                  )}
                 </div>
 
                 {/* Page Route & Dimensions Tag */}
@@ -404,8 +494,9 @@ export const ThumbnailRail: React.FC = () => {
                   </span>
 
                   <span style={{ fontSize: '11px', color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>
-                    {Math.round(pg.width_points)}×{Math.round(pg.height_points)} pt
+                    <RollingNumber value={Math.round(pg.width_points)} ariaLive="off" />×<RollingNumber value={Math.round(pg.height_points)} suffix=" pt" ariaLive="off" />
                   </span>
+                </div>
                 </div>
               </div>
             );

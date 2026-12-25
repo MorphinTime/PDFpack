@@ -1,18 +1,18 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { alertDialog, confirmDialog } from './ConfirmModal';
 import {
   Database,
   X,
   Search,
   Download,
   Trash2,
-  CheckCircle2,
   ShieldAlert,
   Layers,
   FileText,
-  AlertTriangle,
   Loader2,
   HardDrive,
   CheckSquare,
@@ -28,9 +28,13 @@ import {
   Info,
   ChevronDown,
   ChevronUp,
-  ShieldCheck,
+  Upload,
+  MoreVertical,
 } from 'lucide-react';
 import { getPageThumbnailUrl, downloadMasterPdfBlob } from '../lib/api';
+import { SlidingPill } from './SlidingIndicator';
+import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 
 export const VaultManagerModal: React.FC = () => {
   const {
@@ -45,9 +49,38 @@ export const VaultManagerModal: React.FC = () => {
     bulkDeleteVaultDocuments,
     emptyEntireVault,
     addAllSheetsToWorkPack,
+    removeAllSheetsFromWorkPack,
     workpackSheets,
+    uploadFile,
+    batchUploadFiles,
+    isOrientationModalOpen,
+    batchModalOpen,
     document: activeDoc,
   } = useWorkstationStore();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const tabGroupRef = useRef<HTMLDivElement>(null);
+
+  const handleUploadInputChange = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const files = e.target.files;
+      if (!files || files.length === 0) return;
+
+      const pdfFiles = Array.from(files).filter(
+        (f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf'
+      );
+      e.target.value = '';
+
+      if (pdfFiles.length === 0) return;
+
+      if (pdfFiles.length === 1) {
+        uploadFile(pdfFiles[0]);
+      } else {
+        await batchUploadFiles(pdfFiles);
+      }
+    },
+    [uploadFile, batchUploadFiles]
+  );
 
   const [searchFilter, setSearchFilter] = useState('');
   const [activeTab, setActiveTab] = useState<'ALL' | 'AUDITED' | 'WARNINGS' | 'IN_PACK'>('ALL');
@@ -60,6 +93,36 @@ export const VaultManagerModal: React.FC = () => {
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<{
+    docId: string;
+    top: number;
+    right: number;
+    openUp: boolean;
+  } | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const closeActionMenu = useCallback(() => {
+    setOpenMenu(null);
+  }, []);
+
+  const handleToggleActionMenu = useCallback((docId: string, e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const button = e.currentTarget;
+    setOpenMenu((prev) => {
+      if (prev?.docId === docId) return null;
+      const rect = button.getBoundingClientRect();
+      const estimatedMenuHeight = 176;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < estimatedMenuHeight + 16 && rect.top > estimatedMenuHeight;
+      return {
+        docId,
+        top: openUp ? rect.top - 6 : rect.bottom + 6,
+        right: Math.max(12, window.innerWidth - rect.right),
+        openUp,
+      };
+    });
+  }, []);
 
   // Synchronize on modal open
   useEffect(() => {
@@ -71,15 +134,47 @@ export const VaultManagerModal: React.FC = () => {
       setEmptyConfirmationText('');
       setSearchFilter('');
       setActiveTab('ALL');
+      setOpenMenu(null);
+    } else {
+      setOpenMenu(null);
     }
   }, [vaultModalOpen, refreshVaultDocuments, refreshVaultStats]);
 
-  // Handle ESC key to dismiss modal
+  // Close row action menu on outside click, scroll, or resize
+  useEffect(() => {
+    if (!openMenu) return;
+
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (menuRef.current?.contains(target)) return;
+      if (target?.closest('[data-vault-menu-trigger="true"]')) return;
+      setOpenMenu(null);
+    };
+
+    const handleScrollOrResize = () => {
+      setOpenMenu(null);
+    };
+
+    const scrollEl = tableScrollRef.current;
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('resize', handleScrollOrResize);
+    scrollEl?.addEventListener('scroll', handleScrollOrResize, { passive: true });
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('resize', handleScrollOrResize);
+      scrollEl?.removeEventListener('scroll', handleScrollOrResize);
+    };
+  }, [openMenu]);
+
+  // Handle ESC key to dismiss menu or modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!vaultModalOpen) return;
+      if (!vaultModalOpen || isOrientationModalOpen || batchModalOpen) return;
       if (e.key === 'Escape') {
-        if (confirmEmptyOpen) {
+        if (openMenu) {
+          setOpenMenu(null);
+        } else if (confirmEmptyOpen) {
           setConfirmEmptyOpen(false);
         } else {
           setVaultModal(false);
@@ -88,7 +183,7 @@ export const VaultManagerModal: React.FC = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [vaultModalOpen, confirmEmptyOpen, setVaultModal]);
+  }, [vaultModalOpen, openMenu, confirmEmptyOpen, isOrientationModalOpen, batchModalOpen, setVaultModal]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
@@ -177,7 +272,11 @@ export const VaultManagerModal: React.FC = () => {
     try {
       await downloadMasterPdfBlob(docId, filename);
     } catch (err: any) {
-      alert(`Download failed: ${err.message || err}`);
+      await alertDialog({
+        title: 'Download failed',
+        message: `${err.message || err}`,
+        variant: 'danger',
+      });
     } finally {
       setDownloadingDocId(null);
     }
@@ -186,19 +285,29 @@ export const VaultManagerModal: React.FC = () => {
   const handleDeleteSingle = async (docId: string, filename: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
     const sheetsInPack = workpackSheets.filter((s) => s.documentId === docId).length;
-    const confirmPrompt =
-      sheetsInPack > 0
-        ? `CRITICAL AUDIT NOTICE:\n\n"${filename}" has ${sheetsInPack} sheet(s) compiled in your WorkPack binder.\n\nPurging it from the vault will permanently delete the master PDF and remove these sheets. Proceed with permanent purge?`
-        : `Permanently delete "${filename}" and its vector index from the vault?`;
+    const confirmed = await confirmDialog({
+      title: 'Delete document?',
+      message: `"${filename}" and its search index will be permanently removed from the vault.`,
+      detail:
+        sheetsInPack > 0
+          ? `This also removes ${sheetsInPack} ${sheetsInPack === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
+          : undefined,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
 
-    if (!window.confirm(confirmPrompt)) return;
+    if (!confirmed) return;
 
     setIsDeleting(true);
     try {
       await deleteVaultDocument(docId);
       setSelectedIds((prev) => prev.filter((id) => id !== docId));
     } catch (err: any) {
-      alert(`Deletion failed: ${err.message || err}`);
+      await alertDialog({
+        title: 'Delete failed',
+        message: `${err.message || err}`,
+        variant: 'danger',
+      });
     } finally {
       setIsDeleting(false);
     }
@@ -207,19 +316,30 @@ export const VaultManagerModal: React.FC = () => {
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return;
     const affectedSheets = workpackSheets.filter((s) => selectedIds.includes(s.documentId)).length;
-    const confirmPrompt =
-      affectedSheets > 0
-        ? `WARNING: You are about to permanently purge ${selectedIds.length} document(s) from the vault.\n\n${affectedSheets} compiled sheet(s) in your WorkPack belong to these documents and will be removed.\n\nAre you sure you want to proceed?`
-        : `Permanently purge ${selectedIds.length} selected document(s) from the vault and disk storage?`;
+    const count = selectedIds.length;
+    const confirmed = await confirmDialog({
+      title: `Delete ${count} document${count === 1 ? '' : 's'}?`,
+      message: `The selected document${count === 1 ? '' : 's'} will be permanently removed from the vault and disk storage.`,
+      detail:
+        affectedSheets > 0
+          ? `This also removes ${affectedSheets} ${affectedSheets === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
+          : undefined,
+      confirmLabel: 'Delete all',
+      variant: 'danger',
+    });
 
-    if (!window.confirm(confirmPrompt)) return;
+    if (!confirmed) return;
 
     setIsDeleting(true);
     try {
       await bulkDeleteVaultDocuments(selectedIds);
       setSelectedIds([]);
     } catch (err: any) {
-      alert(`Bulk deletion failed: ${err.message || err}`);
+      await alertDialog({
+        title: 'Bulk delete failed',
+        message: `${err.message || err}`,
+        variant: 'danger',
+      });
     } finally {
       setIsDeleting(false);
     }
@@ -239,7 +359,11 @@ export const VaultManagerModal: React.FC = () => {
 
   const handleConfirmEmptyVault = async () => {
     if (emptyConfirmationText.trim().toUpperCase() !== 'PURGE ALL') {
-      alert('Type "PURGE ALL" to confirm total vault purge.');
+      await alertDialog({
+        title: 'Confirmation required',
+        message: 'Type "PURGE ALL" to empty the vault.',
+        variant: 'warning',
+      });
       return;
     }
     setIsDeleting(true);
@@ -249,7 +373,11 @@ export const VaultManagerModal: React.FC = () => {
       setEmptyConfirmationText('');
       setSelectedIds([]);
     } catch (err: any) {
-      alert(`Failed to empty vault: ${err.message || err}`);
+      await alertDialog({
+        title: 'Could not empty vault',
+        message: `${err.message || err}`,
+        variant: 'danger',
+      });
     } finally {
       setIsDeleting(false);
     }
@@ -264,18 +392,20 @@ export const VaultManagerModal: React.FC = () => {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
 
-  if (!vaultModalOpen) return null;
+  const { shouldRender, isExiting } = useModalPresence(vaultModalOpen);
+
+  if (!shouldRender) return null;
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={() => setVaultModal(false)}
       role="dialog"
       aria-modal="true"
       aria-labelledby="vault-modal-title"
     >
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: 'min(1240px, 96vw)',
           height: 'min(90vh, 920px)',
@@ -325,36 +455,17 @@ export const VaultManagerModal: React.FC = () => {
               <Database size={20} />
             </div>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2
-                  id="vault-modal-title"
-                  style={{
-                    fontSize: '16px',
-                    fontWeight: 600,
-                    color: 'var(--ink)',
-                    margin: 0,
-                  }}
-                >
-                  Vault
-                </h2>
-                <span
-                  title="Files uploaded in this session are kept separate from other users."
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    padding: '2px 8px',
-                    borderRadius: 'var(--radius-xs)',
-                    backgroundColor: 'rgba(5, 150, 105, 0.08)',
-                    color: '#059669',
-                    border: '1px solid rgba(5, 150, 105, 0.25)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                >
-                  <ShieldCheck size={12} /> Session isolated
-                </span>
-              </div>
+              <h2
+                id="vault-modal-title"
+                style={{
+                  fontSize: '16px',
+                  fontWeight: 600,
+                  color: 'var(--ink)',
+                  margin: 0,
+                }}
+              >
+                Vault
+              </h2>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
                 Manage PDFs stored in your local session
               </p>
@@ -444,20 +555,21 @@ export const VaultManagerModal: React.FC = () => {
               <Search size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
               <input
                 type="text"
-                placeholder="Search drawings, UUID, or hash..."
+                placeholder="Search vault"
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
+                className="cp-input"
                 style={{
                   border: 'none',
                   background: 'transparent',
-                  outline: 'none',
-                  fontSize: '12.5px',
+                  fontSize: '13px',
                   fontFamily: 'var(--font-sans)',
                   color: 'var(--ink)',
                   width: '100%',
                   height: '100%',
                   padding: 0,
                   margin: 0,
+                  boxShadow: 'none',
                 }}
               />
               {searchFilter && (
@@ -484,32 +596,42 @@ export const VaultManagerModal: React.FC = () => {
 
             {/* Segmented Filter Pills - Exact 36px Height */}
             <div
+              ref={tabGroupRef}
               style={{
+                position: 'relative',
                 display: 'inline-flex',
                 alignItems: 'center',
                 backgroundColor: 'var(--canvas)',
                 border: '1px solid var(--neutral-1)',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 padding: '3px',
                 gap: '3px',
                 height: '36px',
                 boxSizing: 'border-box',
               }}
             >
+              <SlidingPill
+                containerRef={tabGroupRef}
+                activeKey={activeTab}
+                borderRadius="var(--radius-xs)"
+              />
               <button
                 type="button"
+                data-sliding-active={activeTab === 'ALL' ? 'true' : undefined}
+                className="btn-press-soft"
                 onClick={() => setActiveTab('ALL')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   height: '28px',
-                  background: activeTab === 'ALL' ? 'var(--surface-alt)' : 'transparent',
+                  background: 'transparent',
                   border: 'none',
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
                   fontSize: '12.5px',
                   fontWeight: activeTab === 'ALL' ? 600 : 500,
                   color: activeTab === 'ALL' ? 'var(--ink)' : 'var(--muted)',
                   cursor: 'pointer',
-                  boxShadow: activeTab === 'ALL' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
@@ -517,35 +639,39 @@ export const VaultManagerModal: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <span>All Documents</span>
+                <span>All documents</span>
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 700,
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
                     padding: '1px 6px',
-                    borderRadius: '10px',
-                    backgroundColor: activeTab === 'ALL' ? 'var(--canvas)' : 'rgba(0,0,0,0.05)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeTab === 'ALL' ? 'var(--canvas)' : 'rgba(0,0,0,0.04)',
                     color: activeTab === 'ALL' ? 'var(--ink)' : 'var(--muted)',
                   }}
                 >
-                  {tabCounts.total}
+                  <RollingNumber value={tabCounts.total} ariaLive="polite" />
                 </span>
               </button>
 
               <button
                 type="button"
+                data-sliding-active={activeTab === 'AUDITED' ? 'true' : undefined}
+                className="btn-press-soft"
                 onClick={() => setActiveTab('AUDITED')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   height: '28px',
-                  background: activeTab === 'AUDITED' ? 'var(--surface-alt)' : 'transparent',
+                  background: 'transparent',
                   border: 'none',
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
                   fontSize: '12.5px',
                   fontWeight: activeTab === 'AUDITED' ? 600 : 500,
-                  color: activeTab === 'AUDITED' ? '#047857' : 'var(--muted)',
+                  color: activeTab === 'AUDITED' ? 'var(--success-text)' : 'var(--muted)',
                   cursor: 'pointer',
-                  boxShadow: activeTab === 'AUDITED' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
@@ -553,36 +679,40 @@ export const VaultManagerModal: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#059669', flexShrink: 0 }} />
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--status-success)', flexShrink: 0 }} />
                 <span>Audited</span>
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 700,
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
                     padding: '1px 6px',
-                    borderRadius: '10px',
-                    backgroundColor: activeTab === 'AUDITED' ? '#ECFDF5' : 'rgba(0,0,0,0.05)',
-                    color: activeTab === 'AUDITED' ? '#047857' : 'var(--muted)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeTab === 'AUDITED' ? 'var(--success-surface)' : 'rgba(0,0,0,0.04)',
+                    color: activeTab === 'AUDITED' ? 'var(--success-text)' : 'var(--muted)',
                   }}
                 >
-                  {tabCounts.audited}
+                  <RollingNumber value={tabCounts.audited} ariaLive="polite" />
                 </span>
               </button>
 
               <button
                 type="button"
+                data-sliding-active={activeTab === 'WARNINGS' ? 'true' : undefined}
+                className="btn-press-soft"
                 onClick={() => setActiveTab('WARNINGS')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   height: '28px',
-                  background: activeTab === 'WARNINGS' ? 'var(--surface-alt)' : 'transparent',
+                  background: 'transparent',
                   border: 'none',
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
                   fontSize: '12.5px',
                   fontWeight: activeTab === 'WARNINGS' ? 600 : 500,
-                  color: activeTab === 'WARNINGS' ? '#D97706' : 'var(--muted)',
+                  color: activeTab === 'WARNINGS' ? 'var(--status-warning)' : 'var(--muted)',
                   cursor: 'pointer',
-                  boxShadow: activeTab === 'WARNINGS' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
@@ -590,36 +720,40 @@ export const VaultManagerModal: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#D97706', flexShrink: 0 }} />
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: 'var(--status-warning)', flexShrink: 0 }} />
                 <span>Warnings</span>
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 700,
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
                     padding: '1px 6px',
-                    borderRadius: '10px',
-                    backgroundColor: activeTab === 'WARNINGS' ? '#FEF3C7' : 'rgba(0,0,0,0.05)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeTab === 'WARNINGS' ? '#FEF3C7' : 'rgba(0,0,0,0.04)',
                     color: activeTab === 'WARNINGS' ? '#B45309' : 'var(--muted)',
                   }}
                 >
-                  {tabCounts.warnings}
+                  <RollingNumber value={tabCounts.warnings} ariaLive="polite" />
                 </span>
               </button>
 
               <button
                 type="button"
+                data-sliding-active={activeTab === 'IN_PACK' ? 'true' : undefined}
+                className="btn-press-soft"
                 onClick={() => setActiveTab('IN_PACK')}
                 style={{
+                  position: 'relative',
+                  zIndex: 1,
                   height: '28px',
-                  background: activeTab === 'IN_PACK' ? 'var(--surface-alt)' : 'transparent',
+                  background: 'transparent',
                   border: 'none',
-                  borderRadius: '4px',
+                  borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
                   fontSize: '12.5px',
                   fontWeight: activeTab === 'IN_PACK' ? 600 : 500,
                   color: activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
-                  boxShadow: activeTab === 'IN_PACK' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '6px',
@@ -627,19 +761,20 @@ export const VaultManagerModal: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <Layers size={13} color={activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
+                <Layers size={14} strokeWidth={1.5} color={activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
                 <span>In WorkPack</span>
                 <span
                   style={{
                     fontSize: '11px',
-                    fontWeight: 700,
+                    fontWeight: 500,
+                    fontFamily: 'var(--font-mono)',
                     padding: '1px 6px',
-                    borderRadius: '10px',
-                    backgroundColor: activeTab === 'IN_PACK' ? 'rgba(229, 50, 45, 0.1)' : 'rgba(0,0,0,0.05)',
+                    borderRadius: 'var(--radius-xs)',
+                    backgroundColor: activeTab === 'IN_PACK' ? 'var(--danger-surface)' : 'rgba(0,0,0,0.04)',
                     color: activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)',
                   }}
                 >
-                  {tabCounts.inPack}
+                  <RollingNumber value={tabCounts.inPack} ariaLive="polite" />
                 </span>
               </button>
             </div>
@@ -647,7 +782,38 @@ export const VaultManagerModal: React.FC = () => {
 
           {/* Right: Master Upload & Storage Utility */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,application/pdf"
+              multiple
+              onChange={handleUploadInputChange}
+              style={{ display: 'none' }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="btn-ghost"
+              style={{
+                height: '36px',
+                padding: '0 14px',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                color: 'var(--ink)',
+                border: '1px solid var(--neutral-1)',
+                borderRadius: '6px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                backgroundColor: 'var(--canvas)',
+                boxSizing: 'border-box',
+                whiteSpace: 'nowrap',
+              }}
+              title="Upload one or more PDF files"
+            >
+              <Upload size={14} style={{ flexShrink: 0 }} />
+              <span>Upload PDF</span>
+            </button>
 
             {/* Empty Vault Safe Utility Trigger - 36px Height */}
             <button
@@ -658,22 +824,22 @@ export const VaultManagerModal: React.FC = () => {
               style={{
                 height: '36px',
                 padding: '0 14px',
-                fontSize: '12.5px',
-                fontWeight: 600,
+                fontSize: '13px',
+                fontWeight: 500,
                 color: 'var(--muted)',
                 border: '1px solid var(--neutral-1)',
-                borderRadius: '6px',
+                borderRadius: 'var(--radius-sm)',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '8px',
                 backgroundColor: 'var(--canvas)',
                 boxSizing: 'border-box',
                 whiteSpace: 'nowrap',
               }}
-              title="Open total vault purge console"
+              title="Empty all files from the vault"
             >
-              <Flame size={14} color="#B91C1C" style={{ flexShrink: 0 }} />
-              <span>Empty Vault...</span>
+              <Flame size={14} strokeWidth={1.5} color="var(--muted)" style={{ flexShrink: 0 }} />
+              <span>Empty vault</span>
             </button>
           </div>
         </div>
@@ -707,7 +873,10 @@ export const VaultManagerModal: React.FC = () => {
                 }}
               >
                 <CheckSquare size={15} color="var(--primary)" />
-                <span>{selectedIds.length} document{selectedIds.length === 1 ? '' : 's'} selected</span>
+                <span>
+                  <RollingNumber value={selectedIds.length} ariaLive="polite" /> document
+                  {selectedIds.length === 1 ? '' : 's'} selected
+                </span>
               </div>
               <span style={{ color: 'var(--neutral-1)' }}>|</span>
               <button
@@ -724,7 +893,13 @@ export const VaultManagerModal: React.FC = () => {
                   textDecoration: 'underline',
                 }}
               >
-                {selectedIds.length === filteredDocuments.length ? 'Deselect all' : `Select all (${filteredDocuments.length})`}
+                {selectedIds.length === filteredDocuments.length ? (
+                  'Deselect all'
+                ) : (
+                  <>
+                    Select all (<RollingNumber value={filteredDocuments.length} ariaLive="off" />)
+                  </>
+                )}
               </button>
             </div>
 
@@ -748,7 +923,7 @@ export const VaultManagerModal: React.FC = () => {
                   alignItems: 'center',
                   gap: '6px',
                 }}
-                title="Add all pages from selected PDFs to the work pack"
+                title="Add all pages from selected PDFs to the WorkPack"
               >
                 {isAddingBulkToPack ? (
                   <Loader2 size={13} className="spin-slow" />
@@ -792,7 +967,7 @@ export const VaultManagerModal: React.FC = () => {
         {/* ==========================================================================
             5. MASTER DATA GRID / TABLE (Clean, Spacious & Intuitive)
             ========================================================================== */}
-        <div style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--canvas)' }}>
+        <div ref={tableScrollRef} style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--canvas)' }}>
           {filteredDocuments.length === 0 ? (
             <div
               style={{
@@ -821,13 +996,13 @@ export const VaultManagerModal: React.FC = () => {
               >
                 <Database size={28} />
               </div>
-              <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--ink)' }}>
-                {searchFilter ? 'No Matching Master Documents' : 'Deterministic Vault Is Empty'}
+              <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)' }}>
+                {searchFilter ? 'No matching documents' : 'Vault is empty'}
               </div>
               <p style={{ fontSize: '13px', maxWidth: '440px', lineHeight: '1.6', margin: 0, color: 'var(--body)' }}>
                 {searchFilter
-                  ? `No drawing masters in the vault match "${searchFilter}". Try adjusting your keywords or clearing the filter.`
-                  : 'No master drawings stored in the vault yet. Use "+ Batch Upload PDFs" or "Select PDF File" from the main workstation to ingest drawings with cryptographic SHA-256 validation.'}
+                  ? `No PDFs in the vault match "${searchFilter}". Try another term or clear the filter.`
+                  : 'No PDFs are stored yet. Use "Select PDF" or "Batch upload" on the main screen to add files.'}
               </p>
               {searchFilter ? (
                 <button
@@ -850,7 +1025,7 @@ export const VaultManagerModal: React.FC = () => {
               )}
             </div>
           ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12.5px' }}>
+            <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12.5px' }}>
               <thead>
                 <tr
                   style={{
@@ -862,7 +1037,7 @@ export const VaultManagerModal: React.FC = () => {
                   }}
                 >
                   {/* Select All Checkbox */}
-                  <th style={{ width: '48px', padding: '12px 16px', textAlign: 'center' }}>
+                  <th style={{ width: '48px', padding: '12px 0', textAlign: 'center' }}>
                     <button
                       type="button"
                       onClick={handleSelectAll}
@@ -871,6 +1046,7 @@ export const VaultManagerModal: React.FC = () => {
                         border: 'none',
                         cursor: 'pointer',
                         padding: 0,
+                        margin: '0 auto',
                         color: selectedIds.length > 0 ? 'var(--primary)' : 'var(--muted)',
                         display: 'flex',
                         alignItems: 'center',
@@ -889,33 +1065,28 @@ export const VaultManagerModal: React.FC = () => {
                   </th>
 
                   {/* Thumbnail */}
-                  <th style={{ width: '68px', padding: '12px 8px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
-                    PREVIEW
+                  <th style={{ width: '78px', padding: '12px 8px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px' }}>
+                    Preview
                   </th>
 
                   {/* Document & Metadata */}
-                  <th style={{ padding: '12px 16px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
-                    DRAWING PACKAGE / MASTER FILENAME
+                  <th style={{ width: 'auto', padding: '12px 16px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px' }}>
+                    File name
                   </th>
 
                   {/* Sheets */}
-                  <th style={{ width: '100px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
-                    SHEETS
-                  </th>
-
-                  {/* Audit Health */}
-                  <th style={{ width: '150px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
-                    AUDIT INTEGRITY
+                  <th style={{ width: '116px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px', whiteSpace: 'nowrap' }}>
+                    Sheets
                   </th>
 
                   {/* WorkPack Binder Status */}
-                  <th style={{ width: '140px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
-                    WORKPACK BINDER
+                  <th style={{ width: '164px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px', whiteSpace: 'nowrap' }}>
+                    WorkPack
                   </th>
 
                   {/* Management Actions */}
-                  <th style={{ width: '260px', padding: '12px 20px', textAlign: 'right', color: 'var(--muted)', fontWeight: 600, fontSize: '11px', letterSpacing: '0.04em' }}>
-                    ACTIONS
+                  <th style={{ width: '80px', padding: '12px 16px', textAlign: 'center', color: 'var(--muted)', fontWeight: 500, fontSize: '12px', whiteSpace: 'nowrap' }}>
+                    Actions
                   </th>
                 </tr>
               </thead>
@@ -923,7 +1094,6 @@ export const VaultManagerModal: React.FC = () => {
                 {filteredDocuments.map((doc) => {
                   const isSelected = selectedIds.includes(doc.document_id);
                   const isCurrent = activeDoc?.document_id === doc.document_id;
-                  const hasWarnings = (doc.unindexed_pages?.length || 0) > 0;
                   const packSheetsCount = workpackSheets.filter((s) => s.documentId === doc.document_id).length;
                   const isHovered = hoveredRowId === doc.document_id;
 
@@ -947,7 +1117,7 @@ export const VaultManagerModal: React.FC = () => {
                       }}
                     >
                       {/* Checkbox */}
-                      <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+                      <td style={{ padding: '12px 0', textAlign: 'center' }}>
                         <button
                           type="button"
                           onClick={() => handleToggleSelect(doc.document_id)}
@@ -956,6 +1126,7 @@ export const VaultManagerModal: React.FC = () => {
                             border: 'none',
                             cursor: 'pointer',
                             padding: 0,
+                            margin: '0 auto',
                             color: isSelected ? 'var(--primary)' : 'var(--muted)',
                             display: 'flex',
                             alignItems: 'center',
@@ -1005,21 +1176,24 @@ export const VaultManagerModal: React.FC = () => {
                       </td>
 
                       {/* Document Details & Hash */}
-                      <td style={{ padding: '12px 16px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <td style={{ padding: '12px 16px', overflow: 'hidden' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                           <span
                             onClick={() => {
                               loadDocumentById(doc.document_id);
                               setVaultModal(false);
                             }}
                             style={{
-                              fontSize: '13.5px',
-                              fontWeight: 600,
+                              fontSize: '14px',
+                              fontWeight: 500,
                               color: isCurrent ? 'var(--primary)' : 'var(--ink)',
                               cursor: 'pointer',
-                              letterSpacing: '-0.01em',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              minWidth: 0,
                             }}
-                            title="Click to load into CAD workstation"
+                            title={doc.filename}
                           >
                             {doc.filename}
                           </span>
@@ -1027,17 +1201,19 @@ export const VaultManagerModal: React.FC = () => {
                           {isCurrent && (
                             <span
                               style={{
-                                fontSize: '10.5px',
-                                fontWeight: 700,
+                                fontSize: '11px',
+                                fontWeight: 500,
                                 alignItems: 'center',
-                                padding: '1px 6px',
-                                borderRadius: '3px',
-                                backgroundColor: 'rgba(229, 50, 45, 0.1)',
+                                padding: '2px 6px',
+                                borderRadius: 'var(--radius-xs)',
+                                backgroundColor: 'var(--danger-surface)',
                                 color: 'var(--primary)',
-                                border: '1px solid rgba(229, 50, 45, 0.22)',
+                                border: '1px solid var(--danger-border)',
+                                flexShrink: 0,
+                                whiteSpace: 'nowrap',
                               }}
                             >
-                              Active in Viewer
+                              Open
                             </span>
                           )}
                         </div>
@@ -1089,50 +1265,10 @@ export const VaultManagerModal: React.FC = () => {
                       <td style={{ padding: '12px 14px' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 600, color: 'var(--ink)' }}>
                           <FileText size={14} color="var(--muted)" />
-                          <span>{doc.total_pages} sheet{doc.total_pages === 1 ? '' : 's'}</span>
+                          <span>
+                            <RollingNumber value={doc.total_pages} ariaLive="off" /> sheet{doc.total_pages === 1 ? '' : 's'}
+                          </span>
                         </div>
-                      </td>
-
-                      {/* Audit Health Pill */}
-                      <td style={{ padding: '12px 14px' }}>
-                        {hasWarnings ? (
-                          <div
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontSize: '11.5px',
-                              fontWeight: 600,
-                              color: '#B45309',
-                              backgroundColor: '#FEF3C7',
-                              padding: '3px 8px',
-                              borderRadius: '4px',
-                              border: '1px solid #FDE68A',
-                            }}
-                            title={`Pages with unindexed raster warnings: ${doc.unindexed_pages.join(', ')}`}
-                          >
-                            <AlertTriangle size={12} />
-                            <span>{doc.unindexed_pages?.length} Warning{doc.unindexed_pages?.length === 1 ? '' : 's'}</span>
-                          </div>
-                        ) : (
-                          <div
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontSize: '11.5px',
-                              fontWeight: 600,
-                              color: '#047857',
-                              backgroundColor: '#ECFDF5',
-                              padding: '3px 8px',
-                              borderRadius: '4px',
-                              border: '1px solid #A7F3D0',
-                            }}
-                          >
-                            <CheckCircle2 size={12} />
-                            <span>100% Audited</span>
-                          </div>
-                        )}
                       </td>
 
                       {/* WorkPack Presence */}
@@ -1153,115 +1289,33 @@ export const VaultManagerModal: React.FC = () => {
                             }}
                           >
                             <Layers size={12} />
-                            <span>{packSheetsCount} in Binder</span>
+                            <span>
+                              <RollingNumber value={packSheetsCount} ariaLive="polite" /> in Binder
+                            </span>
                           </div>
                         ) : (
-                          <span style={{ fontSize: '11.5px', color: 'var(--faint)' }}>Not in binder</span>
+                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>Not in binder</span>
                         )}
                       </td>
 
-                      {/* Management Actions (Spacious, Clear & Highly Practical) */}
-                      <td style={{ padding: '12px 20px', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          {/* 1. Open / Inspect in Viewer */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              loadDocumentById(doc.document_id);
-                              setVaultModal(false);
-                            }}
-                            className="btn-ghost"
-                            style={{
-                              height: '30px',
-                              padding: '0 10px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              color: 'var(--ink)',
-                              backgroundColor: 'var(--canvas)',
-                              border: '1px solid var(--neutral-1)',
-                              borderRadius: '5px',
-                            }}
-                            title="Load master PDF into CAD workstation"
-                          >
-                            <Eye size={13} color="var(--primary)" />
-                            <span>Inspect</span>
-                          </button>
-
-                          {/* 2. Add All Sheets to Active WorkPack */}
-                          <button
-                            type="button"
-                            onClick={() => addAllSheetsToWorkPack(doc.document_id)}
-                            className="btn-ghost"
-                            style={{
-                              height: '30px',
-                              padding: '0 10px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              color: 'var(--primary)',
-                              backgroundColor: 'rgba(229, 50, 45, 0.06)',
-                              border: '1px solid rgba(229, 50, 45, 0.2)',
-                              borderRadius: '5px',
-                            }}
-                            title={`Add all ${doc.total_pages} sheets to active WorkPack`}
-                          >
-                            <Plus size={13} />
-                            <span>Pack</span>
-                          </button>
-
-                          {/* 3. Download Master PDF Blob */}
-                          <button
-                            type="button"
-                            onClick={(e) => handleDownloadMaster(doc.document_id, doc.filename, e)}
-                            disabled={downloadingDocId === doc.document_id}
-                            className="btn-ghost"
-                            style={{
-                              height: '30px',
-                              width: '30px',
-                              padding: 0,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              color: 'var(--muted)',
-                              border: '1px solid var(--neutral-1)',
-                              borderRadius: '5px',
-                              backgroundColor: 'var(--surface-alt)',
-                            }}
-                            title="Download original master PDF from vault"
-                          >
-                            {downloadingDocId === doc.document_id ? (
-                              <Loader2 size={13} className="spin-slow" />
-                            ) : (
-                              <Download size={13} />
-                            )}
-                          </button>
-
-                          {/* 4. Delete / Purge Single Master */}
-                          <button
-                            type="button"
-                            onClick={(e) => handleDeleteSingle(doc.document_id, doc.filename, e)}
-                            disabled={isDeleting}
-                            className="btn-ghost"
-                            style={{
-                              height: '30px',
-                              width: '30px',
-                              padding: 0,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              color: '#B91C1C',
-                              borderRadius: '5px',
-                            }}
-                            title="Permanently delete from vault"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
+                      {/* Management Actions (Overflow Menu) */}
+                      <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+                        <button
+                          type="button"
+                          data-vault-menu-trigger="true"
+                          onClick={(e) => handleToggleActionMenu(doc.document_id, e)}
+                          className="vault-action-trigger"
+                          aria-haspopup="menu"
+                          aria-expanded={openMenu?.docId === doc.document_id}
+                          aria-label={`Actions for ${doc.filename}`}
+                          title="Actions"
+                        >
+                          {downloadingDocId === doc.document_id ? (
+                            <Loader2 size={15} className="spin-slow" />
+                          ) : (
+                            <MoreVertical size={16} />
+                          )}
+                        </button>
                       </td>
                     </tr>
                   );
@@ -1270,6 +1324,131 @@ export const VaultManagerModal: React.FC = () => {
             </table>
           )}
         </div>
+
+        {/* Row Actions Popup Menu (Portal to avoid scroll container clipping) */}
+        {openMenu &&
+          typeof document !== 'undefined' &&
+          (() => {
+            const targetDoc = filteredDocuments.find((d) => d.document_id === openMenu.docId);
+            if (!targetDoc) return null;
+            const isDownloading = downloadingDocId === targetDoc.document_id;
+            const inPackCount = new Set(
+              workpackSheets
+                .filter((s) => s.documentId === targetDoc.document_id)
+                .map((s) => s.pageNumber)
+            ).size;
+            const totalPages = targetDoc.total_pages || 0;
+            const remainingCount = Math.max(0, totalPages - inPackCount);
+            const allInPack = totalPages > 0 && inPackCount >= totalPages;
+            const partialInPack = inPackCount > 0 && remainingCount > 0;
+
+            return createPortal(
+              <div
+                ref={menuRef}
+                role="menu"
+                aria-label={`Actions for ${targetDoc.filename}`}
+                className={`vault-action-menu${openMenu.openUp ? ' vault-action-menu--up' : ''}`}
+                style={{
+                  top: openMenu.openUp ? undefined : `${openMenu.top}px`,
+                  bottom: openMenu.openUp ? `${window.innerHeight - openMenu.top}px` : undefined,
+                  right: `${openMenu.right}px`,
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="vault-action-item"
+                  onClick={() => {
+                    closeActionMenu();
+                    loadDocumentById(targetDoc.document_id);
+                    setVaultModal(false);
+                  }}
+                >
+                  <Eye size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
+                  <span>Inspect</span>
+                </button>
+
+                {allInPack ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="vault-action-item"
+                    onClick={() => {
+                      closeActionMenu();
+                      removeAllSheetsFromWorkPack(targetDoc.document_id);
+                    }}
+                  >
+                    <Check size={14} color="#059669" style={{ flexShrink: 0 }} />
+                    <span>Remove from WorkPack</span>
+                    <span className="vault-action-meta">
+                      <RollingNumber value={inPackCount} ariaLive="off" />/
+                      <RollingNumber value={totalPages} ariaLive="off" />
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="vault-action-item"
+                    onClick={() => {
+                      closeActionMenu();
+                      addAllSheetsToWorkPack(targetDoc.document_id);
+                    }}
+                  >
+                    <Plus size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
+                    <span>{partialInPack ? 'Add remaining' : 'Add to WorkPack'}</span>
+                    <span className="vault-action-meta">
+                      {partialInPack ? (
+                        <>
+                          <RollingNumber value={remainingCount} ariaLive="off" /> left
+                        </>
+                      ) : (
+                        <>
+                          <RollingNumber value={totalPages} ariaLive="off" /> {totalPages === 1 ? 'sheet' : 'sheets'}
+                        </>
+                      )}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="vault-action-item"
+                  disabled={isDownloading}
+                  onClick={(e) => {
+                    closeActionMenu();
+                    handleDownloadMaster(targetDoc.document_id, targetDoc.filename, e);
+                  }}
+                >
+                  {isDownloading ? (
+                    <Loader2 size={14} className="spin-slow" color="var(--muted)" style={{ flexShrink: 0 }} />
+                  ) : (
+                    <Download size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
+                  )}
+                  <span>{isDownloading ? 'Downloading...' : 'Download PDF'}</span>
+                </button>
+
+                <div className="vault-action-divider" role="separator" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="vault-action-item vault-action-item--danger"
+                  disabled={isDeleting}
+                  onClick={(e) => {
+                    closeActionMenu();
+                    handleDeleteSingle(targetDoc.document_id, targetDoc.filename, e);
+                  }}
+                >
+                  <Trash2 size={14} style={{ flexShrink: 0 }} />
+                  <span>Delete from vault</span>
+                </button>
+              </div>,
+              document.body
+            );
+          })()}
 
         {/* ==========================================================================
             6. MODAL FOOTER (Status & Close)
@@ -1289,10 +1468,11 @@ export const VaultManagerModal: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span>
-              Displaying <strong>{filteredDocuments.length}</strong> of <strong>{vaultDocuments.length}</strong> master document(s) in vault
+              Showing <strong><RollingNumber value={filteredDocuments.length} ariaLive="polite" /></strong> of{' '}
+              <strong><RollingNumber value={vaultDocuments.length} ariaLive="polite" /></strong> {vaultDocuments.length === 1 ? 'document' : 'documents'}
             </span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
-            <span style={{ fontSize: '11px', color: 'var(--faint)' }}>Press ESC or click outside to dismiss</span>
+            <span style={{ fontSize: '12px', color: 'var(--faint)' }}>Press Esc to close</span>
           </div>
 
           <button
@@ -1300,14 +1480,14 @@ export const VaultManagerModal: React.FC = () => {
             onClick={() => setVaultModal(false)}
             className="btn-secondary"
             style={{
-              height: '34px',
-              padding: '0 18px',
-              fontSize: '12.5px',
-              fontWeight: 600,
-              borderRadius: '6px',
+              height: '36px',
+              padding: '0 16px',
+              fontSize: '13px',
+              fontWeight: 500,
+              borderRadius: 'var(--radius-sm)',
             }}
           >
-            Close Console
+            Close
           </button>
         </div>
 
@@ -1327,7 +1507,6 @@ export const VaultManagerModal: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'center',
               zIndex: 300,
-              backdropFilter: 'blur(4px)',
               animation: 'fadeIn 0.15s ease-out',
             }}
           >
@@ -1336,44 +1515,42 @@ export const VaultManagerModal: React.FC = () => {
                 width: '500px',
                 maxWidth: '92vw',
                 backgroundColor: 'var(--surface-alt)',
-                border: '1.5px solid #DC2626',
-                borderRadius: '8px',
+                border: '1px solid var(--primary)',
+                borderRadius: 'var(--radius-md)',
                 padding: '24px',
-                boxShadow: '0 20px 48px rgba(0,0,0,0.3)',
+                boxShadow: 'var(--shadow-popover)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#B91C1C', marginBottom: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: 'var(--danger-text)', marginBottom: '12px' }}>
                 <div
                   style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '8px',
-                    backgroundColor: '#FEE2E2',
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'var(--danger-surface)',
+                    border: '1px solid var(--danger-border)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     flexShrink: 0,
                   }}
                 >
-                  <Flame size={20} color="#DC2626" />
+                  <Flame size={18} strokeWidth={1.5} color="var(--primary)" />
                 </div>
                 <div>
-                  <h3 style={{ fontSize: '16px', fontWeight: 700, margin: 0, color: '#991B1B' }}>
-                    Hazard Warning: Purge Entire Vault
+                  <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0, color: 'var(--danger-text-strong)' }}>
+                    Empty entire vault?
                   </h3>
-                  <div style={{ fontSize: '11px', color: '#B91C1C', marginTop: '2px' }}>
-                    Irreversible multi-tenant data deletion
-                  </div>
                 </div>
               </div>
 
               <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: '1.5', margin: '0 0 16px 0' }}>
-                You are about to permanently delete <strong>ALL {vaultDocuments.length} master PDFs</strong>, their cryptographic hashes, OCR text indices, and all compiled WorkPack binder sheets. This action cannot be undone.
+                This permanently deletes <strong>all {vaultDocuments.length} PDFs</strong>, their checksums, search indexes, and WorkPack sheets. You cannot undo this action.
               </p>
 
-              <div style={{ marginBottom: '20px', backgroundColor: '#FEF2F2', padding: '12px', borderRadius: '6px', border: '1px solid #FECACA' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#991B1B', marginBottom: '8px' }}>
-                  To confirm destruction, type <strong>PURGE ALL</strong> below:
+              <div style={{ marginBottom: '20px', backgroundColor: 'var(--danger-surface)', padding: '12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--danger-border)' }}>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--danger-text-strong)', marginBottom: '8px' }}>
+                  Type <strong>PURGE ALL</strong> to confirm
                 </label>
                 <input
                   type="text"
@@ -1381,17 +1558,16 @@ export const VaultManagerModal: React.FC = () => {
                   onChange={(e) => setEmptyConfirmationText(e.target.value)}
                   placeholder="PURGE ALL"
                   autoFocus
+                  className="cp-input"
                   style={{
                     width: '100%',
-                    padding: '9px 12px',
+                    padding: '8px 12px',
                     fontSize: '13px',
-                    border: '1.5px solid #F87171',
-                    borderRadius: '5px',
-                    outline: 'none',
-                    fontWeight: 700,
-                    letterSpacing: '0.05em',
-                    backgroundColor: '#FFFFFF',
-                    color: '#991B1B',
+                    border: '1px solid var(--primary)',
+                    borderRadius: 'var(--radius-xs)',
+                    fontWeight: 600,
+                    backgroundColor: 'var(--surface)',
+                    color: 'var(--danger-text-strong)',
                   }}
                 />
               </div>

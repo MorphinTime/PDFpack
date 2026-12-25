@@ -62,7 +62,7 @@ export async function middleware(request: NextRequest) {
     if (pathname.startsWith('/api/')) {
       return applyNoStore(
         NextResponse.json(
-          { detail: 'Authentication required. Please unlock the workstation.' },
+          { detail: 'Authentication required. Please sign in.' },
           { status: 401 }
         )
       );
@@ -94,6 +94,6 @@ export const config = {
      * - favicon.ico (favicon file)
      * - static asset extensions (.svg, .png, .jpg, etc.)
      */
-    '/((?!_next/static|_next/image|favicon.ico|site.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|webmanifest)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|site.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2|webmanifest)$).*)',
   ],
 };

@@ -59,6 +59,7 @@ class TaskQueue:
         pdf_path: str,
         orientation: int = 0,
         is_engineering_drawing: bool = False,
+        page_orientations: Optional[Dict[int, int]] = None,
         redis_client: Optional[redis.Redis] = None,
     ) -> bool:
         """Publishes document pipeline task to Redis queue."""
@@ -66,11 +67,17 @@ class TaskQueue:
         if not client:
             return False
         try:
+            normalized_overrides = {
+                str(int(k)): int(v) % 360
+                for k, v in (page_orientations or {}).items()
+                if int(k) >= 1 and int(v) % 360 in (0, 90, 180, 270)
+            }
             payload = json.dumps({
                 "document_id": str(document_id),
                 "pdf_path": str(pdf_path),
                 "orientation": int(orientation),
                 "is_engineering_drawing": bool(is_engineering_drawing),
+                "page_orientations": normalized_overrides,
                 "queued_at": time.time(),
             })
             client.rpush(QUEUE_NAME, payload)

@@ -79,7 +79,7 @@ export function DesktopOnlyGate({ children }: DesktopOnlyGateProps) {
         <h1 className="desktop-only-title">Open PDFpack on a desktop</h1>
         <p className="desktop-only-text">
           This app is built for desktop screens and can&apos;t be used on mobile.
-          Open it on a laptop or desktop browser to text search onPDFs and build work packs.
+          Open it on a laptop or desktop browser to search PDFs and build WorkPacks.
         </p>
         <p className="desktop-only-hint">
           If you&apos;re on a computer, widen your browser window to continue.
@@ -88,7 +88,7 @@ export function DesktopOnlyGate({ children }: DesktopOnlyGateProps) {
         <div className="desktop-only-actions">
           <button
             type="button"
-            className="btn-primary desktop-only-btn"
+            className={`btn-primary desktop-only-btn${copied ? ' motion-pop-check' : ''}`}
             onClick={handleCopyLink}
           >
             {copied ? (
@@ -106,7 +106,7 @@ export function DesktopOnlyGate({ children }: DesktopOnlyGateProps) {
 
           <button
             type="button"
-            className="btn-ghost desktop-only-btn"
+            className="btn-ghost desktop-only-btn btn-danger-icon"
             onClick={handleSignOut}
             disabled={signingOut}
           >

@@ -506,12 +506,80 @@ export interface UploadOptions {
   orientation?: number; // 0, 90, 180, 270
   isEngineeringDrawing?: boolean;
   skipIndexing?: boolean;
+  pageOrientations?: Record<number, number>;
 }
 
-export async function generateQuickPreview(file: File): Promise<string> {
+export interface QuickPreviewPageMeta {
+  page: number;
+  width: number;
+  height: number;
+  pdf_rotation: number;
+  layout: 'portrait' | 'landscape' | 'square';
+}
+
+export interface QuickPreviewMeta {
+  page_count: number;
+  pages: QuickPreviewPageMeta[];
+}
+
+export interface QuickPreviewSession extends QuickPreviewMeta {
+  session_id: string;
+}
+
+export async function createQuickPreviewSession(file: File): Promise<QuickPreviewSession> {
   const formData = new FormData();
   formData.append('file', file);
-  const res = await apiFetch(`${API_BASE}/documents/quick-preview`, {
+  const res = await apiFetch(`${API_BASE}/documents/quick-preview-session`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to create preview session' }));
+    throw new Error(err.detail || 'Failed to create preview session');
+  }
+  return (await res.json()) as QuickPreviewSession;
+}
+
+export function getQuickPreviewSessionPageUrl(
+  sessionId: string,
+  page: number,
+  options?: { thumb?: boolean }
+): string {
+  const thumbParam = options?.thumb ? '?thumb=true' : '';
+  return `${API_BASE}/documents/quick-preview-session/${encodeURIComponent(sessionId)}/page/${Math.max(1, page)}${thumbParam}`;
+}
+
+export function deleteQuickPreviewSession(sessionId: string): void {
+  const url = `${API_BASE}/documents/quick-preview-session/${encodeURIComponent(sessionId)}`;
+  fetch(url, {
+    method: 'DELETE',
+    credentials: 'include',
+    keepalive: true,
+    headers: { 'X-Workstation-Session': getWorkstationSessionId() },
+  }).catch(() => {
+    // Best-effort cleanup; server also sweeps stale sessions by TTL
+  });
+}
+
+export async function fetchQuickPreviewMeta(file: File): Promise<QuickPreviewMeta> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await apiFetch(`${API_BASE}/documents/quick-preview-meta`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: 'Failed to inspect PDF pages' }));
+    throw new Error(err.detail || 'Failed to inspect PDF pages');
+  }
+  return (await res.json()) as QuickPreviewMeta;
+}
+
+export async function generateQuickPreview(file: File, page: number = 1): Promise<string> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const params = new URLSearchParams({ page: Math.max(1, page).toString() });
+  const res = await apiFetch(`${API_BASE}/documents/quick-preview?${params.toString()}`, {
     method: 'POST',
     body: formData,
   });
@@ -643,7 +711,7 @@ export async function uploadDocument(
 
     // 2. Complete and assemble chunks
     if (onProgress) {
-      onProgress(90, 'ASSEMBLING & CRYPTOGRAPHIC VERIFICATION', {
+      onProgress(90, 'Assembling and verifying WorkPack', {
         uploadedBytes: file.size,
         totalBytes: file.size,
         currentChunk: totalChunks,
@@ -662,6 +730,7 @@ export async function uploadDocument(
         orientation: options?.orientation ?? 0,
         is_engineering_drawing: options?.isEngineeringDrawing ?? false,
         skip_indexing: options?.skipIndexing ?? false,
+        page_orientations: options?.pageOrientations ?? {},
       }),
     });
 
@@ -722,6 +791,9 @@ export async function uploadDocument(
       formData.append('orientation', (options?.orientation ?? 0).toString());
       formData.append('is_engineering_drawing', (options?.isEngineeringDrawing ?? false).toString());
       formData.append('skip_indexing', (options?.skipIndexing ?? false).toString());
+      if (options?.pageOrientations && Object.keys(options.pageOrientations).length > 0) {
+        formData.append('page_orientations', JSON.stringify(options.pageOrientations));
+      }
       xhr.send(formData);
     });
   }
@@ -944,7 +1016,15 @@ export async function loginWithPassword(
     throw new Error(err.detail || 'Authentication failed');
   }
 
-  return res.json();
+  const data = await res.json();
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem('pdfpack_session_started_at', String(Date.now()));
+    } catch {
+      // Ignore storage restrictions
+    }
+  }
+  return data;
 }
 
 export async function logoutWorkstation(): Promise<void> {
@@ -957,6 +1037,12 @@ export async function logoutWorkstation(): Promise<void> {
     console.error('Logout error', e);
   } finally {
     if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('pdfpack_session_started_at');
+        window.sessionStorage.setItem('pdfpack_curtain_close', '1');
+      } catch {
+        // Ignore storage restrictions
+      }
       window.location.href = '/login';
     }
   }

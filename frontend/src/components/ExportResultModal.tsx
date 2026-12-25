@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 import {
   CheckCircle2,
   Download,
@@ -73,7 +75,21 @@ export const ExportResultModal: React.FC = () => {
     }
   }, [isEditing]);
 
-  if (!exportModalOpen || !exportResult) return null;
+  const { shouldRender, isExiting } = useModalPresence(exportModalOpen);
+
+  useEffect(() => {
+    if (!exportModalOpen) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isEditing) {
+        e.preventDefault();
+        setExportModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [exportModalOpen, isEditing, setExportModal]);
+
+  if (!shouldRender || !exportResult) return null;
 
   const finalFilename = `${customStem}.pdf`;
   const finalDownloadUrl = exportResult
@@ -185,14 +201,14 @@ export const ExportResultModal: React.FC = () => {
 
   return (
     <div
-      className="modal-backdrop"
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={() => setExportModal(false)}
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-modal-title"
     >
       <div
-        className="modal-surface"
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '740px',
           maxWidth: '94vw',
@@ -238,17 +254,16 @@ export const ExportResultModal: React.FC = () => {
               <h3
                 id="export-modal-title"
                 style={{
-                  fontSize: '17px',
-                  fontWeight: 600,
+                  fontSize: '16px',
+                  fontWeight: 500,
                   color: 'var(--ink)',
                   margin: 0,
-                  letterSpacing: '-0.01em',
                 }}
               >
-                Work Pack Ready for Download
+                WorkPack ready for download
               </h3>
-              <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '3px', margin: 0 }}>
-                Your selected pages have been extracted and verified with zero quality loss.
+              <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '4px', margin: 0 }}>
+                Selected pages were extracted without re-encoding
               </p>
             </div>
           </div>
@@ -316,14 +331,12 @@ export const ExportResultModal: React.FC = () => {
               <div style={{ minWidth: 0, flex: 1 }}>
                 <span
                   style={{
-                    fontSize: '11px',
-                    textTransform: 'uppercase',
+                    fontSize: '12px',
                     color: 'var(--muted)',
-                    fontWeight: 700,
-                    letterSpacing: '0.04em',
+                    fontWeight: 500,
                   }}
                 >
-                  Exported PDF Document
+                  Exported PDF
                 </span>
                 {isEditing ? (
                   <div style={{ marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -339,10 +352,10 @@ export const ExportResultModal: React.FC = () => {
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
-                          border: editError ? '1px solid #DC2626' : '1.5px solid var(--primary)',
+                          border: editError ? '1px solid var(--danger-text)' : '1px solid var(--primary)',
                           borderRadius: 'var(--radius-xs)',
-                          backgroundColor: '#FFFFFF',
-                          boxShadow: '0 0 0 2px rgba(229, 50, 45, 0.12)',
+                          backgroundColor: 'var(--surface)',
+                          boxShadow: '0 0 0 2px rgba(22, 22, 22, 0.08)',
                           overflow: 'hidden',
                           maxWidth: '420px',
                           flex: 1,
@@ -357,7 +370,7 @@ export const ExportResultModal: React.FC = () => {
                             if (editError) setEditError(null);
                           }}
                           onKeyDown={handleKeyDown}
-                          placeholder="Enter file name..."
+                          placeholder="File name"
                           className="font-mono"
                           style={{
                             border: 'none',
@@ -522,13 +535,14 @@ export const ExportResultModal: React.FC = () => {
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                       <button
                         type="button"
+                        className={`btn-press${copiedField === 'filename' ? ' motion-pop-check' : ''}`}
                         onClick={() => copyToClipboard(finalFilename, 'filename')}
                         title="Copy filename"
                         style={{
                           background: 'none',
-                          border: '1px solid var(--neutral-1)',
+                          border: `1px solid ${copiedField === 'filename' ? 'var(--success-border)' : 'var(--neutral-1)'}`,
                           cursor: 'pointer',
-                          color: copiedField === 'filename' ? '#059669' : 'var(--muted)',
+                          color: copiedField === 'filename' ? 'var(--status-success)' : 'var(--muted)',
                           padding: '2px 6px',
                           borderRadius: 'var(--radius-xs)',
                           display: 'inline-flex',
@@ -536,13 +550,13 @@ export const ExportResultModal: React.FC = () => {
                           gap: '4px',
                           fontSize: '11px',
                           fontWeight: 500,
-                          backgroundColor: 'var(--surface-alt)',
+                          backgroundColor: copiedField === 'filename' ? 'var(--success-surface)' : 'var(--surface-alt)',
                         }}
                       >
                         {copiedField === 'filename' ? (
                           <>
-                            <Check size={12} style={{ color: '#059669' }} />
-                            <span style={{ color: '#059669', fontWeight: 600 }}>Copied</span>
+                            <Check size={12} style={{ color: 'var(--status-success)' }} />
+                            <span style={{ color: 'var(--status-success)', fontWeight: 600 }}>Copied</span>
                           </>
                         ) : (
                           <>
@@ -555,6 +569,7 @@ export const ExportResultModal: React.FC = () => {
                       {customStem !== defaultStem && (
                         <button
                           type="button"
+                          className="btn-press"
                           onClick={handleResetToOriginal}
                           title={`Reset to original: ${defaultStem}.pdf`}
                           style={{
@@ -615,7 +630,8 @@ export const ExportResultModal: React.FC = () => {
                       }}
                     >
                       <Check size={12} />
-                      {exportResult.annotations_count || 0} {exportResult.markup_style_applied === 'CALLOUT_BOX' ? 'callout boxes' : 'highlights'} embedded
+                      <RollingNumber value={exportResult.annotations_count || 0} ariaLive="polite" />{' '}
+                      {exportResult.markup_style_applied === 'CALLOUT_BOX' ? 'callout boxes' : 'highlights'} embedded
                     </span>
                   </div>
                 )}
@@ -640,7 +656,7 @@ export const ExportResultModal: React.FC = () => {
                   color: 'var(--ink)',
                 }}
               >
-                {exportResult.output_pages} Pages
+                <RollingNumber value={exportResult.output_pages} ariaLive="polite" /> Pages
               </span>
             </div>
           </div>
@@ -662,7 +678,7 @@ export const ExportResultModal: React.FC = () => {
             >
               <ShieldAlert size={18} style={{ flexShrink: 0, color: '#D97706' }} />
               <span>
-                <strong>Safety Notice:</strong> Some sheets have partial coverage or were exported with an override. An indelible warning banner is stamped on those sheets.
+                <strong>Safety notice:</strong> Some sheets were only partially indexed or exported with an override. A warning banner is stamped on those sheets.
               </span>
             </div>
           )}
@@ -686,7 +702,10 @@ export const ExportResultModal: React.FC = () => {
                   Pages included
                 </span>
                 <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--ink)', margin: '2px 0 0 0', fontVariantNumeric: 'tabular-nums' }}>
-                  {workpackSheets.length > 0 ? workpackSheets.length : selectedPages.length}
+                  <RollingNumber
+                    value={workpackSheets.length > 0 ? workpackSheets.length : selectedPages.length}
+                    ariaLive="polite"
+                  />
                 </p>
               </div>
             </div>
@@ -702,7 +721,7 @@ export const ExportResultModal: React.FC = () => {
                 gap: '12px',
               }}
             >
-              <CheckCircle2 size={16} color="#059669" style={{ flexShrink: 0 }} />
+              <CheckCircle2 size={16} strokeWidth={1.5} color="var(--success-text)" style={{ flexShrink: 0 }} />
               <div>
                 <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 400 }}>
                   Quality
@@ -750,10 +769,10 @@ export const ExportResultModal: React.FC = () => {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
-                  Included Sheets in Order
+                <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ink)' }}>
+                  Included sheets in order
                 </span>
-                <span style={{ fontSize: '11px', color: '#059669', fontWeight: 600 }}>
+                <span style={{ fontSize: '12px', color: 'var(--success-text)', fontWeight: 500 }}>
                   Sequence preserved
                 </span>
               </div>
@@ -775,21 +794,21 @@ export const ExportResultModal: React.FC = () => {
                       style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '6px',
-                        padding: '4px 10px',
-                        borderRadius: 'var(--radius-full)',
+                        gap: '8px',
+                        padding: '4px 8px',
+                        borderRadius: 'var(--radius-xs)',
                         backgroundColor: 'var(--canvas)',
                         border: '1px solid var(--neutral-1)',
-                        fontSize: '11.5px',
+                        fontSize: '12px',
                       }}
                     >
-                      <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
+                      <span className="font-mono" style={{ fontSize: '11px', color: 'var(--primary)', fontWeight: 500 }}>
                         #{i + 1}
                       </span>
-                      <span style={{ fontSize: '10px', color: 'var(--muted)', fontWeight: 600 }}>
+                      <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 500 }}>
                         [{sheet.documentName.length > 14 ? sheet.documentName.slice(0, 12) + '...' : sheet.documentName}]
                       </span>
-                      <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {sheet.pageNumber}</span>
+                      <span style={{ fontWeight: 500, color: 'var(--ink)' }}>Sheet {sheet.pageNumber}</span>
                     </div>
                   ))
                   : selectedPages.map((pageNumber, i) => (
@@ -798,18 +817,18 @@ export const ExportResultModal: React.FC = () => {
                       style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '6px',
-                        padding: '4px 10px',
-                        borderRadius: 'var(--radius-full)',
+                        gap: '8px',
+                        padding: '4px 8px',
+                        borderRadius: 'var(--radius-xs)',
                         backgroundColor: 'var(--canvas)',
                         border: '1px solid var(--neutral-1)',
                         fontSize: '12px',
                       }}
                     >
-                      <span className="font-mono" style={{ fontSize: '10px', color: 'var(--primary)', fontWeight: 700 }}>
+                      <span className="font-mono" style={{ fontSize: '11px', color: 'var(--primary)', fontWeight: 500 }}>
                         #{i + 1}
                       </span>
-                      <span style={{ fontWeight: 600, color: 'var(--ink)' }}>Sheet {pageNumber}</span>
+                      <span style={{ fontWeight: 500, color: 'var(--ink)' }}>Sheet {pageNumber}</span>
                     </div>
                   ))}
               </div>
@@ -826,12 +845,12 @@ export const ExportResultModal: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '14px',
+              gap: '16px',
             }}
           >
             <div style={{ overflow: 'hidden', flex: 1 }}>
-              <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase' }}>
-                SHA-256 Verification Hash
+              <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--muted)' }}>
+                SHA-256 checksum
               </span>
               <p
                 className="font-mono"
@@ -860,14 +879,14 @@ export const ExportResultModal: React.FC = () => {
                 fontSize: '12px',
                 gap: '6px',
                 flexShrink: 0,
-                color: copiedField === 'sha256' ? '#059669' : 'var(--ink)',
-                borderColor: copiedField === 'sha256' ? '#059669' : 'var(--neutral-1)',
+                color: copiedField === 'sha256' ? 'var(--success-text)' : 'var(--ink)',
+                borderColor: copiedField === 'sha256' ? 'var(--success-border)' : 'var(--neutral-1)',
               }}
             >
               {copiedField === 'sha256' ? (
                 <>
-                  <Check size={13} style={{ color: '#059669' }} />
-                  <span style={{ color: '#059669', fontWeight: 500 }}>Copied</span>
+                  <Check size={14} strokeWidth={1.5} style={{ color: 'var(--success-text)' }} />
+                  <span style={{ color: 'var(--success-text)', fontWeight: 500 }}>Copied</span>
                 </>
               ) : (
                 <>
@@ -956,7 +975,7 @@ export const ExportResultModal: React.FC = () => {
               id="download-workpack-btn"
               onClick={handleDownload}
               disabled={isDownloading}
-              className="btn-primary"
+              className={`btn-primary btn-download${downloadSuccess ? ' motion-pop-check' : ''}`}
               style={{
                 height: '38px',
                 padding: '0 20px',
