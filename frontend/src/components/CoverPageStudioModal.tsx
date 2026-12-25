@@ -1758,16 +1758,11 @@ export const CoverPageStudioModal: React.FC = () => {
                 >
                   <div className="cp-card cp-rows-card">
                     <div className="cp-rows-header">
-                      <div>
-                        <div className="cp-rows-heading">
-                          <span>Document metadata fields</span>
-                          <span className="cp-rows-badge">
-                            <RollingNumber value={coverPageConfig.provenance_fields.length} ariaLive="polite" />
-                          </span>
-                        </div>
-                        <div className="cp-master-subtitle">
-                          Drag to reorder. Blank values fill automatically at export.
-                        </div>
+                      <div className="cp-rows-heading">
+                        <span>Document metadata fields</span>
+                        <span className="cp-rows-badge">
+                          <RollingNumber value={coverPageConfig.provenance_fields.length} ariaLive="polite" />
+                        </span>
                       </div>
                       {coverPageConfig.provenance_fields.length > 0 && (
                         <button
@@ -1923,14 +1918,9 @@ export const CoverPageStudioModal: React.FC = () => {
                   className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
                 >
                   <div className="cp-card cp-master-card">
-                    <div>
-                      <div id="cp-signoff-toggle-label" className="cp-master-title">
-                        Include sign-off approval grid
-                      </div>
-                      <div className="cp-master-subtitle">
-                        Places signature boxes along the bottom edge of the cover page.
-                      </div>
-                    </div>
+                    <span id="cp-signoff-toggle-label" className="cp-master-title">
+                      Include sign-off approval grid
+                    </span>
                     <StudioSwitch
                       checked={Boolean(coverPageConfig.show_signoff_grid)}
                       labelledBy="cp-signoff-toggle-label"
@@ -2186,14 +2176,9 @@ export const CoverPageStudioModal: React.FC = () => {
                   className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
                 >
                   <div className="cp-card cp-master-card cp-section-cascade" style={{ animationDelay: '0ms' }}>
-                    <div>
-                      <div id="cp-banner-toggle-label" className="cp-master-title">
-                        Show verification banner
-                      </div>
-                      <div className="cp-master-subtitle">
-                        Adds a green verification seal at the top of the cover page.
-                      </div>
-                    </div>
+                    <span id="cp-banner-toggle-label" className="cp-master-title">
+                      Show verification banner
+                    </span>
                     <StudioSwitch
                       checked={Boolean(coverPageConfig.show_status_banner)}
                       labelledBy="cp-banner-toggle-label"

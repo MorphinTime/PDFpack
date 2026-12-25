@@ -5319,13 +5319,6 @@ button:active:not(:disabled) .switch-thumb {
   line-height: 1.3;
 }
 
-.cp-master-subtitle {
-  font-size: 11.5px;
-  color: var(--muted);
-  margin-top: 2px;
-  line-height: 1.35;
-}
-
 .cp-master-status {
   font-size: 11.5px;
   font-weight: 600;
