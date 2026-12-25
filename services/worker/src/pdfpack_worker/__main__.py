@@ -64,11 +64,18 @@ async def run_worker() -> None:
                     logger.info("worker_executing_task", document_id=doc_id_str, pdf_path=pdf_path_str)
                     doc_id = UUID(doc_id_str)
                     pdf_path = Path(pdf_path_str)
+                    raw_overrides = task.get("page_orientations") or {}
+                    page_overrides = {
+                        int(k): int(v) % 360
+                        for k, v in raw_overrides.items()
+                        if str(k).isdigit() and int(v) % 360 in (0, 90, 180, 270)
+                    }
                     await WorkerPipelineProcessor.process_document(
                         document_id=doc_id,
                         pdf_path=pdf_path,
                         user_orientation=task.get("orientation", 0),
                         is_engineering_drawing=task.get("is_engineering_drawing", False),
+                        page_orientations=page_overrides,
                     )
                     logger.info("worker_task_completed", document_id=doc_id_str)
         except Exception as e:

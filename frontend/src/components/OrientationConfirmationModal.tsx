@@ -1,10 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
-import { generateQuickPreview } from '../lib/api';
+import {
+  fetchQuickPreviewMeta,
+  generateQuickPreview,
+  type QuickPreviewMeta,
+} from '../lib/api';
 import {
   RotateCw,
   RotateCcw,
@@ -18,6 +22,9 @@ import {
   ZoomOut,
   Maximize2,
   CornerUpLeft,
+  ChevronLeft,
+  ChevronRight,
+  AlertTriangle,
 } from 'lucide-react';
 
 const ANGLE_OPTIONS = [0, 90, 180, 270] as const;
@@ -81,7 +88,12 @@ interface OrientationModalContentProps {
   file: File;
   isOpen: boolean;
   isExiting: boolean;
-  onConfirm: (orientation: number, isEngineeringDrawing: boolean, skipIndexing?: boolean) => void;
+  onConfirm: (
+    orientation: number,
+    isEngineeringDrawing: boolean,
+    skipIndexing?: boolean,
+    pageOrientations?: Record<number, number>
+  ) => void;
   onCancel: () => void;
 }
 
@@ -98,6 +110,15 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   const [imageReady, setImageReady] = useState(false);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
 
+  // Multi-page metadata & per-page overrides
+  const [docMeta, setDocMeta] = useState<QuickPreviewMeta | null>(null);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [rotationScope, setRotationScope] = useState<'all' | 'page'>('all');
+  const [defaultAngle, setDefaultAngle] = useState<number>(0);
+  const [pageOverrides, setPageOverrides] = useState<Record<number, number>>({});
+  const previewCacheRef = useRef<Map<number, string>>(new Map());
+  const mountedRef = useRef(true);
+
   // Continuous visual angle prevents awkward 270° -> 0° reverse spinning
   const [visualAngle, setVisualAngle] = useState<number>(0);
   const [prevSegmentIdx, setPrevSegmentIdx] = useState<number>(0);
@@ -111,11 +132,11 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 560, h: 460 });
   const [actionFlashes, setActionFlashes] = useState<
-    Partial<Record<'zoomOut' | 'zoomIn' | 'zoomReset' | 'fitWindow', 'a' | 'b'>>
+    Partial<Record<'zoomOut' | 'zoomIn' | 'zoomReset' | 'fitWindow' | 'prevPage' | 'nextPage', 'a' | 'b'>>
   >({});
 
   const triggerActionFlash = useCallback(
-    (key: 'zoomOut' | 'zoomIn' | 'zoomReset' | 'fitWindow') => {
+    (key: 'zoomOut' | 'zoomIn' | 'zoomReset' | 'fitWindow' | 'prevPage' | 'nextPage') => {
       setActionFlashes((prev) => ({
         ...prev,
         [key]: prev[key] === 'a' ? 'b' : 'a',
@@ -125,7 +146,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   );
 
   const clearActionFlash = useCallback(
-    (key: 'zoomOut' | 'zoomIn' | 'zoomReset' | 'fitWindow') => () => {
+    (key: 'zoomOut' | 'zoomIn' | 'zoomReset' | 'fitWindow' | 'prevPage' | 'nextPage') => () => {
       setActionFlashes((prev) => {
         if (!prev[key]) return prev;
         const next = { ...prev };
@@ -141,18 +162,60 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   const movedDuringDragRef = useRef(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
+  const pageCount = docMeta?.page_count ?? 1;
+  const page1Layout = docMeta?.pages?.[0]?.layout ?? null;
+  const mixedPages = useMemo(() => {
+    if (!docMeta || !page1Layout) return [];
+    return docMeta.pages
+      .filter((p) => p.page > 1 && p.layout !== page1Layout)
+      .map((p) => p.page);
+  }, [docMeta, page1Layout]);
+  const hasCurrentPageOverride = Object.prototype.hasOwnProperty.call(pageOverrides, currentPage);
+  const overrideEntries = Object.entries(pageOverrides)
+    .map(([p, deg]) => [Number(p), deg] as const)
+    .sort((a, b) => a[0] - b[0]);
+
   const normalizedRotation = normalizeAngle(visualAngle);
   const activeSegmentIdx = ANGLE_OPTIONS.indexOf(normalizedRotation as (typeof ANGLE_OPTIONS)[number]);
 
-  // Fetch Page 1 preview for this file and revoke object URL on cleanup
+  // Revoke all cached object URLs on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    const cache = previewCacheRef.current;
+    return () => {
+      mountedRef.current = false;
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
+    };
+  }, []);
+
+  // Fetch page geometry metadata once per file
+  useEffect(() => {
+    let active = true;
+    fetchQuickPreviewMeta(file)
+      .then((meta) => {
+        if (active) setDocMeta(meta);
+      })
+      .catch(() => {
+        // Metadata is optional; modal still works with page 1 preview
+      });
+    return () => {
+      active = false;
+    };
+  }, [file]);
+
+  // Fetch requested page preview (cached per page)
   useEffect(() => {
     let isMounted = true;
-    let createdUrl: string | null = null;
+    const cached = previewCacheRef.current.get(currentPage);
+    if (cached) {
+      return;
+    }
 
-    generateQuickPreview(file)
+    generateQuickPreview(file, currentPage)
       .then((url) => {
-        if (isMounted) {
-          createdUrl = url;
+        if (isMounted && mountedRef.current) {
+          previewCacheRef.current.set(currentPage, url);
           setPreviewUrl(url);
           setLoadingPreview(false);
         } else {
@@ -160,19 +223,16 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
         }
       })
       .catch((err) => {
-        if (isMounted) {
+        if (isMounted && mountedRef.current) {
           setLoadingPreview(false);
-          setPreviewError(err.message || 'Unable to render page 1 preview.');
+          setPreviewError(err.message || `Unable to render page ${currentPage} preview.`);
         }
       });
 
     return () => {
       isMounted = false;
-      if (createdUrl) {
-        URL.revokeObjectURL(createdUrl);
-      }
     };
-  }, [file]);
+  }, [file, currentPage]);
 
   // Observe preview stage dimensions so rotated sheets always fit cleanly inside
   useEffect(() => {
@@ -197,48 +257,129 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
     }
   }, [isOpen]);
 
-  const selectAngle = useCallback(
-    (targetNormalized: number) => {
-      const current = normalizeAngle(visualAngle);
-      if (current === targetNormalized) return;
+  const goToPage = useCallback(
+    (targetPage: number, nextOverrides?: Record<number, number>) => {
+      const clamped = Math.max(1, Math.min(pageCount, targetPage));
+      if (clamped === currentPage && !nextOverrides) return;
 
-      // Shortest rotational delta (-180, +180]
-      let delta = targetNormalized - current;
-      if (delta > 180) delta -= 360;
-      if (delta <= -180) delta += 360;
+      const overridesMap = nextOverrides ?? pageOverrides;
+      const targetAngle = Object.prototype.hasOwnProperty.call(overridesMap, clamped)
+        ? overridesMap[clamped]
+        : defaultAngle;
+
+      const cached = previewCacheRef.current.get(clamped);
+      setCurrentPage(clamped);
+      setPreviewError(null);
+      setPan({ x: 0, y: 0 });
+      setZoom(1);
+      setZoomMode('instant');
+      setVisualAngle(targetAngle);
+      setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(targetAngle as (typeof ANGLE_OPTIONS)[number]));
+
+      if (cached) {
+        setPreviewUrl(cached);
+        setLoadingPreview(false);
+        setImageReady(true);
+      } else {
+        setPreviewUrl(null);
+        setLoadingPreview(true);
+        setImageReady(false);
+      }
+    },
+    [pageCount, currentPage, pageOverrides, defaultAngle]
+  );
+
+  const commitAngle = useCallback(
+    (nextNormalized: number, visualDelta?: number) => {
+      const current = normalizeAngle(visualAngle);
+      if (rotationScope === 'page') {
+        setPageOverrides((prev) => ({
+          ...prev,
+          [currentPage]: nextNormalized,
+        }));
+      } else {
+        setDefaultAngle(nextNormalized);
+      }
+
+      const delta =
+        visualDelta !== undefined
+          ? visualDelta
+          : (() => {
+              let d = nextNormalized - current;
+              if (d > 180) d -= 360;
+              if (d <= -180) d += 360;
+              return d;
+            })();
 
       setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(current as (typeof ANGLE_OPTIONS)[number]));
       setZoomMode('rotate');
       setVisualAngle((prev) => prev + delta);
       setPan({ x: 0, y: 0 });
     },
-    [visualAngle]
+    [visualAngle, rotationScope, currentPage]
+  );
+
+  const selectAngle = useCallback(
+    (targetNormalized: number) => {
+      const current = normalizeAngle(visualAngle);
+      if (current === targetNormalized && (rotationScope !== 'page' || hasCurrentPageOverride)) {
+        return;
+      }
+      commitAngle(targetNormalized);
+    },
+    [visualAngle, rotationScope, hasCurrentPageOverride, commitAngle]
   );
 
   const handleRotateLeft = useCallback(() => {
-    setPrevSegmentIdx(activeSegmentIdx);
-    setZoomMode('rotate');
-    setVisualAngle((prev) => prev - 90);
-    setPan({ x: 0, y: 0 });
-  }, [activeSegmentIdx]);
+    const next = normalizeAngle(visualAngle - 90);
+    commitAngle(next, -90);
+  }, [visualAngle, commitAngle]);
 
   const handleRotateRight = useCallback(() => {
-    setPrevSegmentIdx(activeSegmentIdx);
-    setZoomMode('rotate');
-    setVisualAngle((prev) => prev + 90);
-    setPan({ x: 0, y: 0 });
-  }, [activeSegmentIdx]);
+    const next = normalizeAngle(visualAngle + 90);
+    commitAngle(next, 90);
+  }, [visualAngle, commitAngle]);
 
   const handleFlip180 = useCallback(() => {
-    setPrevSegmentIdx(activeSegmentIdx);
-    setZoomMode('rotate');
-    setVisualAngle((prev) => prev + 180);
-    setPan({ x: 0, y: 0 });
-  }, [activeSegmentIdx]);
+    const next = normalizeAngle(visualAngle + 180);
+    commitAngle(next, 180);
+  }, [visualAngle, commitAngle]);
 
   const handleResetRotation = useCallback(() => {
-    selectAngle(0);
-  }, [selectAngle]);
+    if (rotationScope === 'page' && hasCurrentPageOverride) {
+      setPageOverrides((prev) => {
+        const next = { ...prev };
+        delete next[currentPage];
+        return next;
+      });
+      commitAngle(defaultAngle);
+      return;
+    }
+    commitAngle(0);
+  }, [rotationScope, hasCurrentPageOverride, currentPage, defaultAngle, commitAngle]);
+
+  const handleRemoveOverride = useCallback(
+    (pageNum: number) => {
+      setPageOverrides((prev) => {
+        const next = { ...prev };
+        delete next[pageNum];
+        return next;
+      });
+      if (pageNum === currentPage) {
+        setZoomMode('rotate');
+        setVisualAngle(defaultAngle);
+        setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(defaultAngle as (typeof ANGLE_OPTIONS)[number]));
+      }
+    },
+    [currentPage, defaultAngle]
+  );
+
+  const handleJumpToNextMixed = useCallback(() => {
+    if (mixedPages.length === 0) return;
+    const next = mixedPages.find((p) => p > currentPage) ?? mixedPages[0];
+    setRotationScope('page');
+    goToPage(next);
+  }, [mixedPages, currentPage, goToPage]);
 
   const handleToggleEngineering = useCallback(() => {
     setIsEngineeringDrawing((prev) => {
@@ -287,12 +428,12 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   }, [triggerActionFlash]);
 
   const handleConfirm = useCallback(() => {
-    onConfirm(normalizedRotation, isEngineeringDrawing, false);
-  }, [onConfirm, normalizedRotation, isEngineeringDrawing]);
+    onConfirm(defaultAngle, isEngineeringDrawing, false, pageOverrides);
+  }, [onConfirm, defaultAngle, isEngineeringDrawing, pageOverrides]);
 
   const handleQuickOpen = useCallback(() => {
-    onConfirm(normalizedRotation, isEngineeringDrawing, true);
-  }, [onConfirm, normalizedRotation, isEngineeringDrawing]);
+    onConfirm(defaultAngle, isEngineeringDrawing, true, pageOverrides);
+  }, [onConfirm, defaultAngle, isEngineeringDrawing, pageOverrides]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -526,13 +667,26 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
           >
             {/* Top floating status pills */}
             <div className="orient-stage-hud-top">
-              {sheetOrientationLabel ? (
-                <span className="orient-pill" aria-label={`Page layout: ${sheetOrientationLabel}`}>
-                  <span>{sheetOrientationLabel}</span>
-                </span>
-              ) : (
-                <span />
-              )}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                {sheetOrientationLabel && (
+                  <span className="orient-pill" aria-label={`Page layout: ${sheetOrientationLabel}`}>
+                    <span>{sheetOrientationLabel}</span>
+                  </span>
+                )}
+                {mixedPages.length > 0 && (
+                  <button
+                    type="button"
+                    className="orient-mixed-btn"
+                    onClick={handleJumpToNextMixed}
+                    title={`Pages differing from page 1 layout: ${mixedPages.join(', ')}`}
+                  >
+                    <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />
+                    <span>
+                      {mixedPages.length} mixed {mixedPages.length === 1 ? 'page' : 'pages'}
+                    </span>
+                  </button>
+                )}
+              </div>
 
               <span
                 className={`orient-pill${normalizedRotation === 0 ? ' orient-pill--upright' : ' orient-pill--rotated'}`}
@@ -617,16 +771,63 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
               </div>
             ) : null}
 
-            {/* Bottom floating zoom controls — matches PdfViewport zoom pill */}
+            {/* Bottom floating zoom & page controls — matches PdfViewport zoom pill */}
             {previewUrl && !previewError && imageReady && (
               <div
                 className="orient-zoom-hud"
                 role="toolbar"
-                aria-label="Preview zoom controls"
+                aria-label="Preview zoom and page controls"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
                 onDoubleClick={(e) => e.stopPropagation()}
               >
+                {pageCount > 1 && (
+                  <>
+                    <div className="orient-page-group" role="group" aria-label="Preview page">
+                      <button
+                        type="button"
+                        className={`btn-press viewport-zoom-btn viewport-zoom-btn--start${
+                          actionFlashes.prevPage ? ` viewport-zoom-btn--flash-${actionFlashes.prevPage}` : ''
+                        }`}
+                        onClick={() => {
+                          triggerActionFlash('prevPage');
+                          goToPage(currentPage - 1);
+                        }}
+                        onAnimationEnd={clearActionFlash('prevPage')}
+                        disabled={currentPage <= 1}
+                        aria-label="Previous page"
+                        title="Previous page"
+                      >
+                        <ChevronLeft size={14} aria-hidden="true" />
+                      </button>
+
+                      <span className="orient-page-readout" aria-live="polite">
+                        <span>{currentPage}</span>
+                        <span className="orient-page-total">/ {pageCount}</span>
+                      </span>
+
+                      <button
+                        type="button"
+                        className={`btn-press viewport-zoom-btn viewport-zoom-btn--end${
+                          actionFlashes.nextPage ? ` viewport-zoom-btn--flash-${actionFlashes.nextPage}` : ''
+                        }`}
+                        onClick={() => {
+                          triggerActionFlash('nextPage');
+                          goToPage(currentPage + 1);
+                        }}
+                        onAnimationEnd={clearActionFlash('nextPage')}
+                        disabled={currentPage >= pageCount}
+                        aria-label="Next page"
+                        title="Next page"
+                      >
+                        <ChevronRight size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    <span className="orient-zoom-divider" aria-hidden="true" />
+                  </>
+                )}
+
                 <div className="orient-zoom-group" role="group" aria-label="Zoom level">
                   <button
                     type="button"
@@ -712,6 +913,12 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   <span>{fileExt}</span>
                   <span aria-hidden="true">·</span>
                   <RollingNumber value={fileSizeMb} suffix=" MB" ariaLive="off" staggerMs={60} />
+                  {pageCount > 1 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{pageCount} pages</span>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -724,15 +931,63 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   type="button"
                   className="orient-reset-link"
                   onClick={handleResetRotation}
-                  disabled={normalizedRotation === 0}
+                  disabled={rotationScope === 'page' ? !hasCurrentPageOverride && normalizedRotation === 0 : normalizedRotation === 0}
                   title="Reset rotation to 0° (R)"
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     <CornerUpLeft size={12} strokeWidth={2} />
-                    Reset
+                    {rotationScope === 'page' && hasCurrentPageOverride ? 'Clear page' : 'Reset'}
                   </span>
                 </button>
               </div>
+
+              {pageCount > 1 && (
+                <div className="orient-scope-track" role="radiogroup" aria-label="Apply rotation to">
+                  <span
+                    className="orient-segment-pill"
+                    style={{
+                      left: rotationScope === 'all' ? '3px' : 'calc(50% + 1px)',
+                      right: rotationScope === 'all' ? 'calc(50% + 1px)' : '3px',
+                      transition:
+                        rotationScope === 'page'
+                          ? 'right 190ms cubic-bezier(0.22, 1, 0.36, 1), left 310ms cubic-bezier(0.22, 1, 0.36, 1) 45ms'
+                          : 'left 190ms cubic-bezier(0.22, 1, 0.36, 1), right 310ms cubic-bezier(0.22, 1, 0.36, 1) 45ms',
+                    }}
+                    aria-hidden="true"
+                  />
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={rotationScope === 'all'}
+                    className={`orient-scope-btn${rotationScope === 'all' ? ' orient-scope-btn--active' : ''}`}
+                    onClick={() => {
+                      setRotationScope('all');
+                      setZoomMode('rotate');
+                      setVisualAngle(defaultAngle);
+                      setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(defaultAngle as (typeof ANGLE_OPTIONS)[number]));
+                    }}
+                  >
+                    All pages
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={rotationScope === 'page'}
+                    className={`orient-scope-btn${rotationScope === 'page' ? ' orient-scope-btn--active' : ''}`}
+                    onClick={() => {
+                      setRotationScope('page');
+                      const target = Object.prototype.hasOwnProperty.call(pageOverrides, currentPage)
+                        ? pageOverrides[currentPage]
+                        : defaultAngle;
+                      setZoomMode('rotate');
+                      setVisualAngle(target);
+                      setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(target as (typeof ANGLE_OPTIONS)[number]));
+                    }}
+                  >
+                    Page {currentPage} only
+                  </button>
+                </div>
+              )}
 
               <div className="orient-action-grid">
                 <button
@@ -786,15 +1041,61 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                 })}
               </div>
 
-              {/* Smooth notice when a rotation will be applied */}
-              <div className={`orient-change-note${normalizedRotation !== 0 ? ' orient-change-note--open' : ''}`}>
+              {/* Smooth notice when a rotation or per-page override will be applied */}
+              <div
+                className={`orient-change-note${
+                  defaultAngle !== 0 || overrideEntries.length > 0 ? ' orient-change-note--open' : ''
+                }`}
+              >
                 <div className="orient-change-note-inner">
                   <div className="orient-change-note-box">
                     <RotateCw size={12} strokeWidth={2} aria-hidden="true" />
-                    <span>Applies {normalizedRotation}° rotation on upload.</span>
+                    <span>
+                      {defaultAngle !== 0 && overrideEntries.length > 0
+                        ? `All pages ${defaultAngle}° · ${overrideEntries.length} custom`
+                        : overrideEntries.length > 0
+                        ? `${overrideEntries.length} page ${
+                            overrideEntries.length === 1 ? 'override' : 'overrides'
+                          } set`
+                        : `Applies ${defaultAngle}° to all pages.`}
+                    </span>
                   </div>
                 </div>
               </div>
+
+              {overrideEntries.length > 0 && (
+                <div className="orient-override-list" aria-label="Per-page rotation overrides">
+                  {overrideEntries.map(([pageNum, deg]) => (
+                    <span
+                      key={pageNum}
+                      className={`orient-override-chip${
+                        pageNum === currentPage ? ' orient-override-chip--active' : ''
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="orient-override-jump"
+                        onClick={() => {
+                          setRotationScope('page');
+                          goToPage(pageNum);
+                        }}
+                        title={`Jump to page ${pageNum}`}
+                      >
+                        p.{pageNum} · {deg}°
+                      </button>
+                      <button
+                        type="button"
+                        className="orient-override-remove"
+                        onClick={() => handleRemoveOverride(pageNum)}
+                        aria-label={`Remove override for page ${pageNum}`}
+                        title="Remove override"
+                      >
+                        <X size={10} strokeWidth={2.5} aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </section>
 
             <hr className="orient-divider" />

@@ -228,7 +228,12 @@ interface WorkstationState {
   pendingUploadFile: File | null;
   isOrientationModalOpen: boolean;
   setPendingUploadFile: (file: File | null) => void;
-  confirmUploadWithOrientation: (orientation: number, isEngineeringDrawing: boolean, skipIndexing?: boolean) => Promise<void>;
+  confirmUploadWithOrientation: (
+    orientation: number,
+    isEngineeringDrawing: boolean,
+    skipIndexing?: boolean,
+    pageOrientations?: Record<number, number>
+  ) => Promise<void>;
   startIndexingForDocument: () => Promise<void>;
   cancelPendingUpload: () => void;
 
@@ -807,11 +812,21 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({ pendingUploadFile: file, isOrientationModalOpen: !!file });
   },
 
-  confirmUploadWithOrientation: async (orientation: number, isEngineeringDrawing: boolean, skipIndexing: boolean = false) => {
+  confirmUploadWithOrientation: async (
+    orientation: number,
+    isEngineeringDrawing: boolean,
+    skipIndexing: boolean = false,
+    pageOrientations: Record<number, number> = {}
+  ) => {
     const file = get().pendingUploadFile;
     if (!file) return;
     set({ pendingUploadFile: null, isOrientationModalOpen: false, rotation: orientation });
-    await get().uploadFile(file, { orientation, isEngineeringDrawing, skipIndexing });
+    await get().uploadFile(file, {
+      orientation,
+      isEngineeringDrawing,
+      skipIndexing,
+      pageOrientations,
+    });
   },
 
   startIndexingForDocument: async () => {

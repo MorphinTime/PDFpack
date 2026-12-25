@@ -11415,6 +11415,189 @@ button:active:not(:disabled) .switch-thumb {
   font-weight: 600;
 }
 
+/* Page switcher inside bottom zoom HUD (reuses viewport-zoom-btn tokens) */
+.orient-page-group {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  overflow: visible;
+  flex-shrink: 0;
+}
+
+.orient-page-group .viewport-zoom-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+}
+
+.orient-page-readout {
+  min-width: 62px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 100%;
+  background-color: var(--surface);
+  border-left: 1px solid var(--neutral-1);
+  border-right: 1px solid var(--neutral-1);
+  white-space: nowrap;
+  user-select: none;
+}
+
+.orient-page-total {
+  color: var(--faint);
+  font-weight: 500;
+}
+
+/* Mixed-orientation jump badge in stage top HUD */
+.orient-mixed-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-full);
+  background-color: #FEF9E7;
+  border: 1px solid rgba(217, 119, 6, 0.38);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  color: #92400E;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 150ms var(--ease-standard),
+    border-color 150ms var(--ease-standard),
+    transform 160ms var(--ease-standard);
+}
+
+.orient-mixed-btn:hover {
+  background-color: #FEF3C7;
+  border-color: rgba(217, 119, 6, 0.58);
+}
+
+.orient-mixed-btn:active {
+  transform: scale(0.96);
+}
+
+.orient-mixed-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+/* Scope toggle (All pages / This page) — reuses Tap Pill Glide */
+.orient-scope-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+}
+
+.orient-scope-btn {
+  position: relative;
+  z-index: 1;
+  height: 28px;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 180ms var(--ease-standard);
+}
+
+.orient-scope-btn:hover {
+  color: var(--ink);
+}
+
+.orient-scope-btn--active {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.orient-scope-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+/* Per-page override chips */
+.orient-override-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.orient-override-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--danger-surface-tint);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  transition:
+    background-color 140ms var(--ease-standard),
+    border-color 140ms var(--ease-standard);
+}
+
+.orient-override-chip--active {
+  background-color: var(--danger-surface);
+  border-color: var(--primary);
+}
+
+.orient-override-jump {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.orient-override-jump:focus-visible,
+.orient-override-remove:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+  border-radius: 4px;
+}
+
+.orient-override-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  border: none;
+  background: transparent;
+  color: var(--danger-text);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-standard);
+}
+
+.orient-override-remove:hover {
+  background-color: rgba(200, 40, 35, 0.14);
+}
+
 .orient-error-card {
   max-width: 320px;
   padding: 24px;
