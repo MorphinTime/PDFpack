@@ -14,7 +14,7 @@
   flex-direction: column;
   justify-content: center;
   gap: 20px;
-  padding: 20px 24px 104px;
+  padding: 20px 24px 128px;
   background-color: var(--canvas);
   background-image: radial-gradient(rgba(22, 22, 22, 0.085) 1px, transparent 1px);
   background-size: 24px 24px;
@@ -415,14 +415,14 @@
   border-radius: 50%;
   background: radial-gradient(ellipse, rgba(22, 22, 22, 0.2) 0%, rgba(22, 22, 22, 0) 72%);
   opacity: 0;
-  animation: stackShadowCycle 8.6s ease-out infinite;
+  animation: stackShadowCycle 11.5s ease-out infinite;
 }
 
 @keyframes stackShadowCycle {
-  0%, 11% { opacity: 0; transform: scaleX(0.4); }
-  17% { opacity: 0.7; transform: scaleX(0.95); }
-  66% { opacity: 0.85; transform: scaleX(1.05); }
-  69%, 100% { opacity: 0; transform: scaleX(0.5); }
+  0%, 9% { opacity: 0; transform: scaleX(0.4); }
+  14% { opacity: 0.7; transform: scaleX(0.95); }
+  52% { opacity: 0.85; transform: scaleX(1.05); }
+  55%, 100% { opacity: 0; transform: scaleX(0.5); }
 }
 
 .exportPack {
@@ -437,56 +437,56 @@
 
 .dropPack1 {
   z-index: 1;
-  animation: dropStack1 8.6s linear infinite;
+  animation: dropStack1 11.5s linear infinite;
 }
 
 .dropPack2 {
   z-index: 2;
-  animation: dropStack2 8.6s linear infinite;
+  animation: dropStack2 11.5s linear infinite;
 }
 
 .dropPack3 {
   z-index: 3;
-  animation: dropStack3 8.6s linear infinite;
+  animation: dropStack3 11.5s linear infinite;
 }
 
-/* Pack #1 lands flush on bottom shelf (y = 138px); vanishes seamlessly at 68% on grab! */
+/* Pack #1 lands flush on bottom shelf (y = 138px); vanishes seamlessly on grab at 54% */
 @keyframes dropStack1 {
   0% {
     opacity: 0;
     transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  5.5% {
+  4.5% {
     opacity: 1;
     transform: translate3d(20px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  12.5% {
+  10% {
     opacity: 1;
     transform: translate3d(22px, 138px, 0) rotate(1.5deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  15.5% {
+  12.5% {
     opacity: 1;
     transform: translate3d(22px, 127px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  18% {
+  14.5% {
     opacity: 1;
     transform: translate3d(22px, 138px, 0) rotate(0deg) scale(1.01, 0.985);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  20% {
+  16.5% {
     opacity: 1;
     transform: translate3d(22px, 134px, 0) rotate(0deg) scale(1, 1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  22%, 67.5% {
+  18%, 53.5% {
     opacity: 1;
     transform: translate3d(22px, 138px, 0) rotate(0deg) scale(1, 1);
   }
-  68%, 100% {
+  54%, 100% {
     opacity: 0;
     transform: translate3d(22px, 138px, 0) scale(0.95);
   }
@@ -494,41 +494,41 @@
 
 /* Pack #2 lands on top of Pack #1 (y = 126px) */
 @keyframes dropStack2 {
-  0%, 17% {
+  0%, 13% {
     opacity: 0;
     transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  22.5% {
+  17.5% {
     opacity: 1;
     transform: translate3d(21px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  29.5% {
+  23% {
     opacity: 1;
     transform: translate3d(24px, 126px, 0) rotate(-1.4deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  32.5% {
+  25.5% {
     opacity: 1;
     transform: translate3d(24px, 115px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  35% {
+  27.5% {
     opacity: 1;
     transform: translate3d(24px, 126px, 0) rotate(0deg) scale(1.01, 0.985);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  37% {
+  29.5% {
     opacity: 1;
     transform: translate3d(24px, 122px, 0) rotate(0deg) scale(1, 1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  39%, 67.5% {
+  31%, 53.5% {
     opacity: 1;
     transform: translate3d(24px, 126px, 0) rotate(0deg) scale(1, 1);
   }
-  68%, 100% {
+  54%, 100% {
     opacity: 0;
     transform: translate3d(24px, 126px, 0) scale(0.95);
   }
@@ -536,243 +536,287 @@
 
 /* Pack #3 lands on top of Pack #2 (y = 114px) */
 @keyframes dropStack3 {
-  0%, 34% {
+  0%, 26% {
     opacity: 0;
     transform: translate3d(-10px, 0px, 0) rotate(0deg) scale(0.9);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  39.5% {
+  30.5% {
     opacity: 1;
     transform: translate3d(22px, 0px, 0) rotate(0deg) scale(1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  46.5% {
+  36% {
     opacity: 1;
     transform: translate3d(26px, 114px, 0) rotate(1.2deg) scale(1.03, 0.94);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  49.5% {
+  38.5% {
     opacity: 1;
     transform: translate3d(26px, 104px, 0) rotate(0deg) scale(0.99, 1.02);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  52% {
+  40.5% {
     opacity: 1;
     transform: translate3d(26px, 114px, 0) rotate(0deg) scale(1.01, 0.985);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  54% {
+  42.5% {
     opacity: 1;
     transform: translate3d(26px, 111px, 0) rotate(0deg) scale(1, 1);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  56%, 67.5% {
+  44%, 53.5% {
     opacity: 1;
     transform: translate3d(26px, 114px, 0) rotate(0deg) scale(1, 1);
   }
-  68%, 100% {
+  54%, 100% {
     opacity: 0;
     transform: translate3d(26px, 114px, 0) scale(0.95);
   }
 }
 
 /* ==========================================================================
-   CARTOON ENGINEER — Jump UP, Grab WorkPack Stack, Gravity Land & Carry LEFT
+   LARGER CARTOON ENGINEER — Feet flush on bottom edge of .stage
+   Jump grab → gravity land → slow calm walk left while reading & nodding
    ========================================================================== */
+
+.engineerFloor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  z-index: 10;
+}
 
 .engineerTrack {
   position: absolute;
-  left: 34px;
-  bottom: -94px;
-  width: 60px;
-  height: 76px;
-  z-index: 8;
+  right: 40px;
+  bottom: 0;
+  width: 112px;
+  height: 136px;
   will-change: transform, opacity;
-  animation: engHorizontalRun 8.6s linear infinite;
+  animation: engHorizontalWalk 11.5s linear infinite;
 }
 
-@keyframes engHorizontalRun {
-  0%, 73.5% {
+/* Calm, unhurried stroll across the full bottom floor of the stage */
+@keyframes engHorizontalWalk {
+  0%, 59.5% {
     opacity: 1;
     transform: translate3d(0px, 0px, 0);
     animation-timing-function: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   }
-  75% {
+  63% {
     opacity: 1;
-    transform: translate3d(-12px, 0px, 0);
+    transform: translate3d(-24px, 0px, 0);
     animation-timing-function: linear;
   }
-  95% {
+  94% {
     opacity: 1;
-    transform: translate3d(-860px, 0px, 0);
+    transform: translate3d(-940px, 0px, 0);
   }
   100% {
     opacity: 0;
-    transform: translate3d(-910px, 0px, 0);
+    transform: translate3d(-1020px, 0px, 0);
   }
 }
 
-/* Vertical gravity jump + anticipation crouch + landing squash + running bounce */
+/* Vertical anticipation crouch + gravity jump + soft landing + gentle walk bob */
 .engBody {
   position: relative;
-  width: 60px;
-  height: 76px;
+  width: 112px;
+  height: 136px;
   transform-origin: center bottom;
   will-change: transform;
-  animation: engJumpGravity 8.6s linear infinite;
+  animation: engJumpGravity 11.5s linear infinite;
 }
 
 @keyframes engJumpGravity {
-  /* Calm idle bob waiting below the shelf */
-  0%, 26% { transform: translate3d(0, 0, 0) scale(1, 1); }
-  30% { transform: translate3d(0, -3px, 0) scale(0.99, 1.02); }
-  35%, 56% { transform: translate3d(0, 0, 0) scale(1, 1); }
+  0%, 22% { transform: translate3d(0, 0, 0) scale(1, 1); }
+  25% { transform: translate3d(0, -3px, 0) scale(0.99, 1.02); }
+  29%, 44% { transform: translate3d(0, 0, 0) scale(1, 1); }
 
-  /* Anticipation crouch (knees bend, energy winds up!) */
-  61% {
-    transform: translate3d(0, 4px, 0) scale(1.12, 0.82);
+  /* Anticipation crouch */
+  48% {
+    transform: translate3d(0, 4px, 0) scale(1.1, 0.85);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  /* Parabolic jump UP decelerating to apex (grabs stack at 68%!) */
-  67.5% {
-    transform: translate3d(0, -96px, 0) scale(0.94, 1.08);
+  /* Parabolic jump UP to snatch WorkPack stack */
+  54% {
+    transform: translate3d(0, -108px, 0) scale(0.95, 1.06);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
-  /* Gravity drop back DOWN accelerating to floor */
-  72.5% {
-    transform: translate3d(0, 0px, 0) scale(1.14, 0.84);
+  /* Gravity drop back DOWN to the bottom floor edge */
+  58.5% {
+    transform: translate3d(0, 0px, 0) scale(1.1, 0.88);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  /* Rebound settle */
-  74.5% {
-    transform: translate3d(0, -6px, 0) scale(0.98, 1.02);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  /* Bouncy energetic jog while carrying WorkPack stack LEFT */
-  76.5% { transform: translate3d(0, 0px, 0) rotate(-6deg); }
-  79%   { transform: translate3d(0, -10px, 0) rotate(-8deg); }
-  81.5% { transform: translate3d(0, 0px, 0) rotate(-6deg); }
-  84%   { transform: translate3d(0, -10px, 0) rotate(-8deg); }
-  86.5% { transform: translate3d(0, 0px, 0) rotate(-6deg); }
-  89%   { transform: translate3d(0, -10px, 0) rotate(-8deg); }
-  91.5% { transform: translate3d(0, 0px, 0) rotate(-6deg); }
-  94%   { transform: translate3d(0, -8px, 0) rotate(-7deg); }
-  100%  { transform: translate3d(0, 0px, 0) rotate(0deg); }
+  /* Gentle settle */
+  60.5% { transform: translate3d(0, -4px, 0) scale(0.99, 1.01); }
+  /* Slow, calm walking step bob */
+  63%   { transform: translate3d(0, 0px, 0); }
+  66%   { transform: translate3d(0, -4px, 0); }
+  69%   { transform: translate3d(0, 0px, 0); }
+  72%   { transform: translate3d(0, -4px, 0); }
+  75%   { transform: translate3d(0, 0px, 0); }
+  78%   { transform: translate3d(0, -4px, 0); }
+  81%   { transform: translate3d(0, 0px, 0); }
+  84%   { transform: translate3d(0, -4px, 0); }
+  87%   { transform: translate3d(0, 0px, 0); }
+  90%   { transform: translate3d(0, -4px, 0); }
+  93%   { transform: translate3d(0, 0px, 0); }
+  100%  { transform: translate3d(0, 0px, 0); }
 }
 
 .engShadow {
   position: absolute;
-  left: 10px;
+  left: 22px;
   bottom: 0;
-  width: 40px;
-  height: 6px;
+  width: 68px;
+  height: 8px;
   border-radius: 50%;
-  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.22) 0%, rgba(22, 22, 22, 0) 75%);
-  animation: engShadowPulse 8.6s ease-out infinite;
+  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.24) 0%, rgba(22, 22, 22, 0) 75%);
+  animation: engShadowPulse 11.5s ease-out infinite;
 }
 
 @keyframes engShadowPulse {
-  0%, 60% { transform: scale(1); opacity: 0.9; }
-  67.5% { transform: scale(0.45); opacity: 0.3; }
-  72.5% { transform: scale(1.18); opacity: 0.95; }
+  0%, 47% { transform: scale(1); opacity: 0.9; }
+  54% { transform: scale(0.42); opacity: 0.28; }
+  58.5% { transform: scale(1.15); opacity: 0.95; }
   100% { transform: scale(0.95); opacity: 0.8; }
 }
 
 .engSvg {
-  width: 60px;
-  height: 76px;
+  width: 112px;
+  height: 136px;
   display: block;
   overflow: visible;
 }
 
-/* Articulated legs */
+/* Head tilts down to read the WorkPack & nods 3 thoughtful times */
+.engHead {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: headReadAndNod 11.5s ease-in-out infinite;
+}
+
+@keyframes headReadAndNod {
+  0%, 46% { transform: rotate(8deg); }      /* Watching packs drop above */
+  54% { transform: rotate(12deg); }          /* Looking up at grab */
+  60% { transform: rotate(-10deg); }         /* Tilts down to read WorkPack */
+  66% { transform: rotate(-20deg); }         /* Nod 1 down */
+  70% { transform: rotate(-8deg); }          /* Nod 1 up */
+  75% { transform: rotate(-21deg); }         /* Nod 2 down */
+  79% { transform: rotate(-9deg); }          /* Nod 2 up */
+  84% { transform: rotate(-20deg); }         /* Nod 3 down */
+  88% { transform: rotate(-8deg); }          /* Nod 3 up */
+  95%, 100% { transform: rotate(-10deg); }
+}
+
+/* Calm alternating walk stride */
 .engLegL,
 .engLegR {
   transform-box: fill-box;
   transform-origin: center top;
 }
 
-.engLegL {
-  animation: legRunL 8.6s ease-in-out infinite;
+.engLegL { animation: legWalkL 11.5s ease-in-out infinite; }
+.engLegR { animation: legWalkR 11.5s ease-in-out infinite; }
+
+@keyframes legWalkL {
+  0%, 48% { transform: rotate(0deg); }
+  54% { transform: rotate(14deg); }
+  59% { transform: rotate(0deg); }
+  63% { transform: rotate(-16deg); }
+  66% { transform: rotate(16deg); }
+  69% { transform: rotate(-16deg); }
+  72% { transform: rotate(16deg); }
+  75% { transform: rotate(-16deg); }
+  78% { transform: rotate(16deg); }
+  81% { transform: rotate(-16deg); }
+  84% { transform: rotate(16deg); }
+  87% { transform: rotate(-16deg); }
+  90% { transform: rotate(16deg); }
+  93% { transform: rotate(-14deg); }
+  100% { transform: rotate(0deg); }
 }
 
-.engLegR {
-  animation: legRunR 8.6s ease-in-out infinite;
+@keyframes legWalkR {
+  0%, 48% { transform: rotate(0deg); }
+  54% { transform: rotate(-14deg); }
+  59% { transform: rotate(0deg); }
+  63% { transform: rotate(16deg); }
+  66% { transform: rotate(-16deg); }
+  69% { transform: rotate(16deg); }
+  72% { transform: rotate(-16deg); }
+  75% { transform: rotate(16deg); }
+  78% { transform: rotate(-16deg); }
+  81% { transform: rotate(16deg); }
+  84% { transform: rotate(-16deg); }
+  87% { transform: rotate(16deg); }
+  90% { transform: rotate(-16deg); }
+  93% { transform: rotate(14deg); }
+  100% { transform: rotate(0deg); }
 }
 
-@keyframes legRunL {
-  0%, 61% { transform: rotate(0deg); }
-  67.5% { transform: rotate(18deg); }
-  73% { transform: rotate(-6deg); }
-  76.5% { transform: rotate(-28deg); }
-  79%   { transform: rotate(28deg); }
-  81.5% { transform: rotate(-28deg); }
-  84%   { transform: rotate(28deg); }
-  86.5% { transform: rotate(-28deg); }
-  89%   { transform: rotate(28deg); }
-  91.5% { transform: rotate(-28deg); }
-  94%   { transform: rotate(24deg); }
-  100%  { transform: rotate(0deg); }
-}
-
-@keyframes legRunR {
-  0%, 61% { transform: rotate(0deg); }
-  67.5% { transform: rotate(-18deg); }
-  73% { transform: rotate(6deg); }
-  76.5% { transform: rotate(28deg); }
-  79%   { transform: rotate(-28deg); }
-  81.5% { transform: rotate(28deg); }
-  84%   { transform: rotate(-28deg); }
-  86.5% { transform: rotate(28deg); }
-  89%   { transform: rotate(-28deg); }
-  91.5% { transform: rotate(28deg); }
-  94%   { transform: rotate(-24deg); }
-  100%  { transform: rotate(0deg); }
-}
-
-/* Articulated arms cheer wide on jump & hold overhead while running */
+/* Arms reach up to grab, then lower smoothly to cradle the WorkPack in front */
 .engArmL {
   transform-box: fill-box;
-  transform-origin: right bottom;
-  animation: armGrabL 8.6s ease-out infinite;
+  transform-origin: right top;
+  animation: armReadL 11.5s ease-out infinite;
 }
 
 .engArmR {
   transform-box: fill-box;
-  transform-origin: left bottom;
-  animation: armGrabR 8.6s ease-out infinite;
+  transform-origin: right top;
+  animation: armReadR 11.5s ease-out infinite;
 }
 
-@keyframes armGrabL {
-  0%, 56% { transform: rotate(-28deg); }
-  61% { transform: rotate(-48deg); }
-  67.5%, 95% { transform: rotate(10deg); }
-  100% { transform: rotate(-28deg); }
+@keyframes armReadL {
+  0%, 46% { transform: rotate(36deg); }
+  51%, 55% { transform: rotate(106deg); }
+  61%, 95% { transform: rotate(-6deg); }
+  100% { transform: rotate(36deg); }
 }
 
-@keyframes armGrabR {
-  0%, 56% { transform: rotate(28deg); }
-  61% { transform: rotate(48deg); }
-  67.5%, 95% { transform: rotate(-10deg); }
-  100% { transform: rotate(28deg); }
+@keyframes armReadR {
+  0%, 46% { transform: rotate(32deg); }
+  51%, 55% { transform: rotate(102deg); }
+  61%, 95% { transform: rotate(-10deg); }
+  100% { transform: rotate(32deg); }
 }
 
-/* Carried WorkPack stack locked in engineer's raised hands from 68% onward */
+/* Carried WorkPack: snaps in overhead at 54% grab, lowers to chest reading position by 61% */
 .carriedStack {
   position: absolute;
-  left: -4px;
-  top: -40px;
-  width: 68px;
-  height: 48px;
+  left: -26px;
+  top: 34px;
+  width: 52px;
+  height: 62px;
   opacity: 0;
-  transform-origin: center bottom;
-  animation: carriedAppear 8.6s linear infinite;
+  transform-origin: center center;
+  animation: carriedReadPose 11.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-@keyframes carriedAppear {
-  0%, 67.4% { opacity: 0; transform: scale(0.85); }
-  68%, 96% { opacity: 1; transform: scale(1); }
-  100% { opacity: 0; transform: scale(0.85); }
+@keyframes carriedReadPose {
+  0%, 53.5% {
+    opacity: 0;
+    transform: translate3d(52px, -74px, 0) rotate(0deg) scale(0.85);
+  }
+  54% {
+    opacity: 1;
+    transform: translate3d(52px, -74px, 0) rotate(0deg) scale(1.04);
+  }
+  61%, 95% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0) rotate(-14deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0px, 0px, 0) rotate(-14deg) scale(0.9);
+  }
 }
 
 .carriedBack {
@@ -781,7 +825,7 @@
   border-radius: 3px;
   background-color: var(--surface);
   border: 1px solid var(--neutral-1);
-  transform: translate(4px, -4px) rotate(3deg);
+  transform: translate(4px, -3px) rotate(4deg);
   box-shadow: var(--shadow-sm);
 }
 
@@ -801,7 +845,7 @@
 
 .carriedNavy {
   display: block;
-  height: 10px;
+  height: 12px;
   border-radius: 1.5px;
   background-color: #0F172A;
 }
@@ -825,6 +869,45 @@
     transparent 2px,
     transparent 5px
   );
+}
+
+/* Minimal crisp approval thought bubble while she nods */
+.thoughtBubble {
+  position: absolute;
+  left: 16px;
+  top: -16px;
+  width: 28px;
+  height: 23px;
+  border-radius: 99px;
+  background-color: var(--surface);
+  border: 1.5px solid var(--neutral-1);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  animation: thoughtPop 11.5s ease-out infinite;
+}
+
+.thoughtCheck {
+  color: var(--success-text);
+}
+
+.thoughtDot1,
+.thoughtDot2 {
+  position: absolute;
+  border-radius: 50%;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+}
+
+.thoughtDot1 { width: 6px; height: 6px; bottom: -7px; right: 6px; }
+.thoughtDot2 { width: 4px; height: 4px; bottom: -12px; right: 2px; }
+
+@keyframes thoughtPop {
+  0%, 66% { opacity: 0; transform: scale(0.5) translateY(6px); }
+  71%, 88% { opacity: 1; transform: scale(1) translateY(0); }
+  94%, 100% { opacity: 0; transform: scale(0.8) translateY(-4px); }
 }
 
 .exportBackSheet {
