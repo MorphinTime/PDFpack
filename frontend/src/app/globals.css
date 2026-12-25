@@ -1218,95 +1218,80 @@ body {
   outline-offset: 1px;
 }
 
-/* Standalone high-contrast recessed scope track — optically concentric (8px outer / 1px border + 2px pad / 5px pill) */
+/* Standalone recessed scope track — 100% design-system tokens (var(--radius-sm) outer / var(--radius-xs) pill) */
 .header-search-scope {
   position: relative;
   display: inline-flex;
   align-items: center;
   height: 34px;
-  background-color: #E6E6EF;
-  border: 1px solid #C2C2D0;
+  background-color: var(--bg-surface-active);
+  border: 1px solid var(--border-hover);
   border-radius: var(--radius-sm);
   padding: 2px;
   flex-shrink: 0;
   gap: 2px;
   box-sizing: border-box;
-  box-shadow: inset 0 1px 2px rgba(22, 22, 22, 0.08);
   transition:
-    background-color 240ms var(--ease-standard),
-    border-color 240ms var(--ease-standard),
-    box-shadow 240ms var(--ease-standard);
+    background-color var(--dur-normal) var(--ease-standard),
+    border-color var(--dur-normal) var(--ease-standard);
 }
 
 .header-search-scope:hover {
-  border-color: #A8A8BA;
+  border-color: var(--faint);
 }
 
 .header-search-scope--vault {
-  background-color: #EFE5E5;
-  border-color: rgba(185, 28, 28, 0.34);
-  box-shadow: inset 0 1px 2px rgba(153, 27, 27, 0.09);
+  background-color: var(--danger-surface);
+  border-color: var(--danger-border);
 }
 
 .header-search-scope--vault:hover {
-  border-color: rgba(185, 28, 28, 0.5);
+  border-color: var(--danger-border-strong);
 }
 
-/* Solid elevated sliding pill with true leading/trailing-edge Tap Pill Glide */
+/* Solid flat sliding pill with leading/trailing-edge Tap Pill Glide (no resting gradients) */
 .header-search-scope-pill {
   position: absolute;
   pointer-events: none;
   z-index: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
   transform-origin: center center;
-  background-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.12) 0%,
-    rgba(255, 255, 255, 0) 56%,
-    rgba(0, 0, 0, 0.12) 100%
-  );
   will-change: left, right, background-color, box-shadow, scale;
   transition:
-    background-color 260ms var(--ease-standard),
-    box-shadow 260ms var(--ease-standard),
-    scale 260ms var(--ease-spring);
+    background-color var(--dur-normal) var(--ease-standard),
+    box-shadow var(--dur-normal) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring);
 }
 
 .header-search-scope-pill--doc {
   background-color: var(--accent-1);
-  box-shadow:
-    0 2px 5px rgba(22, 22, 22, 0.24),
-    0 1px 2px rgba(22, 22, 22, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  box-shadow: var(--shadow-btn-primary);
 }
 
 .header-search-scope-pill--vault {
   background-color: var(--danger-text);
-  box-shadow:
-    0 2px 6px rgba(153, 27, 27, 0.30),
-    0 1px 2px rgba(22, 22, 22, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: var(--shadow-btn-primary);
 }
 
 /* Moving right: right (leading) edge shoots ahead, left (trailing) edge catches up with soft squash */
 .header-search-scope-pill--animate.header-search-scope-pill--dir-right {
   transition:
-    right 180ms cubic-bezier(0.2, 0.9, 0.25, 1),
-    left 340ms cubic-bezier(0.34, 1.24, 0.5, 1),
-    background-color 260ms var(--ease-standard),
-    box-shadow 260ms var(--ease-standard),
-    scale 260ms var(--ease-spring);
+    right var(--dur-fast) var(--ease-standard),
+    left var(--dur-emphasis) var(--ease-spring-soft),
+    background-color var(--dur-normal) var(--ease-standard),
+    box-shadow var(--dur-normal) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring);
 }
 
 /* Moving left: left (leading) edge shoots ahead, right (trailing) edge catches up with soft squash */
 .header-search-scope-pill--animate.header-search-scope-pill--dir-left {
   transition:
-    left 180ms cubic-bezier(0.2, 0.9, 0.25, 1),
-    right 340ms cubic-bezier(0.34, 1.24, 0.5, 1),
-    background-color 260ms var(--ease-standard),
-    box-shadow 260ms var(--ease-standard),
-    scale 260ms var(--ease-spring);
+    left var(--dur-fast) var(--ease-standard),
+    right var(--dur-emphasis) var(--ease-spring-soft),
+    background-color var(--dur-normal) var(--ease-standard),
+    box-shadow var(--dur-normal) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring);
 }
 
 /* Sink-then-spring when pressing the currently active pill */
@@ -1317,7 +1302,7 @@ body {
   transition-timing-function: var(--ease-press);
 }
 
-/* Directional specular glint sweeping across the pill on switch */
+/* Transient directional glint sweeping across the pill on switch (invisible at rest) */
 @keyframes scope-pill-sheen-right {
   from {
     translate: -115% 0;
@@ -1353,7 +1338,7 @@ body {
   background: linear-gradient(
     105deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.30) 50%,
+    rgba(255, 255, 255, 0.24) 50%,
     rgba(255, 255, 255, 0) 100%
   );
   pointer-events: none;
@@ -1405,11 +1390,11 @@ body {
 }
 
 .header-search-scope-icon--pop-doc {
-  animation: scope-icon-pop-doc 340ms var(--ease-spring) both;
+  animation: scope-icon-pop-doc var(--dur-emphasis) var(--ease-spring) both;
 }
 
 .header-search-scope-icon--pop-vault {
-  animation: scope-icon-pop-vault 340ms var(--ease-spring) both;
+  animation: scope-icon-pop-vault var(--dur-emphasis) var(--ease-spring) both;
 }
 
 .header-search-scope-btn {
@@ -1419,26 +1404,30 @@ body {
   padding: 0 11px;
   font-size: 12px;
   font-weight: 500;
-  letter-spacing: -0.005em;
+  letter-spacing: 0px;
   font-family: var(--font-sans);
   color: var(--body);
   background-color: transparent;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   white-space: nowrap;
   transition:
-    color 180ms var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
     background-color var(--dur-fast) var(--ease-standard),
     scale var(--dur-normal) var(--ease-spring);
 }
 
 .header-search-scope-btn--inactive:hover {
   color: var(--ink);
-  background-color: rgba(255, 255, 255, 0.56);
+  background-color: var(--canvas);
+}
+
+.header-search-scope--vault .header-search-scope-btn--inactive:hover {
+  background-color: var(--surface-alt);
 }
 
 .header-search-scope-btn--inactive:hover .header-search-scope-icon {
@@ -1452,20 +1441,14 @@ body {
   transition-timing-function: var(--ease-press);
 }
 
-.header-search-scope-btn--active {
-  color: var(--on-primary);
-  font-weight: 600;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18);
-}
-
+.header-search-scope-btn--active,
 .header-search-scope-btn--vault-active {
   color: var(--on-primary);
   font-weight: 600;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.2);
 }
 
 .header-search-scope-btn:focus-visible {
-  outline: 2px solid var(--danger-text);
+  outline: 2px solid var(--danger-border-strong);
   outline-offset: 2px;
 }
 
