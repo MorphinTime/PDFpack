@@ -42,6 +42,7 @@
   animation: peekSequence 24s linear infinite;
 }
 
+/* Peek cameo ends cleanly at 13.5%, handing off seamlessly to the FULL body fall! */
 @keyframes peekSequence {
   0% {
     opacity: 0;
@@ -53,42 +54,19 @@
     transform: translate3d(2px, 0, 0) rotate(-3deg);
     animation-timing-function: ease-in-out;
   }
-  12.8% {
+  12.6% {
     opacity: 1;
     transform: translate3d(2px, 0, 0) rotate(-3deg);
     animation-timing-function: ease-out;
   }
-  /* Startled slip upward & inward (fully inside frame!) */
-  13.6% {
+  /* Quick startled jolt right before full body peels off the edge */
+  13.3% {
     opacity: 1;
-    transform: translate3d(-8px, -10px, 0) rotate(-12deg);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+    transform: translate3d(-4px, -6px, 0) rotate(-8deg);
   }
-  /* Tumbles inward-downward onto the floor — opacity stays 1! */
-  14.8% {
-    opacity: 1;
-    transform: translate3d(-24px, 12px, 0) rotate(-38deg);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  16.6% {
-    opacity: 1;
-    transform: translate3d(-38px, 84px, 0) rotate(-86deg);
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  /* Comical bounce on impact */
-  17.3% {
-    opacity: 1;
-    transform: translate3d(-40px, 70px, 0) rotate(-96deg);
-    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
-  }
-  18.0% {
-    opacity: 1;
-    transform: translate3d(-40px, 86px, 0) rotate(-90deg);
-  }
-  /* Hands off cleanly as full technician stands up at the exact same spot */
-  18.4%, 100% {
+  13.6%, 100% {
     opacity: 0;
-    transform: translate3d(-40px, 86px, 0) rotate(-90deg);
+    transform: translate3d(-4px, -6px, 0) rotate(-8deg);
   }
 }
 
@@ -170,6 +148,11 @@
   height: 76px;
   pointer-events: none;
   z-index: 27;
+}
+
+/* Center fall impact burst right beneath his horizontal full-body slam */
+.fallFx {
+  right: 84px;
 }
 
 .cloudPuff {
@@ -389,22 +372,37 @@
 }
 
 @keyframes techHorizontal {
-  /* Hidden while peeking & visibly falling */
-  0%, 18.1% {
+  /* Hidden while peeking from right edge */
+  0%, 13.4% {
     opacity: 0;
-    transform: translate3d(0px, 28px, 0);
+    transform: translate3d(52px, -30px, 0);
   }
-  /* Scrambles straight up from exact fall spot */
-  18.4% {
+  /* Full body peels off the right wall edge & arcs inward onto the floor! */
+  13.6% {
     opacity: 1;
-    transform: translate3d(0px, 22px, 0);
+    transform: translate3d(52px, -30px, 0);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
-  20.0% {
+  14.4% {
+    opacity: 1;
+    transform: translate3d(26px, -34px, 0);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  16.6% {
+    opacity: 1;
+    transform: translate3d(6px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  17.3% {
+    opacity: 1;
+    transform: translate3d(2px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  18.0% {
     opacity: 1;
     transform: translate3d(0px, 0px, 0);
   }
-  /* Stays under WorkPack shelf: dusts off, stretches, jumps, reads, sarcastic bubble */
+  /* Stays under WorkPack shelf: stands up, dusts off, stretches, jumps, reads, sarcastic bubble */
   59.0% {
     opacity: 1;
     transform: translate3d(0px, 0px, 0);
@@ -445,10 +443,40 @@
    - Walk (59%–68%): contact (±24°) = +3px low, passing (0°) = -1.5px high (4.5px diff = exact leg drop!)
    - Sprint (81%–90%): contact (±40°) = +2px push, mid-flight (0°) = -15px airborne hop! */
 @keyframes techVerticalBody {
-  0%, 18.4% { transform: translate3d(0, 0, 0) scale(1, 1); }
+  0%, 13.5% { transform: translate3d(0, 0, 0) rotate(-14deg) scale(1, 1); }
 
+  /* Full-body slip, mid-air tumble, floor slam & comical bounce! */
+  13.6% {
+    transform: translate3d(0, 0, 0) rotate(-14deg) scale(1, 1);
+    animation-timing-function: ease-out;
+  }
+  14.4% {
+    transform: translate3d(0, -14px, 0) rotate(-32deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  16.6% {
+    transform: translate3d(0, -14px, 0) rotate(-90deg) scale(1.04, 0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  17.3% {
+    transform: translate3d(0, -30px, 0) rotate(-82deg) scale(0.98, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  18.0% {
+    transform: translate3d(0, -14px, 0) rotate(-90deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Rocks himself back upright onto his feet */
+  18.8% {
+    transform: translate3d(0, -6px, 0) rotate(-42deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  19.6% {
+    transform: translate3d(0, 2px, 0) rotate(5deg) scale(1.05, 0.94);
+    animation-timing-function: ease-out;
+  }
   /* Humorous stretch & shake recovery after falling */
-  20.4% { transform: translate3d(0, 4px, 0) scale(1.08, 0.9); }
+  20.4% { transform: translate3d(0, 4px, 0) rotate(0deg) scale(1.08, 0.9); }
   22.0% { transform: translate3d(-4px, -4px, 0) rotate(-3deg) scale(0.97, 1.05); }
   23.2% { transform: translate3d(4px, 0, 0) rotate(3deg) scale(1, 1); }
   24.5% { transform: translate3d(0, -6px, 0) scale(0.95, 1.09); }
@@ -523,8 +551,13 @@
 }
 
 @keyframes techShadowCycle {
-  0%, 18.2% { opacity: 0; transform: scale(0.6); }
-  20%, 31% { opacity: 0.9; transform: scale(1); }
+  0%, 13.5% { opacity: 0; transform: scale(0.4); }
+  14.4% { opacity: 0.25; transform: translateX(-24px) scale(0.55); }
+  16.6% { opacity: 0.92; transform: translateX(-62px) scale(1.65); }
+  17.3% { opacity: 0.52; transform: translateX(-60px) scale(1.25); }
+  18.0% { opacity: 0.88; transform: translateX(-62px) scale(1.55); }
+  18.8% { opacity: 0.85; transform: translateX(-26px) scale(1.2); }
+  20%, 31% { opacity: 0.9; transform: translateX(0) scale(1); }
   34.8% { opacity: 0.24; transform: scale(0.42); }
   37.2% { opacity: 0.96; transform: scale(1.18); }
   39%, 79% { opacity: 0.88; transform: scale(1); }
@@ -814,7 +847,13 @@
 }
 
 @keyframes legComedyL {
-  0%, 21% { transform: rotate(0deg); }
+  /* Flailing legs during full-body fall! */
+  0%, 13.4% { transform: rotate(0deg); }
+  14.1% { transform: rotate(34deg); }
+  15.0% { transform: rotate(-28deg); }
+  15.9% { transform: rotate(28deg); }
+  16.8% { transform: rotate(12deg); }
+  18.0%, 21% { transform: rotate(0deg); }
   22.5% { transform: rotate(18deg); }  /* Funny stretch */
   24% { transform: rotate(-14deg); }
   26%, 31% { transform: rotate(0deg); }
@@ -860,7 +899,13 @@
 }
 
 @keyframes legComedyR {
-  0%, 21% { transform: rotate(0deg); }
+  /* Flailing legs during full-body fall! */
+  0%, 13.4% { transform: rotate(0deg); }
+  14.1% { transform: rotate(-32deg); }
+  15.0% { transform: rotate(26deg); }
+  15.9% { transform: rotate(-26deg); }
+  16.8% { transform: rotate(-10deg); }
+  18.0%, 21% { transform: rotate(0deg); }
   22.5% { transform: rotate(-16deg); }
   24% { transform: rotate(12deg); }
   26%, 31% { transform: rotate(0deg); }
@@ -921,7 +966,13 @@
 }
 
 @keyframes armComedyL {
-  0%, 20% { transform: rotate(26deg); }
+  /* Panicked flailing arms during full-body fall! */
+  0%, 13.4% { transform: rotate(26deg); }
+  14.0% { transform: rotate(118deg); }
+  15.0% { transform: rotate(48deg); }
+  16.0% { transform: rotate(112deg); }
+  16.9% { transform: rotate(84deg); }
+  18.0%, 20% { transform: rotate(26deg); }
   21.5% { transform: rotate(-30deg); } /* Dusting off! */
   23% { transform: rotate(12deg); }
   24.5% { transform: rotate(88deg); }  /* Stretch sky-high */
@@ -934,7 +985,13 @@
 }
 
 @keyframes armComedyR {
-  0%, 20% { transform: rotate(22deg); }
+  /* Panicked flailing arms during full-body fall! */
+  0%, 13.4% { transform: rotate(22deg); }
+  14.0% { transform: rotate(102deg); }
+  15.0% { transform: rotate(32deg); }
+  16.0% { transform: rotate(98deg); }
+  16.9% { transform: rotate(74deg); }
+  18.0%, 20% { transform: rotate(22deg); }
   21.5% { transform: rotate(62deg); }
   23% { transform: rotate(-16deg); }
   24.5% { transform: rotate(82deg); }
