@@ -792,7 +792,7 @@
 @keyframes faceNormalVis {
   0%, 47.5% { opacity: 1; }
   48%, 59% { opacity: 0; }
-  59.5%, 72.5% { opacity: 1; }
+  59.5%, 72.8% { opacity: 1; }
   73%, 100% { opacity: 0; }
 }
 
@@ -803,9 +803,9 @@
 }
 
 @keyframes faceEvilVis {
-  0%, 72.5% { opacity: 0; }
-  73%, 95% { opacity: 1; }
-  96%, 100% { opacity: 0; }
+  0%, 72.8% { opacity: 0; }
+  73%, 93% { opacity: 1; }
+  94%, 100% { opacity: 0; }
 }
 
 /* Head Animation — exact neck pivot (54px, 40px) */
@@ -824,9 +824,10 @@
   47% { transform: rotate(-14deg); }
   49%, 58% { transform: rotate(3deg); }  /* Looks straight at screen sarcastically */
   60%, 67.5% { transform: rotate(-8deg); }/* Walks left glancing at papers */
-  68.5%, 72.8% { transform: rotate(-22deg); } /* Clearly looks DOWN at his phone! */
-  73.5%, 77.5% { transform: rotate(-6deg) scale(1.04); } /* Evil mischievous pause */
-  79%, 92% { transform: rotate(6deg); }  /* Happy gleeful escape! */
+  68.5%, 72.6% { transform: rotate(-22deg); } /* Reads "Salary Credited!" on phone */
+  73.4%, 78.2% { transform: rotate(4deg) scale(1.06); } /* Snaps up to stare right at screen with evil smile! */
+  79.0%, 80.8% { transform: rotate(3deg) scale(1.04); } /* Tosses papers while STILL staring at screen */
+  81.0%, 91.5% { transform: rotate(11deg) scale(1.03); } /* Counter-rotates body's -11deg lean so head stays locked on screen while sprinting! */
   100% { transform: rotate(0deg); }
 }
 

@@ -323,21 +323,29 @@ export function TechnicianComedy() {
                 <path d="M55 21 C56.2 22.8 56.2 24.4 55 24.6 C53.8 24.4 53.8 22.8 55 21 Z" fill="#38BDF8" stroke="#0284C7" strokeWidth="0.6" />
               </g>
 
-              {/* Expression 3: Mischievous Exaggerated EVIL Smile! */}
+              {/* Expression 3: Looks straight at screen with exaggerated EVIL grin! */}
               <g className={styles.faceEvil}>
-                <path d="M43 21.2 L51 24.2" stroke="#2B2625" strokeWidth="2.5" strokeLinecap="round" />
-                <ellipse cx="47.2" cy="26.4" rx="2.3" ry="2.6" fill="#FFFFFF" stroke="#161616" strokeWidth="1.3" />
-                <circle cx="46.8" cy="26.4" r="1.4" fill="#161616" />
-                <circle cx="46.2" cy="25.6" r="0.6" fill="#FFC233" />
+                {/* Twin sharp V-angled mischievous eyebrows */}
+                <path d="M40.8 22.8 L44.4 24.4" stroke="#2B2625" strokeWidth="2.1" strokeLinecap="round" />
+                <path d="M46.2 24.4 L52.0 21.8" stroke="#2B2625" strokeWidth="2.3" strokeLinecap="round" />
+                {/* Far 3/4 eye peeking toward viewer */}
+                <ellipse cx="42.7" cy="26.4" rx="1.6" ry="2.2" fill="#FFFFFF" stroke="#161616" strokeWidth="1.2" />
+                <circle cx="43.1" cy="26.5" r="1.0" fill="#161616" />
+                {/* Near eye staring directly out at the screen with golden glint */}
+                <ellipse cx="48.0" cy="26.4" rx="2.4" ry="2.7" fill="#FFFFFF" stroke="#161616" strokeWidth="1.3" />
+                <circle cx="48.4" cy="26.5" r="1.35" fill="#161616" />
+                <circle cx="47.8" cy="25.6" r="0.65" fill="#FFC233" />
+                {/* Huge cheeky toothy evil grin toward the camera */}
                 <path
-                  d="M42.2 30.2 C44.5 36.2 52.8 36 54.6 29.8 C50.5 31.8 45.8 31.8 42.2 30.2 Z"
+                  d="M41.8 30.2 C44.2 36.4 53.2 36.2 55.2 29.8 C50.8 32.0 45.6 32.0 41.8 30.2 Z"
                   fill="#FFFFFF"
                   stroke="#161616"
                   strokeWidth="1.6"
                   strokeLinejoin="round"
                 />
-                <line x1="46.5" y1="31.2" x2="46.5" y2="34.2" stroke="#161616" strokeWidth="0.9" opacity="0.45" />
-                <line x1="50" y1="31.2" x2="50" y2="34.2" stroke="#161616" strokeWidth="0.9" opacity="0.45" />
+                <line x1="45.8" y1="31.2" x2="45.8" y2="34.2" stroke="#161616" strokeWidth="0.9" opacity="0.45" />
+                <line x1="49.2" y1="31.4" x2="49.2" y2="34.4" stroke="#161616" strokeWidth="0.9" opacity="0.45" />
+                <line x1="52.2" y1="31.0" x2="52.2" y2="33.6" stroke="#161616" strokeWidth="0.9" opacity="0.45" />
               </g>
 
               {/* Yellow Safety Hard Hat */}
