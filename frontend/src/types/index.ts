@@ -62,7 +62,16 @@ export interface SearchResponse {
 }
 
 export type SuggestTermKind = 'TAG' | 'WORD' | 'NUMBER' | 'SPEC' | string;
-export type SuggestMatchType = 'EXACT' | 'PREFIX' | 'COMPACT_PREFIX' | 'CONTAINS' | string;
+export type SuggestMatchType =
+  | 'EXACT'
+  | 'PREFIX'
+  | 'COMPACT_PREFIX'
+  | 'CONTAINS'
+  | 'WILDCARD'
+  | 'REGEX'
+  | 'OCR_CONFUSION'
+  | 'FUZZY'
+  | string;
 
 export interface SuggestItem {
   term: string;

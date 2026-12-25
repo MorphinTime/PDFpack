@@ -1011,45 +1011,61 @@ class DurableRepository:
         self,
         document_ids: List[UUID],
         query: str,
-        limit: int = 20,
+        limit: Optional[int] = None,
     ) -> Tuple[List[dict], int]:
         """
-        Sub-2ms ranked autocomplete across one document (ACTIVE_DOC) or many (ALL_VAULT).
-        Uses binary B-tree range scans on search_terms (term_norm and term_compact),
-        plus a compact substring fallback for >=3-char mid-tag queries (e.g. '001A' -> 'PT-001A').
+        Ranked autocomplete across one document (ACTIVE_DOC) or many (ALL_VAULT),
+        unifying all PDFpack search algorithms:
+        1. Exact & binary B-tree prefix scan (term_norm)
+        2. Compact delimiter-agnostic prefix scan (term_compact: PT001 / PT 001 -> PT-001A)
+        3. Wildcard (* and ?) matching
+        4. Safe ReDoS-guarded Regex (/pattern/ or regex:pattern) matching
+        5. Substring / component containment (CONTAINS, >=3 chars: 001A -> PT-001A)
+        6. OCR visual confusion & ISA-5.1 disambiguation (O<->0, I<->1, etc.)
+        7. Fuzzy Levenshtein distance <= 1 (for >=3 chars)
+
+        When limit is None (or <= 0), returns ALL matched terms found.
         """
+        import time as _time
+        from pdfpack_common.matching import levenshtein_distance, is_confusion_match
+
         if not document_ids:
             return ([], 0)
 
-        q_clean = TagNormalizer.normalize_suggest_term(query)
-        if not q_clean:
-            # Allow clean 2-char prefixes even if trailing delimiter (e.g. 'PT-' -> 'PT-')
-            raw_upper = (query or "").strip().upper()
-            if len(raw_upper) < 2:
-                return ([], 0)
-            q_clean = raw_upper
-
-        q_compact = TagNormalizer.compact_suggest_term(q_clean)
-        if len(q_clean) < 2 and len(q_compact) < 2:
+        raw_q = (query or "").strip()
+        if not raw_q:
             return ([], 0)
 
-        safe_limit = max(1, min(int(limit), 50))
-        fetch_cap = max(safe_limit * 4, 80)
+        is_regex_q = (
+            raw_q.lower().startswith("regex:")
+            or (raw_q.startswith("/") and raw_q.endswith("/") and len(raw_q) >= 3)
+        )
+        is_wildcard_q = (not is_regex_q) and ("*" in raw_q or "?" in raw_q)
+
+        safe_limit: Optional[int] = None
+        if limit is not None and int(limit) > 0:
+            safe_limit = int(limit)
+
         doc_strs = [str(d) for d in document_ids]
         placeholders = ",".join("?" for _ in doc_strs)
-        is_tag_like = any(ch.isdigit() for ch in q_clean) or any(ch in q_clean for ch in "-_/.#")
-
-        prefix_upper = self._prefix_upper_bound(q_clean)
-        compact_upper = self._prefix_upper_bound(q_compact) if q_compact else "\uffff"
 
         # Aggregated candidates keyed by term_norm
         candidates: Dict[str, Dict[str, Any]] = {}
 
-        def _merge_rows(rows: List[sqlite3.Row], match_type: str, match_rank: int) -> None:
+        def _merge_rows(
+            rows: List[sqlite3.Row],
+            match_type: str,
+            match_rank: int,
+            exact_norm: str = "",
+            exact_compact: str = "",
+        ) -> None:
             for row in rows:
                 t_norm = row["term_norm"]
-                m_type = "EXACT" if (t_norm == q_clean or row["term_compact"] == q_compact) else match_type
-                m_rank = 4 if m_type == "EXACT" else match_rank
+                is_exact = bool(
+                    exact_norm and (t_norm == exact_norm or row["term_compact"] == exact_compact)
+                )
+                m_type = "EXACT" if is_exact else match_type
+                m_rank = 6 if is_exact else match_rank
                 hits = int(row["hit_count"])
                 pages = int(row["page_count"])
                 mask = int(row["source_mask"])
@@ -1077,63 +1093,190 @@ class DurableRepository:
                         existing["page_count"] += pages
                         existing["source_mask"] |= mask
 
+        is_tag_like = False
         try:
             with self._get_connection() as conn:
                 cur = conn.cursor()
-                # 1. Exact / Binary B-tree prefix scan on term_norm
-                cur.execute(
-                    f"""
-                    SELECT document_id, term_norm, term_compact, display_term, term_kind,
-                           hit_count, page_count, source_mask
-                    FROM search_terms
-                    WHERE document_id IN ({placeholders})
-                      AND term_norm COLLATE BINARY >= ?
-                      AND term_norm COLLATE BINARY < ?
-                    ORDER BY hit_count DESC, page_count DESC
-                    LIMIT ?
-                    """,
-                    (*doc_strs, q_clean, prefix_upper, fetch_cap),
-                )
-                _merge_rows(cur.fetchall(), "PREFIX", 3)
 
-                # 2. Separator-agnostic compact prefix scan (e.g. 'PT001' or 'PT 001' -> 'PT-001A')
-                if q_compact and len(q_compact) >= 2:
+                # Mode A: Regex (/pattern/ or regex:pattern)
+                if is_regex_q:
+                    try:
+                        pattern = TagNormalizer.build_regex_pattern(raw_q)
+                    except Exception:
+                        return ([], 0)
+                    t_budget = _time.perf_counter()
                     cur.execute(
                         f"""
                         SELECT document_id, term_norm, term_compact, display_term, term_kind,
                                hit_count, page_count, source_mask
                         FROM search_terms
                         WHERE document_id IN ({placeholders})
-                          AND term_compact COLLATE BINARY >= ?
-                          AND term_compact COLLATE BINARY < ?
-                        ORDER BY hit_count DESC, page_count DESC
-                        LIMIT ?
                         """,
-                        (*doc_strs, q_compact, compact_upper, fetch_cap),
+                        (*doc_strs,),
                     )
-                    _merge_rows(cur.fetchall(), "COMPACT_PREFIX", 2)
+                    matched_rows = []
+                    for row in cur.fetchall():
+                        if _time.perf_counter() - t_budget > 0.35:
+                            break
+                        if pattern.search(row["term_norm"]) or pattern.search(row["display_term"]):
+                            matched_rows.append(row)
+                    _merge_rows(matched_rows, "REGEX", 5)
 
-                # 3. Substring / component fallback for >=3-char queries when prefix results are sparse
-                if len(candidates) < safe_limit and len(q_compact) >= 3:
-                    escaped_like = (
-                        q_compact
+                # Mode B: Wildcard (* and ?)
+                elif is_wildcard_q:
+                    wildcard_like = (
+                        raw_q.upper()
                         .replace("\\", "\\\\")
                         .replace("%", "\\%")
                         .replace("_", "\\_")
+                        .replace("*", "%")
+                        .replace("?", "_")
                     )
+                    wildcard_rx = TagNormalizer.build_wildcard_regex(raw_q)
+                    # Convert * -> % and ? -> _ for fast SQL pre-filter, then verify with boundary regex
                     cur.execute(
                         f"""
                         SELECT document_id, term_norm, term_compact, display_term, term_kind,
                                hit_count, page_count, source_mask
                         FROM search_terms
                         WHERE document_id IN ({placeholders})
-                          AND term_compact LIKE ? ESCAPE '\\'
-                        ORDER BY hit_count DESC, page_count DESC
-                        LIMIT ?
+                          AND term_norm LIKE ? ESCAPE '\\'
                         """,
-                        (*doc_strs, f"%{escaped_like}%", fetch_cap),
+                        (*doc_strs, wildcard_like),
                     )
-                    _merge_rows(cur.fetchall(), "CONTAINS", 1)
+                    matched_rows = [
+                        row for row in cur.fetchall()
+                        if wildcard_rx.search(row["term_norm"]) or wildcard_like.strip("%_") == ""
+                    ]
+                    # Also match separator-agnostic compact form if user typed wildcard across separators
+                    if not matched_rows:
+                        compact_like = TagNormalizer.compact_suggest_term(raw_q.replace("*", "\x01").replace("?", "\x02"))
+                        compact_like = (
+                            compact_like
+                            .replace("\\", "\\\\")
+                            .replace("%", "\\%")
+                            .replace("_", "\\_")
+                            .replace("\x01", "%")
+                            .replace("\x02", "_")
+                        )
+                        cur.execute(
+                            f"""
+                            SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                   hit_count, page_count, source_mask
+                            FROM search_terms
+                            WHERE document_id IN ({placeholders})
+                              AND term_compact LIKE ? ESCAPE '\\'
+                            """,
+                            (*doc_strs, compact_like),
+                        )
+                        matched_rows = cur.fetchall()
+                    _merge_rows(matched_rows, "WILDCARD", 5)
+
+                # Mode C: Unified Standard + Tag + Substring + OCR Confusion + Fuzzy
+                else:
+                    q_clean = TagNormalizer.normalize_suggest_term(raw_q)
+                    if not q_clean:
+                        raw_upper = raw_q.upper()
+                        if len(raw_upper) < 2:
+                            return ([], 0)
+                        q_clean = raw_upper
+
+                    q_compact = TagNormalizer.compact_suggest_term(q_clean)
+                    if len(q_clean) < 2 and len(q_compact) < 2:
+                        return ([], 0)
+
+                    is_tag_like = any(ch.isdigit() for ch in q_clean) or any(ch in q_clean for ch in "-_/.#")
+                    prefix_upper = self._prefix_upper_bound(q_clean)
+                    compact_upper = self._prefix_upper_bound(q_compact) if q_compact else "\uffff"
+
+                    # 1. Exact / Binary B-tree prefix scan on term_norm
+                    cur.execute(
+                        f"""
+                        SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                               hit_count, page_count, source_mask
+                        FROM search_terms
+                        WHERE document_id IN ({placeholders})
+                          AND term_norm COLLATE BINARY >= ?
+                          AND term_norm COLLATE BINARY < ?
+                        ORDER BY hit_count DESC, page_count DESC
+                        """,
+                        (*doc_strs, q_clean, prefix_upper),
+                    )
+                    _merge_rows(cur.fetchall(), "PREFIX", 5, exact_norm=q_clean, exact_compact=q_compact)
+
+                    # 2. Separator-agnostic compact prefix scan (e.g. 'PT001' or 'PT 001' -> 'PT-001A')
+                    if q_compact and len(q_compact) >= 2:
+                        cur.execute(
+                            f"""
+                            SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                   hit_count, page_count, source_mask
+                            FROM search_terms
+                            WHERE document_id IN ({placeholders})
+                              AND term_compact COLLATE BINARY >= ?
+                              AND term_compact COLLATE BINARY < ?
+                            ORDER BY hit_count DESC, page_count DESC
+                            """,
+                            (*doc_strs, q_compact, compact_upper),
+                        )
+                        _merge_rows(cur.fetchall(), "COMPACT_PREFIX", 4, exact_norm=q_clean, exact_compact=q_compact)
+
+                    # 3. Substring / component containment (>=3 chars: e.g. '001A' -> 'PT-001A')
+                    if len(q_compact) >= 3:
+                        escaped_like = (
+                            q_compact
+                            .replace("\\", "\\\\")
+                            .replace("%", "\\%")
+                            .replace("_", "\\_")
+                        )
+                        cur.execute(
+                            f"""
+                            SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                   hit_count, page_count, source_mask
+                            FROM search_terms
+                            WHERE document_id IN ({placeholders})
+                              AND term_compact LIKE ? ESCAPE '\\'
+                            ORDER BY hit_count DESC, page_count DESC
+                            """,
+                            (*doc_strs, f"%{escaped_like}%"),
+                        )
+                        _merge_rows(cur.fetchall(), "CONTAINS", 3, exact_norm=q_clean, exact_compact=q_compact)
+
+                    # 4. OCR visual confusion (e.g. PT-O01A -> PT-001A, VA1VE -> VALVE) & Fuzzy (Levenshtein <= 1)
+                    if len(q_compact) >= 3:
+                        q_len = len(q_compact)
+                        confusion_rx = TagNormalizer.build_confusion_boundary_regex(q_clean)
+                        t_budget = _time.perf_counter()
+                        cur.execute(
+                            f"""
+                            SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                   hit_count, page_count, source_mask
+                            FROM search_terms
+                            WHERE document_id IN ({placeholders})
+                              AND LENGTH(term_compact) BETWEEN ? AND ?
+                            """,
+                            (*doc_strs, max(2, q_len - 1), q_len + 1),
+                        )
+                        ocr_rows = []
+                        fuzzy_rows = []
+                        for row in cur.fetchall():
+                            if _time.perf_counter() - t_budget > 0.25:
+                                break
+                            t_norm = row["term_norm"]
+                            if t_norm in candidates:
+                                continue
+                            t_comp = row["term_compact"]
+                            if (
+                                (len(t_comp) == q_len and confusion_rx.search(t_norm))
+                                or is_confusion_match(q_clean, t_norm)
+                            ):
+                                ocr_rows.append(row)
+                            elif levenshtein_distance(q_compact, t_comp) <= 1:
+                                fuzzy_rows.append(row)
+
+                        if ocr_rows:
+                            _merge_rows(ocr_rows, "OCR_CONFUSION", 2, exact_norm=q_clean, exact_compact=q_compact)
+                        if fuzzy_rows:
+                            _merge_rows(fuzzy_rows, "FUZZY", 1, exact_norm=q_clean, exact_compact=q_compact)
         except Exception as e:
             logger.error("suggest_terms_failed", error=str(e))
             return ([], 0)
@@ -1152,8 +1295,9 @@ class DurableRepository:
         )
 
         total_candidates = len(ranked)
+        sliced = ranked if safe_limit is None else ranked[:safe_limit]
         items: List[dict] = []
-        for entry in ranked[:safe_limit]:
+        for entry in sliced:
             mask = entry["source_mask"]
             sources: List[str] = []
             if mask & 1:

@@ -605,8 +605,10 @@ class TagNormalizer:
     def extract_effective_suggest_token(cls, raw_query: str) -> Tuple[str, bool]:
         """
         Determines the effective token to autocomplete from the user's input.
-        - Single term or two-part tag prefix (e.g. 'PT 001' or 'PT-001'): match whole query.
-        - Multi-word phrase or boolean expression (e.g. 'BALL VA', 'PT-001A AND VA'):
+        Supports all search modes:
+        - Single term, wildcard (PT-*), or regex (/pattern/ or regex:pattern): match whole query.
+        - Two-part tag prefix (e.g. 'PT 001' or 'PT-001'): match whole tag.
+        - Multi-word phrase or boolean expression (e.g. 'BALL VA', 'PT-001A AND VA*'):
           match trailing token so selecting a suggestion splices it cleanly in place.
 
         Returns (effective_token, is_trailing_token_mode).
@@ -615,26 +617,23 @@ class TagNormalizer:
         if not s:
             return ("", False)
 
-        # Strip wrapping regex delimiters or leading quote for suggestion lookup
-        if s.startswith("/") and len(s) > 1:
-            return ("", False)
-
-        if s.lower().startswith("regex:"):
-            return ("", False)
+        # Full regex queries (/pattern/ or regex:pattern)
+        if s.lower().startswith("regex:") and len(s) > 6:
+            return (s, False)
+        if s.startswith("/") and len(s) >= 3:
+            return (s if s.endswith("/") else f"{s}/", False)
 
         # Don't suggest while user ends on a trailing space (finished typing that token)
         if raw_query.endswith(" "):
             return ("", False)
 
-        # Remove leading quotes or opening parens when inspecting
         tokens = [t for t in re.split(r"\s+", s) if t]
         if not tokens:
             return ("", False)
 
         if len(tokens) == 1:
             tok = tokens[0].lstrip("\"'(")
-            # Suppress pure wildcard/operator-only tokens
-            if tok.upper() in ("AND", "OR", "NOT") or "*" in tok or "?" in tok:
+            if tok.upper() in ("AND", "OR", "NOT"):
                 return ("", False)
             return (tok, False)
 
@@ -642,15 +641,13 @@ class TagNormalizer:
         if (
             len(tokens) == 2
             and re.match(r"^[A-Za-z]{1,4}$", tokens[0])
-            and re.match(r"^[0-9][A-Za-z0-9]*$", tokens[1])
+            and re.match(r"^[0-9][A-Za-z0-9*?]*$", tokens[1])
         ):
             return (s, False)
 
         # Multi-word phrase or boolean query -> autocomplete trailing token
         last = tokens[-1].lstrip("\"'(")
         if last.upper() in ("AND", "OR", "NOT") or re.match(r"^NEAR/\d+$", last, re.IGNORECASE):
-            return ("", False)
-        if "*" in last or "?" in last:
             return ("", False)
         return (last, True)
 

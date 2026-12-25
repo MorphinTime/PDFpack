@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { SearchScope, SuggestItem } from '../types';
 
 export interface SearchSuggestDropdownProps {
@@ -24,25 +24,39 @@ const KIND_LABELS: Record<string, string> = {
   SPEC: 'Spec',
 };
 
+const MATCH_MODE_LABELS: Record<string, string> = {
+  WILDCARD: 'Wildcard',
+  REGEX: 'Regex',
+  OCR_CONFUSION: 'OCR lookalike',
+  FUZZY: 'Fuzzy',
+};
+
+const RENDER_CHUNK_SIZE = 60;
+
 /**
- * Determines the effective token from the current input so autocomplete matches
- * either the whole query (single term or two-part tag like "PT 001") or the
- * trailing token in multi-word phrases / boolean expressions.
+ * Determines the effective token from the current input so autocomplete matches:
+ * - Single term, wildcard (PT-*), or regex (/pattern/ or regex:pattern)
+ * - Two-part tag prefix (like "PT 001") kept together
+ * - Trailing token in multi-word phrases / boolean expressions
  */
 export function getEffectiveSuggestToken(rawQuery: string): {
   token: string;
   isTrailing: boolean;
 } {
   const s = rawQuery.trim();
-  if (!s || rawQuery.endsWith(' ')) return { token: '', isTrailing: false };
-  if (s.startsWith('/') || s.toLowerCase().startsWith('regex:')) {
-    return { token: '', isTrailing: false };
+  if (!s) return { token: '', isTrailing: false };
+  if (s.toLowerCase().startsWith('regex:') && s.length > 6) {
+    return { token: s, isTrailing: false };
   }
+  if (s.startsWith('/') && s.length >= 3) {
+    return { token: s.endsWith('/') ? s : `${s}/`, isTrailing: false };
+  }
+  if (rawQuery.endsWith(' ')) return { token: '', isTrailing: false };
 
   const parts = s.split(/\s+/).filter(Boolean);
   if (parts.length === 1) {
     const tok = parts[0].replace(/^["'(]+/, '');
-    if (['AND', 'OR', 'NOT'].includes(tok.toUpperCase()) || tok.includes('*') || tok.includes('?')) {
+    if (['AND', 'OR', 'NOT'].includes(tok.toUpperCase())) {
       return { token: '', isTrailing: false };
     }
     return { token: tok, isTrailing: false };
@@ -52,18 +66,13 @@ export function getEffectiveSuggestToken(rawQuery: string): {
   if (
     parts.length === 2 &&
     /^[A-Za-z]{1,4}$/.test(parts[0]) &&
-    /^[0-9][A-Za-z0-9]*$/.test(parts[1])
+    /^[0-9][A-Za-z0-9*?]*$/.test(parts[1])
   ) {
     return { token: s, isTrailing: false };
   }
 
   const last = parts[parts.length - 1].replace(/^["'(]+/, '');
-  if (
-    ['AND', 'OR', 'NOT'].includes(last.toUpperCase()) ||
-    /^NEAR\/\d+$/i.test(last) ||
-    last.includes('*') ||
-    last.includes('?')
-  ) {
+  if (['AND', 'OR', 'NOT'].includes(last.toUpperCase()) || /^NEAR\/\d+$/i.test(last)) {
     return { token: '', isTrailing: false };
   }
 
@@ -160,16 +169,39 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
   onSelect,
 }) => {
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [visibleCount, setVisibleCount] = useState(RENDER_CHUNK_SIZE);
+
+  // Reset rendered chunk when the result set changes
+  useEffect(() => {
+    setVisibleCount(RENDER_CHUNK_SIZE);
+  }, [suggestions]);
+
+  // Expand rendered slice if keyboard navigation moves past the current chunk
+  useEffect(() => {
+    if (activeIndex >= visibleCount) {
+      setVisibleCount(Math.min(suggestions.length, activeIndex + RENDER_CHUNK_SIZE));
+    }
+  }, [activeIndex, visibleCount, suggestions.length]);
 
   useEffect(() => {
     if (activeIndex >= 0 && itemRefs.current[activeIndex]) {
       itemRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
     }
-  }, [activeIndex]);
+  }, [activeIndex, visibleCount]);
+
+  const handleListScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (visibleCount >= suggestions.length) return;
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+      setVisibleCount((prev) => Math.min(suggestions.length, prev + RENDER_CHUNK_SIZE));
+    }
+  };
 
   const scopeLabel = scope === 'ALL_VAULT' ? 'Matches in vault' : 'Matches in this PDF';
   const showEmpty = !isLoading && hasFetched && suggestions.length === 0;
   const displayNeedle = effectiveToken || query.trim();
+  const visibleItems = suggestions.slice(0, visibleCount);
+  const totalCount = Math.max(totalCandidates, suggestions.length);
 
   return (
     <div
@@ -180,11 +212,9 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
       <div className="cp-tmpl-menu-head">
         <span className="cp-tmpl-menu-title-group">
           <span className="cp-tmpl-menu-title">{scopeLabel}</span>
-          {suggestions.length > 0 && (
+          {totalCount > 0 && (
             <span className="cp-tmpl-menu-count" aria-hidden="true">
-              {totalCandidates > suggestions.length
-                ? `${suggestions.length}/${totalCandidates}`
-                : suggestions.length}
+              {totalCount}
             </span>
           )}
         </span>
@@ -210,10 +240,11 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
           className="cp-tmpl-list header-search-suggest-list"
           role="listbox"
           aria-label={scopeLabel}
+          onScroll={handleListScroll}
         >
-          {suggestions.map((item, idx) => {
+          {visibleItems.map((item, idx) => {
             const isActive = idx === activeIndex;
-            const kindLabel = KIND_LABELS[item.term_kind] || 'Word';
+            const badgeLabel = MATCH_MODE_LABELS[item.match_type] || KIND_LABELS[item.term_kind] || 'Word';
             const hitText = `${item.hit_count} ${item.hit_count === 1 ? 'hit' : 'hits'}`;
             const locationText =
               scope === 'ALL_VAULT'
@@ -240,7 +271,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
                   {renderHighlightedTerm(item.display_term, displayNeedle)}
                 </span>
                 <span className="header-search-suggest-meta">
-                  <span className="header-search-suggest-kind">{kindLabel}</span>
+                  <span className="header-search-suggest-kind">{badgeLabel}</span>
                   <span>
                     {hitText} · {locationText}
                   </span>

@@ -201,7 +201,7 @@ export const Header: React.FC = () => {
           searchScope,
           inputVal,
           document?.document_id,
-          20,
+          undefined,
           controller.signal
         );
         if (seq !== suggestRequestSeqRef.current || controller.signal.aborted) return;

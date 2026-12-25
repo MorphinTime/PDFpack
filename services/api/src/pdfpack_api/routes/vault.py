@@ -99,7 +99,7 @@ async def get_vault_statistics(
 @router.get("/suggest", response_model=SearchSuggestResponse)
 async def suggest_vault_terms(
     q: str = Query(..., min_length=1, max_length=128),
-    limit: int = Query(20, ge=1, le=50),
+    limit: Optional[int] = Query(None, ge=1),
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """

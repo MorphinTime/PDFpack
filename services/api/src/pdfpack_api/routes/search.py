@@ -6,6 +6,7 @@ Strictly implements Docs/Architecture.md Section 6.1 (Endpoint 3).
 from __future__ import annotations
 
 import time
+from typing import Optional
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, status, Depends
 from pdfpack_common.models import (
@@ -28,7 +29,7 @@ router = APIRouter(prefix="/documents", tags=["Search"])
 async def suggest_document_terms(
     document_id: UUID,
     q: str = Query(..., min_length=1, max_length=128),
-    limit: int = Query(20, ge=1, le=50),
+    limit: Optional[int] = Query(None, ge=1),
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """

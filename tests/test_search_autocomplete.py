@@ -94,8 +94,10 @@ def test_effective_suggest_token_rules():
     assert TagNormalizer.extract_effective_suggest_token("BALL VA") == ("VA", True)
     assert TagNormalizer.extract_effective_suggest_token("PT-001A AND VA") == ("VA", True)
     assert TagNormalizer.extract_effective_suggest_token("VALVE ") == ("", False)
-    assert TagNormalizer.extract_effective_suggest_token("/PT-\\d+/") == ("", False)
-    assert TagNormalizer.extract_effective_suggest_token("PT-*") == ("", False)
+    assert TagNormalizer.extract_effective_suggest_token("/PT-\\d+/") == ("/PT-\\d+/", False)
+    assert TagNormalizer.extract_effective_suggest_token("regex:^VAL") == ("regex:^VAL", False)
+    assert TagNormalizer.extract_effective_suggest_token("PT-*") == ("PT-*", False)
+    assert TagNormalizer.extract_effective_suggest_token("PT-001A AND VA*") == ("VA*", True)
 
 
 def test_cad_stitcher_rejects_prose_keeps_tags():
@@ -223,6 +225,40 @@ def test_lexicon_prefix_compact_contains_and_cross_process_visibility(tmp_path):
     assert after_purge == []
 
 
+def test_autocomplete_includes_wildcard_regex_ocr_and_fuzzy(tmp_path):
+    db_file = tmp_path / "test_all_modes.db"
+    r = DurableRepository(db_path=db_file)
+    doc_id = uuid4()
+    r.create_document(doc_id, "all_modes.pdf", "/tmp/all.pdf", "sha_all", 1000)
+    p_id = r.add_page(doc_id, PageInventoryRecord(page_number=1, width_points=612, height_points=792, route=PageRoute.NATIVE_DIGITAL))
+    r.add_regions(doc_id, [
+        _make_region(doc_id, p_id, "PT-001A", region_kind="WORD"),
+        _make_region(doc_id, p_id, "PT-002B", region_kind="WORD"),
+        _make_region(doc_id, p_id, "FV-100", region_kind="WORD"),
+        _make_region(doc_id, p_id, "VALVE", region_kind="WORD"),
+        _make_region(doc_id, p_id, "COMPRESSOR", region_kind="WORD"),
+    ])
+
+    # Wildcard (* and ?)
+    wc_items, wc_total = r.suggest_terms([doc_id], "PT-*")
+    assert wc_total == 2
+    assert {i["term"] for i in wc_items} == {"PT-001A", "PT-002B"}
+    assert all(i["match_type"] == "WILDCARD" for i in wc_items)
+
+    # Regex (/pattern/)
+    rx_items, rx_total = r.suggest_terms([doc_id], r"/^PT-\d{3}[A-Z]$/")
+    assert rx_total == 2
+    assert all(i["match_type"] == "REGEX" for i in rx_items)
+
+    # OCR confusion (O <-> 0, 1 <-> L)
+    ocr_items, _ = r.suggest_terms([doc_id], "PT-O01A")
+    assert any(i["term"] == "PT-001A" and i["match_type"] == "OCR_CONFUSION" for i in ocr_items)
+
+    # Fuzzy (Levenshtein <= 1)
+    fuzzy_items, _ = r.suggest_terms([doc_id], "COMPRESOR")
+    assert any(i["term"] == "COMPRESSOR" and i["match_type"] == "FUZZY" for i in fuzzy_items)
+
+
 def test_backfill_legacy_document_without_lexicon(tmp_path):
     db_file = tmp_path / "test_backfill.db"
     r = DurableRepository(db_path=db_file)
@@ -290,16 +326,22 @@ async def test_suggest_api_endpoints_isolation_and_limit():
             assert r_short.status_code == 200
             assert r_short.json()["suggestions"] == []
 
-            # Active PDF returns max 20 items, reports total_candidates=25
+            # Active PDF with no limit returns ALL 25 total found
             t0 = time.perf_counter()
-            r_doc = await client.get(f"/api/v1/documents/{doc_a}/suggest", params={"q": "TURBINE", "limit": 20})
+            r_doc = await client.get(f"/api/v1/documents/{doc_a}/suggest", params={"q": "TURBINE"})
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             assert r_doc.status_code == 200
             data_doc = r_doc.json()
             assert data_doc["scope"] == "ACTIVE_DOC"
-            assert len(data_doc["suggestions"]) == 20
+            assert len(data_doc["suggestions"]) == 25
             assert data_doc["total_candidates"] == 25
             assert elapsed_ms < 200.0
+
+            # Explicit limit still works if caller specifies one
+            r_limited = await client.get(f"/api/v1/documents/{doc_a}/suggest", params={"q": "TURBINE", "limit": 5})
+            assert r_limited.status_code == 200
+            assert len(r_limited.json()["suggestions"]) == 5
+            assert r_limited.json()["total_candidates"] == 25
 
             # Cross-tenant doc returns 404
             r_forbidden = await client.get(f"/api/v1/documents/{doc_b}/suggest", params={"q": "TURB"})

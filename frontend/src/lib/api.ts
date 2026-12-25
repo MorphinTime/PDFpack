@@ -147,7 +147,7 @@ export async function fetchSearchSuggestions(
   scope: SearchScope,
   query: string,
   docId?: string,
-  limit: number = 20,
+  limit?: number,
   signal?: AbortSignal
 ): Promise<SearchSuggestResponse> {
   const trimmed = query.trim();
@@ -167,10 +167,10 @@ export async function fetchSearchSuggestions(
     return empty;
   }
 
-  const params = new URLSearchParams({
-    q: query,
-    limit: String(Math.max(1, Math.min(limit, 50))),
-  });
+  const params = new URLSearchParams({ q: query });
+  if (typeof limit === 'number' && limit > 0) {
+    params.set('limit', String(limit));
+  }
   const url =
     scope === 'ALL_VAULT'
       ? `${API_BASE}/vault/suggest?${params.toString()}`
