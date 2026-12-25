@@ -1120,6 +1120,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         get().attachedMarkups
       );
 
+      const firstHit = res.hits.length > 0 ? res.hits[0] : undefined;
+      const shouldAutoSelectFirstHit = Boolean(!preserveActiveHit && firstHit);
+      const shouldSwitchDocForFirstHit = Boolean(
+        shouldAutoSelectFirstHit &&
+          firstHit?.document_id &&
+          !sameDocId(firstHit.document_id, currentDoc?.document_id)
+      );
+
       if (preserveActiveHit && prevActiveHit) {
         const matchedIdx = res.hits.findIndex((h) => isSameSearchHit(h, prevActiveHit));
         if (matchedIdx >= 0) {
@@ -1127,11 +1135,10 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         } else if (scope === 'ALL_VAULT') {
           targetHitIdx = -1;
         }
-      } else if (res.hits.length > 0) {
-        const firstHit = res.hits[0];
-        if (!firstHit.document_id || firstHit.document_id === currentDoc?.document_id) {
-          nextActivePage = firstHit.page_number;
-        }
+      } else if (shouldAutoSelectFirstHit && firstHit && !shouldSwitchDocForFirstHit) {
+        // Cancel any stale in-flight load from a previous vault card click
+        activeDocumentLoadRequestId++;
+        nextActivePage = firstHit.page_number;
       }
 
       set({
@@ -1142,6 +1149,10 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         isSearching: false,
         lastSearchQuery: q,
       });
+
+      if (shouldSwitchDocForFirstHit && firstHit?.document_id) {
+        await get().switchDocumentAndPage(firstHit.document_id, firstHit.page_number);
+      }
     } catch (err) {
       if (requestId !== activeSearchRequestId) return;
       console.error('Search query failed:', err);

@@ -87,7 +87,7 @@ export const ThumbnailRail: React.FC = () => {
       }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [activePageNumber, isThumbnailRailCollapsed]);
+  }, [activePageNumber, document?.document_id, isThumbnailRailCollapsed]);
 
   // Map hits per page (filtered to active document in vault mode)
   const hitsByPage = React.useMemo(() => {
