@@ -32,7 +32,7 @@
 .peekActor {
   position: absolute;
   right: -2px;
-  bottom: 90px;
+  bottom: 60px;
   width: 84px;
   height: 96px;
   z-index: 25;
@@ -372,20 +372,20 @@
 }
 
 @keyframes techHorizontal {
-  /* Hidden while peeking from right edge */
+  /* Hidden while peeking from right edge (exact ground level y = 0!) */
   0%, 13.4% {
     opacity: 0;
-    transform: translate3d(52px, -30px, 0);
+    transform: translate3d(52px, 0px, 0);
   }
-  /* Full body peels off the right wall edge & arcs inward onto the floor! */
+  /* Full body peels off the right wall edge from ground level, hops & slams flat! */
   13.6% {
     opacity: 1;
-    transform: translate3d(52px, -30px, 0);
+    transform: translate3d(52px, 0px, 0);
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
   14.4% {
     opacity: 1;
-    transform: translate3d(26px, -34px, 0);
+    transform: translate3d(26px, -20px, 0);
     animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
   }
   16.6% {
