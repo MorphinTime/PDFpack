@@ -1,4 +1,4 @@
-import { DocumentMeta, SearchResponse, ExportResponse, MatchTier } from '../types';
+import { DocumentMeta, SearchResponse, SearchSuggestResponse, SearchScope, ExportResponse, MatchTier } from '../types';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
@@ -140,6 +140,46 @@ export async function searchVault(
     throw new Error(err.detail || 'Vault search request failed');
   }
 
+  return await res.json();
+}
+
+export async function fetchSearchSuggestions(
+  scope: SearchScope,
+  query: string,
+  docId?: string,
+  limit: number = 20,
+  signal?: AbortSignal
+): Promise<SearchSuggestResponse> {
+  const trimmed = query.trim();
+  const empty: SearchSuggestResponse = {
+    query,
+    effective_token: trimmed,
+    scope,
+    suggestions: [],
+    total_candidates: 0,
+    execution_time_ms: 0,
+  };
+
+  if (trimmed.length < 2) {
+    return empty;
+  }
+  if (scope === 'ACTIVE_DOC' && !docId) {
+    return empty;
+  }
+
+  const params = new URLSearchParams({
+    q: query,
+    limit: String(Math.max(1, Math.min(limit, 50))),
+  });
+  const url =
+    scope === 'ALL_VAULT'
+      ? `${API_BASE}/vault/suggest?${params.toString()}`
+      : `${API_BASE}/documents/${docId}/suggest?${params.toString()}`;
+
+  const res = await apiFetch(url, { method: 'GET', signal });
+  if (!res.ok) {
+    return empty;
+  }
   return await res.json();
 }
 
@@ -613,12 +653,30 @@ export async function triggerDocumentIndexing(
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks for high reliability and memory bound
 
 
+export class UploadCancelledError extends Error {
+  constructor(message = 'Upload cancelled by user') {
+    super(message);
+    this.name = 'UploadCancelledError';
+  }
+}
+
+export interface UploadControl {
+  signal?: AbortSignal;
+  onDocumentCreated?: (docId: string) => void;
+}
+
 export async function uploadDocument(
   file: File,
   onProgress?: (percent: number, stage: string, details?: UploadProgressDetails) => void,
   onReadyForView?: (meta: DocumentMeta) => void,
-  options?: UploadOptions
+  options?: UploadOptions,
+  control?: UploadControl
 ): Promise<DocumentMeta> {
+  const signal = control?.signal;
+  if (signal?.aborted) {
+    throw new UploadCancelledError();
+  }
+
   let docId: string;
   const startTime = Date.now();
 
@@ -629,15 +687,24 @@ export async function uploadDocument(
     const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
     // 1. Initialize upload session
-    const initRes = await apiFetch(`${API_BASE}/documents/upload/init`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        filename: file.name,
-        total_size: file.size,
-        total_chunks: totalChunks,
-      }),
-    });
+    let initRes: Response;
+    try {
+      initRes = await apiFetch(`${API_BASE}/documents/upload/init`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          filename: file.name,
+          total_size: file.size,
+          total_chunks: totalChunks,
+        }),
+      });
+    } catch (err: unknown) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw new UploadCancelledError();
+      }
+      throw err;
+    }
 
     if (!initRes.ok) {
       const err = await initRes.json().catch(() => ({ detail: 'Failed to initialize chunked upload' }));
@@ -651,6 +718,9 @@ export async function uploadDocument(
 
     // Helper to upload a single chunk with automatic retry
     const uploadSingleChunk = async (chunkIndex: number, attempt = 1): Promise<void> => {
+      if (signal?.aborted) {
+        throw new UploadCancelledError();
+      }
       const start = chunkIndex * CHUNK_SIZE;
       const end = Math.min(file.size, start + CHUNK_SIZE);
       const chunkBlob = file.slice(start, end);
@@ -664,6 +734,7 @@ export async function uploadDocument(
         const chunkRes = await apiFetch(`${API_BASE}/documents/upload/chunk`, {
           method: 'POST',
           body: chunkForm,
+          signal,
         });
 
         if (!chunkRes.ok) {
@@ -675,7 +746,7 @@ export async function uploadDocument(
         const speedMBps = Number((uploadedBytes / (1024 * 1024) / elapsedSec).toFixed(1));
         const pct = Math.min(88, Math.round((uploadedBytes / file.size) * 88));
 
-        if (onProgress) {
+        if (onProgress && !signal?.aborted) {
           onProgress(pct, `UPLOADING CHUNK ${chunkIndex + 1}/${totalChunks}`, {
             speedMBps,
             uploadedBytes,
@@ -685,13 +756,17 @@ export async function uploadDocument(
             isChunked: true,
           });
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (signal?.aborted || (err instanceof Error && err.name === 'AbortError') || err instanceof UploadCancelledError) {
+          throw new UploadCancelledError();
+        }
         if (attempt <= 3) {
           // Retry with exponential backoff
           await new Promise((r) => setTimeout(r, attempt * 500));
           return uploadSingleChunk(chunkIndex, attempt + 1);
         }
-        throw new Error(`Failed to upload chunk ${chunkIndex + 1} after 3 attempts: ${err.message}`);
+        throw new Error(`Failed to upload chunk ${chunkIndex + 1} after 3 attempts: ${message}`);
       }
     };
 
@@ -699,6 +774,9 @@ export async function uploadDocument(
     const chunkIndices = Array.from({ length: totalChunks }, (_, i) => i);
     const workerPool = async () => {
       while (chunkIndices.length > 0) {
+        if (signal?.aborted) {
+          throw new UploadCancelledError();
+        }
         const nextIdx = chunkIndices.shift();
         if (nextIdx !== undefined) {
           await uploadSingleChunk(nextIdx);
@@ -708,6 +786,10 @@ export async function uploadDocument(
 
     const workers = [workerPool(), workerPool()];
     await Promise.all(workers);
+
+    if (signal?.aborted) {
+      throw new UploadCancelledError();
+    }
 
     // 2. Complete and assemble chunks
     if (onProgress) {
@@ -720,19 +802,28 @@ export async function uploadDocument(
       });
     }
 
-    const completeRes = await apiFetch(`${API_BASE}/documents/upload/complete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        upload_id: uploadId,
-        filename: file.name,
-        total_chunks: totalChunks,
-        orientation: options?.orientation ?? 0,
-        is_engineering_drawing: options?.isEngineeringDrawing ?? false,
-        skip_indexing: options?.skipIndexing ?? false,
-        page_orientations: options?.pageOrientations ?? {},
-      }),
-    });
+    let completeRes: Response;
+    try {
+      completeRes = await apiFetch(`${API_BASE}/documents/upload/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          upload_id: uploadId,
+          filename: file.name,
+          total_chunks: totalChunks,
+          orientation: options?.orientation ?? 0,
+          is_engineering_drawing: options?.isEngineeringDrawing ?? false,
+          skip_indexing: options?.skipIndexing ?? false,
+          page_orientations: options?.pageOrientations ?? {},
+        }),
+      });
+    } catch (err: unknown) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw new UploadCancelledError();
+      }
+      throw err;
+    }
 
     if (!completeRes.ok) {
       const err = await completeRes.json().catch(() => ({ detail: 'Failed to finalize chunked upload' }));
@@ -741,6 +832,7 @@ export async function uploadDocument(
 
     const completeData = await completeRes.json();
     docId = completeData.document_id;
+    control?.onDocumentCreated?.(docId);
 
   } else {
     // -------------------------------------------------------------------------
@@ -748,12 +840,34 @@ export async function uploadDocument(
     // -------------------------------------------------------------------------
     docId = await new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        xhr.abort();
+        reject(new UploadCancelledError());
+      };
+
+      const detachAbort = () => {
+        if (signal) {
+          signal.removeEventListener('abort', onAbort);
+        }
+      };
+
+      if (signal) {
+        if (signal.aborted) {
+          reject(new UploadCancelledError());
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+
       xhr.open('POST', `${API_BASE}/documents/upload`);
       xhr.withCredentials = true;
       xhr.setRequestHeader('X-Workstation-Session', getWorkstationSessionId());
 
       xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable && onProgress) {
+        if (e.lengthComputable && onProgress && !settled) {
           const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
           const speedMBps = Number((e.loaded / (1024 * 1024) / elapsedSec).toFixed(1));
           const pct = Math.min(88, Math.round((e.loaded / e.total) * 88));
@@ -767,6 +881,9 @@ export async function uploadDocument(
       };
 
       xhr.onload = () => {
+        if (settled) return;
+        detachAbort();
+        settled = true;
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
             const data = JSON.parse(xhr.responseText);
@@ -784,7 +901,19 @@ export async function uploadDocument(
         }
       };
 
-      xhr.onerror = () => reject(new Error('Network error during upload'));
+      xhr.onerror = () => {
+        if (settled) return;
+        detachAbort();
+        settled = true;
+        reject(new Error('Network error during upload'));
+      };
+
+      xhr.onabort = () => {
+        if (settled) return;
+        detachAbort();
+        settled = true;
+        reject(new UploadCancelledError());
+      };
 
       const formData = new FormData();
       formData.append('file', file);
@@ -796,6 +925,13 @@ export async function uploadDocument(
       }
       xhr.send(formData);
     });
+    control?.onDocumentCreated?.(docId);
+  }
+
+  // If aborted right after server created the document, cancel server indexing immediately
+  if (signal?.aborted) {
+    cancelDocument(docId).catch(() => {});
+    throw new UploadCancelledError();
   }
 
   // ---------------------------------------------------------------------------
@@ -807,6 +943,13 @@ export async function uploadDocument(
     let eventSource: EventSource | null = null;
     let pollInterval: ReturnType<typeof setInterval> | null = null;
 
+    const onAbort = () => {
+      if (resolved) return;
+      cleanup();
+      cancelDocument(docId).catch(() => {});
+      reject(new UploadCancelledError());
+    };
+
     const cleanup = () => {
       resolved = true;
       if (pollInterval) {
@@ -817,10 +960,21 @@ export async function uploadDocument(
         eventSource.close();
         eventSource = null;
       }
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
       activePipelineCleanups.delete(docId);
     };
 
     activePipelineCleanups.set(docId, cleanup);
+
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
 
 
     const tryUnlockView = async (meta: DocumentMeta) => {

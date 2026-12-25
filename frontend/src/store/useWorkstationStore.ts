@@ -26,6 +26,7 @@ import {
   exportWorkPack,
   exportMultiDocumentWorkPack,
   uploadDocument,
+  UploadCancelledError,
   offloadDocument,
   deleteDocument as apiDeleteDocument,
   cancelDocument,
@@ -44,6 +45,62 @@ let activeDocumentPollTimer: ReturnType<typeof setInterval> | null = null;
 let activeDocumentLoadRequestId = 0;
 let activeSearchRequestId = 0;
 let batchAbortRequested = false;
+let batchWorkerRunning = false;
+let batchQueue: { id: string; file: File }[] = [];
+let batchActiveItemId: string | null = null;
+let batchActiveAbortController: AbortController | null = null;
+const batchCancelledItemIds = new Set<string>();
+
+function computeBatchMetrics(items: BatchUploadItem[]) {
+  let completedCount = 0;
+  let failedCount = 0;
+  let skippedCount = 0;
+  let effectiveTotalBytes = 0;
+  let effectiveUploadedBytes = 0;
+
+  for (const item of items) {
+    const size = item.size || 0;
+    if (item.status === 'completed') {
+      completedCount += 1;
+      effectiveTotalBytes += size;
+      effectiveUploadedBytes += size;
+    } else if (item.status === 'error') {
+      failedCount += 1;
+      effectiveTotalBytes += size;
+      effectiveUploadedBytes += size;
+    } else if (item.status === 'cancelled') {
+      skippedCount += 1;
+    } else if (item.status === 'uploading' || item.status === 'processing') {
+      effectiveTotalBytes += size;
+      effectiveUploadedBytes += item.uploadedBytes ?? Math.round((item.progressPercent / 100) * size);
+    } else {
+      effectiveTotalBytes += size;
+    }
+  }
+
+  const settledCount = completedCount + failedCount + skippedCount;
+  const total = items.length;
+  let overallPercent = 0;
+  if (total === 0) {
+    overallPercent = 100;
+  } else if (settledCount === total) {
+    overallPercent = 100;
+  } else if (effectiveTotalBytes > 0) {
+    overallPercent = Math.min(99, Math.round((effectiveUploadedBytes / effectiveTotalBytes) * 100));
+  } else {
+    overallPercent = Math.min(99, Math.round((settledCount / total) * 100));
+  }
+
+  return {
+    total,
+    completedCount,
+    failedCount,
+    skippedCount,
+    totalBytes: effectiveTotalBytes,
+    uploadedBytes: effectiveUploadedBytes,
+    overallPercent,
+  };
+}
 
 function sameDocId(a?: string | null, b?: string | null): boolean {
   if (!a || !b) return false;
@@ -232,6 +289,8 @@ export interface BatchUploadItem {
   documentId?: string;
   totalPages?: number;
   unindexedPagesCount?: number;
+  startedAt?: number;
+  finishedAt?: number;
 }
 
 export interface BatchUploadState {
@@ -241,6 +300,7 @@ export interface BatchUploadState {
   currentFilename: string;
   completedCount: number;
   failedCount: number;
+  skippedCount?: number;
   overallPercent: number;
   totalBytes: number;
   uploadedBytes: number;
@@ -409,6 +469,7 @@ interface WorkstationState {
   bulkDeleteVaultDocuments: (docIds: string[]) => Promise<void>;
   emptyEntireVault: () => Promise<void>;
   batchUploadFiles: (files: File[]) => Promise<void>;
+  cancelBatchItem: (itemId: string) => void;
   cancelBatchUpload: () => void;
   clearBatchUploadState: () => void;
   addAllSheetsToWorkPack: (docId: string) => Promise<void>;
@@ -1963,38 +2024,118 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
+  cancelBatchItem: (itemId: string) => {
+    const curr = get().batchUploadState;
+    if (!curr || !curr.isActive) return;
+
+    const target = curr.items.find((i) => i.id === itemId);
+    if (!target) return;
+    if (target.status === 'completed' || target.status === 'error' || target.status === 'cancelled') {
+      return;
+    }
+
+    batchCancelledItemIds.add(itemId);
+
+    const isActiveTarget = batchActiveItemId === itemId;
+    const now = Date.now();
+    const updatedItems = curr.items.map((item) =>
+      item.id === itemId
+        ? {
+            ...item,
+            status: 'cancelled' as BatchItemStatus,
+            stage: isActiveTarget ? 'Skipped — moving to next' : 'Skipped',
+            speedMBps: undefined,
+            finishedAt: now,
+          }
+        : item
+    );
+
+    const metrics = computeBatchMetrics(updatedItems);
+    set({
+      batchUploadState: {
+        ...curr,
+        ...metrics,
+        currentStage: isActiveTarget ? 'Skipping file...' : curr.currentStage,
+        speedMBps: isActiveTarget ? undefined : curr.speedMBps,
+        items: updatedItems,
+      },
+    });
+
+    // Abort in-flight upload or indexing stream immediately (triggers backend cancel too)
+    if (isActiveTarget && batchActiveAbortController) {
+      try {
+        batchActiveAbortController.abort();
+      } catch {
+        // Ignore double-abort
+      }
+    }
+  },
+
   cancelBatchUpload: () => {
     batchAbortRequested = true;
     const curr = get().batchUploadState;
+    const now = Date.now();
+
+    if (batchActiveItemId) {
+      batchCancelledItemIds.add(batchActiveItemId);
+    }
+
     if (curr && curr.isActive) {
       const updatedItems = curr.items.map((item) =>
-        item.status === 'pending'
-          ? { ...item, status: 'cancelled' as BatchItemStatus, stage: 'Ingestion cancelled' }
+        item.status === 'pending' || item.status === 'uploading' || item.status === 'processing'
+          ? {
+              ...item,
+              status: 'cancelled' as BatchItemStatus,
+              stage: 'Stopped',
+              speedMBps: undefined,
+              finishedAt: now,
+            }
           : item
       );
+      const metrics = computeBatchMetrics(updatedItems);
       set({
         batchUploadState: {
           ...curr,
+          ...metrics,
           isActive: false,
-          currentStage: 'Batch cancelled by user',
-          finishedAt: Date.now(),
+          currentStage: 'Batch stopped',
+          speedMBps: undefined,
+          finishedAt: now,
           items: updatedItems,
         },
       });
     }
+
+    if (batchActiveAbortController) {
+      try {
+        batchActiveAbortController.abort();
+      } catch {
+        // Ignore double-abort
+      }
+    }
   },
 
   clearBatchUploadState: () => {
+    if (!batchWorkerRunning) {
+      batchQueue = [];
+      batchCancelledItemIds.clear();
+      batchActiveItemId = null;
+      batchActiveAbortController = null;
+    }
     set({ batchUploadState: null, batchModalOpen: false });
   },
 
   batchUploadFiles: async (files: File[]) => {
     if (!files || files.length === 0) return;
-    batchAbortRequested = false;
 
-    const totalBatchBytes = files.reduce((acc, f) => acc + (f.size || 0), 0);
-    const initialItems: BatchUploadItem[] = files.map((f, idx) => ({
-      id: `${f.name}_${f.size}_${idx}_${Date.now()}`,
+    const batchStamp = Date.now();
+    const newEntries = files.map((f, idx) => ({
+      id: `${f.name}_${f.size}_${batchQueue.length + idx}_${batchStamp}_${Math.random().toString(36).slice(2, 6)}`,
+      file: f,
+    }));
+
+    const newItems: BatchUploadItem[] = newEntries.map(({ id, file: f }) => ({
+      id,
       name: f.name,
       size: f.size,
       status: 'pending',
@@ -2004,184 +2145,300 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       uploadedBytes: 0,
     }));
 
+    // If a batch is already running, seamlessly append the new files to the live queue
+    if (batchWorkerRunning && get().batchUploadState?.isActive && !batchAbortRequested) {
+      batchQueue.push(...newEntries);
+      set((state) => {
+        if (!state.batchUploadState) return state;
+        const combinedItems = [...state.batchUploadState.items, ...newItems];
+        const metrics = computeBatchMetrics(combinedItems);
+        return {
+          batchModalOpen: true,
+          batchUploadState: {
+            ...state.batchUploadState,
+            ...metrics,
+            items: combinedItems,
+          },
+        };
+      });
+      return;
+    }
+
+    // Start a fresh batch
+    batchAbortRequested = false;
+    batchWorkerRunning = true;
+    batchCancelledItemIds.clear();
+    batchQueue = [...newEntries];
+    batchActiveItemId = null;
+    batchActiveAbortController = null;
+
+    const initialMetrics = computeBatchMetrics(newItems);
     set({
       batchModalOpen: true,
       batchUploadState: {
         isActive: true,
-        total: files.length,
+        ...initialMetrics,
         current: 1,
         currentFilename: files[0].name,
-        completedCount: 0,
-        failedCount: 0,
-        overallPercent: 0,
-        totalBytes: totalBatchBytes,
-        uploadedBytes: 0,
-        currentStage: 'Starting batch ingestion pipeline...',
-        items: initialItems,
+        currentStage: 'Starting upload...',
+        items: newItems,
         startedAt: Date.now(),
       },
     });
 
-    let completedBytesAcc = 0;
-    let completedCount = 0;
-    let failedCount = 0;
+    try {
+      for (let i = 0; i < batchQueue.length; i++) {
+        if (batchAbortRequested) {
+          break;
+        }
 
-    for (let i = 0; i < files.length; i++) {
-      if (batchAbortRequested) {
-        break;
-      }
+        const entry = batchQueue[i];
+        const { id: itemId, file: f } = entry;
 
-      const f = files[i];
+        // Skip items already cancelled while sitting in the queue
+        if (batchCancelledItemIds.has(itemId)) {
+          continue;
+        }
 
-      // Set active file as uploading
-      set((state) => {
-        if (!state.batchUploadState) return state;
-        const newItems = state.batchUploadState.items.map((item, idx) =>
-          idx === i
-            ? { ...item, status: 'uploading' as BatchItemStatus, stage: 'Initiating transfer...', progressPercent: 0 }
-            : item
-        );
-        return {
-          batchUploadState: {
-            ...state.batchUploadState,
-            current: i + 1,
-            currentFilename: f.name,
-            currentStage: `Ingesting (${i + 1}/${files.length}): ${f.name}`,
-            items: newItems,
-          },
-        };
-      });
+        const abortController = new AbortController();
+        batchActiveItemId = itemId;
+        batchActiveAbortController = abortController;
 
-      try {
-        const meta = await uploadDocument(
-          f,
-          (percent, stage, details) => {
-            const currentItemUploaded = details?.uploadedBytes ?? Math.round((percent / 100) * f.size);
-            const totalTransferred = completedBytesAcc + currentItemUploaded;
-            const overallPct =
-              totalBatchBytes > 0
-                ? Math.min(99, Math.round((totalTransferred / totalBatchBytes) * 100))
-                : percent;
+        // Mark active file as uploading
+        set((state) => {
+          if (!state.batchUploadState) return state;
+          const updatedItems = state.batchUploadState.items.map((item) =>
+            item.id === itemId
+              ? {
+                  ...item,
+                  status: 'uploading' as BatchItemStatus,
+                  stage: 'Uploading',
+                  progressPercent: 0,
+                  startedAt: Date.now(),
+                }
+              : item
+          );
+          const metrics = computeBatchMetrics(updatedItems);
+          return {
+            batchUploadState: {
+              ...state.batchUploadState,
+              ...metrics,
+              current: i + 1,
+              currentFilename: f.name,
+              currentStage: 'Uploading',
+              items: updatedItems,
+            },
+          };
+        });
 
+        try {
+          const meta = await uploadDocument(
+            f,
+            (percent, stage, details) => {
+              if (batchCancelledItemIds.has(itemId) || batchAbortRequested) return;
+              const currentItemUploaded =
+                details?.uploadedBytes ?? Math.round((percent / 100) * f.size);
+
+              set((state) => {
+                if (!state.batchUploadState) return state;
+                const updatedItems = state.batchUploadState.items.map((item) =>
+                  item.id === itemId
+                    ? {
+                        ...item,
+                        status: (percent >= 88 ? 'processing' : 'uploading') as BatchItemStatus,
+                        progressPercent: Math.round(percent),
+                        stage,
+                        speedMBps: details?.speedMBps,
+                        uploadedBytes: currentItemUploaded,
+                        totalBytes: f.size,
+                      }
+                    : item
+                );
+                const metrics = computeBatchMetrics(updatedItems);
+                return {
+                  batchUploadState: {
+                    ...state.batchUploadState,
+                    ...metrics,
+                    speedMBps: details?.speedMBps,
+                    currentStage: stage,
+                    items: updatedItems,
+                  },
+                };
+              });
+            },
+            undefined,
+            undefined,
+            {
+              signal: abortController.signal,
+              onDocumentCreated: (docId) => {
+                set((state) => {
+                  if (!state.batchUploadState) return state;
+                  const updatedItems = state.batchUploadState.items.map((item) =>
+                    item.id === itemId ? { ...item, documentId: docId } : item
+                  );
+                  return {
+                    batchUploadState: {
+                      ...state.batchUploadState,
+                      items: updatedItems,
+                    },
+                  };
+                });
+              },
+            }
+          );
+
+          // If cancelled right at the finish line, keep it cancelled
+          if (batchCancelledItemIds.has(itemId) || batchAbortRequested) {
+            continue;
+          }
+
+          // Mark item as completed
+          set((state) => {
+            if (!state.batchUploadState) return state;
+            const updatedItems = state.batchUploadState.items.map((item) =>
+              item.id === itemId
+                ? {
+                    ...item,
+                    status: 'completed' as BatchItemStatus,
+                    progressPercent: 100,
+                    stage: 'Ready',
+                    uploadedBytes: f.size,
+                    speedMBps: undefined,
+                    documentId: meta.document_id,
+                    totalPages: meta.total_pages,
+                    unindexedPagesCount: meta.unindexed_pages?.length || 0,
+                    finishedAt: Date.now(),
+                  }
+                : item
+            );
+            const metrics = computeBatchMetrics(updatedItems);
+            return {
+              batchUploadState: {
+                ...state.batchUploadState,
+                ...metrics,
+                items: updatedItems,
+              },
+            };
+          });
+
+          // Incremental live refresh so new document appears in the vault immediately
+          get().refreshVaultDocuments();
+          get().refreshVaultStats();
+        } catch (err: unknown) {
+          if (
+            err instanceof UploadCancelledError ||
+            (err instanceof Error && err.name === 'UploadCancelledError') ||
+            batchCancelledItemIds.has(itemId) ||
+            batchAbortRequested
+          ) {
+            // Item was skipped by user or batch was stopped — ensure clean cancelled state
             set((state) => {
               if (!state.batchUploadState) return state;
-              const newItems = state.batchUploadState.items.map((item, idx) =>
-                idx === i
+              const updatedItems = state.batchUploadState.items.map((item) =>
+                item.id === itemId
                   ? {
                       ...item,
-                      status: (percent >= 88 ? 'processing' : 'uploading') as BatchItemStatus,
-                      progressPercent: percent,
-                      stage,
-                      speedMBps: details?.speedMBps,
-                      uploadedBytes: currentItemUploaded,
-                      totalBytes: f.size,
+                      status: 'cancelled' as BatchItemStatus,
+                      stage: batchAbortRequested ? 'Stopped' : 'Skipped',
+                      speedMBps: undefined,
+                      finishedAt: item.finishedAt ?? Date.now(),
                     }
                   : item
               );
+              const metrics = computeBatchMetrics(updatedItems);
               return {
                 batchUploadState: {
                   ...state.batchUploadState,
-                  overallPercent: overallPct,
-                  uploadedBytes: totalTransferred,
-                  speedMBps: details?.speedMBps,
-                  currentStage: stage,
-                  items: newItems,
+                  ...metrics,
+                  speedMBps: undefined,
+                  items: updatedItems,
                 },
               };
             });
+            continue;
           }
-        );
 
-        completedBytesAcc += f.size;
-        completedCount++;
+          console.error(`Batch upload failed for ${f.name}:`, err);
+          const errorMessage = err instanceof Error ? err.message : 'Upload or indexing failed';
 
-        // Mark item as completed
-        set((state) => {
-          if (!state.batchUploadState) return state;
-          const newItems = state.batchUploadState.items.map((item, idx) =>
-            idx === i
-              ? {
-                  ...item,
-                  status: 'completed' as BatchItemStatus,
-                  progressPercent: 100,
-                  stage: 'Indexed & Ready in Vault',
-                  uploadedBytes: f.size,
-                  documentId: meta.document_id,
-                  totalPages: meta.total_pages,
-                  unindexedPagesCount: meta.unindexed_pages?.length || 0,
-                }
-              : item
-          );
-          const totalTransferred = completedBytesAcc;
-          const overallPct =
-            totalBatchBytes > 0
-              ? Math.min(100, Math.round((totalTransferred / totalBatchBytes) * 100))
-              : 100;
-
-          return {
-            batchUploadState: {
-              ...state.batchUploadState,
-              completedCount,
-              overallPercent: overallPct,
-              uploadedBytes: totalTransferred,
-              items: newItems,
-            },
-          };
-        });
-
-        // Incremental live refresh so new document appears in the table immediately
-        await get().refreshVaultDocuments();
-        await get().refreshVaultStats();
-      } catch (err: any) {
-        console.error(`Batch upload failed for ${f.name}:`, err);
-        failedCount++;
-        completedBytesAcc += f.size;
-
-        set((state) => {
-          if (!state.batchUploadState) return state;
-          const newItems = state.batchUploadState.items.map((item, idx) =>
-            idx === i
-              ? {
-                  ...item,
-                  status: 'error' as BatchItemStatus,
-                  stage: 'Ingestion failed',
-                  error: err?.message || 'Upload or indexing failed',
-                }
-              : item
-          );
-          return {
-            batchUploadState: {
-              ...state.batchUploadState,
-              failedCount,
-              items: newItems,
-            },
-          };
-        });
+          set((state) => {
+            if (!state.batchUploadState) return state;
+            const updatedItems = state.batchUploadState.items.map((item) =>
+              item.id === itemId
+                ? {
+                    ...item,
+                    status: 'error' as BatchItemStatus,
+                    stage: 'Failed',
+                    speedMBps: undefined,
+                    error: errorMessage,
+                    finishedAt: Date.now(),
+                  }
+                : item
+            );
+            const metrics = computeBatchMetrics(updatedItems);
+            return {
+              batchUploadState: {
+                ...state.batchUploadState,
+                ...metrics,
+                items: updatedItems,
+              },
+            };
+          });
+        } finally {
+          if (batchActiveItemId === itemId) {
+            batchActiveItemId = null;
+            batchActiveAbortController = null;
+          }
+        }
       }
-    }
 
-    // Mark completion
-    set((state) => {
-      if (!state.batchUploadState) return state;
-      const updatedItems = state.batchUploadState.items.map((item) =>
-        item.status === 'pending'
-          ? { ...item, status: 'cancelled' as BatchItemStatus, stage: 'Cancelled' }
-          : item
-      );
-      const isClean = failedCount === 0 && !batchAbortRequested;
-      return {
-        batchUploadState: {
-          ...state.batchUploadState,
-          isActive: false,
-          overallPercent: 100,
-          currentStage: isClean
-            ? `Batch completed successfully (${completedCount} file${completedCount > 1 ? 's' : ''})`
-            : `Batch finished (${completedCount} succeeded, ${failedCount} failed)`,
-          finishedAt: Date.now(),
-          items: updatedItems,
-        },
-      };
-    });
+      // Mark completion
+      set((state) => {
+        if (!state.batchUploadState) return state;
+        const now = Date.now();
+        const updatedItems = state.batchUploadState.items.map((item) =>
+          item.status === 'pending'
+            ? {
+                ...item,
+                status: 'cancelled' as BatchItemStatus,
+                stage: batchAbortRequested ? 'Stopped' : 'Skipped',
+                finishedAt: now,
+              }
+            : item
+        );
+        const metrics = computeBatchMetrics(updatedItems);
+        const isClean = metrics.failedCount === 0 && metrics.skippedCount === 0 && !batchAbortRequested;
+        let finalStage = '';
+        if (isClean) {
+          finalStage =
+            metrics.completedCount === 1
+              ? '1 file ready to search'
+              : `All ${metrics.completedCount} files ready to search`;
+        } else {
+          const parts: string[] = [];
+          if (metrics.completedCount > 0) parts.push(`${metrics.completedCount} ready`);
+          if (metrics.skippedCount > 0) parts.push(`${metrics.skippedCount} skipped`);
+          if (metrics.failedCount > 0) parts.push(`${metrics.failedCount} failed`);
+          finalStage = parts.join(' · ') || 'No files processed';
+        }
+        return {
+          batchUploadState: {
+            ...state.batchUploadState,
+            ...metrics,
+            isActive: false,
+            overallPercent: 100,
+            speedMBps: undefined,
+            currentStage: finalStage,
+            finishedAt: now,
+            items: updatedItems,
+          },
+        };
+      });
+    } finally {
+      batchWorkerRunning = false;
+      batchActiveItemId = null;
+      batchActiveAbortController = null;
+    }
 
     await get().refreshVaultDocuments();
     await get().refreshVaultStats();

@@ -14,7 +14,7 @@ import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Any, Set
+from typing import Dict, List, Optional, Any, Set, Tuple
 from uuid import UUID, uuid4
 import structlog
 
@@ -27,6 +27,9 @@ from pdfpack_common.models import (
     BoundingBox,
     ExportResponse,
 )
+from pdfpack_common.normalizer import TagNormalizer
+
+LEXICON_SCHEMA_VERSION = "2"
 
 logger = structlog.get_logger("pdfpack_common.repository")
 
@@ -205,6 +208,52 @@ class DurableRepository:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
                 """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS schema_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS search_term_pages (
+                    document_id TEXT    NOT NULL,
+                    term_norm   TEXT    NOT NULL,
+                    page_number INTEGER NOT NULL,
+                    hit_count   INTEGER NOT NULL DEFAULT 1,
+                    source_mask INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (document_id, term_norm, page_number)
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_stp_doc_page ON search_term_pages(document_id, page_number);")
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS search_terms (
+                    document_id  TEXT    NOT NULL,
+                    term_norm    TEXT    NOT NULL,
+                    term_compact TEXT    NOT NULL,
+                    display_term TEXT    NOT NULL,
+                    term_kind    TEXT    NOT NULL,
+                    hit_count    INTEGER NOT NULL DEFAULT 1,
+                    page_count   INTEGER NOT NULL DEFAULT 1,
+                    source_mask  INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (document_id, term_norm)
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_doc_prefix ON search_terms(document_id, term_norm COLLATE BINARY);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_global_prefix ON search_terms(term_norm COLLATE BINARY, document_id);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_doc_compact ON search_terms(document_id, term_compact COLLATE BINARY);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_global_compact ON search_terms(term_compact COLLATE BINARY, document_id);")
+
+                # Re-backfill documents when lexicon_version changes (new tokenizer rules)
+                cursor.execute("SELECT value FROM schema_meta WHERE key = 'lexicon_version'")
+                meta_row = cursor.fetchone()
+                current_lex_ver = meta_row["value"] if meta_row else None
+                if current_lex_ver != LEXICON_SCHEMA_VERSION:
+                    self._backfill_missing_search_terms_with_conn(conn, force_all=True)
+                    cursor.execute(
+                        "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('lexicon_version', ?)",
+                        (LEXICON_SCHEMA_VERSION,),
+                    )
+
                 conn.commit()
         except Exception as e:
             logger.error("durable_db_init_failed", error=str(e))
@@ -331,6 +380,14 @@ class DurableRepository:
                         "native_char_count": p_row["native_char_count"],
                         "warning_details": p_row["warning_details"],
                     })
+                prev_pages = self.pages.get(doc_id, [])
+                prev_indexed_count = sum(1 for p in prev_pages if (p.get("status").value if hasattr(p.get("status"), "value") else str(p.get("status"))) == "INDEXED")
+                new_indexed_count = sum(1 for p in pages if (p.get("status").value if hasattr(p.get("status"), "value") else str(p.get("status"))) == "INDEXED")
+                if new_indexed_count != prev_indexed_count or len(pages) != len(prev_pages):
+                    # Invalidate stale per-process region/word caches when worker finishes indexing new pages
+                    self.regions.pop(doc_id, None)
+                    self.regions_by_page_cache.pop(doc_id, None)
+                    self.doc_word_index.pop(doc_id, None)
                 self.pages[doc_id] = pages
                 return doc_record
         except Exception as e:
@@ -665,20 +722,456 @@ class DurableRepository:
                             str(r.id),
                         )
                         for r in new_regions
+                        if (r.raw_text and r.raw_text.strip()) or (r.normalized_text and r.normalized_text.strip())
                     ]
-                    conn.executemany(
-                        """
-                        INSERT INTO text_regions_fts (raw_text, normalized_text, document_id, page_number, region_id)
-                        VALUES (?, ?, ?, ?, ?)
-                        """,
-                        fts_data,
-                    )
+                    if fts_data:
+                        conn.executemany(
+                            """
+                            INSERT INTO text_regions_fts (raw_text, normalized_text, document_id, page_number, region_id)
+                            VALUES (?, ?, ?, ?, ?)
+                            """,
+                            fts_data,
+                        )
                 except Exception as fts_insert_err:
                     logger.debug("fts_insert_skipped", info=str(fts_insert_err))
+
+                # Resolve missing page_id -> page_number mappings from SQLite if cache was cold
+                missing_pids = {str(r.page_id) for r in new_regions if r.page_id not in page_meta_map}
+                resolved_page_map: Dict[str, int] = {str(k): int(v) for k, v in page_meta_map.items()}
+                if missing_pids:
+                    placeholders = ",".join("?" for _ in missing_pids)
+                    cur = conn.cursor()
+                    cur.execute(
+                        f"SELECT id, page_number FROM pages WHERE document_id = ? AND id IN ({placeholders})",
+                        (str(doc_id), *missing_pids),
+                    )
+                    for row in cur.fetchall():
+                        resolved_page_map[str(row["id"])] = int(row["page_number"])
+
+                self._upsert_search_terms_with_conn(conn, str(doc_id), new_regions, resolved_page_map)
 
                 conn.commit()
         except Exception as e:
             logger.error("durable_add_regions_failed", error=str(e))
+
+    @staticmethod
+    def _prefix_upper_bound(prefix: str) -> str:
+        """Computes the exclusive upper bound string for a binary B-tree prefix range scan."""
+        if not prefix:
+            return "\uffff"
+        last_code = ord(prefix[-1])
+        return prefix[:-1] + chr(last_code + 1)
+
+    @classmethod
+    def _aggregate_lexicon_from_regions(
+        cls,
+        regions: List[PageTextRegion],
+        page_map: Dict[str, int],
+    ) -> Tuple[Dict[Tuple[str, int], Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+        """
+        Extracts deduplicated per-page and per-term lexicon statistics from regions.
+        Avoids double-counting words emitted by both atomic WORD and composite BLOCK/TABLE_ROW regions.
+        """
+        per_term_page: Dict[Tuple[str, int], Dict[str, Any]] = {}
+        term_meta: Dict[str, Dict[str, Any]] = {}
+        atomic_terms_on_page: Dict[int, Set[str]] = {}
+
+        # Process atomic regions first so composite BLOCK/TABLE_ROW only fill in missing tokens
+        def _kind_priority(r: PageTextRegion) -> int:
+            if r.region_kind in ("WORD", "OCR_WORD", "BUBBLE", None):
+                return 0
+            if r.region_kind in ("TAG_STITCHED", "TABLE_CELL"):
+                return 1
+            return 2  # BLOCK, TABLE_ROW, ANNOTATION
+
+        for r in sorted(regions, key=_kind_priority):
+            p_num = page_map.get(str(r.page_id), 1)
+            src_bit = 2 if str(r.source_type).upper() == "OCR" or r.region_kind == "OCR_WORD" else 1
+            tokens = TagNormalizer.extract_suggest_tokens(
+                raw_text=r.raw_text,
+                normalized_text=r.normalized_text,
+                region_kind=r.region_kind,
+            )
+            if not tokens:
+                continue
+
+            is_composite = r.region_kind in ("BLOCK", "TABLE_ROW", "ANNOTATION")
+            page_atomic = atomic_terms_on_page.setdefault(p_num, set())
+
+            for tok in tokens:
+                t_norm = tok["term_norm"]
+                if is_composite and t_norm in page_atomic:
+                    continue
+                if not is_composite:
+                    page_atomic.add(t_norm)
+
+                key = (t_norm, p_num)
+                entry = per_term_page.get(key)
+                if entry is None:
+                    per_term_page[key] = {"hit_count": 1, "source_mask": src_bit}
+                else:
+                    entry["hit_count"] += 1
+                    entry["source_mask"] |= src_bit
+
+                meta = term_meta.get(t_norm)
+                if meta is None:
+                    term_meta[t_norm] = {
+                        "term_compact": tok["term_compact"],
+                        "display_term": tok["display_term"],
+                        "term_kind": tok["term_kind"],
+                    }
+
+        return per_term_page, term_meta
+
+    @classmethod
+    def _upsert_search_terms_with_conn(
+        cls,
+        conn: sqlite3.Connection,
+        doc_id_str: str,
+        regions: List[PageTextRegion],
+        page_map: Dict[str, int],
+    ) -> int:
+        """Atomically upserts search_term_pages and refreshes exact counts in search_terms."""
+        per_term_page, term_meta = cls._aggregate_lexicon_from_regions(regions, page_map)
+        if not per_term_page:
+            return 0
+
+        stp_rows = [
+            (doc_id_str, t_norm, p_num, stats["hit_count"], stats["source_mask"])
+            for (t_norm, p_num), stats in per_term_page.items()
+        ]
+        conn.executemany(
+            """
+            INSERT INTO search_term_pages (document_id, term_norm, page_number, hit_count, source_mask)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(document_id, term_norm, page_number) DO UPDATE SET
+                hit_count = search_term_pages.hit_count + excluded.hit_count,
+                source_mask = search_term_pages.source_mask | excluded.source_mask
+            """,
+            stp_rows,
+        )
+
+        # Refresh exact aggregated counts for touched terms in this document
+        touched_terms = list(term_meta.keys())
+        cur = conn.cursor()
+        agg_rows: List[Tuple[str, str, str, str, str, int, int, int]] = []
+        chunk_size = 400
+        for i in range(0, len(touched_terms), chunk_size):
+            chunk = touched_terms[i : i + chunk_size]
+            placeholders = ",".join("?" for _ in chunk)
+            cur.execute(
+                f"""
+                SELECT term_norm, hit_count, source_mask
+                FROM search_term_pages
+                WHERE document_id = ? AND term_norm IN ({placeholders})
+                """,
+                (doc_id_str, *chunk),
+            )
+            totals: Dict[str, List[int]] = {}
+            for row in cur.fetchall():
+                t = row["term_norm"]
+                acc = totals.get(t)
+                if acc is None:
+                    totals[t] = [int(row["hit_count"]), 1, int(row["source_mask"])]
+                else:
+                    acc[0] += int(row["hit_count"])
+                    acc[1] += 1
+                    acc[2] |= int(row["source_mask"])
+
+            for t, (total_hits, total_pages, combined_mask) in totals.items():
+                meta = term_meta[t]
+                agg_rows.append((
+                    doc_id_str,
+                    t,
+                    meta["term_compact"],
+                    meta["display_term"],
+                    meta["term_kind"],
+                    total_hits,
+                    total_pages,
+                    combined_mask,
+                ))
+
+        if agg_rows:
+            conn.executemany(
+                """
+                INSERT INTO search_terms
+                    (document_id, term_norm, term_compact, display_term, term_kind, hit_count, page_count, source_mask)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(document_id, term_norm) DO UPDATE SET
+                    hit_count = excluded.hit_count,
+                    page_count = excluded.page_count,
+                    source_mask = search_terms.source_mask | excluded.source_mask
+                """,
+                agg_rows,
+            )
+        return len(agg_rows)
+
+    def _backfill_missing_search_terms_with_conn(
+        self,
+        conn: sqlite3.Connection,
+        doc_id_str: Optional[str] = None,
+        force_all: bool = False,
+    ) -> int:
+        """Backfills search_terms & search_term_pages from existing text_regions rows."""
+        cur = conn.cursor()
+        if doc_id_str:
+            target_docs = [doc_id_str]
+        elif force_all:
+            cur.execute("SELECT DISTINCT document_id FROM text_regions")
+            target_docs = [str(row["document_id"]) for row in cur.fetchall()]
+        else:
+            cur.execute(
+                """
+                SELECT DISTINCT tr.document_id
+                FROM text_regions tr
+                LEFT JOIN search_terms st ON st.document_id = tr.document_id
+                WHERE st.document_id IS NULL
+                """
+            )
+            target_docs = [str(row["document_id"]) for row in cur.fetchall()]
+
+        total_terms = 0
+        for d_id in target_docs:
+            cur.execute("DELETE FROM search_term_pages WHERE document_id = ?", (d_id,))
+            cur.execute("DELETE FROM search_terms WHERE document_id = ?", (d_id,))
+            cur.execute(
+                """
+                SELECT tr.id, tr.page_id, tr.source_type, tr.raw_text, tr.normalized_text,
+                       COALESCE(p.page_number, 1) AS page_number
+                FROM text_regions tr
+                LEFT JOIN pages p ON p.id = tr.page_id
+                WHERE tr.document_id = ?
+                """,
+                (d_id,),
+            )
+            rows = cur.fetchall()
+            if not rows:
+                continue
+
+            page_map: Dict[str, int] = {}
+            regions_batch: List[PageTextRegion] = []
+            dummy_bbox = BoundingBox(x=0.0, y=0.0, width=1.0, height=1.0)
+            for row in rows:
+                p_id_str = str(row["page_id"])
+                page_map[p_id_str] = int(row["page_number"])
+                try:
+                    p_uuid = UUID(p_id_str)
+                    r_uuid = UUID(str(row["id"]))
+                    d_uuid = UUID(d_id)
+                except ValueError:
+                    continue
+                regions_batch.append(
+                    PageTextRegion(
+                        id=r_uuid,
+                        page_id=p_uuid,
+                        document_id=d_uuid,
+                        source_type="OCR" if str(row["source_type"]).upper() == "OCR" else "NATIVE",
+                        raw_text=row["raw_text"] or "",
+                        normalized_text=row["normalized_text"] or "",
+                        bbox=dummy_bbox,
+                    )
+                )
+
+            if regions_batch:
+                total_terms += self._upsert_search_terms_with_conn(conn, d_id, regions_batch, page_map)
+        return total_terms
+
+    def backfill_search_terms(self, doc_id: Optional[UUID] = None) -> int:
+        """Public helper to rebuild persistent lexicon tables for one or all un-indexed documents."""
+        try:
+            with self._get_connection() as conn:
+                count = self._backfill_missing_search_terms_with_conn(
+                    conn,
+                    str(doc_id) if doc_id else None,
+                )
+                conn.commit()
+                return count
+        except Exception as e:
+            logger.error("backfill_search_terms_failed", error=str(e), doc_id=str(doc_id) if doc_id else None)
+            return 0
+
+    def ensure_search_terms_indexed(self, doc_id: UUID) -> None:
+        """Lazily backfills a document if it has text_regions but no search_terms yet."""
+        doc_str = str(doc_id)
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT 1 FROM search_terms WHERE document_id = ? LIMIT 1", (doc_str,))
+                if cur.fetchone():
+                    return
+                cur.execute("SELECT 1 FROM text_regions WHERE document_id = ? LIMIT 1", (doc_str,))
+                if not cur.fetchone():
+                    return
+                self._backfill_missing_search_terms_with_conn(conn, doc_str)
+                conn.commit()
+        except Exception as e:
+            logger.debug("ensure_search_terms_failed", error=str(e), doc_id=doc_str)
+
+    def suggest_terms(
+        self,
+        document_ids: List[UUID],
+        query: str,
+        limit: int = 20,
+    ) -> Tuple[List[dict], int]:
+        """
+        Sub-2ms ranked autocomplete across one document (ACTIVE_DOC) or many (ALL_VAULT).
+        Uses binary B-tree range scans on search_terms (term_norm and term_compact),
+        plus a compact substring fallback for >=3-char mid-tag queries (e.g. '001A' -> 'PT-001A').
+        """
+        if not document_ids:
+            return ([], 0)
+
+        q_clean = TagNormalizer.normalize_suggest_term(query)
+        if not q_clean:
+            # Allow clean 2-char prefixes even if trailing delimiter (e.g. 'PT-' -> 'PT-')
+            raw_upper = (query or "").strip().upper()
+            if len(raw_upper) < 2:
+                return ([], 0)
+            q_clean = raw_upper
+
+        q_compact = TagNormalizer.compact_suggest_term(q_clean)
+        if len(q_clean) < 2 and len(q_compact) < 2:
+            return ([], 0)
+
+        safe_limit = max(1, min(int(limit), 50))
+        fetch_cap = max(safe_limit * 4, 80)
+        doc_strs = [str(d) for d in document_ids]
+        placeholders = ",".join("?" for _ in doc_strs)
+        is_tag_like = any(ch.isdigit() for ch in q_clean) or any(ch in q_clean for ch in "-_/.#")
+
+        prefix_upper = self._prefix_upper_bound(q_clean)
+        compact_upper = self._prefix_upper_bound(q_compact) if q_compact else "\uffff"
+
+        # Aggregated candidates keyed by term_norm
+        candidates: Dict[str, Dict[str, Any]] = {}
+
+        def _merge_rows(rows: List[sqlite3.Row], match_type: str, match_rank: int) -> None:
+            for row in rows:
+                t_norm = row["term_norm"]
+                m_type = "EXACT" if (t_norm == q_clean or row["term_compact"] == q_compact) else match_type
+                m_rank = 4 if m_type == "EXACT" else match_rank
+                hits = int(row["hit_count"])
+                pages = int(row["page_count"])
+                mask = int(row["source_mask"])
+                existing = candidates.get(t_norm)
+                if existing is None:
+                    candidates[t_norm] = {
+                        "term": t_norm,
+                        "display_term": row["display_term"],
+                        "term_kind": row["term_kind"],
+                        "match_type": m_type,
+                        "match_rank": m_rank,
+                        "hit_count": hits,
+                        "page_count": pages,
+                        "doc_ids": {row["document_id"]},
+                        "source_mask": mask,
+                    }
+                else:
+                    if m_rank > existing["match_rank"]:
+                        existing["match_rank"] = m_rank
+                        existing["match_type"] = m_type
+                    doc_id_val = row["document_id"]
+                    if doc_id_val not in existing["doc_ids"]:
+                        existing["doc_ids"].add(doc_id_val)
+                        existing["hit_count"] += hits
+                        existing["page_count"] += pages
+                        existing["source_mask"] |= mask
+
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                # 1. Exact / Binary B-tree prefix scan on term_norm
+                cur.execute(
+                    f"""
+                    SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                           hit_count, page_count, source_mask
+                    FROM search_terms
+                    WHERE document_id IN ({placeholders})
+                      AND term_norm COLLATE BINARY >= ?
+                      AND term_norm COLLATE BINARY < ?
+                    ORDER BY hit_count DESC, page_count DESC
+                    LIMIT ?
+                    """,
+                    (*doc_strs, q_clean, prefix_upper, fetch_cap),
+                )
+                _merge_rows(cur.fetchall(), "PREFIX", 3)
+
+                # 2. Separator-agnostic compact prefix scan (e.g. 'PT001' or 'PT 001' -> 'PT-001A')
+                if q_compact and len(q_compact) >= 2:
+                    cur.execute(
+                        f"""
+                        SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                               hit_count, page_count, source_mask
+                        FROM search_terms
+                        WHERE document_id IN ({placeholders})
+                          AND term_compact COLLATE BINARY >= ?
+                          AND term_compact COLLATE BINARY < ?
+                        ORDER BY hit_count DESC, page_count DESC
+                        LIMIT ?
+                        """,
+                        (*doc_strs, q_compact, compact_upper, fetch_cap),
+                    )
+                    _merge_rows(cur.fetchall(), "COMPACT_PREFIX", 2)
+
+                # 3. Substring / component fallback for >=3-char queries when prefix results are sparse
+                if len(candidates) < safe_limit and len(q_compact) >= 3:
+                    escaped_like = (
+                        q_compact
+                        .replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_")
+                    )
+                    cur.execute(
+                        f"""
+                        SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                               hit_count, page_count, source_mask
+                        FROM search_terms
+                        WHERE document_id IN ({placeholders})
+                          AND term_compact LIKE ? ESCAPE '\\'
+                        ORDER BY hit_count DESC, page_count DESC
+                        LIMIT ?
+                        """,
+                        (*doc_strs, f"%{escaped_like}%", fetch_cap),
+                    )
+                    _merge_rows(cur.fetchall(), "CONTAINS", 1)
+        except Exception as e:
+            logger.error("suggest_terms_failed", error=str(e))
+            return ([], 0)
+
+        ranked = sorted(
+            candidates.values(),
+            key=lambda item: (
+                -item["match_rank"],
+                -(1 if (is_tag_like and item["term_kind"] == "TAG") else 0),
+                -len(item["doc_ids"]),
+                -item["page_count"],
+                -item["hit_count"],
+                len(item["term"]),
+                item["term"],
+            ),
+        )
+
+        total_candidates = len(ranked)
+        items: List[dict] = []
+        for entry in ranked[:safe_limit]:
+            mask = entry["source_mask"]
+            sources: List[str] = []
+            if mask & 1:
+                sources.append("NATIVE")
+            if mask & 2:
+                sources.append("OCR")
+            items.append({
+                "term": entry["term"],
+                "display_term": entry["display_term"],
+                "term_kind": entry["term_kind"],
+                "match_type": entry["match_type"],
+                "hit_count": entry["hit_count"],
+                "page_count": entry["page_count"],
+                "doc_count": len(entry["doc_ids"]),
+                "source_types": sources or ["NATIVE"],
+            })
+
+        return (items, total_candidates)
 
     def get_regions(self, doc_id: UUID) -> List[PageTextRegion]:
         cached = self.regions.get(doc_id)
@@ -768,7 +1261,8 @@ class DurableRepository:
                 cursor = conn.cursor()
                 for tok in query_tokens:
                     clean_tok = tok.strip().strip('"').strip("'")
-                    if len(clean_tok) < 2:
+                    # SQLite FTS5 trigram tokenizer cannot match substrings shorter than 3 chars
+                    if len(clean_tok) < 3:
                         continue
                     safe_tok = clean_tok.replace('"', '""')
                     cursor.execute(
@@ -808,6 +1302,9 @@ class DurableRepository:
 
         w_index = self.doc_word_index.get(doc_id)
         if not w_index or not candidate_tokens:
+            persisted_pages = self._search_term_pages_candidates(doc_id, candidate_tokens, match_any=match_any)
+            if persisted_pages:
+                return persisted_pages
             return self.search_fts_candidate_pages(doc_id, candidate_tokens, match_any=match_any)
 
         matched_pages: Optional[Set[int]] = set() if match_any else None
@@ -826,6 +1323,47 @@ class DurableRepository:
                     matched_pages.intersection_update(pages_for_tok)
 
         return matched_pages
+
+    def _search_term_pages_candidates(
+        self,
+        doc_id: UUID,
+        candidate_tokens: Set[str],
+        match_any: bool = True,
+    ) -> Optional[Set[int]]:
+        """Persistent cross-process candidate page lookup backed by search_term_pages."""
+        if not candidate_tokens:
+            return None
+        norm_tokens = [t.upper().strip() for t in candidate_tokens if t and t.strip()]
+        if not norm_tokens:
+            return None
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                if match_any:
+                    placeholders = ",".join("?" for _ in norm_tokens)
+                    cur.execute(
+                        f"SELECT DISTINCT page_number FROM search_term_pages WHERE document_id = ? AND term_norm IN ({placeholders})",
+                        (str(doc_id), *norm_tokens),
+                    )
+                    return {int(row["page_number"]) for row in cur.fetchall()}
+
+                matched_pages: Optional[Set[int]] = None
+                for tok in norm_tokens:
+                    cur.execute(
+                        "SELECT DISTINCT page_number FROM search_term_pages WHERE document_id = ? AND term_norm = ?",
+                        (str(doc_id), tok),
+                    )
+                    pages_for_tok = {int(row["page_number"]) for row in cur.fetchall()}
+                    if matched_pages is None:
+                        matched_pages = pages_for_tok
+                    else:
+                        matched_pages.intersection_update(pages_for_tok)
+                    if not matched_pages:
+                        break
+                return matched_pages
+        except Exception as e:
+            logger.debug("search_term_pages_candidate_fallback", error=str(e))
+            return None
 
     def save_export(self, export_data: dict) -> None:
         exp_id = export_data["export_id"]
@@ -959,6 +1497,11 @@ class DurableRepository:
                     deleted_records += cursor.rowcount
                     try:
                         cursor.execute("DELETE FROM text_regions_fts WHERE document_id = ?", (str(doc_id),))
+                    except Exception:
+                        pass
+                    try:
+                        cursor.execute("DELETE FROM search_term_pages WHERE document_id = ?", (str(doc_id),))
+                        cursor.execute("DELETE FROM search_terms WHERE document_id = ?", (str(doc_id),))
                     except Exception:
                         pass
                     cursor.execute("DELETE FROM pages WHERE document_id = ?", (str(doc_id),))

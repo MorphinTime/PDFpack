@@ -5,15 +5,72 @@ Strictly implements Docs/Architecture.md Section 6.1 (Endpoint 3).
 
 from __future__ import annotations
 
+import time
 from uuid import UUID
-from fastapi import APIRouter, HTTPException, status, Depends
-from pdfpack_common.models import SearchQueryRequest, SearchResponse, HitVerificationRequest
+from fastapi import APIRouter, HTTPException, Query, status, Depends
+from pdfpack_common.models import (
+    SearchQueryRequest,
+    SearchResponse,
+    SearchSuggestResponse,
+    SuggestItem,
+    HitVerificationRequest,
+)
+from pdfpack_common.normalizer import TagNormalizer
 from pdfpack_api.services.search_service import SearchService
 from pdfpack_api.repository import repo
 from pdfpack_api.auth import get_current_identity, UserIdentity
 
 
 router = APIRouter(prefix="/documents", tags=["Search"])
+
+
+@router.get("/{document_id}/suggest", response_model=SearchSuggestResponse)
+async def suggest_document_terms(
+    document_id: UUID,
+    q: str = Query(..., min_length=1, max_length=128),
+    limit: int = Query(20, ge=1, le=50),
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Returns ranked autocomplete suggestions from the persistent search_terms lexicon
+    for the active PDF, enforcing tenant and workstation isolation.
+    """
+    t_start = time.perf_counter()
+    doc = repo.get_document(document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+
+    doc_org = doc.get("organization_id", "org_default")
+    if identity.role != "admin" and doc_org != identity.organization_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    doc_ws = doc.get("workstation_id")
+    if identity.workstation_id and doc_ws and doc_ws != identity.workstation_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+
+    effective_token, _ = TagNormalizer.extract_effective_suggest_token(q)
+    if len(effective_token.strip()) < 2:
+        elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+        return SearchSuggestResponse(
+            query=q,
+            effective_token=effective_token,
+            scope="ACTIVE_DOC",
+            suggestions=[],
+            total_candidates=0,
+            execution_time_ms=round(elapsed_ms, 2),
+        )
+
+    repo.ensure_search_terms_indexed(document_id)
+    raw_items, total_candidates = repo.suggest_terms([document_id], effective_token, limit=limit)
+    elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+
+    return SearchSuggestResponse(
+        query=q,
+        effective_token=effective_token,
+        scope="ACTIVE_DOC",
+        suggestions=[SuggestItem(**item) for item in raw_items],
+        total_candidates=total_candidates,
+        execution_time_ms=round(elapsed_ms, 2),
+    )
 
 
 @router.post("/{document_id}/search", response_model=SearchResponse)

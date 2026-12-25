@@ -146,6 +146,7 @@ class TiledOCREngine:
                         bbox=r["bbox"],
                         confidence=r.get("confidence", 85.0),
                         reading_order=idx,
+                        region_kind="OCR_WORD",
                     )
                 )
 

@@ -79,6 +79,7 @@ class NativeExtractionEngine:
                     bbox=bbox,
                     confidence=1.00,  # Vector digital text is 100% confidence
                     reading_order=reading_idx,
+                    region_kind="WORD",
                 )
                 word_regions.append(region)
 
@@ -129,6 +130,7 @@ class NativeExtractionEngine:
                                         bbox=t_bbox,
                                         confidence=1.00,
                                         reading_order=next_order,
+                                        region_kind="TABLE_CELL",
                                     )
                                 )
                                 next_order += 1
@@ -148,6 +150,7 @@ class NativeExtractionEngine:
                                     bbox=t_bbox,
                                     confidence=1.00,
                                     reading_order=next_order,
+                                    region_kind="TABLE_ROW",
                                 )
                             )
                             next_order += 1
@@ -184,6 +187,7 @@ class NativeExtractionEngine:
                                     bbox=b_bbox,
                                     confidence=1.00,
                                     reading_order=next_order,
+                                    region_kind="BLOCK",
                                 )
                             )
                             next_order += 1
@@ -234,6 +238,7 @@ class NativeExtractionEngine:
                                 bbox=a_bbox,
                                 confidence=1.00,
                                 reading_order=next_order,
+                                region_kind="ANNOTATION",
                             )
                         )
                         next_order += 1
@@ -323,6 +328,7 @@ class NativeExtractionEngine:
                                     bbox=bbox,
                                     confidence=round(conf / 100.0, 2),
                                     reading_order=next_order,
+                                    region_kind="OCR_WORD",
                                 )
                             )
                             next_order += 1
@@ -429,6 +435,7 @@ class NativeExtractionEngine:
                             bbox=union_bbox,
                             confidence=1.00,
                             reading_order=order,
+                            region_kind="BUBBLE",
                         )
                     )
                     order += 1
@@ -491,11 +498,20 @@ class NativeExtractionEngine:
                         chain.append(curr)
                         joined_raw = "".join(c.raw_text for c in chain)
 
-                        # Only synthesize if it contains tag-like patterns, delimiters, or alphanumeric sequences
-                        has_hyphen_or_delims = any(delim in joined_raw for delim in "-_/.#%")
-                        is_alnum_mix = any(c.isalpha() for c in joined_raw) and any(c.isdigit() for c in joined_raw)
+                        # Strict guard: only stitch genuine tag/spec fragments, never normal adjacent prose words
+                        if len(joined_raw) > 28 or any(ch in joined_raw for ch in ":,;()[]{}&"):
+                            break
 
-                        if has_hyphen_or_delims or is_alnum_mix or (len(chain) <= 3 and len(joined_raw) <= 18):
+                        internal_tag_delims = any(delim in joined_raw[1:-1] for delim in "-_/.") if len(joined_raw) >= 3 else False
+                        is_numeric_spec = any(ch.isdigit() for ch in joined_raw) and any(delim in joined_raw for delim in "#%\"/")
+                        is_alnum_mix = (
+                            any(c.isalpha() for c in joined_raw)
+                            and any(c.isdigit() for c in joined_raw)
+                            and all(len(c.raw_text) <= 8 for c in chain)
+                        )
+                        is_trailing_glue = joined_raw[0] in "-_/" or joined_raw[-1] in "-_/"
+
+                        if not is_trailing_glue and (internal_tag_delims or is_numeric_spec or is_alnum_mix):
                             if joined_raw not in seen_texts:
                                 seen_texts.add(joined_raw)
                                 min_x = min(c.bbox.x for c in chain)
@@ -521,6 +537,7 @@ class NativeExtractionEngine:
                                         bbox=c_bbox,
                                         confidence=1.00,
                                         reading_order=next_order,
+                                        region_kind="TAG_STITCHED",
                                     )
                                 )
                                 next_order += 1

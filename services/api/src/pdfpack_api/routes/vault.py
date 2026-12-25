@@ -5,10 +5,11 @@ Provides storage telemetry, bulk operations, and tenant vault lifecycle manageme
 
 from __future__ import annotations
 
+import time
 from typing import List, Optional
 from uuid import UUID
 from pydantic import BaseModel
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pathlib import Path
 
 from pdfpack_api.config import settings
@@ -17,7 +18,13 @@ from pdfpack_api.storage import storage_vault
 from pdfpack_api.auth import get_current_identity, UserIdentity
 from pdfpack_api.services.document_service import DocumentService
 from pdfpack_api.services.search_service import SearchService
-from pdfpack_common.models import SearchQueryRequest, SearchResponse
+from pdfpack_common.models import (
+    SearchQueryRequest,
+    SearchResponse,
+    SearchSuggestResponse,
+    SuggestItem,
+)
+from pdfpack_common.normalizer import TagNormalizer
 from pdfpack_common.tasks import TaskQueue
 import structlog
 
@@ -87,6 +94,72 @@ async def get_vault_statistics(
         "airgap_mode": getattr(settings, "AIRGAP_STRICT_MODE", True),
         "organization_id": identity.organization_id,
     }
+
+
+@router.get("/suggest", response_model=SearchSuggestResponse)
+async def suggest_vault_terms(
+    q: str = Query(..., min_length=1, max_length=128),
+    limit: int = Query(20, ge=1, le=50),
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Returns ranked autocomplete suggestions across all indexed PDFs in the tenant vault.
+    Strictly enforces tenant and workstation isolation.
+    """
+    t_start = time.perf_counter()
+    effective_token, _ = TagNormalizer.extract_effective_suggest_token(q)
+    if len(effective_token.strip()) < 2:
+        elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+        return SearchSuggestResponse(
+            query=q,
+            effective_token=effective_token,
+            scope="ALL_VAULT",
+            suggestions=[],
+            total_candidates=0,
+            execution_time_ms=round(elapsed_ms, 2),
+        )
+
+    is_admin = identity.role == "admin"
+    org_id = None if is_admin else identity.organization_id
+    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
+
+    doc_ids: List[UUID] = []
+    for doc in documents:
+        doc_id = doc.get("id")
+        if not doc_id:
+            continue
+        status_val = doc.get("status").value if hasattr(doc.get("status"), "value") else str(doc.get("status"))
+        if status_val in ("CANCELLED", "FAILED", "ERROR"):
+            continue
+        try:
+            doc_uuid = UUID(str(doc_id))
+        except ValueError:
+            continue
+        repo.ensure_search_terms_indexed(doc_uuid)
+        doc_ids.append(doc_uuid)
+
+    if not doc_ids:
+        elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+        return SearchSuggestResponse(
+            query=q,
+            effective_token=effective_token,
+            scope="ALL_VAULT",
+            suggestions=[],
+            total_candidates=0,
+            execution_time_ms=round(elapsed_ms, 2),
+        )
+
+    raw_items, total_candidates = repo.suggest_terms(doc_ids, effective_token, limit=limit)
+    elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+
+    return SearchSuggestResponse(
+        query=q,
+        effective_token=effective_token,
+        scope="ALL_VAULT",
+        suggestions=[SuggestItem(**item) for item in raw_items],
+        total_candidates=total_candidates,
+        execution_time_ms=round(elapsed_ms, 2),
+    )
 
 
 @router.post("/search", response_model=SearchResponse)

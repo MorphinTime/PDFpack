@@ -49,14 +49,21 @@ export const FooterStatusBar: React.FC = () => {
     isBackgroundIndexing,
     indexingModalOpen,
     warningDrawerOpen,
+    batchUploadState,
+    batchModalOpen,
     setIndexingModal,
     setWarningDrawer,
+    setBatchModal,
     startIndexingForDocument,
     cancelIndexing,
+    cancelBatchUpload,
+    clearBatchUploadState,
+    loadDocumentById,
   } = useWorkstationStore();
 
   const [bubbleOpen, setBubbleOpen] = useState(false);
   const [isJustCompleted, setIsJustCompleted] = useState(false);
+  const [isBatchJustCompleted, setIsBatchJustCompleted] = useState(false);
   const [isInteracting, setIsInteracting] = useState(false);
   const [dismissedDocId, setDismissedDocId] = useState<string | null>(null);
   const [liveMessage, setLiveMessage] = useState('');
@@ -64,6 +71,11 @@ export const FooterStatusBar: React.FC = () => {
     docId: string | null;
     health: DocumentHealthState;
   }>({ docId: null, health: 'empty' });
+  const [trackedBatch, setTrackedBatch] = useState<{
+    modalOpen: boolean;
+    active: boolean;
+    startedAt: number | null;
+  }>({ modalOpen: false, active: false, startedAt: null });
 
   const pillRef = useRef<HTMLButtonElement>(null);
   const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -78,13 +90,21 @@ export const FooterStatusBar: React.FC = () => {
   const { totalPages, indexedCount, warningCount } = getDocumentPageCounts(document);
   const currentPage = (document?.pages || []).find((p) => p.page_number === activePageNumber);
   const clampedProgress = Math.min(100, Math.max(0, Math.round(uploadProgress)));
-  const isInteractive = health !== 'empty';
+  const hasBatch = Boolean(batchUploadState);
+  const isBatchActive = Boolean(batchUploadState?.isActive);
+  const batchStartedAt = batchUploadState?.startedAt ?? null;
+  const batchFailedCount = batchUploadState?.failedCount ?? 0;
+  const batchCompletedCount = batchUploadState?.completedCount ?? 0;
+  const batchTotal = batchUploadState?.total ?? 0;
+  const batchPercent = Math.min(100, Math.max(0, Math.round(batchUploadState?.overallPercent ?? 0)));
+  const isInteractive = health !== 'empty' || hasBatch;
   const docId = document?.document_id ?? null;
-  const hasExpandedIndexingModal = indexingModalOpen || warningDrawerOpen;
+  const hasExpandedIndexingModal = indexingModalOpen || warningDrawerOpen || batchModalOpen;
 
-  if (hasExpandedIndexingModal && (bubbleOpen || isJustCompleted)) {
+  if (hasExpandedIndexingModal && (bubbleOpen || isJustCompleted || isBatchJustCompleted)) {
     setBubbleOpen(false);
     setIsJustCompleted(false);
+    setIsBatchJustCompleted(false);
   }
 
   // React's recommended render-time state adjustment when health/doc transitions occur
@@ -97,7 +117,7 @@ export const FooterStatusBar: React.FC = () => {
     if (docChanged) {
       setDismissedDocId(null);
       setIsJustCompleted(false);
-      if (health !== 'indexing') {
+      if (health !== 'indexing' && !isBatchActive) {
         setBubbleOpen(false);
       }
     }
@@ -105,35 +125,100 @@ export const FooterStatusBar: React.FC = () => {
     if (health === 'indexing' && prevHealth !== 'indexing') {
       setIsJustCompleted(false);
       setLiveMessage(`Indexing started for ${document?.filename || 'PDF'}.`);
-      if (nextDismissed !== docId) {
+      if (nextDismissed !== docId && !hasExpandedIndexingModal) {
         setBubbleOpen(true);
       }
     } else if (prevHealth === 'indexing' && health === 'indexed' && !docChanged) {
       setDismissedDocId(null);
       setIsJustCompleted(true);
-      setBubbleOpen(true);
+      if (!hasExpandedIndexingModal) {
+        setBubbleOpen(true);
+      }
       setLiveMessage(
         `Indexing complete. ${totalPages} ${totalPages === 1 ? 'page' : 'pages'} ready to search.`
       );
     } else if (prevHealth === 'indexing' && health === 'warnings' && !docChanged) {
       setDismissedDocId(null);
       setIsJustCompleted(false);
-      setBubbleOpen(true);
+      if (!hasExpandedIndexingModal) {
+        setBubbleOpen(true);
+      }
       setLiveMessage(
         `Indexing complete with ${warningCount} unindexed ${warningCount === 1 ? 'page' : 'pages'}.`
       );
     } else if (prevHealth === 'indexing' && health === 'stopped' && !docChanged) {
       setDismissedDocId(null);
       setIsJustCompleted(false);
-      setBubbleOpen(true);
+      if (!hasExpandedIndexingModal) {
+        setBubbleOpen(true);
+      }
       setLiveMessage('Indexing stopped.');
-    } else if (health === 'empty') {
+    } else if (health === 'empty' && !hasBatch) {
       setBubbleOpen(false);
       setIsJustCompleted(false);
     }
   }
 
-  const effectiveBubbleOpen = bubbleOpen && !hasExpandedIndexingModal && health !== 'empty';
+  // React to batch modal closing (hand off to bottom footer bubble) and batch completion
+  if (
+    trackedBatch.modalOpen !== batchModalOpen ||
+    trackedBatch.active !== isBatchActive ||
+    trackedBatch.startedAt !== batchStartedAt
+  ) {
+    const batchModalJustClosed = trackedBatch.modalOpen && !batchModalOpen;
+    const batchJustFinished =
+      trackedBatch.active &&
+      !isBatchActive &&
+      trackedBatch.startedAt === batchStartedAt &&
+      batchStartedAt !== null;
+    const batchJustStarted =
+      batchStartedAt !== null && trackedBatch.startedAt !== batchStartedAt;
+
+    setTrackedBatch({
+      modalOpen: batchModalOpen,
+      active: isBatchActive,
+      startedAt: batchStartedAt,
+    });
+
+    if (batchStartedAt === null) {
+      setIsBatchJustCompleted(false);
+      if (health === 'empty') {
+        setBubbleOpen(false);
+      }
+    } else {
+      if (batchJustStarted) {
+        setIsBatchJustCompleted(false);
+      }
+
+      if (batchModalJustClosed && !indexingModalOpen && !warningDrawerOpen) {
+        setIsBatchJustCompleted(!isBatchActive && batchFailedCount === 0);
+        setBubbleOpen(true);
+        if (isBatchActive && batchUploadState) {
+          setLiveMessage(`Uploading batch: ${batchUploadState.current} of ${batchTotal} files.`);
+        }
+      } else if (batchJustFinished) {
+        if (batchFailedCount === 0) {
+          setIsBatchJustCompleted(true);
+          if (!hasExpandedIndexingModal) {
+            setBubbleOpen(true);
+          }
+          setLiveMessage(
+            `Batch upload complete. ${batchCompletedCount} ${batchCompletedCount === 1 ? 'file' : 'files'} ready.`
+          );
+        } else {
+          setIsBatchJustCompleted(false);
+          if (!hasExpandedIndexingModal) {
+            setBubbleOpen(true);
+          }
+          setLiveMessage(
+            `Batch upload finished with ${batchFailedCount} failed ${batchFailedCount === 1 ? 'file' : 'files'}.`
+          );
+        }
+      }
+    }
+  }
+
+  const effectiveBubbleOpen = bubbleOpen && !hasExpandedIndexingModal && isInteractive;
 
   const clearAutoClose = useCallback(() => {
     if (autoCloseTimerRef.current) {
@@ -147,6 +232,7 @@ export const FooterStatusBar: React.FC = () => {
       clearAutoClose();
       setBubbleOpen(false);
       setIsJustCompleted(false);
+      setIsBatchJustCompleted(false);
       if (health === 'indexing' && docId) {
         setDismissedDocId(docId);
       }
@@ -157,24 +243,77 @@ export const FooterStatusBar: React.FC = () => {
     [clearAutoClose, docId, health]
   );
 
-  // Auto-collapse completion bubble after 3s (paused on hover or keyboard focus)
+  // Auto-collapse clean completion bubble after 3s (paused on hover or keyboard focus)
   useEffect(() => {
     clearAutoClose();
-    if (!effectiveBubbleOpen || !isJustCompleted || health !== 'indexed' || isInteracting) {
+    const shouldAutoDismissDoc =
+      isJustCompleted && health === 'indexed' && !isBatchActive;
+    const shouldAutoDismissBatch =
+      isBatchJustCompleted &&
+      !isBatchActive &&
+      batchFailedCount === 0 &&
+      health !== 'indexing' &&
+      health !== 'uploading' &&
+      health !== 'warnings';
+
+    if (!effectiveBubbleOpen || isInteracting || (!shouldAutoDismissDoc && !shouldAutoDismissBatch)) {
       return;
     }
     autoCloseTimerRef.current = setTimeout(() => {
       setBubbleOpen(false);
       setIsJustCompleted(false);
+      setIsBatchJustCompleted(false);
       autoCloseTimerRef.current = null;
     }, AUTO_DISMISS_MS);
 
     return clearAutoClose;
-  }, [clearAutoClose, effectiveBubbleOpen, health, isInteracting, isJustCompleted]);
+  }, [
+    batchFailedCount,
+    clearAutoClose,
+    effectiveBubbleOpen,
+    health,
+    isBatchActive,
+    isBatchJustCompleted,
+    isInteracting,
+    isJustCompleted,
+  ]);
 
   useEffect(() => clearAutoClose, [clearAutoClose]);
 
+  const showBatchInPill =
+    hasBatch &&
+    (isBatchActive ||
+      health === 'empty' ||
+      (batchFailedCount > 0 && health !== 'uploading' && health !== 'indexing') ||
+      (isBatchJustCompleted && health === 'indexed'));
+
   const pillLabel: React.ReactNode = (() => {
+    if (showBatchInPill && batchUploadState) {
+      if (isBatchActive) {
+        return (
+          <>
+            Batch <RollingNumber value={batchUploadState.current} ariaLive="off" />/
+            <RollingNumber value={batchTotal} ariaLive="off" /> ·{' '}
+            <RollingNumber value={batchPercent} suffix="%" ariaLive="off" />
+          </>
+        );
+      }
+      if (batchFailedCount > 0) {
+        return (
+          <>
+            Batch: <RollingNumber value={batchFailedCount} ariaLive="off" /> failed
+          </>
+        );
+      }
+      return health === 'empty' ? (
+        <>
+          Batch: <RollingNumber value={batchCompletedCount} ariaLive="off" /> ready
+        </>
+      ) : (
+        'Batch ready'
+      );
+    }
+
     switch (health) {
       case 'uploading':
         return (
@@ -212,8 +351,11 @@ export const FooterStatusBar: React.FC = () => {
     }
   })();
 
-  const pillTone =
-    health === 'indexed'
+  const pillTone = showBatchInPill
+    ? isBatchActive || batchFailedCount > 0
+      ? 'warning'
+      : 'success'
+    : health === 'indexed'
       ? 'success'
       : health === 'empty'
         ? 'neutral'
@@ -226,15 +368,28 @@ export const FooterStatusBar: React.FC = () => {
     } else {
       clearAutoClose();
       setIsJustCompleted(false);
+      setIsBatchJustCompleted(false);
       setBubbleOpen(true);
     }
   };
 
   const showFooterProgressRail =
+    isBatchActive ||
+    (isBatchJustCompleted && batchFailedCount === 0) ||
     health === 'uploading' ||
     health === 'indexing' ||
     health === 'stopped' ||
     (isJustCompleted && health === 'indexed');
+
+  const footerRailComplete =
+    (isBatchJustCompleted && !isBatchActive && batchFailedCount === 0) ||
+    (!isBatchActive && isJustCompleted && health === 'indexed');
+  const footerRailPaused = !isBatchActive && health === 'stopped';
+  const footerRailPercent = isBatchActive
+    ? batchPercent
+    : footerRailComplete
+      ? 100
+      : clampedProgress;
 
   return (
     <footer
@@ -260,14 +415,14 @@ export const FooterStatusBar: React.FC = () => {
         <div className="footer-progress-rail" aria-hidden="true">
           <div
             className={`footer-progress-rail-fill${
-              health === 'stopped'
+              footerRailPaused
                 ? ' footer-progress-rail-fill--paused'
-                : isJustCompleted && health === 'indexed'
+                : footerRailComplete
                   ? ' footer-progress-rail-fill--complete'
                   : ''
             }`}
             style={{
-              width: `${isJustCompleted && health === 'indexed' ? 100 : clampedProgress}%`,
+              width: `${footerRailPercent}%`,
             }}
           />
         </div>
@@ -290,11 +445,16 @@ export const FooterStatusBar: React.FC = () => {
               aria-haspopup="dialog"
               aria-expanded={effectiveBubbleOpen}
               aria-controls="footer-indexing-bubble"
-              title="Click for indexing status and controls"
+              title={
+                hasBatch
+                  ? 'Click for batch and indexing status'
+                  : 'Click for indexing status and controls'
+              }
             >
-              {health === 'uploading' || health === 'indexing' ? (
+              {(showBatchInPill && isBatchActive) ||
+              (!showBatchInPill && (health === 'uploading' || health === 'indexing')) ? (
                 <Loader2 size={12} className="spin-slow" aria-hidden="true" />
-              ) : health === 'bypassed' ? (
+              ) : !showBatchInPill && health === 'bypassed' ? (
                 <Zap size={12} aria-hidden="true" />
               ) : pillTone === 'warning' ? (
                 <AlertTriangle size={12} aria-hidden="true" />
@@ -318,18 +478,21 @@ export const FooterStatusBar: React.FC = () => {
             uploadProgress={uploadProgress}
             uploadStage={uploadStage}
             speedMBps={uploadDetails?.speedMBps}
+            batchUploadState={batchUploadState}
             anchorRef={pillRef}
             onClose={closeBubble}
             onOpenDetails={() => {
               clearAutoClose();
               setBubbleOpen(false);
               setIsJustCompleted(false);
+              setIsBatchJustCompleted(false);
               setIndexingModal(true);
             }}
             onOpenWarnings={() => {
               clearAutoClose();
               setBubbleOpen(false);
               setIsJustCompleted(false);
+              setIsBatchJustCompleted(false);
               setWarningDrawer(true);
             }}
             onStartIndexing={() => {
@@ -337,6 +500,28 @@ export const FooterStatusBar: React.FC = () => {
               startIndexingForDocument();
             }}
             onCancelIndexing={cancelIndexing}
+            onOpenBatchModal={() => {
+              clearAutoClose();
+              setBubbleOpen(false);
+              setIsJustCompleted(false);
+              setIsBatchJustCompleted(false);
+              setBatchModal(true);
+            }}
+            onCancelBatch={cancelBatchUpload}
+            onClearBatch={() => {
+              clearAutoClose();
+              clearBatchUploadState();
+              setIsBatchJustCompleted(false);
+              if (health === 'empty') {
+                setBubbleOpen(false);
+              }
+            }}
+            onOpenBatchDocument={(targetDocId) => {
+              clearAutoClose();
+              setBubbleOpen(false);
+              setIsBatchJustCompleted(false);
+              loadDocumentById(targetDocId);
+            }}
             onInteractionChange={setIsInteracting}
           />
         </div>

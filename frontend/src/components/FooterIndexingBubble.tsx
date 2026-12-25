@@ -6,13 +6,19 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Eye,
   Loader2,
   Play,
   StopCircle,
   X,
+  XCircle,
   Zap,
 } from 'lucide-react';
 import type { DocumentMeta } from '../types';
+import type { BatchUploadState } from '../store/useWorkstationStore';
 import {
   formatIndexingStage,
   getDocumentPageCounts,
@@ -22,6 +28,14 @@ import { isConfirmDialogOpen } from './ConfirmModal';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
+}
+
 interface FooterIndexingBubbleProps {
   isOpen: boolean;
   isJustCompleted: boolean;
@@ -30,12 +44,17 @@ interface FooterIndexingBubbleProps {
   uploadProgress: number;
   uploadStage: string;
   speedMBps?: number;
+  batchUploadState: BatchUploadState | null;
   anchorRef: React.RefObject<HTMLElement | null>;
   onClose: (restoreFocus?: boolean) => void;
   onOpenDetails: () => void;
   onOpenWarnings: () => void;
   onStartIndexing: () => void;
   onCancelIndexing: () => Promise<void>;
+  onOpenBatchModal: () => void;
+  onCancelBatch: () => void;
+  onClearBatch: () => void;
+  onOpenBatchDocument: (docId: string) => void;
   onInteractionChange: (interacting: boolean) => void;
 }
 
@@ -47,16 +66,23 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
   uploadProgress,
   uploadStage,
   speedMBps,
+  batchUploadState,
   anchorRef,
   onClose,
   onOpenDetails,
   onOpenWarnings,
   onStartIndexing,
   onCancelIndexing,
+  onOpenBatchModal,
+  onCancelBatch,
+  onClearBatch,
+  onOpenBatchDocument,
   onInteractionChange,
 }) => {
   const bubbleRef = useRef<HTMLDivElement>(null);
   const [confirmStop, setConfirmStop] = useState(false);
+  const [confirmBatchStop, setConfirmBatchStop] = useState(false);
+  const [queueExpanded, setQueueExpanded] = useState(false);
   const [coords, setCoords] = useState<{ left: number; bottom: number; caretLeft: number }>({
     left: 20,
     bottom: 48,
@@ -64,9 +90,11 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
   });
   const { shouldRender, isExiting } = useModalPresence(isOpen, 155);
   const showConfirmStop = confirmStop && isOpen && health === 'indexing';
+  const showConfirmBatchStop = confirmBatchStop && isOpen && Boolean(batchUploadState?.isActive);
 
   const handleClose = (restoreFocus = false) => {
     setConfirmStop(false);
+    setConfirmBatchStop(false);
     onClose(restoreFocus);
   };
 
@@ -78,7 +106,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
       const anchor = anchorRef.current;
       if (!anchor) return;
       const rect = anchor.getBoundingClientRect();
-      const bubbleWidth = Math.min(340, window.innerWidth - 32);
+      const bubbleWidth = Math.min(360, window.innerWidth - 24);
       const left = Math.max(12, Math.min(rect.left, window.innerWidth - bubbleWidth - 12));
       const bottom = Math.max(44, window.innerHeight - rect.top + 12);
       const anchorCenter = rect.left + rect.width / 2;
@@ -104,7 +132,16 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
       window.removeEventListener('scroll', updatePosition, true);
       observer?.disconnect();
     };
-  }, [shouldRender, anchorRef, health, uploadProgress]);
+  }, [
+    shouldRender,
+    anchorRef,
+    health,
+    uploadProgress,
+    batchUploadState?.isActive,
+    batchUploadState?.overallPercent,
+    batchUploadState?.items.length,
+    queueExpanded,
+  ]);
 
   // Close on outside click or Escape
   useEffect(() => {
@@ -116,6 +153,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
       if (anchorRef.current?.contains(target)) return;
       if (isConfirmDialogOpen()) return;
       setConfirmStop(false);
+      setConfirmBatchStop(false);
       onClose(false);
     };
 
@@ -125,6 +163,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
         e.preventDefault();
         e.stopPropagation();
         setConfirmStop(false);
+        setConfirmBatchStop(false);
         onClose(true);
       }
     };
@@ -143,6 +182,29 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
     getDocumentPageCounts(document);
   const clampedProgress = Math.min(100, Math.max(0, Math.round(uploadProgress)));
   const readableStage = formatIndexingStage(uploadStage, indexedCount, totalPages);
+
+  const hasBatch = Boolean(batchUploadState);
+  const isBatchActive = Boolean(batchUploadState?.isActive);
+  const batchPrimary = Boolean(batchUploadState && (isBatchActive || health === 'empty'));
+  const batchPct = batchUploadState
+    ? Math.min(100, Math.max(0, Math.round(batchUploadState.overallPercent)))
+    : 0;
+  const batchCancelledCount = batchUploadState
+    ? batchUploadState.items.filter((i) => i.status === 'cancelled').length
+    : 0;
+
+  const batchTitle = (() => {
+    if (!batchUploadState) return '';
+    if (isBatchActive) {
+      return `Uploading batch (${batchUploadState.current} of ${batchUploadState.total})`;
+    }
+    if (batchUploadState.failedCount > 0) {
+      return batchUploadState.failedCount === 1
+        ? '1 file failed'
+        : `${batchUploadState.failedCount} files failed`;
+    }
+    return 'Batch complete';
+  })();
 
   const isAmber =
     health === 'uploading' ||
@@ -209,12 +271,186 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
     setConfirmStop(false);
   };
 
+  const handleConfirmBatchStop = () => {
+    onCancelBatch();
+    setConfirmBatchStop(false);
+  };
+
+  const renderBatchQueue = () => {
+    if (!batchUploadState || !queueExpanded) return null;
+    return (
+      <div className="footer-bubble-queue" role="list" aria-label="Batch upload queue">
+        {batchUploadState.items.map((item) => {
+          const isActiveItem = item.status === 'uploading' || item.status === 'processing';
+          return (
+            <div
+              key={item.id}
+              role="listitem"
+              className={`footer-bubble-queue-item${isActiveItem ? ' footer-bubble-queue-item--active' : ''}`}
+            >
+              <span className="footer-bubble-queue-icon" aria-hidden="true">
+                {item.status === 'completed' && (
+                  <CheckCircle2 size={13} strokeWidth={1.75} color="var(--status-success)" />
+                )}
+                {item.status === 'uploading' && (
+                  <Loader2 size={13} strokeWidth={1.75} className="spin-slow" color="var(--primary)" />
+                )}
+                {item.status === 'processing' && (
+                  <Loader2 size={13} strokeWidth={1.75} className="spin-slow" color="var(--status-warning)" />
+                )}
+                {item.status === 'pending' && <Clock size={12} color="var(--faint)" />}
+                {item.status === 'error' && <AlertTriangle size={12} color="#DC2626" />}
+                {item.status === 'cancelled' && <XCircle size={12} color="var(--faint)" />}
+              </span>
+
+              <div className="footer-bubble-queue-main">
+                <span
+                  className={`footer-bubble-queue-name${item.status === 'error' ? ' footer-bubble-queue-name--error' : ''}`}
+                  title={item.error ? `${item.name}: ${item.error}` : item.name}
+                >
+                  {item.name}
+                </span>
+                <span className="footer-bubble-queue-size">{formatBytes(item.size)}</span>
+              </div>
+
+              <div className="footer-bubble-queue-right">
+                {isActiveItem && (
+                  <span className="footer-bubble-pct">
+                    <RollingNumber value={item.progressPercent} suffix="%" ariaLive="off" />
+                  </span>
+                )}
+                {item.status === 'error' && (
+                  <span className="footer-bubble-queue-tag footer-bubble-queue-tag--error">
+                    Failed
+                  </span>
+                )}
+                {item.status === 'completed' && item.documentId && (
+                  <button
+                    type="button"
+                    className="footer-bubble-queue-open btn-press"
+                    onClick={() => onOpenBatchDocument(item.documentId!)}
+                    title={`Open ${item.name}`}
+                  >
+                    <Eye size={10} aria-hidden="true" />
+                    <span>Open</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderBatchChips = () => {
+    if (!batchUploadState) return null;
+    const queuedCount = batchUploadState.items.filter((i) => i.status === 'pending').length;
+    return (
+      <div className="footer-bubble-counts">
+        <span className="footer-bubble-chip footer-bubble-chip--success">
+          <RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> ready
+        </span>
+        {queuedCount > 0 && (
+          <span className="footer-bubble-chip footer-bubble-chip--neutral">
+            <RollingNumber value={queuedCount} ariaLive="off" /> queued
+          </span>
+        )}
+        {batchUploadState.failedCount > 0 && (
+          <span className="footer-bubble-chip footer-bubble-chip--warning">
+            <RollingNumber value={batchUploadState.failedCount} ariaLive="polite" /> failed
+          </span>
+        )}
+        {batchCancelledCount > 0 && (
+          <span className="footer-bubble-chip footer-bubble-chip--neutral">
+            <RollingNumber value={batchCancelledCount} ariaLive="off" /> cancelled
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  const renderBatchActions = () => {
+    if (!batchUploadState) return null;
+    return (
+      <div className="footer-bubble-actions">
+        <div className="footer-bubble-actions-left">
+          {isBatchActive && !showConfirmBatchStop && (
+            <button
+              type="button"
+              className="btn-secondary btn-press footer-bubble-btn"
+              onClick={() => setConfirmBatchStop(true)}
+            >
+              <StopCircle size={13} aria-hidden="true" />
+              <span>Stop</span>
+            </button>
+          )}
+
+          {isBatchActive && showConfirmBatchStop && (
+            <>
+              <button
+                type="button"
+                className="btn-primary btn-press footer-bubble-btn"
+                onClick={handleConfirmBatchStop}
+              >
+                <StopCircle size={13} aria-hidden="true" />
+                <span>Confirm stop</span>
+              </button>
+              <button
+                type="button"
+                className="btn-ghost btn-press footer-bubble-btn"
+                onClick={() => setConfirmBatchStop(false)}
+              >
+                Keep
+              </button>
+            </>
+          )}
+
+          {!isBatchActive && (
+            <button
+              type="button"
+              className="btn-secondary btn-press footer-bubble-btn"
+              onClick={onClearBatch}
+            >
+              Dismiss
+            </button>
+          )}
+
+          {!showConfirmBatchStop && (
+            <button
+              type="button"
+              className="btn-ghost btn-press footer-bubble-btn"
+              onClick={() => setQueueExpanded((prev) => !prev)}
+              aria-expanded={queueExpanded}
+            >
+              <span>Queue ({batchUploadState.items.length})</span>
+              {queueExpanded ? (
+                <ChevronUp size={12} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={12} aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="btn-ghost btn-press footer-bubble-btn footer-bubble-btn--details"
+          onClick={onOpenBatchModal}
+        >
+          <span>Open modal</span>
+          <ArrowRight size={12} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  };
+
   return createPortal(
     <div
       id="footer-indexing-bubble"
       ref={bubbleRef}
       role="dialog"
-      aria-label={title}
+      aria-label={batchPrimary ? batchTitle : title}
       aria-modal="false"
       className={`footer-indexing-bubble${isExiting ? ' footer-indexing-bubble--exiting' : ''}`}
       style={{
@@ -230,213 +466,328 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
         }
       }}
     >
-      {/* Top Progress Rail during active upload / indexing */}
-      {(health === 'uploading' || health === 'indexing' || health === 'stopped') && (
+      {/* Top Progress Rail during active batch / upload / indexing */}
+      {batchPrimary && isBatchActive ? (
         <div
           className="footer-bubble-rail"
           role="progressbar"
-          aria-label="Indexing progress"
+          aria-label="Batch upload progress"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={clampedProgress}
+          aria-valuenow={batchPct}
         >
-          <div
-            className={`footer-bubble-rail-fill${health === 'stopped' ? ' footer-bubble-rail-fill--paused' : ''}`}
-            style={{ width: `${clampedProgress}%` }}
-          />
+          <div className="footer-bubble-rail-fill" style={{ width: `${batchPct}%` }} />
         </div>
+      ) : (
+        !batchPrimary &&
+        (health === 'uploading' || health === 'indexing' || health === 'stopped') && (
+          <div
+            className="footer-bubble-rail"
+            role="progressbar"
+            aria-label="Indexing progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={clampedProgress}
+          >
+            <div
+              className={`footer-bubble-rail-fill${health === 'stopped' ? ' footer-bubble-rail-fill--paused' : ''}`}
+              style={{ width: `${clampedProgress}%` }}
+            />
+          </div>
+        )
       )}
 
-      <div className="footer-bubble-body">
-        {/* Header Row */}
-        <div className="footer-bubble-header">
-          <div
-            className={`footer-bubble-icon${isGreen ? ' footer-bubble-icon--success' : isAmber ? ' footer-bubble-icon--warning' : ''}`}
-            aria-hidden="true"
-          >
-            {health === 'uploading' || health === 'indexing' ? (
-              <Loader2 size={15} className="spin-slow" />
-            ) : health === 'bypassed' ? (
-              <Zap size={14} />
-            ) : isAmber ? (
-              <AlertTriangle size={15} />
-            ) : isJustCompleted ? (
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 20 20"
-                fill="none"
-                className="indexing-success-tick"
-              >
-                <circle
-                  cx="10"
-                  cy="10"
-                  r="8"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  className="indexing-success-tick-circle"
-                />
-                <path
-                  d="M6.5 10.2L8.9 12.6L13.7 7.6"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="indexing-success-tick-check"
-                />
-              </svg>
-            ) : (
-              <CheckCircle2 size={15} />
-            )}
-          </div>
-
-          <div className="footer-bubble-heading">
-            <div className="footer-bubble-title">{title}</div>
-            {document?.filename && (
-              <div className="footer-bubble-filename" title={document.filename}>
-                {document.filename}
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className="footer-bubble-close btn-press"
-            onClick={() => handleClose(true)}
-            aria-label="Close indexing status"
-            title="Minimize to footer"
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </div>
-
-        {/* Status Description & Progress Details */}
-        <p className="footer-bubble-desc">{subtitle}</p>
-
-        {(health === 'uploading' || health === 'indexing' || health === 'stopped') && (
-          <div className="footer-bubble-meta">
-            <span className="footer-bubble-stage">
-              {readableStage}
-              {speedMBps && speedMBps > 0 ? (
-                <>
-                  {' '}· <RollingNumber value={speedMBps} suffix=" MB/s" ariaLive="off" />
-                </>
-              ) : null}
-            </span>
-            <span className="footer-bubble-pct">
-              <RollingNumber value={clampedProgress} suffix="%" ariaLive="polite" />
-            </span>
-          </div>
-        )}
-
-        {/* Quick Page Counts */}
-        {document && health !== 'uploading' && totalPages > 0 && (
-          <div className="footer-bubble-counts">
-            {nativeCount > 0 && (
-              <span className="footer-bubble-chip footer-bubble-chip--success">
-                <RollingNumber value={nativeCount} ariaLive="polite" /> text
-              </span>
-            )}
-            {ocrCount > 0 && (
-              <span className="footer-bubble-chip footer-bubble-chip--neutral">
-                <RollingNumber value={ocrCount} ariaLive="polite" /> OCR
-              </span>
-            )}
-            {warningCount > 0 && (
-              <span className="footer-bubble-chip footer-bubble-chip--warning">
-                <RollingNumber value={warningCount} ariaLive="polite" /> unindexed
-              </span>
-            )}
-            {nativeCount === 0 && ocrCount === 0 && warningCount === 0 && (
-              <span className="footer-bubble-chip footer-bubble-chip--neutral">
-                <RollingNumber value={totalPages} ariaLive="off" /> {totalPages === 1 ? 'page' : 'pages'}
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Contextual Action Row */}
-        {health !== 'uploading' && (
-          <div className="footer-bubble-actions">
-            <div className="footer-bubble-actions-left">
-              {health === 'indexing' && !showConfirmStop && (
-                <button
-                  type="button"
-                  className="btn-secondary btn-press footer-bubble-btn"
-                  onClick={() => setConfirmStop(true)}
-                >
-                  <StopCircle size={13} aria-hidden="true" />
-                  <span>Stop</span>
-                </button>
-              )}
-
-              {health === 'indexing' && showConfirmStop && (
-                <>
-                  <button
-                    type="button"
-                    className="btn-primary btn-press footer-bubble-btn"
-                    onClick={handleConfirmStop}
-                  >
-                    <StopCircle size={13} aria-hidden="true" />
-                    <span>Confirm stop</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ghost btn-press footer-bubble-btn"
-                    onClick={() => setConfirmStop(false)}
-                  >
-                    Keep
-                  </button>
-                </>
-              )}
-
-              {health === 'stopped' && (
-                <button
-                  type="button"
-                  className="btn-primary btn-press footer-bubble-btn"
-                  onClick={onStartIndexing}
-                >
-                  <Play size={12} aria-hidden="true" />
-                  <span>Resume</span>
-                </button>
-              )}
-
-              {health === 'bypassed' && (
-                <button
-                  type="button"
-                  className="btn-primary btn-press footer-bubble-btn"
-                  onClick={onStartIndexing}
-                >
-                  <Zap size={12} aria-hidden="true" />
-                  <span>Index now</span>
-                </button>
-              )}
-
-              {health === 'warnings' && (
-                <button
-                  type="button"
-                  className="btn-primary btn-press footer-bubble-btn"
-                  onClick={onOpenWarnings}
-                >
-                  <AlertTriangle size={12} aria-hidden="true" />
-                  <span>Review pages</span>
-                </button>
+      {batchPrimary && batchUploadState ? (
+        <div className="footer-bubble-body">
+          {/* Batch Header Row */}
+          <div className="footer-bubble-header">
+            <div
+              className={`footer-bubble-icon${
+                !isBatchActive && batchUploadState.failedCount === 0
+                  ? ' footer-bubble-icon--success'
+                  : ' footer-bubble-icon--warning'
+              }`}
+              aria-hidden="true"
+            >
+              {isBatchActive ? (
+                <Loader2 size={15} className="spin-slow" />
+              ) : batchUploadState.failedCount > 0 ? (
+                <AlertTriangle size={15} />
+              ) : (
+                <CheckCircle2 size={15} />
               )}
             </div>
 
-            {document && (
+            <div className="footer-bubble-heading">
+              <div className="footer-bubble-title">{batchTitle}</div>
+              <div
+                className="footer-bubble-filename"
+                title={isBatchActive ? batchUploadState.currentFilename : undefined}
+              >
+                {isBatchActive
+                  ? batchUploadState.currentFilename
+                  : batchUploadState.failedCount === 0
+                    ? `${batchUploadState.completedCount} ${batchUploadState.completedCount === 1 ? 'file' : 'files'} indexed and ready.`
+                    : `${batchUploadState.completedCount} of ${batchUploadState.total} files succeeded.`}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="footer-bubble-close btn-press"
+              onClick={() => handleClose(true)}
+              aria-label="Minimize batch status"
+              title="Minimize to footer"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+
+          {isBatchActive && (
+            <div className="footer-bubble-meta">
+              <span className="footer-bubble-stage">
+                {batchUploadState.currentStage || 'Uploading files'}
+                {batchUploadState.speedMBps !== undefined && batchUploadState.speedMBps > 0 ? (
+                  <>
+                    {' '}· <RollingNumber value={batchUploadState.speedMBps} suffix=" MB/s" ariaLive="off" />
+                  </>
+                ) : null}
+              </span>
+              <span className="footer-bubble-pct">
+                <RollingNumber value={batchPct} suffix="%" ariaLive="polite" />
+              </span>
+            </div>
+          )}
+
+          {renderBatchChips()}
+          {renderBatchQueue()}
+          {renderBatchActions()}
+
+          {/* Compact link back to open document status while batch is active */}
+          {document && health !== 'empty' && (
+            <div className="footer-bubble-doc-row">
+              <span className="footer-bubble-doc-text" title={document.filename}>
+                {title} · {document.filename}
+              </span>
               <button
                 type="button"
-                className="btn-ghost btn-press footer-bubble-btn footer-bubble-btn--details"
-                onClick={onOpenDetails}
+                className="footer-bubble-doc-link"
+                onClick={health === 'warnings' ? onOpenWarnings : onOpenDetails}
               >
-                <span>View details</span>
-                <ArrowRight size={12} aria-hidden="true" />
+                {health === 'warnings' ? 'Review' : 'Details'}
               </button>
-            )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="footer-bubble-body">
+          {/* Header Row */}
+          <div className="footer-bubble-header">
+            <div
+              className={`footer-bubble-icon${isGreen ? ' footer-bubble-icon--success' : isAmber ? ' footer-bubble-icon--warning' : ''}`}
+              aria-hidden="true"
+            >
+              {health === 'uploading' || health === 'indexing' ? (
+                <Loader2 size={15} className="spin-slow" />
+              ) : health === 'bypassed' ? (
+                <Zap size={14} />
+              ) : isAmber ? (
+                <AlertTriangle size={15} />
+              ) : isJustCompleted ? (
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  className="indexing-success-tick"
+                >
+                  <circle
+                    cx="10"
+                    cy="10"
+                    r="8"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    className="indexing-success-tick-circle"
+                  />
+                  <path
+                    d="M6.5 10.2L8.9 12.6L13.7 7.6"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="indexing-success-tick-check"
+                  />
+                </svg>
+              ) : (
+                <CheckCircle2 size={15} />
+              )}
+            </div>
+
+            <div className="footer-bubble-heading">
+              <div className="footer-bubble-title">{title}</div>
+              {document?.filename && (
+                <div className="footer-bubble-filename" title={document.filename}>
+                  {document.filename}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="footer-bubble-close btn-press"
+              onClick={() => handleClose(true)}
+              aria-label="Close indexing status"
+              title="Minimize to footer"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
           </div>
-        )}
-      </div>
+
+          {/* Status Description & Progress Details */}
+          <p className="footer-bubble-desc">{subtitle}</p>
+
+          {(health === 'uploading' || health === 'indexing' || health === 'stopped') && (
+            <div className="footer-bubble-meta">
+              <span className="footer-bubble-stage">
+                {readableStage}
+                {speedMBps && speedMBps > 0 ? (
+                  <>
+                    {' '}· <RollingNumber value={speedMBps} suffix=" MB/s" ariaLive="off" />
+                  </>
+                ) : null}
+              </span>
+              <span className="footer-bubble-pct">
+                <RollingNumber value={clampedProgress} suffix="%" ariaLive="polite" />
+              </span>
+            </div>
+          )}
+
+          {/* Quick Page Counts */}
+          {document && health !== 'uploading' && totalPages > 0 && (
+            <div className="footer-bubble-counts">
+              {nativeCount > 0 && (
+                <span className="footer-bubble-chip footer-bubble-chip--success">
+                  <RollingNumber value={nativeCount} ariaLive="polite" /> text
+                </span>
+              )}
+              {ocrCount > 0 && (
+                <span className="footer-bubble-chip footer-bubble-chip--neutral">
+                  <RollingNumber value={ocrCount} ariaLive="polite" /> OCR
+                </span>
+              )}
+              {warningCount > 0 && (
+                <span className="footer-bubble-chip footer-bubble-chip--warning">
+                  <RollingNumber value={warningCount} ariaLive="polite" /> unindexed
+                </span>
+              )}
+              {nativeCount === 0 && ocrCount === 0 && warningCount === 0 && (
+                <span className="footer-bubble-chip footer-bubble-chip--neutral">
+                  <RollingNumber value={totalPages} ariaLive="off" /> {totalPages === 1 ? 'page' : 'pages'}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Contextual Action Row */}
+          {health !== 'uploading' && (
+            <div className="footer-bubble-actions">
+              <div className="footer-bubble-actions-left">
+                {health === 'indexing' && !showConfirmStop && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-press footer-bubble-btn"
+                    onClick={() => setConfirmStop(true)}
+                  >
+                    <StopCircle size={13} aria-hidden="true" />
+                    <span>Stop</span>
+                  </button>
+                )}
+
+                {health === 'indexing' && showConfirmStop && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-primary btn-press footer-bubble-btn"
+                      onClick={handleConfirmStop}
+                    >
+                      <StopCircle size={13} aria-hidden="true" />
+                      <span>Confirm stop</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-press footer-bubble-btn"
+                      onClick={() => setConfirmStop(false)}
+                    >
+                      Keep
+                    </button>
+                  </>
+                )}
+
+                {health === 'stopped' && (
+                  <button
+                    type="button"
+                    className="btn-primary btn-press footer-bubble-btn"
+                    onClick={onStartIndexing}
+                  >
+                    <Play size={12} aria-hidden="true" />
+                    <span>Resume</span>
+                  </button>
+                )}
+
+                {health === 'bypassed' && (
+                  <button
+                    type="button"
+                    className="btn-primary btn-press footer-bubble-btn"
+                    onClick={onStartIndexing}
+                  >
+                    <Zap size={12} aria-hidden="true" />
+                    <span>Index now</span>
+                  </button>
+                )}
+
+                {health === 'warnings' && (
+                  <button
+                    type="button"
+                    className="btn-primary btn-press footer-bubble-btn"
+                    onClick={onOpenWarnings}
+                  >
+                    <AlertTriangle size={12} aria-hidden="true" />
+                    <span>Review pages</span>
+                  </button>
+                )}
+              </div>
+
+              {document && (
+                <button
+                  type="button"
+                  className="btn-ghost btn-press footer-bubble-btn footer-bubble-btn--details"
+                  onClick={onOpenDetails}
+                >
+                  <span>View details</span>
+                  <ArrowRight size={12} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Secondary Batch Summary when a batch has finished while a PDF is open */}
+          {hasBatch && batchUploadState && !isBatchActive && (
+            <div className="footer-bubble-batch-divider">
+              <div className="footer-bubble-batch-head">
+                {batchUploadState.failedCount > 0 ? (
+                  <AlertTriangle size={13} color="#B45309" aria-hidden="true" />
+                ) : (
+                  <CheckCircle2 size={13} color="var(--status-success)" aria-hidden="true" />
+                )}
+                <span className="footer-bubble-batch-title">{batchTitle}</span>
+              </div>
+              {renderBatchChips()}
+              {renderBatchQueue()}
+              {renderBatchActions()}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Bottom-left caret pointing back to the footer pill */}
       <span

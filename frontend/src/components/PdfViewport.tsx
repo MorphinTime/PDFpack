@@ -22,13 +22,10 @@ import {
   Eye,
   EyeOff,
   Lock,
-  CheckCircle2,
   Minimize2,
   Highlighter,
   UploadCloud,
   Database,
-  AlertTriangle,
-  X,
   Trash2,
   Layers,
   ChevronDown,
@@ -37,7 +34,6 @@ import {
 } from 'lucide-react';
 
 import { MatchTier, ManualAnnotation } from '../types';
-import { BatchUploadProgress } from './BatchUploadProgress';
 import { SlidingPill } from './SlidingIndicator';
 import { RollingNumber } from './RollingNumber';
 
@@ -92,11 +88,8 @@ export const PdfViewport: React.FC = () => {
     togglePageSelection,
     uploadFile,
     batchUploadFiles,
-    batchUploadState,
     vaultDocuments,
     setVaultModal,
-    setBatchModal,
-    clearBatchUploadState,
     isUploading,
     uploadError,
     showHighlights,
@@ -1352,119 +1345,6 @@ export const PdfViewport: React.FC = () => {
                 PDF only · Up to 500 MB per file
               </span>
 
-              {/* Compact Ingestion Status Capsule: Re-opens Batch Upload Modal */}
-              {batchUploadState && (
-                <div
-                  className="btn-press-soft"
-                  onClick={() => setBatchModal(true)}
-                  style={{
-                    marginTop: '16px',
-                    padding: '8px 16px',
-                    borderRadius: '6px',
-                    backgroundColor: batchUploadState.isActive
-                      ? 'rgba(229, 50, 45, 0.05)'
-                      : batchUploadState.failedCount > 0
-                        ? '#FFFBEB'
-                        : '#F0FDF4',
-                    border: `1px solid ${batchUploadState.isActive
-                      ? 'rgba(229, 50, 45, 0.25)'
-                      : batchUploadState.failedCount > 0
-                        ? 'rgba(217, 119, 6, 0.3)'
-                        : 'rgba(5, 150, 105, 0.3)'
-                      }`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    cursor: 'pointer',
-                    width: '100%',
-                    boxSizing: 'border-box',
-                  }}
-                  title="Click to view full batch progress and item queue dialog"
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, overflow: 'hidden' }}>
-                    {batchUploadState.isActive ? (
-                      <Loader2 size={14} className="spin-slow" color="var(--primary)" />
-                    ) : batchUploadState.failedCount > 0 ? (
-                      <AlertTriangle size={14} color="#D97706" />
-                    ) : (
-                      <CheckCircle2 size={14} color="#059669" />
-                    )}
-
-                    <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
-                      {batchUploadState.isActive ? (
-                        <>
-                          Ingesting <RollingNumber value={batchUploadState.current} ariaLive="polite" /> of{' '}
-                          <RollingNumber value={batchUploadState.total} ariaLive="off" /> (
-                          <RollingNumber value={batchUploadState.overallPercent} suffix="%" ariaLive="off" />)
-                        </>
-                      ) : batchUploadState.failedCount > 0 ? (
-                        <>
-                          Batch Complete (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" />/
-                          <RollingNumber value={batchUploadState.total} ariaLive="off" /> Succeeded)
-                        </>
-                      ) : (
-                        <>
-                          Batch Complete (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> Files Ready)
-                        </>
-                      )}
-                    </span>
-
-                    {batchUploadState.isActive && (
-                      <span
-                        style={{
-                          fontSize: '11.5px',
-                          fontFamily: 'var(--font-mono)',
-                          color: 'var(--muted)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          maxWidth: '220px',
-                        }}
-                      >
-                        • {batchUploadState.currentFilename}
-                      </span>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    <span
-                      style={{
-                        fontSize: '11.5px',
-                        fontWeight: 600,
-                        color: 'var(--primary)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      View Progress & Queue →
-                    </span>
-                    {!batchUploadState.isActive && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          clearBatchUploadState();
-                        }}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          padding: '2px',
-                          cursor: 'pointer',
-                          color: 'var(--muted)',
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                        title="Dismiss"
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
               {/* Local Session Privacy Note */}
               <div className="viewport-empty-privacy">
                 <ShieldCheck size={16} color="var(--muted)" style={{ flexShrink: 0, marginTop: '2px' }} />
@@ -1994,9 +1874,6 @@ export const PdfViewport: React.FC = () => {
           </button>
         </div>
       </div>
-
-      {/* Real-time Ingestion Progress Strip when batch upload is active or completed */}
-      <BatchUploadProgress variant="compact" />
 
       {/* Workspace Body: Center Canvas Viewport & Docked Right Vertical Toolbar */}
       <div
