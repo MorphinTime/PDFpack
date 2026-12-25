@@ -1,0 +1,1175 @@
+/* ==========================================================================
+   WorkstationTheatre — Live 4-Act Animated Showcase on /login
+   100% Docs/DESIGN.md light-theme drafting-table tokens
+   GPU-composited motion only (transform, opacity, stroke-dashoffset)
+   ========================================================================== */
+
+.stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 36px 40px 28px;
+  background-color: var(--canvas);
+  background-image: radial-gradient(rgba(22, 22, 22, 0.085) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: 12px 12px;
+  overflow: hidden;
+  will-change: transform;
+}
+
+/* Top Editorial Header */
+.header {
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--radius-full);
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.eyebrowDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+}
+
+.headline {
+  margin: 0;
+  font-size: clamp(26px, 2.35vw, 34px);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.028em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+/* TrueFocus corner brackets around "engineering drawings" */
+.focusWord {
+  position: relative;
+  display: inline-block;
+  padding: 0 6px;
+  color: var(--primary);
+}
+
+.focusCorner {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-color: var(--primary);
+  border-style: solid;
+  border-width: 0;
+  opacity: 0;
+  animation: cornerLock 360ms var(--ease-standard) 180ms forwards;
+}
+
+@keyframes cornerLock {
+  from {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.fcTL {
+  top: 2px;
+  left: -1px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+}
+
+.fcTR {
+  top: 2px;
+  right: -1px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+}
+
+.fcBL {
+  bottom: 2px;
+  left: -1px;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+}
+
+.fcBR {
+  bottom: 2px;
+  right: -1px;
+  border-bottom-width: 2px;
+  border-right-width: 2px;
+}
+
+.subline {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.48;
+  color: var(--muted);
+  max-width: 560px;
+}
+
+/* ==========================================================================
+   MINI WORKSTATION WINDOW
+   ========================================================================== */
+
+.theatreWindow {
+  width: 100%;
+  max-width: 720px;
+  margin: auto;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.miniBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--neutral-1);
+  flex-wrap: wrap;
+}
+
+.miniTagGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.miniTryLabel {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--faint);
+  margin-right: 3px;
+}
+
+.miniTagBtn {
+  appearance: none;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.miniTagBtn:hover {
+  border-color: var(--border-hover);
+  color: var(--ink);
+}
+
+.miniTagBtnActive {
+  background-color: var(--danger-surface-tint);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.miniTagBtn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.miniSearch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  min-width: 210px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  flex: 0 1 250px;
+}
+
+.miniSearchIcon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.miniSearchText {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.miniCaret {
+  display: inline-block;
+  width: 1.5px;
+  height: 13px;
+  margin-left: 1px;
+  background-color: var(--primary);
+  animation: caretBlink 680ms steps(2) infinite;
+}
+
+@keyframes caretBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.miniSearchPill {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.pillNeutral {
+  background-color: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--neutral-1);
+}
+
+.pillWarn {
+  background-color: #FEF9E7;
+  color: var(--status-warning);
+  border: 1px solid rgba(180, 83, 9, 0.25);
+}
+
+.pillSuccess {
+  background-color: var(--success-surface);
+  color: var(--success-text);
+  border: 1px solid var(--success-border);
+}
+
+.pillPrimary {
+  background-color: var(--danger-surface-tint);
+  color: var(--primary);
+  border: 1px solid var(--danger-border);
+}
+
+/* Split body: viewport + mini Matches/WorkPack pane */
+.miniBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(195px, 0.9fr);
+  min-height: 310px;
+}
+
+.miniCanvas {
+  position: relative;
+  background-color: var(--canvas);
+  background-image: radial-gradient(rgba(22, 22, 22, 0.065) 1px, transparent 1px);
+  background-size: 16px 16px;
+  overflow: hidden;
+  border-right: 1px solid var(--neutral-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.stageVisible {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+  transition:
+    opacity 280ms var(--ease-standard),
+    transform 340ms var(--ease-standard);
+}
+
+.stageHidden {
+  opacity: 0;
+  transform: scale(0.96) translateY(8px);
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  transition:
+    opacity 200ms var(--ease-standard),
+    transform 240ms var(--ease-standard);
+}
+
+/* ==========================================================================
+   ACT 1: UPLOAD — Fanning Drawing Sheet Stack
+   ========================================================================== */
+
+.uploadStage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.sheetStack {
+  position: relative;
+  width: 240px;
+  height: 170px;
+}
+
+.stackSheet {
+  position: absolute;
+  inset: 0;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-card);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 420ms var(--ease-standard);
+}
+
+.stackSheet3 {
+  transform: translate(-26px, -10px) rotate(-6deg) scale(0.92);
+  opacity: 0.72;
+}
+
+.stackSheet2 {
+  transform: translate(22px, -6px) rotate(5deg) scale(0.95);
+  opacity: 0.88;
+}
+
+.stackSheet1 {
+  transform: translate(0, 6px) rotate(-0.8deg);
+  box-shadow: var(--shadow-md);
+  border-color: var(--border-hover);
+}
+
+.sheetMiniHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sheetNewDot {
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+}
+
+.sheetWireframe {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 12px 0;
+}
+
+.wfLineLong,
+.wfLineMid,
+.wfLineShort {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background-color: var(--canvas);
+  border: 1px solid var(--border-disabled);
+}
+
+.wfLineLong { width: 92%; }
+.wfLineMid { width: 72%; }
+.wfLineShort { width: 52%; }
+
+.wfBox,
+.wfBoxWide {
+  display: block;
+  border-radius: 4px;
+  border: 1px dashed var(--border-hover);
+  background-color: var(--surface-subtle);
+}
+
+.wfBox { width: 48%; height: 34px; }
+.wfBoxWide { width: 100%; height: 42px; }
+
+.sheetProgressTrack {
+  width: 100%;
+  height: 3px;
+  border-radius: var(--radius-full);
+  background-color: var(--canvas);
+  overflow: hidden;
+}
+
+.sheetProgressFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--primary);
+  transform-origin: left center;
+  animation: progressFill 1800ms var(--ease-standard) forwards;
+}
+
+@keyframes progressFill {
+  from { transform: scaleX(0.08); }
+  to { transform: scaleX(1); }
+}
+
+.sheetMeta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.uploadCaptionPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-full);
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-sm);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.uploadIconAccent {
+  color: var(--primary);
+}
+
+/* ==========================================================================
+   ACT 2 & 3: LIVE VECTOR P&ID VIEWPORT + RETICLE + CAD STAMP
+   ========================================================================== */
+
+.pidStage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pidSheet {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 420 / 248;
+  max-height: 280px;
+  background-color: #FDFCFA;
+  border: 1px solid var(--neutral-1);
+  border-radius: 6px;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.pidSvg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.scanBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background-color: var(--primary);
+  box-shadow: 0 8px 20px rgba(200, 40, 35, 0.25);
+  pointer-events: none;
+  animation: pidScan 1400ms var(--ease-standard) 1 both;
+}
+
+@keyframes pidScan {
+  0% { opacity: 0; transform: translateY(10px); }
+  12% { opacity: 0.85; }
+  80% { opacity: 0.85; transform: translateY(236px); }
+  100% { opacity: 0; transform: translateY(236px); }
+}
+
+.calloutGroup {
+  opacity: 0;
+  transition:
+    transform 420ms var(--ease-standard),
+    opacity 220ms var(--ease-standard);
+}
+
+.calloutGroupHint {
+  opacity: 0.65;
+}
+
+.calloutGroupActive {
+  opacity: 1;
+}
+
+.cadBox {
+  fill: rgba(200, 40, 35, 0.08);
+  stroke: var(--primary);
+  stroke-width: 1.8px;
+}
+
+.reticleBracket {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 1.8px;
+  stroke-linecap: square;
+}
+
+.stampHalo {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2px;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: stampPulse 520ms var(--ease-standard) forwards;
+}
+
+@keyframes stampPulse {
+  0% { opacity: 0.7; transform: scale(0.95); }
+  100% { opacity: 0; transform: scale(1.16); }
+}
+
+/* PDFpack-native .hit-focus-badge inside mini P&ID viewport */
+.miniHitBadge {
+  position: absolute;
+  transform: translate(-50%, 0);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 3px 10px rgba(22, 22, 22, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.9);
+  color: var(--on-primary);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 200ms var(--ease-standard),
+    left 420ms var(--ease-standard),
+    top 420ms var(--ease-standard);
+}
+
+.miniHitBadgeVisible {
+  opacity: 1;
+}
+
+.miniHitDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--tier-1-native);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+}
+
+.miniHitTag {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 11px;
+}
+
+.miniHitDivider {
+  width: 1px;
+  height: 10px;
+  background-color: rgba(255, 255, 255, 0.35);
+}
+
+.miniHitTier {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   ACT 4: WORKPACK — Layered Bundle + A4 Cover Page
+   ========================================================================== */
+
+.workpackStage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bundleWrap {
+  position: relative;
+  width: 214px;
+  height: 238px;
+}
+
+.bundleCard {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
+  transition: transform 440ms var(--ease-standard);
+}
+
+.bundleSheetBack2 {
+  transform: translate(22px, 8px) rotate(6deg) scale(0.95);
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.bundleSheetBack1 {
+  transform: translate(-18px, 6px) rotate(-5deg) scale(0.97);
+  display: flex;
+  align-items: flex-end;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bundleCover {
+  transform: translate(0, 0);
+  box-shadow: var(--shadow-md);
+  border-color: var(--border-hover);
+  padding: 16px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.coverTopRule {
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background-color: var(--primary);
+}
+
+.coverBrandRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.coverMiniLogo {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background-color: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coverBrandLabel {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.coverTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+}
+
+.coverRows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--neutral-1);
+}
+
+.coverRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.coverRow strong {
+  font-weight: 500;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.coverReadyBadge {
+  margin-top: auto;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--radius-full);
+  background-color: var(--success-surface);
+  border: 1px solid var(--success-border);
+  color: var(--success-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   MINI RIGHT PANEL (Matches / WorkPack Manifest)
+   ========================================================================== */
+
+.miniSide {
+  background-color: var(--surface);
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+}
+
+.miniSideHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--neutral-1);
+}
+
+.miniCountBadge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.miniSideEmpty {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.miniEmptyIcon { color: var(--faint); }
+.miniWarnIcon { color: var(--status-warning); }
+
+.miniMatchList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.miniRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  animation: rowCascade 240ms var(--ease-standard) both;
+}
+
+@keyframes rowCascade {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.miniRowActive {
+  border-color: var(--primary);
+  background-color: var(--danger-surface-tint);
+}
+
+.miniRowCover {
+  border-color: var(--border-hover);
+  background-color: var(--canvas);
+}
+
+.tierDot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.miniRowCheck {
+  color: var(--success-text);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.miniRowBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.miniRowTitle {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.miniRowMeta {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.miniMarkupStamp {
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: var(--radius-xs);
+  background-color: var(--danger-surface-tint);
+  border: 1px solid var(--danger-border);
+  color: var(--primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  align-self: flex-start;
+}
+
+/* ==========================================================================
+   BOTTOM 4-STEP INTERACTIVE CONTROL RAIL
+   ========================================================================== */
+
+.dockWrap {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dockMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dockCaption {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  animation: fadeCaption 180ms var(--ease-standard) both;
+}
+
+@keyframes fadeCaption {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.playToggle {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.playToggle:hover {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-hover);
+  color: var(--ink);
+}
+
+.playToggle:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.stepRail {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.stepItem {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.stepItemLast {
+  flex: 0 0 auto;
+}
+
+.stepBtn {
+  appearance: none;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+.stepBtn:hover {
+  border-color: var(--border-hover);
+  color: var(--ink);
+}
+
+.stepBtn:active {
+  scale: 0.97;
+}
+
+.stepBtn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.stepIcon {
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.stepBtnDone {
+  color: var(--ink);
+  border-color: var(--border-hover);
+}
+
+.stepBtnDone .stepIcon {
+  color: var(--primary);
+}
+
+.stepBtnActive {
+  color: var(--ink);
+  border-color: var(--primary);
+  background-color: var(--danger-surface-tint);
+}
+
+.stepBtnActive .stepIcon {
+  color: var(--primary);
+}
+
+.connector {
+  position: relative;
+  flex: 1 1 auto;
+  height: 2px;
+  margin: 0 10px;
+  border-radius: var(--radius-full);
+  background-color: var(--neutral-1);
+  overflow: hidden;
+  min-width: 12px;
+}
+
+.connectorFill {
+  position: absolute;
+  inset: 0;
+  background-color: var(--primary);
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
+}
+
+.connectorFillDone {
+  transform: scaleX(1);
+}
+
+.connectorFillRun {
+  animation-name: stepFill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes stepFill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* ==========================================================================
+   REDUCED MOTION
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .focusCorner {
+    opacity: 1;
+    animation: none;
+    transform: none;
+  }
+
+  .scanBar,
+  .stampHalo,
+  .miniCaret {
+    display: none;
+  }
+
+  .sheetProgressFill,
+  .connectorFillRun {
+    animation: none;
+    transform: scaleX(1);
+  }
+
+  .miniRow,
+  .dockCaption {
+    animation: none;
+  }
+
+  .stageVisible,
+  .stageHidden,
+  .calloutGroup,
+  .miniHitBadge,
+  .bundleCard,
+  .stackSheet {
+    transition: opacity 150ms ease-out;
+  }
+}
+
+/* ==========================================================================
+   RESPONSIVE
+   ========================================================================== */
+
+@media (max-width: 1120px) {
+  .stage {
+    padding: 28px 28px 24px;
+  }
+
+  .miniBody {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 260px;
+  }
+
+  .miniCanvas {
+    border-right: none;
+  }
+
+  .miniSide {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .stage {
+    padding: 28px 20px 28px;
+    height: auto;
+  }
+
+  .stepRail {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .stepItem {
+    flex: 0 0 auto;
+  }
+
+  .connector {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .stage {
+    display: none;
+  }
+}

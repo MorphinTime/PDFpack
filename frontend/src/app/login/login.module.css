@@ -1,7 +1,7 @@
 /* ==========================================================================
-   PDFpack Login Gate — Precision Drafting Table Split (Option A)
+   PDFpack Login Gate — Live Workstation Theatre Split
    Scoped CSS Module — keeps globals.css workstation rules untouched
-   Aligned with Docs/DESIGN.md: zero blur, zero colored glow, single easing curve
+   100% Docs/DESIGN.md tokens: light canvas, crisp hairlines, single easing curve
    ========================================================================== */
 
 .shell {
@@ -44,15 +44,9 @@
 }
 
 @keyframes backdropFadeOut {
-  0% {
-    opacity: 1;
-  }
-  70% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
+  0% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 .revealBackdropPeek {
@@ -90,7 +84,7 @@
 }
 
 /* ==========================================================================
-   LEFT ZONE: Full-bleed studio P&ID photograph + precision drafting overlay
+   LEFT ZONE: Container for the Live Workstation Theatre
    ========================================================================== */
 
 .visualPane {
@@ -99,611 +93,12 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #161619;
+  background-color: var(--canvas);
   will-change: transform;
 }
 
-.heroImage {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 46%;
-  display: block;
-  user-select: none;
-  pointer-events: none;
-}
-
-/* Ultra-subtle offline SVG film grain to unify digital overlay & paper photo */
-.heroGrain {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
-  mix-blend-mode: overlay;
-}
-
-/* Subtle edge darkening only — keeps vellum sheets crisp and bright */
-.visualScrim {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(to left, rgba(16, 16, 18, 0.16) 0%, rgba(16, 16, 18, 0) 8%),
-    linear-gradient(to top, rgba(16, 16, 18, 0.22) 0%, rgba(16, 16, 18, 0) 20%);
-  pointer-events: none;
-}
-
-/* Interactive drafting overlay container */
-.heroOverlay {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-/* Subtle drafting corner registration ticks */
-.regTick {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border-color: rgba(247, 246, 242, 0.32);
-  border-style: solid;
-  border-width: 0;
-}
-
-.regTickTL {
-  top: 24px;
-  left: 24px;
-  border-top-width: 1px;
-  border-left-width: 1px;
-}
-
-.regTickTR {
-  top: 24px;
-  right: 24px;
-  border-top-width: 1px;
-  border-right-width: 1px;
-}
-
-/* Pointer-tracked hairline crosshairs (desktop hover only) */
-.crosshairH {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1px;
-  background-color: rgba(200, 40, 35, 0.28);
-  opacity: 0;
-  transform: translate3d(0, -100px, 0);
-  transition: opacity var(--dur-fast) var(--ease-standard);
-  will-change: transform, opacity;
-}
-
-.crosshairV {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 1px;
-  background-color: rgba(200, 40, 35, 0.28);
-  opacity: 0;
-  transform: translate3d(-100px, 0, 0);
-  transition: opacity var(--dur-fast) var(--ease-standard);
-  will-change: transform, opacity;
-}
-
-.heroOverlay[data-inspecting='true'] .crosshairH,
-.heroOverlay[data-inspecting='true'] .crosshairV,
-.heroOverlay[data-inspecting='true'] .coordChip {
-  opacity: 1;
-}
-
-/* Subtle horizontal scan line shown only during the Search step */
-.scanLine {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 2px;
-  background-color: var(--primary);
-  box-shadow: 0 12px 28px rgba(200, 40, 35, 0.22);
-  opacity: 0;
-  will-change: transform, opacity;
-  animation: heroScanSweep 1450ms var(--ease-standard) 1 both;
-}
-
-@keyframes heroScanSweep {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 60px, 0);
-  }
-  12% {
-    opacity: 0.72;
-  }
-  72% {
-    opacity: 0.72;
-    transform: translate3d(0, 560px, 0);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(0, 560px, 0);
-  }
-}
-
-/* PDFpack-native floating light status card synced with the 4 workflow steps */
-.storyCard {
-  position: absolute;
-  top: 24px;
-  left: 24px;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 210px;
-  padding: 9px 12px;
-  background-color: var(--surface);
-  border: 1px solid var(--neutral-1);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-popover);
-  animation: storyCardIn 220ms var(--ease-standard) both;
-}
-
-@keyframes storyCardIn {
-  from {
-    opacity: 0;
-    translate: 0 4px;
-  }
-  to {
-    opacity: 1;
-    translate: 0 0;
-  }
-}
-
-.storyCardIcon {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-xs);
-  background-color: var(--canvas);
-  border: 1px solid var(--neutral-1);
-  color: var(--muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.storyCardIconPrimary {
-  background-color: var(--danger-surface-tint);
-  border-color: var(--danger-border);
-  color: var(--primary);
-}
-
-.storyCardIconSuccess {
-  background-color: var(--success-surface);
-  border-color: var(--success-border);
-  color: var(--success-text);
-}
-
-.storyCardText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.storyCardTitle {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--ink);
-  white-space: nowrap;
-}
-
-.storyCardMeta {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.2;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.storyProgressTrack {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  background-color: var(--canvas);
-  border-bottom-left-radius: var(--radius-sm);
-  border-bottom-right-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.storyProgressFill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background-color: var(--primary);
-  transform-origin: left center;
-  animation: dockConnectorSweep 2100ms var(--ease-standard) both;
-}
-
-/* Precision SVG overlay locked to the real red-pencil valve box */
-.calloutSvg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.calloutPolygon {
-  fill: rgba(200, 40, 35, 0);
-  stroke: rgba(200, 40, 35, 0);
-  stroke-width: 2px;
-  transition:
-    fill var(--dur-normal) var(--ease-standard),
-    stroke var(--dur-normal) var(--ease-standard);
-}
-
-.heroOverlay[data-inspecting='true'] .calloutPolygon {
-  fill: rgba(200, 40, 35, 0.08);
-  stroke: rgba(200, 40, 35, 0.55);
-}
-
-.heroOverlay[data-box-highlight='true'] .calloutPolygon {
-  fill: rgba(200, 40, 35, 0.12);
-  stroke: var(--primary);
-}
-
-.calloutLeader {
-  fill: none;
-  stroke: var(--primary);
-  stroke-width: 1.5px;
-  opacity: 0;
-  transition: opacity var(--dur-normal) var(--ease-standard);
-}
-
-.heroOverlay[data-show-callout='true'] .calloutLeader {
-  opacity: 1;
-}
-
-.calloutAnchor {
-  fill: var(--primary);
-  stroke: var(--surface);
-  stroke-width: 1.75px;
-  opacity: 0;
-  transition: opacity var(--dur-normal) var(--ease-standard);
-}
-
-.heroOverlay[data-show-callout='true'] .calloutAnchor {
-  opacity: 1;
-}
-
-/* Mirrors PDFpack's real globals.css .hit-focus-badge (primary red + emerald dot) */
-.calloutBadge {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: var(--radius-full);
-  background-color: var(--primary);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: 0 4px 12px rgba(22, 22, 22, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.88);
-  color: var(--on-primary);
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity var(--dur-normal) var(--ease-standard);
-  will-change: transform, opacity;
-}
-
-.heroOverlay[data-show-callout='true'] .calloutBadge[data-ready='true'] {
-  opacity: 1;
-}
-
-.calloutDot {
-  width: 7px;
-  height: 7px;
-  border-radius: var(--radius-full);
-  background-color: var(--tier-1-native);
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
-  flex-shrink: 0;
-}
-
-.calloutTag {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  font-size: 11px;
-  color: var(--on-primary);
-}
-
-.calloutDivider {
-  width: 1px;
-  height: 11px;
-  background-color: rgba(255, 255, 255, 0.34);
-}
-
-.calloutTier {
-  font-family: var(--font-sans);
-  font-weight: 600;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.94);
-}
-
-/* Live cursor coordinate readout (light-theme PDFpack pill above the dock) */
-.coordChip {
-  position: absolute;
-  right: 24px;
-  bottom: 128px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: var(--radius-xs);
-  background-color: var(--surface);
-  border: 1px solid var(--neutral-1);
-  box-shadow: var(--shadow-sm);
-  color: var(--ink);
-  opacity: 0;
-  transition: opacity var(--dur-fast) var(--ease-standard);
-}
-
-.coordDot {
-  width: 5px;
-  height: 5px;
-  border-radius: var(--radius-full);
-  background-color: var(--primary);
-}
-
-.coordValue {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: pre;
-}
-
 /* ==========================================================================
-   LIGHT-THEME BOTTOM WORKFLOW DOCK — 100% Docs/DESIGN.md tokens
-   ========================================================================== */
-
-.workflowDock {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 4;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px 24px 18px;
-  background-color: var(--surface);
-  border-top: 1px solid var(--neutral-1);
-  box-shadow: 0 -4px 16px rgba(22, 22, 22, 0.06);
-  animation: dockSlideIn 260ms var(--ease-standard) 40ms both;
-}
-
-@keyframes dockSlideIn {
-  from {
-    opacity: 0;
-    translate: 0 8px;
-  }
-  to {
-    opacity: 1;
-    translate: 0 0;
-  }
-}
-
-.dockTopRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  flex-wrap: wrap;
-}
-
-.dockHeadline {
-  margin: 0;
-  font-size: clamp(16px, 1.3vw, 19px);
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  white-space: nowrap;
-}
-
-.dockMetaRight {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.dockSubline {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.35;
-  color: var(--muted);
-  animation: fadeIn 180ms var(--ease-standard) both;
-}
-
-.dockPlayToggle {
-  appearance: none;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius-xs);
-  background-color: var(--canvas);
-  border: 1px solid var(--neutral-1);
-  color: var(--muted);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition:
-    background-color var(--dur-fast) var(--ease-standard),
-    border-color var(--dur-fast) var(--ease-standard),
-    color var(--dur-fast) var(--ease-standard),
-    scale var(--dur-instant) var(--ease-standard);
-}
-
-.dockPlayToggle:hover {
-  background-color: var(--bg-surface-hover);
-  border-color: var(--border-hover);
-  color: var(--ink);
-}
-
-.dockPlayToggle:active {
-  scale: 0.94;
-}
-
-.dockPlayToggle:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-
-.dockRail {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  width: 100%;
-}
-
-.dockStepItem {
-  display: flex;
-  align-items: center;
-  flex: 1 1 0;
-  min-width: 0;
-}
-
-.dockStepItemLast {
-  flex: 0 0 auto;
-}
-
-.dockStepBtn {
-  appearance: none;
-  background-color: var(--canvas);
-  border: 1px solid var(--neutral-1);
-  border-radius: var(--radius-sm);
-  height: 34px;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--muted);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition:
-    border-color var(--dur-fast) var(--ease-standard),
-    background-color var(--dur-fast) var(--ease-standard),
-    color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    scale var(--dur-instant) var(--ease-standard);
-}
-
-.dockStepBtn:hover {
-  border-color: var(--border-hover);
-  background-color: var(--bg-surface-hover);
-  color: var(--ink);
-}
-
-.dockStepBtn:active {
-  scale: 0.97;
-}
-
-.dockStepBtn:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-
-.dockStepIcon {
-  color: var(--muted);
-  flex-shrink: 0;
-  transition: color var(--dur-fast) var(--ease-standard);
-}
-
-.dockStepBtnDone {
-  background-color: var(--surface);
-  border-color: var(--border-hover);
-  color: var(--ink);
-}
-
-.dockStepBtnDone .dockStepIcon {
-  color: var(--primary);
-}
-
-.dockStepBtnActive {
-  background-color: var(--danger-surface-tint);
-  border-color: var(--primary);
-  color: var(--ink);
-  box-shadow: var(--shadow-sm);
-}
-
-.dockStepBtnActive .dockStepIcon {
-  color: var(--primary);
-}
-
-.dockConnector {
-  position: relative;
-  flex: 1 1 auto;
-  height: 2px;
-  margin: 0 10px;
-  border-radius: var(--radius-full);
-  background-color: var(--neutral-1);
-  overflow: hidden;
-  min-width: 12px;
-}
-
-.dockConnectorFill {
-  position: absolute;
-  inset: 0;
-  background-color: var(--primary);
-  transform-origin: left center;
-  transform: scaleX(0);
-  will-change: transform;
-}
-
-.dockConnectorFillDone {
-  transform: scaleX(1);
-}
-
-.dockConnectorFillAnimating {
-  animation-name: dockConnectorSweep;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
-}
-
-@keyframes dockConnectorSweep {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-/* ==========================================================================
-   RIGHT ZONE: Vellum Sign-in Sheet with Ruler Seam & Drafting Dot Grid
+   RIGHT ZONE: Pure Vellum Sign-in Sheet with Ruler Seam & Dot Grid
    ========================================================================== */
 
 .authPane {
@@ -713,18 +108,18 @@
   flex-direction: column;
   justify-content: space-between;
   padding: 40px 56px 32px 60px;
-  background-color: var(--surface-alt);
-  background-image: radial-gradient(rgba(22, 22, 22, 0.06) 1px, transparent 1px);
+  background-color: var(--surface);
+  background-image: radial-gradient(rgba(22, 22, 22, 0.055) 1px, transparent 1px);
   background-size: 24px 24px;
   background-position: 12px 12px;
   border-left: 1px solid var(--neutral-1);
-  box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
+  box-shadow: -6px 0 20px rgba(22, 22, 22, 0.06);
   overflow-y: auto;
   min-width: 0;
   will-change: transform;
 }
 
-/* Steel-ruler tick marks along the split seam echoing the photo straightedge */
+/* Steel-ruler tick marks along the split seam */
 .rulerSeam {
   position: absolute;
   top: 0;
@@ -735,15 +130,15 @@
   background-image:
     repeating-linear-gradient(
       to bottom,
-      rgba(22, 22, 22, 0.24) 0px,
-      rgba(22, 22, 22, 0.24) 1px,
+      rgba(22, 22, 22, 0.22) 0px,
+      rgba(22, 22, 22, 0.22) 1px,
       transparent 1px,
       transparent 40px
     ),
     repeating-linear-gradient(
       to bottom,
-      rgba(22, 22, 22, 0.11) 0px,
-      rgba(22, 22, 22, 0.11) 1px,
+      rgba(22, 22, 22, 0.1) 0px,
+      rgba(22, 22, 22, 0.1) 1px,
       transparent 1px,
       transparent 8px
     );
@@ -764,26 +159,26 @@
   }
   18% {
     transform: translateX(2.5%);
-    box-shadow: 12px 0 36px rgba(22, 22, 22, 0.16);
+    box-shadow: 12px 0 32px rgba(22, 22, 22, 0.12);
   }
   100% {
     transform: translateX(-106%);
-    box-shadow: 18px 0 48px rgba(22, 22, 22, 0.22);
+    box-shadow: 18px 0 42px rgba(22, 22, 22, 0.16);
   }
 }
 
 @keyframes curtainOpenRight {
   0% {
     transform: translateX(0);
-    box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
+    box-shadow: -6px 0 20px rgba(22, 22, 22, 0.06);
   }
   18% {
     transform: translateX(-2.5%);
-    box-shadow: -12px 0 36px rgba(22, 22, 22, 0.18);
+    box-shadow: -12px 0 32px rgba(22, 22, 22, 0.14);
   }
   100% {
     transform: translateX(106%);
-    box-shadow: -18px 0 48px rgba(22, 22, 22, 0.2);
+    box-shadow: -18px 0 42px rgba(22, 22, 22, 0.18);
   }
 }
 
@@ -794,15 +189,15 @@
   }
   26% {
     transform: translateX(-56px);
-    box-shadow: 10px 0 28px rgba(22, 22, 22, 0.16);
+    box-shadow: 10px 0 24px rgba(22, 22, 22, 0.12);
   }
   52% {
     transform: translateX(10px);
-    box-shadow: 2px 0 8px rgba(22, 22, 22, 0.08);
+    box-shadow: 2px 0 8px rgba(22, 22, 22, 0.06);
   }
   72% {
     transform: translateX(-10px);
-    box-shadow: 6px 0 18px rgba(22, 22, 22, 0.1);
+    box-shadow: 6px 0 16px rgba(22, 22, 22, 0.08);
   }
   88% {
     transform: translateX(3px);
@@ -816,33 +211,33 @@
 @keyframes curtainPeekRight {
   0% {
     transform: translateX(0);
-    box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
+    box-shadow: -6px 0 20px rgba(22, 22, 22, 0.06);
   }
   26% {
     transform: translateX(56px);
-    box-shadow: -14px 0 30px rgba(22, 22, 22, 0.16);
+    box-shadow: -14px 0 28px rgba(22, 22, 22, 0.12);
   }
   52% {
     transform: translateX(-10px);
-    box-shadow: -4px 0 12px rgba(22, 22, 22, 0.08);
+    box-shadow: -4px 0 12px rgba(22, 22, 22, 0.06);
   }
   72% {
     transform: translateX(10px);
-    box-shadow: -8px 0 20px rgba(22, 22, 22, 0.1);
+    box-shadow: -8px 0 18px rgba(22, 22, 22, 0.08);
   }
   88% {
     transform: translateX(-3px);
   }
   100% {
     transform: translateX(0);
-    box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
+    box-shadow: -6px 0 20px rgba(22, 22, 22, 0.06);
   }
 }
 
 @keyframes curtainCloseLeft {
   0% {
     transform: translateX(-104%);
-    box-shadow: 16px 0 36px rgba(22, 22, 22, 0.16);
+    box-shadow: 16px 0 32px rgba(22, 22, 22, 0.12);
   }
   100% {
     transform: translateX(0);
@@ -853,11 +248,11 @@
 @keyframes curtainCloseRight {
   0% {
     transform: translateX(104%);
-    box-shadow: -16px 0 36px rgba(22, 22, 22, 0.16);
+    box-shadow: -16px 0 32px rgba(22, 22, 22, 0.12);
   }
   100% {
     transform: translateX(0);
-    box-shadow: -8px 0 24px rgba(16, 16, 18, 0.14);
+    box-shadow: -6px 0 20px rgba(22, 22, 22, 0.06);
   }
 }
 
@@ -1199,7 +594,6 @@
   outline-offset: 2px;
 }
 
-/* Primary CTA: tactile "sink, then spring" press + subtle arrow nudge */
 .submitBtn {
   width: 100%;
   height: 44px;
@@ -1290,7 +684,7 @@
 }
 
 /* ==========================================================================
-   STAGGERED ENTRANCE (ui-effect-skill: 50ms directional cascade, ease-out)
+   STAGGERED ENTRANCE (ui-effect-skill: 50ms directional cascade)
    ========================================================================== */
 
 @keyframes fadeRise {
@@ -1325,9 +719,6 @@
    ========================================================================== */
 
 @media (prefers-reduced-motion: reduce) {
-  .workflowDock,
-  .storyCard,
-  .dockSubline,
   .stagger1,
   .stagger2,
   .stagger3,
@@ -1338,26 +729,8 @@
     translate: none;
   }
 
-  .scanLine {
-    display: none;
-  }
-
-  .storyProgressFill,
-  .dockConnectorFillAnimating {
-    animation: none;
-    transform: scaleX(1);
-  }
-
-  .crosshairH,
-  .crosshairV,
-  .coordChip {
-    display: none;
-  }
-
   .submitBtn:active:not(:disabled),
-  .toggleBtn:active:not(:disabled),
-  .dockStepBtn:active,
-  .dockPlayToggle:active {
+  .toggleBtn:active:not(:disabled) {
     scale: 1;
   }
 }
@@ -1366,16 +739,6 @@
    RESPONSIVE: Auth-first stack on tablets & phones
    ========================================================================== */
 
-@media (max-width: 1180px) {
-  .workflowDock {
-    padding: 16px 22px 18px;
-  }
-
-  .dockHeadline {
-    white-space: normal;
-  }
-}
-
 @media (max-width: 1080px) {
   .authPane {
     padding: 36px 40px 28px 46px;
@@ -1383,19 +746,6 @@
 
   .authInner {
     padding: 32px 20px;
-  }
-
-  .dockRail {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .dockStepItem {
-    flex: 0 0 auto;
-  }
-
-  .dockConnector {
-    display: none;
   }
 }
 
@@ -1427,16 +777,8 @@
   }
 
   .visualPane {
-    height: 400px;
+    height: auto;
     flex-shrink: 0;
-  }
-
-  .heroOverlay {
-    display: none;
-  }
-
-  .workflowDock {
-    padding: 16px 20px 18px;
   }
 }
 
