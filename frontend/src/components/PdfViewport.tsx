@@ -105,6 +105,7 @@ export const PdfViewport: React.FC = () => {
     setExportMarkupStyle,
     excludedHitIndicesForExport,
     toggleHitExclusionForExport,
+    attachedMarkups,
     isThumbnailRailCollapsed,
     isEvidenceMatrixCollapsed,
     isWorkPackManifestCollapsed,
@@ -2253,6 +2254,58 @@ export const PdfViewport: React.FC = () => {
                 })}
 
                 {/* Pass 2: Floating metadata pill is rendered as a screen-space HTML overlay outside the SVG */}
+
+                {/* Pass 2.5: Durable Attached Markups (persist across search clears & file switches) */}
+                {showHighlights &&
+                  attachedMarkups
+                    .filter((m) => {
+                      if (!document) return false;
+                      if (m.documentId.toLowerCase() !== document.document_id.toLowerCase()) return false;
+                      if (m.pageNumber !== activePageNumber) return false;
+                      // Skip if the exact same box is already drawn by the live search pass above
+                      const alreadyDrawn = pageHits.some(
+                        (h) =>
+                          Math.abs(h.bbox.x - m.bbox.x) < 0.2 &&
+                          Math.abs(h.bbox.y - m.bbox.y) < 0.2 &&
+                          Math.abs(h.bbox.width - m.bbox.width) < 0.2 &&
+                          Math.abs(h.bbox.height - m.bbox.height) < 0.2
+                      );
+                      return !alreadyDrawn;
+                    })
+                    .map((m) => {
+                      const svgX = m.bbox.x;
+                      const svgY = currentPage.height_points - (m.bbox.y + m.bbox.height);
+                      const isCad = m.style === 'CALLOUT_BOX';
+                      return (
+                        <g
+                          key={`attached-${m.id}`}
+                          transform={`translate(${svgX}, ${svgY})`}
+                          style={{ pointerEvents: 'none' }}
+                        >
+                          <rect
+                            x="-1.5"
+                            y="-1.5"
+                            width={m.bbox.width + 3}
+                            height={m.bbox.height + 3}
+                            rx="1.5"
+                            fill="none"
+                            stroke={isCad ? '#DC2626' : '#D97706'}
+                            strokeWidth={1.5}
+                            vectorEffect="non-scaling-stroke"
+                          />
+                          <rect
+                            x="0"
+                            y="0"
+                            width={m.bbox.width}
+                            height={m.bbox.height}
+                            fill={isCad ? '#DC2626' : '#F59E0B'}
+                            fillOpacity={isCad ? '0.16' : '0.24'}
+                            rx="1"
+                            style={{ mixBlendMode: 'multiply' }}
+                          />
+                        </g>
+                      );
+                    })}
 
                 {/* Pass 3: Manual User Vector Annotations (Independent of Search Hits) */}
                 {showManualMarkups && pageManualAnnotations.map((annot) => {

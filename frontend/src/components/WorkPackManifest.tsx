@@ -45,7 +45,7 @@ export const WorkPackManifest: React.FC = () => {
     activePageNumber,
     searchResponse,
     exportMarkupStyle,
-    excludedHitIndicesForExport,
+    attachedMarkups,
     coverPageConfig,
     setCoverPageConfig,
     resetCoverPageConfig,
@@ -500,22 +500,50 @@ export const WorkPackManifest: React.FC = () => {
             const cardIdx = Math.min(idx, 9);
             const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
 
-            // Compute search hits & applied CAD Box / Highlight markups for this sheet
-            const sheetHitIndices: number[] = [];
-            (searchResponse?.hits || []).forEach((h, hitIdx) => {
+            // Durable attached markups for this sheet (persists across file switches & search clears)
+            const sheetAttachedMarkups = attachedMarkups.filter(
+              (m) =>
+                m.documentId.toLowerCase() === sheet.documentId.toLowerCase() &&
+                m.pageNumber === sheet.pageNumber
+            );
+            const cadAttachedCount = sheetAttachedMarkups.filter(
+              (m) => m.style === 'CALLOUT_BOX'
+            ).length;
+            const hlAttachedCount = sheetAttachedMarkups.filter(
+              (m) => m.style === 'HIGHLIGHT'
+            ).length;
+            const totalAttachedCount = sheetAttachedMarkups.length;
+
+            // Live search matches currently on this sheet (optional secondary context)
+            const liveSheetHitCount = (searchResponse?.hits || []).filter((h) => {
               const hitDocId = h.document_id || document?.document_id;
-              if (hitDocId === sheet.documentId && h.page_number === sheet.pageNumber) {
-                sheetHitIndices.push(hitIdx);
-              }
-            });
-            const sheetHitCount = sheetHitIndices.length;
-            const markedHitCount =
-              exportMarkupStyle === 'NONE'
-                ? 0
-                : sheetHitIndices.filter((hi) => !excludedHitIndicesForExport.includes(hi)).length;
-            const isCadMode = exportMarkupStyle === 'CALLOUT_BOX';
-            const markupLabel = isCadMode ? 'CAD Box' : 'Highlight';
-            const hasAppliedMarkup = markedHitCount > 0 && exportMarkupStyle !== 'NONE';
+              return (
+                hitDocId &&
+                hitDocId.toLowerCase() === sheet.documentId.toLowerCase() &&
+                h.page_number === sheet.pageNumber
+              );
+            }).length;
+
+            const isCadChip = cadAttachedCount > 0 || (totalAttachedCount === 0 && exportMarkupStyle === 'CALLOUT_BOX');
+            const chipLabel =
+              cadAttachedCount > 0 && hlAttachedCount > 0
+                ? `${totalAttachedCount} marks`
+                : cadAttachedCount > 0
+                  ? cadAttachedCount > 1
+                    ? `CAD Box ${cadAttachedCount}`
+                    : 'CAD Box'
+                  : hlAttachedCount > 1
+                    ? `Highlight ${hlAttachedCount}`
+                    : 'Highlight';
+            const hasAppliedMarkup = totalAttachedCount > 0;
+            const markupSummaryText =
+              totalAttachedCount === 0
+                ? 'None'
+                : cadAttachedCount > 0 && hlAttachedCount > 0
+                  ? `${cadAttachedCount} Box, ${hlAttachedCount} HL`
+                  : cadAttachedCount > 0
+                    ? `${cadAttachedCount} CAD Box`
+                    : `${hlAttachedCount} Highlight`;
 
             return (
               <div
@@ -749,18 +777,15 @@ export const WorkPackManifest: React.FC = () => {
                         </span>
                       </div>
 
-                      {/* Scannable export-readiness chip (reuses EvidenceMatrix chip tokens) */}
+                      {/* Scannable durable markup chip (survives file switches & search clears) */}
                       {hasAppliedMarkup && (
                         <span
                           className={`hit-status-chip${
-                            isCadMode ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
+                            isCadChip ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
                           }`}
-                          title={`${markedHitCount} ${markupLabel} markup${markedHitCount === 1 ? '' : 's'} on this sheet`}
+                          title={sheetAttachedMarkups.map((m) => m.matchedText).join(', ')}
                         >
-                          <span>
-                            {markupLabel}
-                            {markedHitCount > 1 ? ` ${markedHitCount}` : ''}
-                          </span>
+                          <span>{chipLabel}</span>
                         </span>
                       )}
                     </div>
@@ -848,17 +873,17 @@ export const WorkPackManifest: React.FC = () => {
                             style={{
                               fontSize: '12px',
                               fontWeight: 600,
-                              color: sheetHitCount > 0 ? 'var(--ink)' : 'var(--muted)',
+                              color: liveSheetHitCount > 0 ? 'var(--ink)' : 'var(--muted)',
                               lineHeight: 1.3,
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            {sheetHitCount > 0 ? (
+                            {liveSheetHitCount > 0 ? (
                               <>
-                                <RollingNumber value={sheetHitCount} ariaLive="off" /> found
+                                <RollingNumber value={liveSheetHitCount} ariaLive="off" /> found
                               </>
                             ) : (
-                              'None'
+                              '—'
                             )}
                           </span>
                         </div>
@@ -889,7 +914,7 @@ export const WorkPackManifest: React.FC = () => {
                               fontSize: '12px',
                               fontWeight: 600,
                               color: hasAppliedMarkup
-                                ? isCadMode
+                                ? isCadChip
                                   ? 'var(--danger-text)'
                                   : '#92400E'
                                 : 'var(--muted)',
@@ -897,14 +922,51 @@ export const WorkPackManifest: React.FC = () => {
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            {exportMarkupStyle === 'NONE'
-                              ? 'Off'
-                              : hasAppliedMarkup
-                                ? `${markedHitCount} of ${sheetHitCount} ${isCadMode ? 'boxed' : 'marked'}`
-                                : 'None'}
+                            {markupSummaryText}
                           </span>
                         </div>
                       </div>
+
+                      {/* Durable preview of attached search values on this sheet */}
+                      {sheetAttachedMarkups.length > 0 && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: '4px',
+                            paddingTop: '2px',
+                          }}
+                        >
+                          {sheetAttachedMarkups.slice(0, 4).map((m) => (
+                            <span
+                              key={m.id}
+                              className={`hit-status-chip${
+                                m.style === 'CALLOUT_BOX'
+                                  ? ' hit-status-chip--cad'
+                                  : ' hit-status-chip--highlight'
+                              }`}
+                              title={`${m.style === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}: ${m.matchedText}`}
+                              style={{ maxWidth: '100%' }}
+                            >
+                              <span
+                                style={{
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                  maxWidth: '120px',
+                                }}
+                              >
+                                {m.matchedText}
+                              </span>
+                            </span>
+                          ))}
+                          {sheetAttachedMarkups.length > 4 && (
+                            <span className="hit-status-chip hit-status-chip--neutral">
+                              <span>+{sheetAttachedMarkups.length - 4}</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       <div className="hit-card-actions-row">
                         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
