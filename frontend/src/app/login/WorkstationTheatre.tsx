@@ -271,56 +271,45 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
         <div className={styles.flowLineRight} aria-hidden="true" />
 
         <div ref={rigRef} className={styles.rig}>
-          {/* === CONTINUOUS MULTI-PDF BUNCHES FLYING IN BEHIND LEFT PAGES RAIL === */}
+          {/* === 1A + 2: BUSY MULTI-PDF RUSH IN FRONT -> SHATTER INTO PAGES RAIL === */}
           <div className={styles.incomingLayer} aria-hidden="true">
-            {/* Bunch 1: Large P&ID multi-page stack from top-left */}
-            <div className={`${styles.pdfBunch} ${styles.bunchLarge} ${styles.bunchTop}`}>
-              <span className={styles.bunchBack2} />
-              <span className={styles.bunchBack1} />
-              <div className={styles.bunchFront}>
-                <span className={styles.bunchFold} />
-                <span className={styles.bunchBadge}>PDF</span>
-                <div className={styles.bunchLines}>
-                  <i />
-                  <i />
-                  <i />
+            {[
+              { key: 'pid', label: 'P&ID', size: styles.bunchLarge, route: styles.routeTop, badge: '' },
+              { key: 'ga', label: 'GA', size: styles.bunchMed, route: styles.routeUpperMid, badge: styles.bunchBadgeBlue },
+              { key: 'spec', label: 'SPEC', size: styles.bunchSmall, route: styles.routeLowerMid, badge: styles.bunchBadgeAmber },
+              { key: 'loop', label: 'LOOP', size: styles.bunchMed, route: styles.routeBot, badge: styles.bunchBadgeGreen },
+            ].map((b) => (
+              <div key={b.key} className={`${styles.bunchSlot} ${b.route}`}>
+                <div className={`${styles.pdfBunch} ${b.size} ${styles.bunchFly}`}>
+                  <span className={styles.bunchBack2} />
+                  <span className={styles.bunchBack1} />
+                  <div className={styles.bunchFront}>
+                    <span className={styles.bunchFold} />
+                    <span className={`${styles.bunchBadge} ${b.badge}`}>PDF</span>
+                    <div className={styles.bunchLines}>
+                      <i />
+                      <i />
+                      <i />
+                    </div>
+                    <span className={styles.bunchLabel}>{b.label}</span>
+                  </div>
                 </div>
-                <span className={styles.bunchLabel}>P&amp;ID</span>
-              </div>
-            </div>
 
-            {/* Bunch 2: Medium GA drawing stack from mid-left */}
-            <div className={`${styles.pdfBunch} ${styles.bunchMed} ${styles.bunchMid}`}>
-              <span className={styles.bunchBack1} />
-              <div className={styles.bunchFront}>
-                <span className={styles.bunchFold} />
-                <span className={`${styles.bunchBadge} ${styles.bunchBadgeBlue}`}>PDF</span>
-                <div className={styles.bunchLines}>
-                  <i />
-                  <i />
+                {/* Micro-burst on impact inside Pages rail (4 sheet shards + red ring) */}
+                <div className={styles.burstOrigin}>
+                  <span className={styles.burstRing} />
+                  <i className={`${styles.shard} ${styles.shard1}`} />
+                  <i className={`${styles.shard} ${styles.shard2}`} />
+                  <i className={`${styles.shard} ${styles.shard3}`} />
+                  <i className={`${styles.shard} ${styles.shard4}`} />
                 </div>
-                <span className={styles.bunchLabel}>GA</span>
               </div>
-            </div>
-
-            {/* Bunch 3: Compact LOOP sheet stack from bottom-left */}
-            <div className={`${styles.pdfBunch} ${styles.bunchSmall} ${styles.bunchBot}`}>
-              <span className={styles.bunchBack1} />
-              <div className={styles.bunchFront}>
-                <span className={styles.bunchFold} />
-                <span className={`${styles.bunchBadge} ${styles.bunchBadgeGreen}`}>PDF</span>
-                <div className={styles.bunchLines}>
-                  <i />
-                  <i />
-                </div>
-                <span className={styles.bunchLabel}>LOOP</span>
-              </div>
-            </div>
+            ))}
           </div>
 
-          {/* === CONTINUOUS WORKPACK BUNDLES POPPING OUT FROM OUTER RIGHT EDGE === */}
+          {/* === 2A: STRAIGHT LINEAR ORGANIZED WORKPACK CONVEYOR (OUTER RIGHT EDGE) === */}
           <div className={styles.outgoingLayer} aria-hidden="true">
-            <div className={`${styles.exportPack} ${styles.exportVar1}`}>
+            <div className={`${styles.exportPack} ${styles.exportLinear1}`}>
               <div className={styles.exportBackSheet} />
               <div className={styles.realCoverCard}>
                 <div className={styles.coverNavy}>
@@ -341,17 +330,18 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
               </div>
             </div>
 
-            <div className={`${styles.exportPack} ${styles.exportVar2}`}>
+            <div className={`${styles.exportPack} ${styles.exportLinear2}`}>
               <div className={styles.exportBackSheet} />
               <div className={styles.realCoverCard}>
                 <div className={styles.coverNavy}>
                   <strong>WorkPack</strong>
                   <span>Cover Sheet</span>
                 </div>
-                <div className={styles.coverVerified}>VERIFIED · 2</div>
+                <div className={styles.coverVerified}>VERIFIED · 3</div>
                 <div className={styles.coverTable}>
-                  <div><span>#1</span><strong>GA-118</strong></div>
-                  <div><span>#2</span><strong>LOOP</strong></div>
+                  <div><span>#1</span><strong>P&amp;ID</strong></div>
+                  <div><span>#2</span><strong>GA-118</strong></div>
+                  <div><span>#3</span><strong>LOOP</strong></div>
                 </div>
                 <div className={styles.coverSigs}>
                   <i />
