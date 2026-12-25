@@ -34,9 +34,12 @@ export function launchCadStampFlight(payload: CadStampFlightPayload): void {
   );
 }
 
+const activeButtonPulseMap = new WeakMap<HTMLElement, Animation>();
+
 /**
  * Gives the clicked CAD Box / Highlight button a crisp, one-shot tactile
  * stamp-kick feedback using WAAPI so it never replays on card expand/collapse.
+ * Interruptible: cancels any prior in-flight pulse on rapid clicks.
  */
 export function triggerMarkupButtonPulse(
   btn: HTMLElement,
@@ -46,13 +49,16 @@ export function triggerMarkupButtonPulse(
   if (typeof window === 'undefined') return;
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
+  activeButtonPulseMap.get(btn)?.cancel();
+
   const isCad = style === 'CALLOUT_BOX';
   const glowColor = isCad
     ? 'rgba(220, 38, 38, 0.28)'
     : 'rgba(217, 119, 6, 0.3)';
 
+  let anim: Animation;
   if (action === 'apply') {
-    btn.animate(
+    anim = btn.animate(
       [
         {
           scale: '0.94',
@@ -79,7 +85,7 @@ export function triggerMarkupButtonPulse(
       }
     );
   } else {
-    btn.animate(
+    anim = btn.animate(
       [
         { scale: '0.95' },
         { scale: '1.015', offset: 0.55 },
@@ -91,6 +97,13 @@ export function triggerMarkupButtonPulse(
       }
     );
   }
+
+  activeButtonPulseMap.set(btn, anim);
+  anim.finished.finally(() => {
+    if (activeButtonPulseMap.get(btn) === anim) {
+      activeButtonPulseMap.delete(btn);
+    }
+  });
 }
 
 function getQuadraticPoint(
@@ -221,12 +234,36 @@ export const CadStampOverlay: React.FC = () => {
   const layerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const activeFlights = new Map<number, () => void>();
+
+    const registerCleanup = (hitIndex: number, elements: HTMLElement[], anims: Animation[]) => {
+      const cleanup = () => {
+        for (const a of anims) {
+          try {
+            a.cancel();
+          } catch {
+            // already finished
+          }
+        }
+        for (const el of elements) el.remove();
+        if (activeFlights.get(hitIndex) === cleanup) {
+          activeFlights.delete(hitIndex);
+        }
+      };
+      activeFlights.set(hitIndex, cleanup);
+      return cleanup;
+    };
+
     const handleStamp = (e: Event) => {
       const layer = layerRef.current;
       if (!layer) return;
 
       const { style, action, hitIndex, sourceRect } =
         (e as CustomEvent<CadStampFlightPayload>).detail;
+
+      // Interruptible (Rule #19): cancel any prior in-flight animation for this hit
+      activeFlights.get(hitIndex)?.();
+
       const isCad = style === 'CALLOUT_BOX';
       const accent = isCad ? '#DC2626' : '#D97706';
       const targetRect = resolveTargetRect(hitIndex);
@@ -294,9 +331,19 @@ export const CadStampOverlay: React.FC = () => {
             easing: 'linear',
             fill: 'forwards',
           });
+          let cancelled = false;
+          const baseAnims: Animation[] = [arcAnim];
+          const baseEls: HTMLElement[] = [flyer];
+          const cleanup = registerCleanup(hitIndex, baseEls, baseAnims);
+          const wrapCancel = () => {
+            cancelled = true;
+            cleanup();
+          };
+          activeFlights.set(hitIndex, wrapCancel);
 
           arcAnim.finished
             .then(() => {
+              if (cancelled) return;
               // 2. Impact & 2 damped bounces ("Drop, then bounce") + ripple wave
               const ripple = window.document.createElement('div');
               ripple.className = 'cad-stamp-ripple';
@@ -307,23 +354,24 @@ export const CadStampOverlay: React.FC = () => {
               ripple.style.borderColor = accent;
               ripple.style.borderRadius = '3px';
               layer.appendChild(ripple);
+              baseEls.push(ripple);
 
-              ripple
-                .animate(
-                  [
-                    { opacity: 0.85, scale: '1', boxShadow: '0 0 0 0 rgba(220,38,38,0.22)' },
-                    { opacity: 0, scale: '1.22 1.32', boxShadow: '0 0 0 8px rgba(220,38,38,0)' },
-                  ],
-                  {
-                    duration: 440,
-                    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-                    fill: 'forwards',
-                  }
-                )
-                .finished.finally(() => ripple.remove());
+              const rippleAnim = ripple.animate(
+                [
+                  { opacity: 0.85, scale: '1', boxShadow: '0 0 0 0 rgba(220,38,38,0.22)' },
+                  { opacity: 0, scale: '1.22 1.32', boxShadow: '0 0 0 8px rgba(220,38,38,0)' },
+                ],
+                {
+                  duration: 440,
+                  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  fill: 'forwards',
+                }
+              );
+              baseAnims.push(rippleAnim);
+              rippleAnim.finished.finally(() => ripple.remove());
 
               // Damped stamp settle on the landed reticle before dissolving into the real SVG box
-              return flyer.animate(
+              const landAnim = flyer.animate(
                 [
                   {
                     transform: `translate3d(${endX}px, ${endY}px, 0) rotate(0deg) scale(1.12)`,
@@ -349,10 +397,18 @@ export const CadStampOverlay: React.FC = () => {
                   easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
                   fill: 'forwards',
                 }
-              ).finished;
+              );
+              baseAnims.push(landAnim);
+              return landAnim.finished;
+            })
+            .catch(() => {
+              // cancelled mid-flight
             })
             .finally(() => {
               flyer.remove();
+              if (activeFlights.get(hitIndex) === wrapCancel) {
+                activeFlights.delete(hitIndex);
+              }
             });
         } else {
           // Highlight mode: Amber highlighter swatch arcs to left edge, then sweeps across
@@ -502,7 +558,11 @@ export const CadStampOverlay: React.FC = () => {
     };
 
     window.addEventListener(CAD_STAMP_EVENT, handleStamp);
-    return () => window.removeEventListener(CAD_STAMP_EVENT, handleStamp);
+    return () => {
+      window.removeEventListener(CAD_STAMP_EVENT, handleStamp);
+      for (const cleanup of Array.from(activeFlights.values())) cleanup();
+      activeFlights.clear();
+    };
   }, []);
 
   return <div ref={layerRef} className="cad-stamp-overlay" aria-hidden="true" />;

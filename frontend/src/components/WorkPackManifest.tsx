@@ -87,7 +87,10 @@ export const WorkPackManifest: React.FC = () => {
     );
 
     if (Math.abs(clampedTop - container.scrollTop) > 4) {
-      container.scrollTo({ top: clampedTop, behavior: 'smooth' });
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      container.scrollTo({ top: clampedTop, behavior: prefersReduced ? 'auto' : 'smooth' });
     }
   }, [document?.document_id, activePageNumber, workpackSheets]);
 

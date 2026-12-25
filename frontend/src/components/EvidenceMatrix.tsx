@@ -57,12 +57,20 @@ export const EvidenceMatrix: React.FC = () => {
 
   const hitListContainerRef = React.useRef<HTMLDivElement>(null);
   const hitCardRefs = React.useRef<Map<number, HTMLDivElement>>(new Map());
+  const prevActiveHitRef = React.useRef<number>(activeHitIndex);
 
   // Auto-scroll the active match card to the vertical center of the pane
   // whenever activeHitIndex changes (driven by Page Rail, PDF Viewport, WorkPack, or keyboard nav).
   React.useEffect(() => {
+    const prevIdx = prevActiveHitRef.current;
+    prevActiveHitRef.current = activeHitIndex;
     if (isEvidenceMatrixCollapsed || activeHitIndex < 0) return;
-    const rafId = window.requestAnimationFrame(() => {
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const scrollToCard = (behavior: ScrollBehavior) => {
       const container = hitListContainerRef.current;
       const card = hitCardRefs.current.get(activeHitIndex);
       if (!container || !card) return;
@@ -77,10 +85,27 @@ export const EvidenceMatrix: React.FC = () => {
       );
 
       if (Math.abs(clampedTop - container.scrollTop) > 4) {
-        container.scrollTo({ top: clampedTop, behavior: 'smooth' });
+        container.scrollTo({ top: clampedTop, behavior });
       }
+    };
+
+    const rafId = window.requestAnimationFrame(() => {
+      scrollToCard(prefersReduced ? 'auto' : 'smooth');
     });
-    return () => window.cancelAnimationFrame(rafId);
+
+    // If a previously open card sits ABOVE the new target, its 350ms collapse shifts
+    // offsetTop upward — settle cleanly right after the Card Expand transition completes.
+    let settleTimer: number | null = null;
+    if (prevIdx >= 0 && prevIdx < activeHitIndex && !prefersReduced) {
+      settleTimer = window.setTimeout(() => {
+        scrollToCard('smooth');
+      }, 360);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+    };
   }, [activeHitIndex, searchResponse.hits, isEvidenceMatrixCollapsed]);
 
   // Smart zero-result diagnostics helper
