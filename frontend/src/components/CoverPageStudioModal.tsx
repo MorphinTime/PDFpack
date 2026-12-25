@@ -57,10 +57,10 @@ import {
 import {
   getAllTemplates,
   createCustomTemplate,
+  summarizeTemplate,
   TEMPLATES_CHANGED_EVENT,
 } from '../utils/coverPageTemplateStorage';
 import { CoverPageTemplateManagerModal } from './CoverPageTemplateManagerModal';
-import { CoverSheetMiniPreview, summarizeTemplate } from './CoverSheetMiniPreview';
 
 
 // ─── Color Themes ────────────────────────────────────────────────────────────
@@ -408,7 +408,6 @@ export const CoverPageStudioModal: React.FC = () => {
   const [quickSaveModalOpen, setQuickSaveModalOpen] = useState(false);
   const [quickSaveName, setQuickSaveName] = useState('');
   const [quickSaveBadge, setQuickSaveBadge] = useState('Custom');
-  const [quickSaveDesc, setQuickSaveDesc] = useState('');
 
   // Studio Toast state
   const [studioToast, setStudioToast] = useState<string | null>(null);
@@ -471,8 +470,7 @@ export const CoverPageStudioModal: React.FC = () => {
     return templatesList.filter(
       (t) =>
         t.name.toLowerCase().includes(q) ||
-        (t.badge && t.badge.toLowerCase().includes(q)) ||
-        (t.description && t.description.toLowerCase().includes(q))
+        (t.badge && t.badge.toLowerCase().includes(q))
     );
   }, [templatesList, dropdownSearch]);
 
@@ -512,12 +510,10 @@ export const CoverPageStudioModal: React.FC = () => {
     const created = createCustomTemplate({
       name: quickSaveName.trim(),
       badge: quickSaveBadge.trim() || 'Custom',
-      description: quickSaveDesc.trim(),
       config: coverPageConfig,
     });
     setQuickSaveModalOpen(false);
     setQuickSaveName('');
-    setQuickSaveDesc('');
     setQuickSaveBadge('Custom');
     showStudioToast(`Saved template "${created.name}"`);
   };
@@ -1111,7 +1107,11 @@ export const CoverPageStudioModal: React.FC = () => {
                                     templatesTriggerRef.current?.focus();
                                   }}
                                 >
-                                  <CoverSheetMiniPreview template={tmpl} size="xs" />
+                                  <span
+                                    className="cp-tmpl-accent-bar"
+                                    style={{ backgroundColor: summary.frameHex }}
+                                    aria-hidden="true"
+                                  />
 
                                   <span className="cp-tmpl-item-body">
                                     <span className="cp-tmpl-item-top">
@@ -1121,14 +1121,7 @@ export const CoverPageStudioModal: React.FC = () => {
                                       )}
                                     </span>
                                     <span className="cp-tmpl-item-meta">
-                                      <span
-                                        className="cp-tmpl-source-dot"
-                                        style={{ backgroundColor: summary.frameHex }}
-                                        aria-hidden="true"
-                                      />
-                                      <span>
-                                        {summary.hasAuditTable ? summary.rowModeLabel : 'Table off'} · {signoffText}
-                                      </span>
+                                      {summary.hasAuditTable ? summary.rowModeLabel : 'Table off'} · {signoffText}
                                     </span>
                                   </span>
 
@@ -1166,7 +1159,6 @@ export const CoverPageStudioModal: React.FC = () => {
                         onClick={() => {
                           setPresetMenuOpen(false);
                           setQuickSaveName('');
-                          setQuickSaveDesc('');
                           setQuickSaveBadge('Custom');
                           setQuickSaveModalOpen(true);
                         }}
@@ -2857,7 +2849,7 @@ export const CoverPageStudioModal: React.FC = () => {
                 />
               </div>
 
-              <div style={{ marginBottom: '12px' }}>
+              <div style={{ marginBottom: '16px' }}>
                 <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--muted)', marginBottom: '4px', textTransform: 'uppercase' }}>
                   Category / Badge
                 </label>
@@ -2876,30 +2868,6 @@ export const CoverPageStudioModal: React.FC = () => {
                     color: 'var(--ink)',
                     outline: 'none',
                     boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: 'var(--muted)', marginBottom: '4px', textTransform: 'uppercase' }}>
-                  Description (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Describe the engineering workflow or intended use..."
-                  value={quickSaveDesc}
-                  onChange={(e) => setQuickSaveDesc(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    fontSize: '12px',
-                    borderRadius: 'var(--radius-xs)',
-                    border: '1px solid var(--neutral-1)',
-                    backgroundColor: 'var(--surface-alt)',
-                    color: 'var(--ink)',
-                    outline: 'none',
-                    boxSizing: 'border-box',
-                    resize: 'vertical',
                   }}
                 />
               </div>

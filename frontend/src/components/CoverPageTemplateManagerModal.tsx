@@ -28,16 +28,13 @@ import {
   duplicateTemplate,
   deleteCustomTemplate,
   restoreCustomTemplate,
+  summarizeTemplate,
+  isConfigMatchingTemplate,
   TEMPLATES_CHANGED_EVENT,
 } from '../utils/coverPageTemplateStorage';
 import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
-import {
-  CoverSheetMiniPreview,
-  summarizeTemplate,
-  isConfigMatchingTemplate,
-} from './CoverSheetMiniPreview';
 
 type FilterCategory = 'all' | 'custom' | 'builtin';
 
@@ -104,16 +101,14 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
 
-  // Sub-dialog states (values kept during exit transition via snapshot refs/state)
+  // Sub-dialog states (snapshots preserve text during exit animation)
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
-  const [saveDescription, setSaveDescription] = useState('');
   const [saveBadge, setSaveBadge] = useState('Custom');
 
   const [editTarget, setEditTarget] = useState<CoverPageTemplate | null>(null);
   const [editSnapshot, setEditSnapshot] = useState<CoverPageTemplate | null>(null);
   const [editName, setEditName] = useState('');
-  const [editDescription, setEditDescription] = useState('');
   const [editBadge, setEditBadge] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<CoverPageTemplate | null>(null);
@@ -129,20 +124,19 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deleteTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Refs for focus management & sliding indicator
+  // Focus & sliding pill refs
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const categoryGroupRef = useRef<HTMLDivElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
-  // Sub-dialog presence hooks (smooth spring enter + accelerating exit)
+  // Presence hooks for smooth enter/exit transitions
   const mainPresence = useModalPresence(isOpen, 185);
   const savePresence = useModalPresence(saveModalOpen, 150);
   const editPresence = useModalPresence(Boolean(editTarget), 150);
   const overwritePresence = useModalPresence(Boolean(overwriteTarget), 150);
   const deletePresence = useModalPresence(Boolean(deleteTarget), 150);
 
-  // Clear timers on unmount
   useEffect(() => {
     return () => {
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
@@ -155,7 +149,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     (message: string, opts?: { kind?: 'success' | 'undo'; undoData?: ToastState['undoData'] }) => {
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
       const kind = opts?.kind ?? 'success';
-      const duration = kind === 'undo' ? UNDO_WINDOW_MS : 3200;
+      const duration = kind === 'undo' ? UNDO_WINDOW_MS : 3000;
       toastSeqRef.current += 1;
       setToast({
         id: toastSeqRef.current,
@@ -175,7 +169,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     setTemplates(getAllTemplates());
   }, []);
 
-  // Load templates & manage focus when opening/closing
   useEffect(() => {
     if (isOpen) {
       openerRef.current = document.activeElement as HTMLElement | null;
@@ -204,7 +197,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     return () => window.removeEventListener(TEMPLATES_CHANGED_EVENT, handleStorageChange);
   }, [reloadTemplates]);
 
-  // Keep modal keyboard handling scoped: Escape closes top layer, Tab stays inside top dialog
   useEffect(() => {
     if (!isOpen) return;
 
@@ -228,7 +220,9 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
       if (e.key === 'Tab') {
         const subOpen = Boolean(saveModalOpen || editTarget || deleteTarget || overwriteTarget);
         const container = subOpen
-          ? dialogRef.current?.querySelector<HTMLElement>('.cp-tm-sub-dialog:not(.cp-tm-sub-dialog--exiting)')
+          ? dialogRef.current?.querySelector<HTMLElement>(
+              '.cp-tm-sub-dialog:not(.cp-tm-sub-dialog--exiting)'
+            )
           : dialogRef.current;
         if (!container) return;
 
@@ -280,13 +274,11 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
       if (!query) return true;
       return (
         t.name.toLowerCase().includes(query) ||
-        (t.description && t.description.toLowerCase().includes(query)) ||
         (t.badge && t.badge.toLowerCase().includes(query))
       );
     });
   }, [templates, searchQuery, filterCategory]);
 
-  // Keep inspected template pointed at a visible card (prefers active match on open)
   const inspectedTemplate = useMemo(() => {
     if (inspectedId) {
       const found = filteredTemplates.find((t) => t.id === inspectedId);
@@ -304,7 +296,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     [inspectedTemplate]
   );
 
-  // Show the dashed "Save current layout" tile to balance an odd row (e.g. 5 presets + 1 = 3x2 grid)
   const showGhostCard =
     !searchQuery.trim() &&
     filterCategory !== 'builtin' &&
@@ -322,7 +313,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
 
   const openSaveDialog = () => {
     setSaveName('');
-    setSaveDescription('');
     setSaveBadge('Custom');
     setSaveModalOpen(true);
   };
@@ -331,7 +321,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     setEditSnapshot(template);
     setEditTarget(template);
     setEditName(template.name);
-    setEditDescription(template.description || '');
     setEditBadge(template.badge || 'Custom');
   };
 
@@ -351,14 +340,12 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
 
     const created = createCustomTemplate({
       name: saveName.trim(),
-      description: saveDescription.trim(),
       badge: saveBadge.trim() || 'Custom',
       config: currentConfig,
     });
 
     setSaveModalOpen(false);
     setSaveName('');
-    setSaveDescription('');
     setSaveBadge('Custom');
     reloadTemplates();
     setInspectedId(created.id);
@@ -371,7 +358,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
 
     renameCustomTemplate(editTarget.id, {
       name: editName.trim(),
-      description: editDescription.trim(),
       badge: editBadge.trim() || 'Custom',
     });
 
@@ -388,7 +374,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
     updateCustomTemplateConfig(overwriteTarget.id, currentConfig);
     setOverwriteTarget(null);
     reloadTemplates();
-    showToast(`Updated "${name}" with current studio settings`);
+    showToast(`Updated "${name}"`);
   };
 
   const handleConfirmDelete = () => {
@@ -474,52 +460,47 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
         className={`modal-surface cp-tm-dialog${mainPresence.isExiting ? ' modal-surface--exiting' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* ─── Header (harmonized with Cover Page Studio) ──────────────────── */}
-        <header className="cp-hdr">
+        {/* ─── Compact Header ──────────────────────────────────────────────── */}
+        <header className="cp-tm-hdr">
           <div className="cp-tm-header-left">
-            <div className="cp-hdr-icon-tile" aria-hidden="true">
-              <Layers size={18} />
+            <div className="cp-tm-hdr-icon" aria-hidden="true">
+              <Layers size={15} />
             </div>
-            <div className="cp-hdr-titles">
-              <div className="cp-tm-title-row">
-                <h3 id="cp-tm-title" className="cp-hdr-title">
-                  Cover page templates
-                </h3>
-                <span className="cp-tm-count-chip" aria-hidden="true">
-                  <RollingNumber value={templates.length} ariaLive="off" />
-                </span>
-              </div>
-              <p className="cp-hdr-subtitle">
-                Browse presets or manage layouts you saved
-              </p>
+            <div className="cp-tm-title-row">
+              <h3 id="cp-tm-title" className="cp-tm-hdr-title">
+                Cover page templates
+              </h3>
+              <span className="cp-tm-count-chip" aria-hidden="true">
+                <RollingNumber value={templates.length} ariaLive="off" />
+              </span>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="cp-hdr-close-btn"
+            className="cp-hdr-close-btn cp-tm-close-icon"
             aria-label="Close template library"
             title="Close (Esc)"
           >
-            <X size={18} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         </header>
 
-        {/* ─── Toolbar (Search, Segmented Filter, Save CTA) ────────────────── */}
+        {/* ─── Compact Toolbar ─────────────────────────────────────────────── */}
         <div className="cp-tm-toolbar">
           <div className="cp-tm-toolbar-left">
             <div className="cp-tm-search-wrap">
               <label htmlFor="cp-tm-search" className="sr-only">
                 Search templates
               </label>
-              <Search size={14} className="cp-tm-search-icon" aria-hidden="true" />
+              <Search size={13} className="cp-tm-search-icon" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 id="cp-tm-search"
                 type="text"
                 className="cp-tm-search-input"
-                placeholder="Search by name, tag, or description..."
+                placeholder="Search by name or tag..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -533,7 +514,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     searchInputRef.current?.focus();
                   }}
                 >
-                  <X size={13} aria-hidden="true" />
+                  <X size={12} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -548,7 +529,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 containerRef={categoryGroupRef}
                 activeKey={filterCategory}
                 variant="primary"
-                borderRadius="6px"
+                borderRadius="4px"
               />
               {(
                 [
@@ -586,21 +567,21 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             onClick={openSaveDialog}
             className="btn-primary btn-press-soft cp-tm-save-cta"
           >
-            <Plus size={14} aria-hidden="true" />
+            <Plus size={13} aria-hidden="true" />
             <span>Save current</span>
           </button>
         </div>
 
-        {/* ─── Body: Gallery Grid + Sticky Live Preview Inspector ─────────── */}
+        {/* ─── Dense Split Body: Card Grid + Spec Inspector ────────────────── */}
         <div className="cp-tm-body">
           <div className="cp-tm-gallery-pane">
             {filteredTemplates.length === 0 ? (
               <div className="cp-tm-empty">
                 <div className="cp-tm-empty-icon" aria-hidden="true">
                   {filterCategory === 'custom' && !searchQuery ? (
-                    <BookmarkPlus size={22} />
+                    <BookmarkPlus size={18} />
                   ) : (
-                    <Search size={20} />
+                    <Search size={17} />
                   )}
                 </div>
                 <p className="cp-tm-empty-title">
@@ -612,16 +593,15 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 </p>
                 <p className="cp-tm-empty-desc">
                   {searchQuery
-                    ? 'Clear the search or switch tabs to see other templates.'
+                    ? 'Clear the search or switch tabs.'
                     : filterCategory === 'custom'
-                      ? 'Save your current studio settings to reuse them on future work packs.'
-                      : 'Try switching back to All templates.'}
+                      ? 'Save your current studio settings to reuse later.'
+                      : 'Switch back to All templates.'}
                 </p>
                 {searchQuery ? (
                   <button
                     type="button"
                     className="cp-tm-sub-cancel"
-                    style={{ marginTop: '6px' }}
                     onClick={() => {
                       setSearchQuery('');
                       searchInputRef.current?.focus();
@@ -633,11 +613,10 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   <button
                     type="button"
                     className="btn-primary btn-press-soft cp-tm-save-cta"
-                    style={{ marginTop: '6px' }}
                     onClick={openSaveDialog}
                   >
-                    <Plus size={14} aria-hidden="true" />
-                    <span>Save current layout</span>
+                    <Plus size={13} aria-hidden="true" />
+                    <span>Save current</span>
                   </button>
                 ) : null}
               </div>
@@ -663,10 +642,11 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                       key={template.id}
                       className="cp-tm-card-slot"
                       data-removing={isRemoving ? 'true' : undefined}
-                      style={{ animationDelay: `${Math.min(idx, 7) * 50}ms` }}
+                      style={{ animationDelay: `${Math.min(idx, 7) * 40}ms` }}
                     >
                       <article
                         className="cp-tm-card"
+                        style={{ '--card-accent': summary.frameHex } as React.CSSProperties}
                         data-active={isActiveMatch ? 'true' : 'false'}
                         data-selected={isInspected ? 'true' : 'false'}
                         aria-label={template.name}
@@ -675,68 +655,57 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                         onClick={() => setInspectedId(template.id)}
                       >
                         <div className="cp-tm-card-top">
-                          <CoverSheetMiniPreview template={template} size="sm" />
-
-                          <div className="cp-tm-card-info">
-                            <div className="cp-tm-card-head">
-                              <h4 className="cp-tm-card-title">{template.name}</h4>
-                            </div>
-
+                          <div className="cp-tm-card-head">
+                            <h4 className="cp-tm-card-title">{template.name}</h4>
                             <div className="cp-tm-card-badges">
                               {isActiveMatch && (
                                 <span className="cp-tm-pill cp-tm-pill--active">
-                                  <DrawnCheck size={10} strokeWidth={3} />
+                                  <DrawnCheck size={9} strokeWidth={3} />
                                   In use
                                 </span>
                               )}
-
                               {template.isBuiltIn ? (
                                 <span className="cp-tm-pill cp-tm-pill--preset">
-                                  <Shield size={10} aria-hidden="true" />
+                                  <Shield size={9} aria-hidden="true" />
                                   Preset
                                 </span>
                               ) : (
                                 <span className="cp-tm-pill cp-tm-pill--custom">
-                                  <User size={10} aria-hidden="true" />
+                                  <User size={9} aria-hidden="true" />
                                   Custom
                                 </span>
                               )}
-
                               {showCategoryBadge && (
                                 <span className="cp-tm-pill cp-tm-pill--category">
                                   {template.badge}
                                 </span>
                               )}
                             </div>
+                          </div>
 
-                            {template.description && (
-                              <p className="cp-tm-card-desc">{template.description}</p>
-                            )}
-
-                            <div className="cp-tm-card-specs">
-                              <span className="cp-tm-spec-chip">
-                                <span
-                                  className="cp-tm-swatch-dot"
-                                  style={{ backgroundColor: summary.frameHex }}
-                                  aria-hidden="true"
-                                />
-                                {summary.frameName}
-                              </span>
-                              <span className="cp-tm-spec-chip">{summary.rowModeLabel}</span>
-                              <span className="cp-tm-spec-chip">
-                                {summary.hasSignoffGrid && summary.visibleSignoffs > 0 ? (
-                                  <>
-                                    <RollingNumber value={summary.visibleSignoffs} ariaLive="off" />{' '}
-                                    sign-off{summary.visibleSignoffs === 1 ? '' : 's'}
-                                  </>
-                                ) : (
-                                  'No sign-offs'
-                                )}
-                              </span>
-                              {!summary.hasAuditTable && (
-                                <span className="cp-tm-spec-chip">Table off</span>
+                          <div className="cp-tm-card-specs">
+                            <span className="cp-tm-spec-chip">
+                              <span
+                                className="cp-tm-swatch-dot"
+                                style={{ backgroundColor: summary.frameHex }}
+                                aria-hidden="true"
+                              />
+                              {summary.frameName}
+                            </span>
+                            <span className="cp-tm-spec-chip">{summary.rowModeLabel}</span>
+                            <span className="cp-tm-spec-chip">
+                              {summary.hasSignoffGrid && summary.visibleSignoffs > 0 ? (
+                                <>
+                                  <RollingNumber value={summary.visibleSignoffs} ariaLive="off" />{' '}
+                                  sign-off{summary.visibleSignoffs === 1 ? '' : 's'}
+                                </>
+                              ) : (
+                                'No sign-offs'
                               )}
-                            </div>
+                            </span>
+                            {!summary.hasAuditTable && (
+                              <span className="cp-tm-spec-chip">Table off</span>
+                            )}
                           </div>
                         </div>
 
@@ -759,11 +728,11 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                             >
                               {isCopied ? (
                                 <>
-                                  <DrawnCheck size={12} strokeWidth={2.8} />
+                                  <DrawnCheck size={11} strokeWidth={2.8} />
                                   <span className="cp-tm-copy-label">Copied</span>
                                 </>
                               ) : (
-                                <Copy size={13} aria-hidden="true" />
+                                <Copy size={12} aria-hidden="true" />
                               )}
                             </button>
 
@@ -773,26 +742,26 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                                   type="button"
                                   className="cp-tm-icon-btn"
                                   aria-label={`Update ${template.name} with current settings`}
-                                  title="Update with current studio settings"
+                                  title="Update with current settings"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openOverwriteDialog(template);
                                   }}
                                 >
-                                  <RefreshCw size={13} aria-hidden="true" />
+                                  <RefreshCw size={12} aria-hidden="true" />
                                 </button>
 
                                 <button
                                   type="button"
                                   className="cp-tm-icon-btn"
                                   aria-label={`Edit ${template.name}`}
-                                  title="Edit name and details"
+                                  title="Edit name and tag"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openEditDialog(template);
                                   }}
                                 >
-                                  <Pencil size={13} aria-hidden="true" />
+                                  <Pencil size={12} aria-hidden="true" />
                                 </button>
 
                                 <button
@@ -805,7 +774,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                                     openDeleteDialog(template);
                                   }}
                                 >
-                                  <Trash2 size={13} aria-hidden="true" />
+                                  <Trash2 size={12} aria-hidden="true" />
                                 </button>
                               </>
                             )}
@@ -821,7 +790,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                               handleApply(template);
                             }}
                           >
-                            <Check size={13} aria-hidden="true" />
+                            <Check size={12} aria-hidden="true" />
                             <span>{isActiveMatch ? 'In use' : 'Apply'}</span>
                           </button>
                         </div>
@@ -833,7 +802,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 {showGhostCard && (
                   <div
                     className="cp-tm-card-slot"
-                    style={{ animationDelay: `${Math.min(filteredTemplates.length, 7) * 50}ms` }}
+                    style={{ animationDelay: `${Math.min(filteredTemplates.length, 7) * 40}ms` }}
                   >
                     <button
                       type="button"
@@ -841,12 +810,9 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                       onClick={openSaveDialog}
                     >
                       <span className="cp-tm-ghost-icon" aria-hidden="true">
-                        <Plus size={18} />
+                        <Plus size={14} />
                       </span>
                       <span className="cp-tm-ghost-title">Save current layout</span>
-                      <span className="cp-tm-ghost-sub">
-                        Turn your open studio settings into a reusable template
-                      </span>
                     </button>
                   </div>
                 )}
@@ -854,46 +820,44 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             )}
           </div>
 
-          {/* ─── Right Sticky Live Preview Inspector ───────────────────────── */}
-          <aside className="cp-tm-inspector" aria-label="Selected template preview">
+          {/* ─── Compact Right Spec Inspector ──────────────────────────────── */}
+          <aside className="cp-tm-inspector" aria-label="Selected template details">
             {inspectedTemplate && inspectedSummary ? (
               <>
                 <div className="cp-tm-inspector-scroll">
                   <div key={inspectedTemplate.id} className="cp-tm-inspector-content">
-                    <div className="cp-tm-inspector-kicker">
-                      <span>Preview</span>
-                      {inspectedTemplate.id === resolvedActiveId && currentConfig.enabled ? (
-                        <span className="cp-tm-pill cp-tm-pill--active">
-                          <DrawnCheck size={10} strokeWidth={3} />
-                          In use
-                        </span>
-                      ) : inspectedTemplate.isBuiltIn ? (
-                        <span className="cp-tm-pill cp-tm-pill--preset">
-                          <Shield size={10} aria-hidden="true" />
-                          Preset
-                        </span>
-                      ) : (
-                        <span className="cp-tm-pill cp-tm-pill--custom">
-                          <User size={10} aria-hidden="true" />
-                          Custom
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="cp-tm-inspector-stage">
-                      <CoverSheetMiniPreview template={inspectedTemplate} size="lg" />
-                    </div>
-
                     <div className="cp-tm-inspector-head">
+                      <div className="cp-tm-inspector-kicker">
+                        <span>Details</span>
+                        {inspectedTemplate.id === resolvedActiveId && currentConfig.enabled ? (
+                          <span className="cp-tm-pill cp-tm-pill--active">
+                            <DrawnCheck size={9} strokeWidth={3} />
+                            In use
+                          </span>
+                        ) : inspectedTemplate.isBuiltIn ? (
+                          <span className="cp-tm-pill cp-tm-pill--preset">
+                            <Shield size={9} aria-hidden="true" />
+                            Preset
+                          </span>
+                        ) : (
+                          <span className="cp-tm-pill cp-tm-pill--custom">
+                            <User size={9} aria-hidden="true" />
+                            Custom
+                          </span>
+                        )}
+                      </div>
                       <h4 className="cp-tm-inspector-title">{inspectedTemplate.name}</h4>
-                      {inspectedTemplate.description && (
-                        <p className="cp-tm-inspector-desc">{inspectedTemplate.description}</p>
-                      )}
                     </div>
 
                     <div className="cp-tm-inspector-details">
                       <div className="cp-tm-detail-row">
-                        <span className="cp-tm-detail-lbl">Frame color</span>
+                        <span className="cp-tm-detail-lbl">Cover title</span>
+                        <span className="cp-tm-detail-val cp-tm-detail-val--wrap">
+                          {inspectedSummary.merged.header.title || '—'}
+                        </span>
+                      </div>
+                      <div className="cp-tm-detail-row">
+                        <span className="cp-tm-detail-lbl">Frame</span>
                         <span className="cp-tm-detail-val">
                           <span
                             className="cp-tm-swatch-dot"
@@ -903,49 +867,43 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                           {inspectedSummary.frameName}
                         </span>
                       </div>
-
                       <div className="cp-tm-detail-row">
                         <span className="cp-tm-detail-lbl">Audit table</span>
                         <span className="cp-tm-detail-val">
                           {inspectedSummary.hasAuditTable ? inspectedSummary.rowModeLabel : 'Hidden'}
                         </span>
                       </div>
-
                       {inspectedSummary.hasAuditTable && (
                         <div className="cp-tm-detail-row">
-                          <span className="cp-tm-detail-lbl">Sort order</span>
+                          <span className="cp-tm-detail-lbl">Sort</span>
                           <span className="cp-tm-detail-val">
                             {inspectedSummary.sortLabel}
                             {inspectedSummary.sortOrder === 'desc' ? (
-                              <ArrowDown size={12} aria-hidden="true" />
+                              <ArrowDown size={11} aria-hidden="true" />
                             ) : (
-                              <ArrowUp size={12} aria-hidden="true" />
+                              <ArrowUp size={11} aria-hidden="true" />
                             )}
                           </span>
                         </div>
                       )}
-
                       <div className="cp-tm-detail-row">
-                        <span className="cp-tm-detail-lbl">Status banner</span>
+                        <span className="cp-tm-detail-lbl">Banner</span>
                         <span className="cp-tm-detail-val">
                           {inspectedSummary.hasBanner ? 'Shown' : 'Hidden'}
                         </span>
                       </div>
-
                       <div className="cp-tm-detail-row">
-                        <span className="cp-tm-detail-lbl">Header fields</span>
-                        <span className="cp-tm-detail-val">
-                          {inspectedSummary.visibleFieldsCount} visible
+                        <span className="cp-tm-detail-lbl">Fields</span>
+                        <span className="cp-tm-detail-val cp-tm-mono">
+                          {inspectedSummary.visibleFieldsCount}
                         </span>
                       </div>
-
                       <div className="cp-tm-detail-row">
                         <span className="cp-tm-detail-lbl">Margin</span>
-                        <span className="cp-tm-detail-val" style={{ fontFamily: 'var(--font-mono)' }}>
+                        <span className="cp-tm-detail-val cp-tm-mono">
                           {inspectedSummary.marginPt} pt
                         </span>
                       </div>
-
                       {!inspectedTemplate.isBuiltIn && inspectedTemplate.updatedAt && (
                         <div className="cp-tm-detail-row">
                           <span className="cp-tm-detail-lbl">Updated</span>
@@ -959,7 +917,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     {inspectedSummary.hasSignoffGrid && inspectedSummary.signoffRoles.length > 0 && (
                       <div className="cp-tm-roles-wrap">
                         <span className="cp-tm-roles-lbl">
-                          Sign-off roles ({inspectedSummary.signoffRoles.length})
+                          Sign-offs ({inspectedSummary.signoffRoles.length})
                         </span>
                         <div className="cp-tm-roles-list">
                           {inspectedSummary.signoffRoles.map((role, i) => (
@@ -983,11 +941,11 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     }`}
                     onClick={() => handleApply(inspectedTemplate)}
                   >
-                    <Check size={14} aria-hidden="true" />
+                    <Check size={13} aria-hidden="true" />
                     <span>
                       {inspectedTemplate.id === resolvedActiveId && currentConfig.enabled
-                        ? 'Re-apply template'
-                        : 'Apply template'}
+                        ? 'Re-apply'
+                        : 'Apply'}
                     </span>
                   </button>
 
@@ -999,12 +957,12 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     >
                       {copiedId === inspectedTemplate.id ? (
                         <>
-                          <DrawnCheck size={12} strokeWidth={2.8} />
+                          <DrawnCheck size={11} strokeWidth={2.8} />
                           <span>Copied</span>
                         </>
                       ) : (
                         <>
-                          <Copy size={12} aria-hidden="true" />
+                          <Copy size={11} aria-hidden="true" />
                           <span>Duplicate</span>
                         </>
                       )}
@@ -1017,7 +975,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                           className="cp-tm-inspector-sec-btn"
                           onClick={() => openEditDialog(inspectedTemplate)}
                         >
-                          <Pencil size={12} aria-hidden="true" />
+                          <Pencil size={11} aria-hidden="true" />
                           <span>Edit</span>
                         </button>
                         <button
@@ -1027,7 +985,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                           title="Delete template"
                           onClick={() => openDeleteDialog(inspectedTemplate)}
                         >
-                          <Trash2 size={13} aria-hidden="true" />
+                          <Trash2 size={12} aria-hidden="true" />
                         </button>
                       </>
                     )}
@@ -1035,20 +993,17 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 </div>
               </>
             ) : (
-              <div className="cp-tm-empty" style={{ padding: '24px 18px' }}>
-                <Layers size={24} color="var(--neutral-1)" aria-hidden="true" />
-                <p className="cp-tm-empty-desc">
-                  Select a template to preview its layout, fields, and sign-off roles.
-                </p>
+              <div className="cp-tm-empty">
+                <p className="cp-tm-empty-desc">Select a template to see its settings.</p>
               </div>
             )}
           </aside>
         </div>
 
-        {/* ─── Footer ──────────────────────────────────────────────────────── */}
+        {/* ─── Compact Footer ──────────────────────────────────────────────── */}
         <footer className="cp-tm-footer">
           <span className="cp-tm-footer-note">
-            Templates save titles, fields, sign-off roles, table order, and frame colors.
+            Includes titles, fields, sign-offs, table order, and frame color.
           </span>
           <button type="button" onClick={onClose} className="cp-tm-close-btn">
             Close
@@ -1071,24 +1026,19 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               <div className="cp-tm-sub-head">
                 <div className="cp-tm-sub-title-group">
                   <div className="cp-tm-sub-icon cp-tm-sub-icon--primary" aria-hidden="true">
-                    <BookmarkPlus size={16} />
+                    <BookmarkPlus size={15} />
                   </div>
-                  <div>
-                    <h4 id="cp-tm-save-title" className="cp-tm-sub-title">
-                      Save current layout
-                    </h4>
-                    <p className="cp-tm-sub-subtitle">
-                      Store your open Cover Page Studio settings as a template
-                    </p>
-                  </div>
+                  <h4 id="cp-tm-save-title" className="cp-tm-sub-title">
+                    Save current layout
+                  </h4>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSaveModalOpen(false)}
-                  className="cp-hdr-close-btn"
+                  className="cp-hdr-close-btn cp-tm-close-icon"
                   aria-label="Close save dialog"
                 >
-                  <X size={16} aria-hidden="true" />
+                  <X size={15} aria-hidden="true" />
                 </button>
               </div>
 
@@ -1120,21 +1070,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     value={saveBadge}
                     onChange={(e) => setSaveBadge(e.target.value)}
                     className="cp-tm-field-input"
-                  />
-                </div>
-
-                <div className="cp-tm-field">
-                  <label htmlFor="cp-tm-save-desc" className="cp-tm-label">
-                    Description (optional)
-                  </label>
-                  <textarea
-                    id="cp-tm-save-desc"
-                    rows={2}
-                    placeholder="When to use this layout..."
-                    value={saveDescription}
-                    onChange={(e) => setSaveDescription(e.target.value)}
-                    className="cp-tm-field-input"
-                    style={{ resize: 'vertical' }}
                   />
                 </div>
 
@@ -1171,24 +1106,19 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               <div className="cp-tm-sub-head">
                 <div className="cp-tm-sub-title-group">
                   <div className="cp-tm-sub-icon cp-tm-sub-icon--info" aria-hidden="true">
-                    <Pencil size={15} />
+                    <Pencil size={14} />
                   </div>
-                  <div>
-                    <h4 id="cp-tm-edit-title" className="cp-tm-sub-title">
-                      Edit template
-                    </h4>
-                    <p className="cp-tm-sub-subtitle">
-                      Change the name, tag, or description
-                    </p>
-                  </div>
+                  <h4 id="cp-tm-edit-title" className="cp-tm-sub-title">
+                    Edit template
+                  </h4>
                 </div>
                 <button
                   type="button"
                   onClick={() => setEditTarget(null)}
-                  className="cp-hdr-close-btn"
+                  className="cp-hdr-close-btn cp-tm-close-icon"
                   aria-label="Close edit dialog"
                 >
-                  <X size={16} aria-hidden="true" />
+                  <X size={15} aria-hidden="true" />
                 </button>
               </div>
 
@@ -1218,20 +1148,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     value={editBadge}
                     onChange={(e) => setEditBadge(e.target.value)}
                     className="cp-tm-field-input"
-                  />
-                </div>
-
-                <div className="cp-tm-field">
-                  <label htmlFor="cp-tm-edit-desc" className="cp-tm-label">
-                    Description
-                  </label>
-                  <textarea
-                    id="cp-tm-edit-desc"
-                    rows={2}
-                    value={editDescription}
-                    onChange={(e) => setEditDescription(e.target.value)}
-                    className="cp-tm-field-input"
-                    style={{ resize: 'vertical' }}
                   />
                 </div>
 
@@ -1265,24 +1181,19 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               className={`cp-tm-sub-dialog${overwritePresence.isExiting ? ' cp-tm-sub-dialog--exiting' : ''}`}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="cp-tm-sub-head" style={{ marginBottom: '8px' }}>
+              <div className="cp-tm-sub-head">
                 <div className="cp-tm-sub-title-group">
                   <div className="cp-tm-sub-icon cp-tm-sub-icon--info" aria-hidden="true">
-                    <RefreshCw size={16} />
+                    <RefreshCw size={14} />
                   </div>
-                  <div>
-                    <h4 id="cp-tm-overwrite-title" className="cp-tm-sub-title">
-                      Update &ldquo;{activeOverwrite.name}&rdquo;?
-                    </h4>
-                    <p className="cp-tm-sub-subtitle">
-                      Save your open studio settings over this template
-                    </p>
-                  </div>
+                  <h4 id="cp-tm-overwrite-title" className="cp-tm-sub-title">
+                    Update &ldquo;{activeOverwrite.name}&rdquo;?
+                  </h4>
                 </div>
               </div>
 
               <p className="cp-tm-sub-copy">
-                This replaces its saved titles, header fields, sign-off roles, table order, and frame color with the settings currently open in Cover Page Studio.
+                Replaces its saved titles, fields, sign-offs, table order, and frame color with the current Cover Page Studio settings.
               </p>
 
               <div className="cp-tm-sub-actions">
@@ -1298,7 +1209,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   onClick={handleConfirmOverwrite}
                   className="btn-primary btn-press-soft cp-tm-sub-submit"
                 >
-                  Update template
+                  Update
                 </button>
               </div>
             </div>
@@ -1318,24 +1229,19 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               className={`cp-tm-sub-dialog${deletePresence.isExiting ? ' cp-tm-sub-dialog--exiting' : ''}`}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="cp-tm-sub-head" style={{ marginBottom: '8px' }}>
+              <div className="cp-tm-sub-head">
                 <div className="cp-tm-sub-title-group">
                   <div className="cp-tm-sub-icon cp-tm-sub-icon--danger" aria-hidden="true">
-                    <AlertTriangle size={16} />
+                    <AlertTriangle size={14} />
                   </div>
-                  <div>
-                    <h4 id="cp-tm-delete-title" className="cp-tm-sub-title">
-                      Delete &ldquo;{activeDelete.name}&rdquo;?
-                    </h4>
-                    <p className="cp-tm-sub-subtitle">
-                      You can undo for 5 seconds right after deleting
-                    </p>
-                  </div>
+                  <h4 id="cp-tm-delete-title" className="cp-tm-sub-title">
+                    Delete &ldquo;{activeDelete.name}&rdquo;?
+                  </h4>
                 </div>
               </div>
 
               <p className="cp-tm-sub-copy">
-                This removes &ldquo;<strong>{activeDelete.name}</strong>&rdquo; from your saved templates.
+                Removes &ldquo;<strong>{activeDelete.name}</strong>&rdquo; from your saved templates. You can undo for 5 seconds right after deleting.
               </p>
 
               <div className="cp-tm-sub-actions">
@@ -1367,19 +1273,19 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             aria-live="polite"
             style={{
               position: 'absolute',
-              bottom: '64px',
-              right: '24px',
+              bottom: '52px',
+              right: '16px',
               backgroundColor: '#161616',
               color: '#F8FAFC',
               border: '1px solid #33333B',
-              borderRadius: '10px',
-              padding: '9px 14px',
+              borderRadius: '6px',
+              padding: '7px 11px',
               fontSize: '12px',
               fontWeight: 500,
-              boxShadow: '0 12px 28px rgba(22, 22, 22, 0.34)',
+              boxShadow: '0 8px 20px rgba(22, 22, 22, 0.28)',
               display: 'flex',
               alignItems: 'center',
-              gap: '8px',
+              gap: '7px',
               zIndex: 160,
             }}
           >
@@ -1404,7 +1310,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 />
               </svg>
             ) : (
-              <DrawnCheck size={14} strokeWidth={2.6} className="cp-tm-toast-check" />
+              <DrawnCheck size={13} strokeWidth={2.6} className="cp-tm-toast-check" />
             )}
             <span>{toast.message}</span>
             {toast.kind === 'undo' && (
