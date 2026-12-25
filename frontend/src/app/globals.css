@@ -2654,10 +2654,10 @@ body {
 }
 
 @keyframes motionPopCheck {
-  0% { transform: scale(0.62); opacity: 0.5; }
-  55% { transform: scale(1.28); opacity: 1; }
-  78% { transform: scale(0.94); }
-  100% { transform: scale(1); opacity: 1; }
+  0% { scale: 0.62; opacity: 0.5; }
+  55% { scale: 1.28; opacity: 1; }
+  78% { scale: 0.94; }
+  100% { scale: 1; opacity: 1; }
 }
 
 @keyframes motionSpinOnce {
@@ -4381,7 +4381,7 @@ button:active:not(:disabled) .switch-thumb {
   }
   .workpack-sheet-landed::after,
   .workpack-count-bump,
-  .rail-sheet-returned,
+  .rail-sheet-returned::after,
   .header-search-clear-btn,
   .header-search-scope-sheen,
   .header-search-scope-icon {
@@ -4425,24 +4425,35 @@ button:active:not(:disabled) .switch-thumb {
   box-shadow: 0 4px 10px rgba(22, 22, 22, 0.25);
 }
 
-@keyframes rail-sheet-return {
+@keyframes rail-sheet-return-ring {
   0% {
-    scale: 0.955;
-    border-color: var(--accent-1);
-    box-shadow: 0 0 0 3px rgba(41, 41, 49, 0.2);
+    opacity: 0.9;
+    scale: 0.975;
+    box-shadow: 0 0 0 0 rgba(41, 41, 49, 0.28);
   }
   44% {
-    scale: 1.022;
-    border-color: var(--muted);
-    box-shadow: 0 0 0 2px rgba(41, 41, 49, 0.1);
+    opacity: 1;
+    scale: 1.012;
+    box-shadow: 0 0 0 4px rgba(41, 41, 49, 0.14);
   }
   100% {
-    scale: 1;
+    opacity: 0;
+    scale: 1.022;
+    box-shadow: 0 0 0 7px rgba(41, 41, 49, 0);
   }
 }
 
-.rail-sheet-returned {
-  animation: rail-sheet-return 460ms var(--ease-spring-soft) both;
+/* Rendered on ::after so it NEVER overrides .pane-card-item--active's animation
+   (eliminates the delayed double-pop when returnedItemId clears after 750ms). */
+.rail-sheet-returned::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1.5px solid var(--accent-1);
+  background-color: rgba(41, 41, 49, 0.04);
+  pointer-events: none;
+  animation: rail-sheet-return-ring 460ms var(--ease-spring-soft) both;
 }
 
 @keyframes vault-btn-return {

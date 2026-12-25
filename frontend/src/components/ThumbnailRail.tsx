@@ -62,28 +62,32 @@ export const ThumbnailRail: React.FC = () => {
   }, []);
 
   // Auto-scroll the active page card to the vertical centre of the rail
-  // whenever activePageNumber changes (e.g. driven by EvidenceMatrix hit click).
+  // whenever activePageNumber changes or the rail expands.
   useEffect(() => {
-    const container = scrollContainerRef.current;
-    const card = pageCardRefs.current.get(activePageNumber);
-    if (!container || !card) return;
+    if (isThumbnailRailCollapsed) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const container = scrollContainerRef.current;
+      const card = pageCardRefs.current.get(activePageNumber);
+      if (!container || !card) return;
 
-    // Use layout offsetTop rather than getBoundingClientRect so active enter/pop
-    // scale/translate animations never skew the scroll target.
-    const targetScrollTop =
-      card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
-    const clampedTop = Math.max(
-      0,
-      Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
-    );
+      // Use layout offsetTop rather than getBoundingClientRect so active enter/pop
+      // scale/translate animations never skew the scroll target.
+      const targetScrollTop =
+        card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+      const clampedTop = Math.max(
+        0,
+        Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
+      );
 
-    if (Math.abs(clampedTop - container.scrollTop) > 4) {
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      container.scrollTo({ top: clampedTop, behavior: prefersReduced ? 'auto' : 'smooth' });
-    }
-  }, [activePageNumber]);
+      if (Math.abs(clampedTop - container.scrollTop) > 4) {
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        container.scrollTo({ top: clampedTop, behavior: prefersReduced ? 'auto' : 'smooth' });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activePageNumber, isThumbnailRailCollapsed]);
 
   // Map hits per page (filtered to active document in vault mode)
   const hitsByPage = React.useMemo(() => {
@@ -301,11 +305,13 @@ export const ThumbnailRail: React.FC = () => {
                     padding: '8px',
                     backgroundColor: 'var(--surface-alt)',
                     border: isActive
-                      ? '1.5px solid var(--primary)'
+                      ? '1px solid var(--primary)'
                       : hasWarning
                       ? '1px solid rgba(217, 119, 6, 0.5)'
                       : '1px solid var(--neutral-1)',
-                    boxShadow: isActive ? 'var(--shadow-card)' : 'none',
+                    boxShadow: isActive
+                      ? 'inset 0 0 0 0.5px var(--primary), var(--shadow-card)'
+                      : 'none',
                     cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
@@ -318,6 +324,17 @@ export const ThumbnailRail: React.FC = () => {
                     <button
                       type="button"
                       className={`btn-press btn-hit-expand${isSelected ? ' motion-pop-check' : ''}`}
+                      aria-pressed={isSelected}
+                      aria-label={
+                        isSelected
+                          ? `Remove Sheet ${pg.page_number} from WorkPack`
+                          : `Add Sheet ${pg.page_number} to WorkPack`
+                      }
+                      title={
+                        isSelected
+                          ? 'In WorkPack — click to remove'
+                          : 'Add sheet to WorkPack'
+                      }
                       onClick={(e) => {
                         e.stopPropagation();
                         const wasSelected = isSelected;
