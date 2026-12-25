@@ -35,6 +35,7 @@ import {
 } from '../utils/coverPageTemplateStorage';
 import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 
 interface CoverPageTemplateManagerModalProps {
   isOpen: boolean;
@@ -417,7 +418,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   color: filterCategory === 'all' ? 'var(--on-primary)' : 'var(--muted)',
                 }}
               >
-                All ({templates.length})
+                All (<RollingNumber value={templates.length} ariaLive="off" />)
               </button>
               <button
                 type="button"
@@ -437,7 +438,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   color: filterCategory === 'custom' ? 'var(--on-primary)' : 'var(--muted)',
                 }}
               >
-                Custom ({customCount})
+                Custom (<RollingNumber value={customCount} ariaLive="off" />)
               </button>
               <button
                 type="button"
@@ -457,7 +458,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   color: filterCategory === 'builtin' ? 'var(--on-primary)' : 'var(--muted)',
                 }}
               >
-                Presets ({builtinCount})
+                Presets (<RollingNumber value={builtinCount} ariaLive="off" />)
               </button>
             </div>
           </div>
@@ -690,7 +691,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                             color: 'var(--ink)',
                           }}
                         >
-                          {signoffCount} Sign-off{signoffCount !== 1 ? 's' : ''}
+                          <RollingNumber value={signoffCount} ariaLive="off" /> Sign-off{signoffCount !== 1 ? 's' : ''}
                         </span>
 
                         <span

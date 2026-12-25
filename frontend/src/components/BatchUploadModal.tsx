@@ -3,6 +3,7 @@
 import React, { useRef, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 import {
   X,
   Loader2,
@@ -173,11 +174,21 @@ export const BatchUploadModal: React.FC = () => {
                   letterSpacing: '-0.02em',
                 }}
               >
-                {batchUploadState.isActive
-                  ? `Batch PDF Ingestion (${batchUploadState.current} of ${batchUploadState.total})`
-                  : batchUploadState.failedCount > 0
-                    ? `Batch Ingestion Finished (${batchUploadState.completedCount}/${batchUploadState.total} Succeeded)`
-                    : `Batch Ingestion Complete (${batchUploadState.completedCount} Files Verified)`}
+                {batchUploadState.isActive ? (
+                  <>
+                    Batch PDF Ingestion (<RollingNumber value={batchUploadState.current} ariaLive="polite" /> of{' '}
+                    <RollingNumber value={batchUploadState.total} ariaLive="off" />)
+                  </>
+                ) : batchUploadState.failedCount > 0 ? (
+                  <>
+                    Batch Ingestion Finished (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" />/
+                    <RollingNumber value={batchUploadState.total} ariaLive="off" /> Succeeded)
+                  </>
+                ) : (
+                  <>
+                    Batch Ingestion Complete (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> Files Verified)
+                  </>
+                )}
               </h2>
             </div>
           </div>
@@ -197,7 +208,7 @@ export const BatchUploadModal: React.FC = () => {
                 letterSpacing: '-0.02em',
               }}
             >
-              {batchUploadState.overallPercent}%
+              <RollingNumber value={batchUploadState.overallPercent} suffix="%" ariaLive="polite" />
             </div>
 
             <button
@@ -284,7 +295,7 @@ export const BatchUploadModal: React.FC = () => {
                   <>
                     <span>•</span>
                     <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--ink)' }}>
-                      {batchUploadState.speedMBps} MB/s
+                      <RollingNumber value={batchUploadState.speedMBps} suffix=" MB/s" ariaLive="off" />
                     </span>
                   </>
                 )}
@@ -309,7 +320,7 @@ export const BatchUploadModal: React.FC = () => {
                 borderRadius: '4px',
               }}
             >
-              {batchUploadState.completedCount} Ready
+              <RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> Ready
             </span>
             {batchUploadState.failedCount > 0 && (
               <span
@@ -322,7 +333,7 @@ export const BatchUploadModal: React.FC = () => {
                   borderRadius: '4px',
                 }}
               >
-                {batchUploadState.failedCount} Failed
+                <RollingNumber value={batchUploadState.failedCount} ariaLive="polite" /> Failed
               </span>
             )}
           </div>

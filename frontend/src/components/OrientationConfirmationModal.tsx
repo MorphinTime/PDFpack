@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 import { generateQuickPreview } from '../lib/api';
 import {
   RotateCw,
@@ -214,7 +215,11 @@ export const OrientationConfirmationModal: React.FC = () => {
               {pendingUploadFile.name}
             </span>
             <span style={{ marginLeft: 'auto', color: 'var(--faint)', fontSize: '11px', whiteSpace: 'nowrap' }}>
-              {(pendingUploadFile.size / (1024 * 1024)).toFixed(1)} MB
+              <RollingNumber
+                value={(pendingUploadFile.size / (1024 * 1024)).toFixed(1)}
+                suffix=" MB"
+                ariaLive="off"
+              />
             </span>
           </div>
 

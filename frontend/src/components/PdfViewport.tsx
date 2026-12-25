@@ -39,6 +39,7 @@ import {
 import { MatchTier, ManualAnnotation } from '../types';
 import { BatchUploadProgress } from './BatchUploadProgress';
 import { SlidingPill } from './SlidingIndicator';
+import { RollingNumber } from './RollingNumber';
 
 interface PreviewResolutionOption {
   dpi: number;
@@ -1390,11 +1391,22 @@ export const PdfViewport: React.FC = () => {
                     )}
 
                     <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
-                      {batchUploadState.isActive
-                        ? `Ingesting ${batchUploadState.current} of ${batchUploadState.total} (${batchUploadState.overallPercent}%)`
-                        : batchUploadState.failedCount > 0
-                          ? `Batch Complete (${batchUploadState.completedCount}/${batchUploadState.total} Succeeded)`
-                          : `Batch Complete (${batchUploadState.completedCount} Files Ready)`}
+                      {batchUploadState.isActive ? (
+                        <>
+                          Ingesting <RollingNumber value={batchUploadState.current} ariaLive="polite" /> of{' '}
+                          <RollingNumber value={batchUploadState.total} ariaLive="off" /> (
+                          <RollingNumber value={batchUploadState.overallPercent} suffix="%" ariaLive="off" />)
+                        </>
+                      ) : batchUploadState.failedCount > 0 ? (
+                        <>
+                          Batch Complete (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" />/
+                          <RollingNumber value={batchUploadState.total} ariaLive="off" /> Succeeded)
+                        </>
+                      ) : (
+                        <>
+                          Batch Complete (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> Files Ready)
+                        </>
+                      )}
                     </span>
 
                     {batchUploadState.isActive && (
@@ -1561,8 +1573,8 @@ export const PdfViewport: React.FC = () => {
               onAnimationEnd={clearActionFlash('zoomReset')}
               title="Current Zoom Level (Click to reset 100%)"
             >
-              <span key={zoom === 100 ? 'zoom-100' : 'zoom-val'} className={zoom === 100 ? 'motion-icon-pop' : undefined} style={{ display: 'inline-block', transition: 'transform var(--dur-normal) var(--ease-spring)' }}>
-                {zoom}%
+              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <RollingNumber value={zoom} suffix="%" ariaLive="off" />
               </span>
             </button>
 
@@ -1634,8 +1646,8 @@ export const PdfViewport: React.FC = () => {
               title="Rotate Clockwise (90°)"
             >
               <RotateCw key={rotation} size={13} className="motion-rotate-90" />
-              <span key={`rot-${rotation}`} className={rotation !== 0 ? 'motion-icon-pop' : undefined} style={{ display: 'inline-block' }}>
-                {rotation}°
+              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <RollingNumber value={rotation} suffix="°" ariaLive="off" />
               </span>
             </button>
           </div>
@@ -1679,7 +1691,9 @@ export const PdfViewport: React.FC = () => {
               aria-haspopup="listbox"
             >
               <SlidersHorizontal size={13} color={resolutionDropdownOpen ? 'var(--primary)' : 'var(--muted)'} />
-              <span key={previewDpi} className="motion-icon-pop" style={{ fontFamily: 'var(--font-mono)', display: 'inline-block' }}>{previewDpi} DPI</span>
+              <span style={{ fontFamily: 'var(--font-mono)', display: 'inline-flex', alignItems: 'center' }}>
+                <RollingNumber value={previewDpi} suffix=" DPI" ariaLive="off" />
+              </span>
               <ChevronDown
                 size={11}
                 color="var(--muted)"
@@ -2528,7 +2542,7 @@ export const PdfViewport: React.FC = () => {
                   {badgeHit.matched_text}
                 </span>
                 <span className="hit-focus-badge-meta">
-                  {confidencePct}%
+                  <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
                 </span>
                 <span aria-hidden="true" className="hit-focus-badge-divider" />
                 <span className="hit-focus-badge-tier">
@@ -2820,8 +2834,6 @@ export const PdfViewport: React.FC = () => {
               <Layers size={14} />
               {pageManualAnnotations.length > 0 && (
                 <span
-                  key={pageManualAnnotations.length}
-                  className="motion-pop-check"
                   style={{
                     position: 'absolute',
                     top: '-4px',
@@ -2841,7 +2853,7 @@ export const PdfViewport: React.FC = () => {
                     lineHeight: 1,
                   }}
                 >
-                  {pageManualAnnotations.length}
+                  <RollingNumber value={pageManualAnnotations.length} ariaLive="polite" />
                 </span>
               )}
             </div>

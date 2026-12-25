@@ -6,6 +6,7 @@ import { MatchTier } from '../types';
 import { getPageThumbnailUrl } from '../lib/api';
 import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay';
 import { ExportMarkupBar } from './ExportMarkupBar';
+import { RollingNumber } from './RollingNumber';
 import {
   Target,
   Search,
@@ -261,7 +262,7 @@ export const EvidenceMatrix: React.FC = () => {
             }}
             title={`${searchResponse.total_hits} matches`}
           >
-            {searchResponse.total_hits}
+            <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />
           </span>
         )}
       </button>
@@ -312,7 +313,8 @@ export const EvidenceMatrix: React.FC = () => {
               minWidth: 0,
             }}
           >
-            {searchResponse.total_hits} {searchResponse.total_hits === 1 ? 'match' : 'matches'}
+            <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />{' '}
+            {searchResponse.total_hits === 1 ? 'match' : 'matches'}
           </span>
 
           {/* Right: Collapse Action */}
@@ -549,7 +551,7 @@ export const EvidenceMatrix: React.FC = () => {
                           }}
                         >
                           <Clock size={9} />
-                          {Math.round(searchResponse.execution_time_ms)}ms
+                          <RollingNumber value={Math.round(searchResponse.execution_time_ms)} suffix="ms" ariaLive="off" />
                         </span>
                         {searchScope === 'ALL_VAULT' && (
                           <span
@@ -564,7 +566,7 @@ export const EvidenceMatrix: React.FC = () => {
                             }}
                           >
                             <Database size={9} />
-                            {searchResponse.documents_scanned ?? vaultDocuments.length} docs
+                            <RollingNumber value={searchResponse.documents_scanned ?? vaultDocuments.length} suffix=" docs" ariaLive="off" />
                           </span>
                         )}
                         {(searchResponse.pages_scanned ?? 0) > 0 && (
@@ -580,7 +582,7 @@ export const EvidenceMatrix: React.FC = () => {
                             }}
                           >
                             <Target size={9} />
-                            {searchResponse.pages_scanned} pg
+                            <RollingNumber value={searchResponse.pages_scanned ?? 0} suffix=" pg" ariaLive="off" />
                           </span>
                         )}
                         {(searchResponse.regions_scanned ?? 0) > 0 && (
@@ -596,7 +598,7 @@ export const EvidenceMatrix: React.FC = () => {
                             }}
                           >
                             <ScanSearch size={9} />
-                            {(searchResponse.regions_scanned ?? 0).toLocaleString()} rgn
+                            <RollingNumber value={(searchResponse.regions_scanned ?? 0).toLocaleString()} suffix=" rgn" ariaLive="off" />
                           </span>
                         )}
                       </div>
@@ -887,7 +889,7 @@ export const EvidenceMatrix: React.FC = () => {
                     >
                       <span>{badge.label}</span>
                       <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
-                        {confidencePct}%
+                        <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
                       </span>
                     </span>
                   ) : null}
@@ -940,7 +942,7 @@ export const EvidenceMatrix: React.FC = () => {
                       flexShrink: 0,
                     }}
                   >
-                    Sheet {hit.page_number}
+                    Sheet <RollingNumber value={hit.page_number} ariaLive="off" />
                   </span>
                 </div>
 
@@ -988,7 +990,7 @@ export const EvidenceMatrix: React.FC = () => {
                             />
                             <span>{badge.label}</span>
                             <span style={{ fontFamily: 'var(--font-mono)' }}>
-                              {confidencePct}%
+                              <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
                             </span>
                           </span>
                         </div>

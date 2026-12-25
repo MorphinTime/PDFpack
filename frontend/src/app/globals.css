@@ -4547,15 +4547,54 @@ button:active:not(:disabled) .switch-thumb {
   color: var(--faint);
 }
 
-/* Rolling Number counter (100ms digit stagger via inline transitionDelay) */
-.export-batch-count {
+/* Shared Rolling Number digit reel (ui-effect-skill: "Roll, don't jump", 100ms stagger) */
+.rolling-number {
   display: inline-flex;
   align-items: center;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25em;
+  vertical-align: middle;
+}
+
+.rolling-number-track {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.25em;
+}
+
+.rolling-number-slot {
+  display: inline-block;
+  height: 1.25em;
+  overflow: hidden;
+  line-height: 1.25em;
+}
+
+.rolling-number-reel {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  transition: transform 280ms var(--ease-standard);
+}
+
+.rolling-number-digit {
+  display: block;
+  height: 1.25em;
+  line-height: 1.25em;
+  text-align: center;
+}
+
+.rolling-number-static,
+.rolling-number-affix {
+  display: inline-block;
+  height: 1.25em;
+  line-height: 1.25em;
+}
+
+/* Rolling Number counter overrides inside ExportMarkupBar */
+.export-batch-count {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.25em;
   color: var(--ink);
   white-space: nowrap;
   transition: color var(--dur-normal) var(--ease-standard);
@@ -4565,33 +4604,9 @@ button:active:not(:disabled) .switch-thumb {
   color: var(--faint);
 }
 
-.export-batch-count-num {
+.export-batch-count-total {
   display: inline-flex;
   align-items: center;
-}
-
-.export-batch-digit-slot {
-  display: inline-block;
-  height: 1.25em;
-  overflow: hidden;
-  line-height: 1.25em;
-}
-
-.export-batch-digit-reel {
-  display: flex;
-  flex-direction: column;
-  will-change: transform;
-  transition: transform 280ms var(--ease-standard);
-}
-
-.export-batch-digit {
-  display: block;
-  height: 1.25em;
-  line-height: 1.25em;
-  text-align: center;
-}
-
-.export-batch-count-total {
   color: var(--faint);
   font-weight: 500;
 }
@@ -4947,10 +4962,10 @@ button:active:not(:disabled) .switch-thumb {
   .export-batch-icon-pop {
     animation: none !important;
   }
+  .rolling-number-reel,
   .export-batch-bar,
   .export-batch-mode,
   .export-batch-count,
-  .export-batch-digit-reel,
   .export-batch-seg,
   .export-batch-pill,
   .export-batch-btn,

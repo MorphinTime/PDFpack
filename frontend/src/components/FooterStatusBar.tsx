@@ -16,6 +16,7 @@ import {
   type DocumentHealthState,
 } from '../lib/indexingStatus';
 import { FooterIndexingBubble } from './FooterIndexingBubble';
+import { RollingNumber } from './RollingNumber';
 
 const AUTO_DISMISS_MS = 3000;
 
@@ -173,20 +174,36 @@ export const FooterStatusBar: React.FC = () => {
 
   useEffect(() => clearAutoClose, [clearAutoClose]);
 
-  const pillLabel = (() => {
+  const pillLabel: React.ReactNode = (() => {
     switch (health) {
       case 'uploading':
-        return `Uploading · ${clampedProgress}%`;
+        return (
+          <>
+            Uploading · <RollingNumber value={clampedProgress} suffix="%" ariaLive="off" />
+          </>
+        );
       case 'indexing':
-        return totalPages > 0
-          ? `Indexing ${indexedCount}/${totalPages} · ${clampedProgress}%`
-          : `Indexing · ${clampedProgress}%`;
+        return totalPages > 0 ? (
+          <>
+            Indexing <RollingNumber value={indexedCount} ariaLive="off" />/
+            <RollingNumber value={totalPages} ariaLive="off" /> ·{' '}
+            <RollingNumber value={clampedProgress} suffix="%" ariaLive="off" />
+          </>
+        ) : (
+          <>
+            Indexing · <RollingNumber value={clampedProgress} suffix="%" ariaLive="off" />
+          </>
+        );
       case 'stopped':
         return 'Indexing stopped';
       case 'bypassed':
         return 'Not indexed';
       case 'warnings':
-        return warningCount === 1 ? '1 unindexed' : `${warningCount} unindexed`;
+        return (
+          <>
+            <RollingNumber value={warningCount} ariaLive="off" /> unindexed
+          </>
+        );
       case 'indexed':
         return 'Indexed';
       case 'empty':
@@ -348,7 +365,8 @@ export const FooterStatusBar: React.FC = () => {
               {document.filename}
             </span>
             <span style={{ color: 'var(--muted)', flexShrink: 0, fontSize: '11px' }}>
-              ({document.total_pages} {document.total_pages === 1 ? 'page' : 'pages'})
+              (<RollingNumber value={document.total_pages} ariaLive="off" />{' '}
+              {document.total_pages === 1 ? 'page' : 'pages'})
             </span>
           </div>
         )}
@@ -385,12 +403,15 @@ export const FooterStatusBar: React.FC = () => {
           >
             <span style={{ color: 'var(--neutral-1)' }}>|</span>
             <span>
-              {Math.round(currentPage.width_points)} × {Math.round(currentPage.height_points)} pt
+              <RollingNumber value={Math.round(currentPage.width_points)} ariaLive="off" /> ×{' '}
+              <RollingNumber value={Math.round(currentPage.height_points)} suffix=" pt" ariaLive="off" />
             </span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
             <span>{formatPageRouteLabel(currentPage.route)}</span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
-            <span style={{ color: 'var(--body)', fontWeight: 500 }}>{previewDpi} DPI</span>
+            <span style={{ color: 'var(--body)', fontWeight: 500 }}>
+              <RollingNumber value={previewDpi} suffix=" DPI" ariaLive="off" />
+            </span>
           </div>
         )}
       </div>

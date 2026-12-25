@@ -3,56 +3,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SquareSlash } from 'lucide-react';
 import type { MarkupStyle } from '../types';
+import { RollingNumber } from './RollingNumber';
 
 type SelectionState = 'all' | 'none' | 'partial';
-
-const DIGIT_REEL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-
-interface RollingCountProps {
-  value: number;
-  total: number;
-  isOff: boolean;
-  label: string;
-}
-
-const RollingCount: React.FC<RollingCountProps> = ({ value, total, isOff, label }) => {
-  const digits = String(value).split('');
-
-  return (
-    <span
-      className={`export-batch-count${isOff ? ' export-batch-count--off' : ''}`}
-      role="status"
-      aria-live="polite"
-      aria-label={`${value} of ${total} matches included in ${label} export`}
-    >
-      <span className="export-batch-count-num" aria-hidden="true">
-        {digits.map((char, idx) => {
-          const digit = Number(char);
-          return (
-            <span key={`pos-${digits.length - idx}`} className="export-batch-digit-slot">
-              <span
-                className="export-batch-digit-reel"
-                style={{
-                  transform: `translate3d(0, ${-digit * 1.25}em, 0)`,
-                  transitionDelay: `${idx * 100}ms`,
-                }}
-              >
-                {DIGIT_REEL.map((n) => (
-                  <span key={n} className="export-batch-digit">
-                    {n}
-                  </span>
-                ))}
-              </span>
-            </span>
-          );
-        })}
-      </span>
-      <span className="export-batch-count-total" aria-hidden="true">
-        /{total}
-      </span>
-    </span>
-  );
-};
 
 interface ExportMarkupBarProps {
   markupStyle: Exclude<MarkupStyle, 'NONE'>;
@@ -238,12 +191,20 @@ export const ExportMarkupBar: React.FC<ExportMarkupBarProps> = ({
       <div className="export-batch-meta">
         <span className="export-batch-label">Export</span>
         <span className={modeClasses}>{modeLabel}</span>
-        <RollingCount
-          value={includedCount}
-          total={totalCount}
-          isOff={isNone}
-          label={modeLabel}
-        />
+        <span
+          className={`export-batch-count${isNone ? ' export-batch-count--off' : ''}`}
+          style={{ display: 'inline-flex', alignItems: 'center' }}
+        >
+          <RollingNumber
+            value={includedCount}
+            role="status"
+            ariaLive="polite"
+            ariaLabel={`${includedCount} of ${totalCount} matches included in ${modeLabel} export`}
+          />
+          <span className="export-batch-count-total" aria-hidden="true">
+            /<RollingNumber value={totalCount} ariaLive="off" />
+          </span>
+        </span>
       </div>
 
       {/* Right: segmented All / None control with Tap Pill Glide */}

@@ -34,6 +34,7 @@ import {
 import { getPageThumbnailUrl, downloadMasterPdfBlob } from '../lib/api';
 import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 
 export const VaultManagerModal: React.FC = () => {
   const {
@@ -648,7 +649,7 @@ export const VaultManagerModal: React.FC = () => {
                     color: activeTab === 'ALL' ? 'var(--ink)' : 'var(--muted)',
                   }}
                 >
-                  {tabCounts.total}
+                  <RollingNumber value={tabCounts.total} ariaLive="polite" />
                 </span>
               </button>
 
@@ -688,7 +689,7 @@ export const VaultManagerModal: React.FC = () => {
                     color: activeTab === 'AUDITED' ? 'var(--success-text)' : 'var(--muted)',
                   }}
                 >
-                  {tabCounts.audited}
+                  <RollingNumber value={tabCounts.audited} ariaLive="polite" />
                 </span>
               </button>
 
@@ -728,7 +729,7 @@ export const VaultManagerModal: React.FC = () => {
                     color: activeTab === 'WARNINGS' ? '#B45309' : 'var(--muted)',
                   }}
                 >
-                  {tabCounts.warnings}
+                  <RollingNumber value={tabCounts.warnings} ariaLive="polite" />
                 </span>
               </button>
 
@@ -768,7 +769,7 @@ export const VaultManagerModal: React.FC = () => {
                     color: activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)',
                   }}
                 >
-                  {tabCounts.inPack}
+                  <RollingNumber value={tabCounts.inPack} ariaLive="polite" />
                 </span>
               </button>
             </div>
@@ -867,7 +868,10 @@ export const VaultManagerModal: React.FC = () => {
                 }}
               >
                 <CheckSquare size={15} color="var(--primary)" />
-                <span>{selectedIds.length} document{selectedIds.length === 1 ? '' : 's'} selected</span>
+                <span>
+                  <RollingNumber value={selectedIds.length} ariaLive="polite" /> document
+                  {selectedIds.length === 1 ? '' : 's'} selected
+                </span>
               </div>
               <span style={{ color: 'var(--neutral-1)' }}>|</span>
               <button
@@ -884,7 +888,13 @@ export const VaultManagerModal: React.FC = () => {
                   textDecoration: 'underline',
                 }}
               >
-                {selectedIds.length === filteredDocuments.length ? 'Deselect all' : `Select all (${filteredDocuments.length})`}
+                {selectedIds.length === filteredDocuments.length ? (
+                  'Deselect all'
+                ) : (
+                  <>
+                    Select all (<RollingNumber value={filteredDocuments.length} ariaLive="off" />)
+                  </>
+                )}
               </button>
             </div>
 
@@ -1251,7 +1261,9 @@ export const VaultManagerModal: React.FC = () => {
                       <td style={{ padding: '12px 14px' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 600, color: 'var(--ink)' }}>
                           <FileText size={14} color="var(--muted)" />
-                          <span>{doc.total_pages} sheet{doc.total_pages === 1 ? '' : 's'}</span>
+                          <span>
+                            <RollingNumber value={doc.total_pages} ariaLive="off" /> sheet{doc.total_pages === 1 ? '' : 's'}
+                          </span>
                         </div>
                       </td>
 
@@ -1273,7 +1285,9 @@ export const VaultManagerModal: React.FC = () => {
                             }}
                           >
                             <Layers size={12} />
-                            <span>{packSheetsCount} in Binder</span>
+                            <span>
+                              <RollingNumber value={packSheetsCount} ariaLive="polite" /> in Binder
+                            </span>
                           </div>
                         ) : (
                           <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>Not in binder</span>
@@ -1364,7 +1378,8 @@ export const VaultManagerModal: React.FC = () => {
                     <Check size={14} color="#059669" style={{ flexShrink: 0 }} />
                     <span>Remove from WorkPack</span>
                     <span className="vault-action-meta">
-                      {inPackCount}/{totalPages}
+                      <RollingNumber value={inPackCount} ariaLive="off" />/
+                      <RollingNumber value={totalPages} ariaLive="off" />
                     </span>
                   </button>
                 ) : (
@@ -1380,9 +1395,15 @@ export const VaultManagerModal: React.FC = () => {
                     <Plus size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
                     <span>{partialInPack ? 'Add remaining' : 'Add to WorkPack'}</span>
                     <span className="vault-action-meta">
-                      {partialInPack
-                        ? `${remainingCount} left`
-                        : `${totalPages} ${totalPages === 1 ? 'sheet' : 'sheets'}`}
+                      {partialInPack ? (
+                        <>
+                          <RollingNumber value={remainingCount} ariaLive="off" /> left
+                        </>
+                      ) : (
+                        <>
+                          <RollingNumber value={totalPages} ariaLive="off" /> {totalPages === 1 ? 'sheet' : 'sheets'}
+                        </>
+                      )}
                     </span>
                   </button>
                 )}
@@ -1443,7 +1464,8 @@ export const VaultManagerModal: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span>
-              Displaying <strong>{filteredDocuments.length}</strong> of <strong>{vaultDocuments.length}</strong> master document(s) in vault
+              Displaying <strong><RollingNumber value={filteredDocuments.length} ariaLive="polite" /></strong> of{' '}
+              <strong><RollingNumber value={vaultDocuments.length} ariaLive="polite" /></strong> master document(s) in vault
             </span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
             <span style={{ fontSize: '11px', color: 'var(--faint)' }}>Press ESC or click outside to dismiss</span>

@@ -17,6 +17,7 @@ import { SearchScopeToggle } from './SearchScopeToggle';
 import { subscribeSheetReturned } from './SheetFlightOverlay';
 import { SpringWidth } from './SpringWidth';
 import { HeaderMenu } from './HeaderMenu';
+import { RollingNumber } from './RollingNumber';
 
 export const Header: React.FC = () => {
   const {
@@ -248,7 +249,7 @@ export const Header: React.FC = () => {
                   <FolderOpen size={13} color="var(--primary)" />
                 </span>
                 <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)', lineHeight: 1 }}>
-                  Vault ({vaultDocuments.length} PDF{vaultDocuments.length > 1 ? 's' : ''})
+                  Vault (<RollingNumber value={vaultDocuments.length} ariaLive="polite" /> PDF{vaultDocuments.length > 1 ? 's' : ''})
                 </span>
                 {workpackSheets.length > 0 && (
                   <span
@@ -263,7 +264,7 @@ export const Header: React.FC = () => {
                       lineHeight: 1,
                     }}
                   >
-                    {workpackSheets.length} in pack
+                    <RollingNumber value={workpackSheets.length} ariaLive="polite" /> in pack
                   </span>
                 )}
                 <ChevronDown
@@ -334,7 +335,7 @@ export const Header: React.FC = () => {
                 }}
               >
                 <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--muted)' }}>
-                  Vault documents ({vaultDocuments.length})
+                  Vault documents (<RollingNumber value={vaultDocuments.length} ariaLive="polite" />)
                 </span>
                 <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
                   Click to inspect
@@ -391,7 +392,7 @@ export const Header: React.FC = () => {
                             {doc.filename}
                           </div>
                           <div style={{ fontSize: '10px', color: 'var(--muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span>{doc.total_pages} pages</span>
+                            <span><RollingNumber value={doc.total_pages} ariaLive="off" /> pages</span>
                             <span>•</span>
                             <span style={{ textTransform: 'lowercase' }}>{doc.status}</span>
                           </div>
@@ -412,7 +413,7 @@ export const Header: React.FC = () => {
                             }}
                             title={`${docSheetsCount} sheet(s) in work pack`}
                           >
-                            {docSheetsCount} in pack
+                            <RollingNumber value={docSheetsCount} ariaLive="off" /> in pack
                           </span>
                         )}
                         {isCurrent && <Check size={14} color="var(--primary)" />}
@@ -574,8 +575,6 @@ export const Header: React.FC = () => {
             <span>Vault</span>
             {vaultDocuments.length > 0 && (
               <span
-                key={vaultDocuments.length}
-                className="motion-icon-pop"
                 style={{
                   fontSize: '11px',
                   fontWeight: 500,
@@ -589,7 +588,7 @@ export const Header: React.FC = () => {
                   display: 'inline-block',
                 }}
               >
-                {vaultDocuments.length}
+                <RollingNumber value={vaultDocuments.length} ariaLive="polite" />
               </span>
             )}
           </button>

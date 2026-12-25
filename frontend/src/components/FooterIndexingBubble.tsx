@@ -20,6 +20,7 @@ import {
 } from '../lib/indexingStatus';
 import { isConfirmDialogOpen } from './ConfirmModal';
 import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 
 interface FooterIndexingBubbleProps {
   isOpen: boolean;
@@ -169,23 +170,37 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
     }
   })();
 
-  const subtitle = (() => {
+  const subtitle: React.ReactNode = (() => {
     switch (health) {
       case 'uploading':
         return 'You can browse pages as soon as the file loads.';
       case 'indexing':
-        return `${indexedCount} of ${totalPages || '?'} pages searchable`;
+        return (
+          <>
+            <RollingNumber value={indexedCount} ariaLive="polite" /> of{' '}
+            {totalPages > 0 ? <RollingNumber value={totalPages} ariaLive="off" /> : '?'} pages searchable
+          </>
+        );
       case 'stopped':
-        return `${indexedCount} of ${totalPages || '?'} pages indexed before pause.`;
+        return (
+          <>
+            <RollingNumber value={indexedCount} ariaLive="polite" /> of{' '}
+            {totalPages > 0 ? <RollingNumber value={totalPages} ariaLive="off" /> : '?'} pages indexed before pause.
+          </>
+        );
       case 'bypassed':
         return 'Opened without OCR. Index it when you need search.';
       case 'warnings':
         return 'Export is paused until you review or override these pages.';
       case 'indexed':
       default:
-        return totalPages === 1
-          ? '1 page is ready to search.'
-          : `All ${totalPages} pages are ready to search.`;
+        return totalPages === 1 ? (
+          '1 page is ready to search.'
+        ) : (
+          <>
+            All <RollingNumber value={totalPages} ariaLive="polite" /> pages are ready to search.
+          </>
+        );
     }
   })();
 
@@ -302,9 +317,15 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
           <div className="footer-bubble-meta">
             <span className="footer-bubble-stage">
               {readableStage}
-              {speedMBps && speedMBps > 0 ? ` · ${speedMBps} MB/s` : ''}
+              {speedMBps && speedMBps > 0 ? (
+                <>
+                  {' '}· <RollingNumber value={speedMBps} suffix=" MB/s" ariaLive="off" />
+                </>
+              ) : null}
             </span>
-            <span className="footer-bubble-pct">{clampedProgress}%</span>
+            <span className="footer-bubble-pct">
+              <RollingNumber value={clampedProgress} suffix="%" ariaLive="polite" />
+            </span>
           </div>
         )}
 
@@ -313,22 +334,22 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
           <div className="footer-bubble-counts">
             {nativeCount > 0 && (
               <span className="footer-bubble-chip footer-bubble-chip--success">
-                {nativeCount} text
+                <RollingNumber value={nativeCount} ariaLive="polite" /> text
               </span>
             )}
             {ocrCount > 0 && (
               <span className="footer-bubble-chip footer-bubble-chip--neutral">
-                {ocrCount} OCR
+                <RollingNumber value={ocrCount} ariaLive="polite" /> OCR
               </span>
             )}
             {warningCount > 0 && (
               <span className="footer-bubble-chip footer-bubble-chip--warning">
-                {warningCount} unindexed
+                <RollingNumber value={warningCount} ariaLive="polite" /> unindexed
               </span>
             )}
             {nativeCount === 0 && ocrCount === 0 && warningCount === 0 && (
               <span className="footer-bubble-chip footer-bubble-chip--neutral">
-                {totalPages} {totalPages === 1 ? 'page' : 'pages'}
+                <RollingNumber value={totalPages} ariaLive="off" /> {totalPages === 1 ? 'page' : 'pages'}
               </span>
             )}
           </div>

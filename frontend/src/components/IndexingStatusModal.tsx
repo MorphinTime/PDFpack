@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
 import { confirmDialog } from './ConfirmModal';
+import { RollingNumber } from './RollingNumber';
 import {
   formatIndexingStage,
   getDocumentHealthState,
@@ -376,11 +377,15 @@ export const IndexingStatusModal: React.FC = () => {
                   )}
                   {document?.file_size_bytes ? (
                     <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
-                      {(document.file_size_bytes / (1024 * 1024)).toFixed(2)} MB
+                      <RollingNumber
+                        value={(document.file_size_bytes / (1024 * 1024)).toFixed(2)}
+                        suffix=" MB"
+                        ariaLive="off"
+                      />
                     </span>
                   ) : null}
                   <span style={{ fontSize: '11px', color: 'var(--muted)' }}>
-                    {totalPages} {totalPages === 1 ? 'page' : 'pages'}
+                    <RollingNumber value={totalPages} ariaLive="off" /> {totalPages === 1 ? 'page' : 'pages'}
                   </span>
                 </div>
               </div>
@@ -438,7 +443,11 @@ export const IndexingStatusModal: React.FC = () => {
                         : 'var(--danger-text)',
                   }}
                 >
-                  {isBypassed ? '0' : clampedProgress}%
+                  <RollingNumber
+                    value={isBypassed ? 0 : clampedProgress}
+                    suffix="%"
+                    ariaLive="polite"
+                  />
                 </span>
               </div>
             </div>
@@ -477,10 +486,13 @@ export const IndexingStatusModal: React.FC = () => {
             {/* Sub-status and throughput */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', color: 'var(--muted)' }}>
               <span>
-                {indexedCount} of {totalPages} {totalPages === 1 ? 'page' : 'pages'} searchable
+                <RollingNumber value={indexedCount} ariaLive="polite" /> of{' '}
+                <RollingNumber value={totalPages} ariaLive="off" /> {totalPages === 1 ? 'page' : 'pages'} searchable
               </span>
               {uploadDetails?.speedMBps ? (
-                <span>{uploadDetails.speedMBps} MB/s</span>
+                <span>
+                  <RollingNumber value={uploadDetails.speedMBps} suffix=" MB/s" ariaLive="off" />
+                </span>
               ) : null}
             </div>
           </div>
@@ -506,7 +518,7 @@ export const IndexingStatusModal: React.FC = () => {
                 <span>Total pages</span>
               </div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
-                {totalPages}
+                <RollingNumber value={totalPages} ariaLive="polite" />
               </div>
             </div>
 
@@ -523,7 +535,7 @@ export const IndexingStatusModal: React.FC = () => {
                 <span>Text layer</span>
               </div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
-                {nativeCount}
+                <RollingNumber value={nativeCount} ariaLive="polite" />
               </div>
             </div>
 
@@ -540,7 +552,7 @@ export const IndexingStatusModal: React.FC = () => {
                 <span>OCR</span>
               </div>
               <div style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ink)', marginTop: '4px', fontFamily: 'var(--font-mono)' }}>
-                {ocrCount}
+                <RollingNumber value={ocrCount} ariaLive="polite" />
               </div>
             </div>
 
@@ -574,7 +586,7 @@ export const IndexingStatusModal: React.FC = () => {
                   fontFamily: 'var(--font-mono)',
                 }}
               >
-                {warningCount}
+                <RollingNumber value={warningCount} ariaLive="polite" />
               </div>
             </div>
           </div>

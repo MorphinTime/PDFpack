@@ -22,6 +22,7 @@ import {
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
 import { SpringWidth } from './SpringWidth';
+import { RollingNumber } from './RollingNumber';
 import {
   MATCH_TIERS,
   SEARCH_EXAMPLES,
@@ -317,7 +318,8 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                 padding: '4px 10px',
               }}
             >
-              Step {stepIndex + 1} of {TUTORIAL_STEPS.length}
+              Step <RollingNumber value={stepIndex + 1} ariaLive="polite" /> of{' '}
+              <RollingNumber value={TUTORIAL_STEPS.length} ariaLive="off" />
             </span>
 
             <button

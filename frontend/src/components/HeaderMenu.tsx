@@ -6,6 +6,7 @@ import { Menu, HelpCircle, Info, Lock, Copy, Check } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { logoutWorkstation } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
+import { RollingNumber } from './RollingNumber';
 
 const SESSION_ID_KEY = 'pdfpack_workstation_session_id';
 const SESSION_STARTED_AT_KEY = 'pdfpack_session_started_at';
@@ -293,8 +294,8 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
             <div className="header-menu-meta-row">
               <span>Vault records</span>
               <span className="header-menu-meta-value">
-                {vaultCount} {vaultCount === 1 ? 'PDF' : 'PDFs'}
-                {packCount > 0 ? ` · ${packCount} in pack` : ''}
+                <RollingNumber value={vaultCount} ariaLive="polite" /> {vaultCount === 1 ? 'PDF' : 'PDFs'}
+                {packCount > 0 ? <> · <RollingNumber value={packCount} ariaLive="polite" /> in pack</> : ''}
               </span>
             </div>
           </div>

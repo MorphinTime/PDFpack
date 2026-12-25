@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { RollingNumber } from './RollingNumber';
 import {
   Loader2,
   CheckCircle2,
@@ -477,11 +478,21 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                   letterSpacing: '-0.01em',
                 }}
               >
-                {batchUploadState.isActive
-                  ? `Batch Ingestion Active (${batchUploadState.current} of ${batchUploadState.total})`
-                  : batchUploadState.failedCount > 0
-                    ? `Batch Finished with Warnings (${batchUploadState.completedCount}/${batchUploadState.total} Succeeded)`
-                    : `Batch Ingestion Complete (${batchUploadState.completedCount} Files Verified)`}
+                {batchUploadState.isActive ? (
+                  <>
+                    Batch Ingestion Active (<RollingNumber value={batchUploadState.current} ariaLive="polite" /> of{' '}
+                    <RollingNumber value={batchUploadState.total} ariaLive="off" />)
+                  </>
+                ) : batchUploadState.failedCount > 0 ? (
+                  <>
+                    Batch Finished with Warnings (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" />/
+                    <RollingNumber value={batchUploadState.total} ariaLive="off" /> Succeeded)
+                  </>
+                ) : (
+                  <>
+                    Batch Ingestion Complete (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> Files Verified)
+                  </>
+                )}
               </span>
 
               {batchUploadState.isActive ? (
@@ -561,19 +572,19 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                     <>
                       <span>•</span>
                       <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--ink)' }}>
-                        {batchUploadState.speedMBps} MB/s
+                        <RollingNumber value={batchUploadState.speedMBps} suffix=" MB/s" ariaLive="off" />
                       </span>
                     </>
                   )}
                   <span>•</span>
                   <span style={{ color: '#059669', fontWeight: 600 }}>
-                    {batchUploadState.completedCount} ready
+                    <RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> ready
                   </span>
                   {batchUploadState.failedCount > 0 && (
                     <>
                       <span>•</span>
                       <span style={{ color: '#DC2626', fontWeight: 600 }}>
-                        {batchUploadState.failedCount} failed
+                        <RollingNumber value={batchUploadState.failedCount} ariaLive="polite" /> failed
                       </span>
                     </>
                   )}
@@ -605,7 +616,7 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
               letterSpacing: '-0.02em',
             }}
           >
-            {batchUploadState.overallPercent}%
+            <RollingNumber value={batchUploadState.overallPercent} suffix="%" ariaLive="polite" />
           </div>
 
           {/* Toggle Detailed Queue Drawer */}
@@ -801,8 +812,18 @@ export const BatchUploadProgress: React.FC<BatchUploadProgressProps> = ({
                           <span>Error: {item.error}</span>
                         ) : item.status === 'completed' ? (
                           <span>
-                            {item.totalPages ? `${item.totalPages} page(s) indexed` : 'Indexed & Ready'}
-                            {item.unindexedPagesCount ? ` • ${item.unindexedPagesCount} warning(s)` : ''}
+                            {item.totalPages ? (
+                              <>
+                                <RollingNumber value={item.totalPages} ariaLive="off" /> page(s) indexed
+                              </>
+                            ) : (
+                              'Indexed & Ready'
+                            )}
+                            {item.unindexedPagesCount ? (
+                              <>
+                                {' '}• <RollingNumber value={item.unindexedPagesCount} ariaLive="off" /> warning(s)
+                              </>
+                            ) : null}
                           </span>
                         ) : (
                           <span>{item.stage}</span>

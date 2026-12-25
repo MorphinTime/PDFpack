@@ -8,6 +8,7 @@ import {
   launchSheetReturnFlight,
   subscribeSheetReturned,
 } from './SheetFlightOverlay';
+import { RollingNumber } from './RollingNumber';
 import {
   AlertTriangle,
   CheckSquare,
@@ -143,7 +144,7 @@ export const ThumbnailRail: React.FC = () => {
             }}
             title={`${selectedPages.length} selected`}
           >
-            {selectedPages.length}
+            <RollingNumber value={selectedPages.length} ariaLive="polite" />
           </span>
         )}
       </button>
@@ -186,7 +187,7 @@ export const ThumbnailRail: React.FC = () => {
             minWidth: 0,
           }}
         >
-          Pages {document ? `(${document.total_pages})` : ''}
+          Pages {document ? <> (<RollingNumber value={document.total_pages} ariaLive="off" />)</> : ''}
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           {document && (
@@ -199,7 +200,7 @@ export const ThumbnailRail: React.FC = () => {
                 whiteSpace: 'nowrap',
               }}
             >
-              {selectedPages.length} selected
+              <RollingNumber value={selectedPages.length} ariaLive="polite" /> selected
             </span>
           )}
           <button
@@ -350,7 +351,7 @@ export const ThumbnailRail: React.FC = () => {
                         color: isActive ? 'var(--primary)' : 'var(--ink)',
                       }}
                     >
-                      Sheet {pg.page_number}
+                      Sheet <RollingNumber value={pg.page_number} ariaLive="off" />
                     </span>
                   </div>
 
@@ -368,7 +369,7 @@ export const ThumbnailRail: React.FC = () => {
                         border: '1px solid rgba(229, 50, 45, 0.25)',
                       }}
                     >
-                      {hitInfo.count} {hitInfo.count === 1 ? 'hit' : 'hits'}
+                      <RollingNumber value={hitInfo.count} ariaLive="off" /> {hitInfo.count === 1 ? 'hit' : 'hits'}
                     </span>
                   )}
 
@@ -435,7 +436,7 @@ export const ThumbnailRail: React.FC = () => {
                   </span>
 
                   <span style={{ fontSize: '11px', color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>
-                    {Math.round(pg.width_points)}×{Math.round(pg.height_points)} pt
+                    <RollingNumber value={Math.round(pg.width_points)} ariaLive="off" />×<RollingNumber value={Math.round(pg.height_points)} suffix=" pt" ariaLive="off" />
                   </span>
                 </div>
                 </div>

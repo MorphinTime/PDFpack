@@ -40,6 +40,7 @@ import {
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 import {
   CoverPageConfig,
   CoverPageFieldConfig,
@@ -1103,7 +1104,7 @@ export const CoverPageStudioModal: React.FC = () => {
                           color: isActive ? 'var(--primary)' : 'var(--muted)',
                         }}
                       >
-                        {tab.count}
+                        <RollingNumber value={tab.count} ariaLive="polite" />
                       </span>
                     )}
                   </button>
@@ -1887,7 +1888,7 @@ export const CoverPageStudioModal: React.FC = () => {
                     <>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                         <span style={fieldLabelStyle}>
-                          Authorization Roles & Boxes ({coverPageConfig.signoff_boxes.length}/5)
+                          Authorization Roles & Boxes (<RollingNumber value={coverPageConfig.signoff_boxes.length} ariaLive="polite" />/5)
                         </span>
                         {coverPageConfig.signoff_boxes.length < 5 && (
                           <button
@@ -2525,8 +2526,12 @@ export const CoverPageStudioModal: React.FC = () => {
             <Layers size={14} color="var(--primary)" />
             <span>
               Included in Workpack:{' '}
-              <strong style={{ color: 'var(--ink)' }}>{workpackSheets.length} Sheets</strong> across{' '}
-              <strong style={{ color: 'var(--ink)' }}>{uniqueDocIds.length} Master Source Files</strong>
+              <strong style={{ color: 'var(--ink)' }}>
+                <RollingNumber value={workpackSheets.length} ariaLive="polite" /> Sheets
+              </strong> across{' '}
+              <strong style={{ color: 'var(--ink)' }}>
+                <RollingNumber value={uniqueDocIds.length} ariaLive="polite" /> Master Source Files
+              </strong>
             </span>
           </div>
 

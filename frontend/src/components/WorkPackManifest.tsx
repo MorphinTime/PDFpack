@@ -5,6 +5,7 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { getPageThumbnailUrl } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOverlay';
+import { RollingNumber } from './RollingNumber';
 import {
   Download,
   ShieldCheck,
@@ -184,7 +185,6 @@ export const WorkPackManifest: React.FC = () => {
         </span>
         {workpackSheets.length > 0 && (
           <span
-            key={`strip-badge-${countBumpTick}`}
             data-workpack-drop="strip-badge"
             className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
             style={{
@@ -200,7 +200,7 @@ export const WorkPackManifest: React.FC = () => {
             }}
             title={`${workpackSheets.length} sheets queued`}
           >
-            {workpackSheets.length}
+            <RollingNumber value={workpackSheets.length} ariaLive="polite" />
           </span>
         )}
       </button>
@@ -246,12 +246,12 @@ export const WorkPackManifest: React.FC = () => {
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', lineHeight: 1.2 }}>
               <span
-                key={`header-count-${countBumpTick}`}
                 data-workpack-drop="header-count"
                 className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
                 style={{ fontSize: '13.5px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap', display: 'inline-block' }}
               >
-                {workpackSheets.length} {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
+                <RollingNumber value={workpackSheets.length} ariaLive="polite" />{' '}
+                {workpackSheets.length === 1 ? 'Sheet' : 'Sheets'}
               </span>
               {uniqueDocIds.length > 0 && (
                 <span
@@ -268,7 +268,8 @@ export const WorkPackManifest: React.FC = () => {
                   }}
                   title={`Assembled from: ${uniqueDocNames.join(', ')}`}
                 >
-                  {uniqueDocIds.length} {uniqueDocIds.length === 1 ? 'File' : 'Files'}
+                  <RollingNumber value={uniqueDocIds.length} ariaLive="off" />{' '}
+                  {uniqueDocIds.length === 1 ? 'File' : 'Files'}
                 </span>
               )}
             </div>
@@ -656,7 +657,7 @@ export const WorkPackManifest: React.FC = () => {
                       }}
                       title={`Order #${idx + 1} in work pack`}
                     >
-                      #{idx + 1}
+                      <RollingNumber prefix="#" value={idx + 1} ariaLive="off" />
                     </span>
 
                     <span
@@ -670,7 +671,7 @@ export const WorkPackManifest: React.FC = () => {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {sheet.sliceName || `Sheet ${sheet.pageNumber}`}
+                      {sheet.sliceName || <>Sheet <RollingNumber value={sheet.pageNumber} ariaLive="off" /></>}
                     </span>
 
                     <span
@@ -684,9 +685,11 @@ export const WorkPackManifest: React.FC = () => {
                         flexShrink: 0,
                       }}
                     >
-                      {sheet.totalDocumentPages
-                        ? `(${sheet.pageNumber}/${sheet.totalDocumentPages})`
-                        : `(p.${sheet.pageNumber})`}
+                      {sheet.totalDocumentPages ? (
+                        <>(<RollingNumber value={sheet.pageNumber} ariaLive="off" />/<RollingNumber value={sheet.totalDocumentPages} ariaLive="off" />)</>
+                      ) : (
+                        <>(p.<RollingNumber value={sheet.pageNumber} ariaLive="off" />)</>
+                      )}
                     </span>
                   </div>
 

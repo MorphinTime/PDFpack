@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
+import { RollingNumber } from './RollingNumber';
 import {
   CheckCircle2,
   Download,
@@ -620,7 +621,8 @@ export const ExportResultModal: React.FC = () => {
                       }}
                     >
                       <Check size={12} />
-                      {exportResult.annotations_count || 0} {exportResult.markup_style_applied === 'CALLOUT_BOX' ? 'callout boxes' : 'highlights'} embedded
+                      <RollingNumber value={exportResult.annotations_count || 0} ariaLive="polite" />{' '}
+                      {exportResult.markup_style_applied === 'CALLOUT_BOX' ? 'callout boxes' : 'highlights'} embedded
                     </span>
                   </div>
                 )}
@@ -645,7 +647,7 @@ export const ExportResultModal: React.FC = () => {
                   color: 'var(--ink)',
                 }}
               >
-                {exportResult.output_pages} Pages
+                <RollingNumber value={exportResult.output_pages} ariaLive="polite" /> Pages
               </span>
             </div>
           </div>
@@ -691,7 +693,10 @@ export const ExportResultModal: React.FC = () => {
                   Pages included
                 </span>
                 <p style={{ fontSize: '15px', fontWeight: 500, color: 'var(--ink)', margin: '2px 0 0 0', fontVariantNumeric: 'tabular-nums' }}>
-                  {workpackSheets.length > 0 ? workpackSheets.length : selectedPages.length}
+                  <RollingNumber
+                    value={workpackSheets.length > 0 ? workpackSheets.length : selectedPages.length}
+                    ariaLive="polite"
+                  />
                 </p>
               </div>
             </div>
