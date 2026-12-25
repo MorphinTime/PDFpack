@@ -264,29 +264,24 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             >
               <Layers size={18} />
             </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--ink)' }}>
-                  Cover page templates
-                </h3>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    fontFamily: 'var(--font-mono)',
-                    padding: '1px 6px',
-                    borderRadius: 'var(--radius-xs)',
-                    backgroundColor: 'var(--canvas)',
-                    border: '1px solid var(--neutral-1)',
-                    color: 'var(--muted)',
-                  }}
-                >
-                  {templates.length}
-                </span>
-              </div>
-              <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--muted)' }}>
-                Pick a built-in layout or save your own template
-              </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--ink)' }}>
+                Cover page templates
+              </h3>
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 500,
+                  fontFamily: 'var(--font-mono)',
+                  padding: '1px 6px',
+                  borderRadius: 'var(--radius-xs)',
+                  backgroundColor: 'var(--canvas)',
+                  border: '1px solid var(--neutral-1)',
+                  color: 'var(--muted)',
+                }}
+              >
+                {templates.length}
+              </span>
             </div>
           </div>
 
@@ -588,74 +583,47 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                           </h4>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                        {template.isBuiltIn ? (
                           <span
                             style={{
-                              fontSize: '11px',
-                              fontWeight: 500,
-                              padding: '2px 6px',
-                              borderRadius: 'var(--radius-xs)',
-                              backgroundColor: 'var(--surface-alt)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              fontSize: '9px',
+                              fontWeight: 700,
+                              padding: '2px 5px',
+                              borderRadius: '4px',
+                              backgroundColor: 'var(--neutral-1)',
                               color: 'var(--muted)',
-                              border: '1px solid var(--neutral-1)',
+                              flexShrink: 0,
                             }}
+                            title="Protected Factory Preset"
                           >
-                            {template.badge || 'Standard'}
+                            <Shield size={10} />
+                            Preset
                           </span>
-
-                          {template.isBuiltIn ? (
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '3px',
-                                fontSize: '9px',
-                                fontWeight: 700,
-                                padding: '2px 5px',
-                                borderRadius: '4px',
-                                backgroundColor: 'var(--neutral-1)',
-                                color: 'var(--muted)',
-                              }}
-                              title="Protected Factory Preset"
-                            >
-                              <Shield size={10} />
-                              Preset
-                            </span>
-                          ) : (
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '3px',
-                                fontSize: '9px',
-                                fontWeight: 700,
-                                padding: '2px 5px',
-                                borderRadius: '4px',
-                                backgroundColor: 'rgba(16, 185, 129, 0.12)',
-                                color: '#059669',
-                                border: '1px solid rgba(16, 185, 129, 0.25)',
-                              }}
-                              title="Custom Template"
-                            >
-                              <User size={10} />
-                              Custom
-                            </span>
-                          )}
-                        </div>
+                        ) : (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px',
+                              fontSize: '9px',
+                              fontWeight: 700,
+                              padding: '2px 5px',
+                              borderRadius: '4px',
+                              backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                              color: '#059669',
+                              border: '1px solid rgba(16, 185, 129, 0.25)',
+                              flexShrink: 0,
+                            }}
+                            title="Custom Template"
+                          >
+                            <User size={10} />
+                            Custom
+                          </span>
+                        )}
                       </div>
-
-                      {/* Description */}
-                      <p
-                        style={{
-                          margin: '6px 0 0',
-                          fontSize: '11px',
-                          color: 'var(--muted)',
-                          lineHeight: 1.35,
-                          minHeight: '28px',
-                        }}
-                      >
-                        {template.description || 'No description provided.'}
-                      </p>
 
                       {/* Config specs preview pills */}
                       <div
