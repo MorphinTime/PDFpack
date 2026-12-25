@@ -386,19 +386,21 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   // Drag-to-pan handlers (Photo Viewer: follow 1:1, spring back on reset)
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || zoom <= 1) return;
+    if ((e.target as HTMLElement).closest('.orient-zoom-hud, .orient-stage-hud-top, button')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragStartRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
     movedDuringDragRef.current = false;
-    setIsDragging(true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragStartRef.current) return;
     const dx = e.clientX - dragStartRef.current.x;
     const dy = e.clientY - dragStartRef.current.y;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+    if (!movedDuringDragRef.current && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
       movedDuringDragRef.current = true;
+      setIsDragging(true);
     }
+    if (!movedDuringDragRef.current) return;
     const maxPanX = Math.max(80, (availW * (zoom - 1)) / 2 + 120);
     const maxPanY = Math.max(80, (availH * (zoom - 1)) / 2 + 120);
     setPan({
@@ -409,7 +411,9 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (dragStartRef.current) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
       dragStartRef.current = null;
       setIsDragging(false);
     }
@@ -615,7 +619,14 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
 
             {/* Bottom floating zoom controls — matches PdfViewport zoom pill */}
             {previewUrl && !previewError && imageReady && (
-              <div className="orient-zoom-hud" role="toolbar" aria-label="Preview zoom controls">
+              <div
+                className="orient-zoom-hud"
+                role="toolbar"
+                aria-label="Preview zoom controls"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
                 <div className="orient-zoom-group" role="group" aria-label="Zoom level">
                   <button
                     type="button"
