@@ -93,10 +93,11 @@
   justify-content: center;
 }
 
-.flowLineLeft,
-.flowLineRight {
+.flowLineLeft {
   position: absolute;
   top: 50%;
+  right: 100%;
+  margin-right: 4px;
   height: 1px;
   width: 104px;
   background-image: repeating-linear-gradient(
@@ -109,9 +110,6 @@
   pointer-events: none;
   z-index: 0;
 }
-
-.flowLineLeft { right: 100%; margin-right: 4px; }
-.flowLineRight { left: calc(100% - 112px); margin-left: 4px; }
 
 .rig {
   position: relative;
@@ -1625,7 +1623,6 @@
 
   .scopeToggle,
   .flowLineLeft,
-  .flowLineRight,
   .incomingLayer,
   .outgoingLayer {
     display: none;
