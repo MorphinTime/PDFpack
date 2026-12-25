@@ -179,9 +179,6 @@ export const OrientationConfirmationModal: React.FC = () => {
               <h3 id="orientation-modal-title" style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
                 Check page orientation
               </h3>
-              <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '2px 0 0' }}>
-                Rotate page 1 upright before indexing for accurate OCR
-              </p>
             </div>
           </div>
           <button
@@ -394,7 +391,7 @@ export const OrientationConfirmationModal: React.FC = () => {
             onClick={() => setIsEngineeringDrawing(!isEngineeringDrawing)}
             style={{
               display: 'flex',
-              alignItems: 'flex-start',
+              alignItems: 'center',
               gap: '12px',
               padding: '14px',
               backgroundColor: 'var(--surface-alt)',
@@ -409,7 +406,7 @@ export const OrientationConfirmationModal: React.FC = () => {
               checked={isEngineeringDrawing}
               onChange={(e) => setIsEngineeringDrawing(e.target.checked)}
               onClick={(e) => e.stopPropagation()}
-              style={{ marginTop: '3px', cursor: 'pointer', accentColor: 'var(--primary)' }}
+              style={{ cursor: 'pointer', accentColor: 'var(--primary)' }}
             />
             <div style={{ flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -430,9 +427,6 @@ export const OrientationConfirmationModal: React.FC = () => {
                   0° and 90°
                 </span>
               </div>
-              <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '4px 0 0', lineHeight: 1.45 }}>
-                Enable for schematics or P&amp;IDs with text callouts oriented vertically along pipes and borders.
-              </p>
             </div>
           </div>
         </div>
