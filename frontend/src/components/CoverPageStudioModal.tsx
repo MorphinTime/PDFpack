@@ -363,7 +363,12 @@ export const CoverPageStudioModal: React.FC = () => {
 
   // Drag and drop state
   const [dragFieldIdx, setDragFieldIdx] = useState<number | null>(null);
+  const [dragOverFieldIdx, setDragOverFieldIdx] = useState<number | null>(null);
   const [dragSignoffIdx, setDragSignoffIdx] = useState<number | null>(null);
+  const [dragOverSignoffIdx, setDragOverSignoffIdx] = useState<number | null>(null);
+  const [removingFieldIdx, setRemovingFieldIdx] = useState<number | null>(null);
+  const [removingSignoffIdx, setRemovingSignoffIdx] = useState<number | null>(null);
+  const [bannerRevealSeq, setBannerRevealSeq] = useState<number>(0);
 
   // Template management state
   const [templateManagerOpen, setTemplateManagerOpen] = useState(false);
@@ -661,12 +666,24 @@ export const CoverPageStudioModal: React.FC = () => {
         { label: 'Custom Specification:', value: '', visible: true },
       ],
     });
+    showStudioToast('Added metadata field');
   };
 
   const removeField = (idx: number) => {
-    patchConfig({
-      provenance_fields: coverPageConfig.provenance_fields.filter((_, i) => i !== idx),
-    });
+    if (removingFieldIdx !== null) return;
+    setRemovingFieldIdx(idx);
+    const timerKey = `field-${idx}`;
+    const timer = setTimeout(() => {
+      removeTimersRef.current.delete(timerKey);
+      const current = useWorkstationStore.getState().coverPageConfig;
+      useWorkstationStore.getState().setCoverPageConfig({
+        ...current,
+        provenance_fields: current.provenance_fields.filter((_, i) => i !== idx),
+      });
+      setRemovingFieldIdx(null);
+      showStudioToast('Removed metadata field');
+    }, 240);
+    removeTimersRef.current.set(timerKey, timer);
   };
 
   const moveField = (from: number, to: number) => {
@@ -690,12 +707,24 @@ export const CoverPageStudioModal: React.FC = () => {
         { role_label: 'QA / Field Engineer', name: null, visible: true, include_signature_line: true, include_date: true },
       ],
     });
+    showStudioToast('Added approval box');
   };
 
   const removeSignoff = (idx: number) => {
-    patchConfig({
-      signoff_boxes: coverPageConfig.signoff_boxes.filter((_, i) => i !== idx),
-    });
+    if (removingSignoffIdx !== null) return;
+    setRemovingSignoffIdx(idx);
+    const timerKey = `signoff-${idx}`;
+    const timer = setTimeout(() => {
+      removeTimersRef.current.delete(timerKey);
+      const current = useWorkstationStore.getState().coverPageConfig;
+      useWorkstationStore.getState().setCoverPageConfig({
+        ...current,
+        signoff_boxes: current.signoff_boxes.filter((_, i) => i !== idx),
+      });
+      setRemovingSignoffIdx(null);
+      showStudioToast('Removed approval box');
+    }, 240);
+    removeTimersRef.current.set(timerKey, timer);
   };
 
   const moveSignoff = (from: number, to: number) => {
@@ -1587,8 +1616,8 @@ export const CoverPageStudioModal: React.FC = () => {
                   aria-labelledby="cp-tab-header"
                   className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
                 >
-                  <div className="cp-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <div>
+                  <div className="cp-card cp-controls-card cp-section-cascade" style={{ animationDelay: '0ms' }}>
+                    <div className="cp-controls-section" style={{ paddingTop: '14px' }}>
                       <label htmlFor="cp-header-title" className="cp-field-label">Cover page title</label>
                       <input
                         id="cp-header-title"
@@ -1600,7 +1629,9 @@ export const CoverPageStudioModal: React.FC = () => {
                       />
                     </div>
 
-                    <div>
+                    <div className="cp-controls-divider" />
+
+                    <div className="cp-controls-section">
                       <label htmlFor="cp-header-subtitle" className="cp-field-label">Cover page subtitle</label>
                       <input
                         id="cp-header-subtitle"
@@ -1613,14 +1644,14 @@ export const CoverPageStudioModal: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="cp-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div className="cp-card cp-controls-card cp-section-cascade" style={{ animationDelay: '50ms' }}>
                     {/* Frame Color Picker */}
-                    <div>
+                    <div className="cp-controls-section" style={{ paddingTop: '14px' }}>
                       <span id="cp-frame-color-label" className="cp-field-label">Outer frame color</span>
                       <div
                         role="group"
                         aria-labelledby="cp-frame-color-label"
-                        style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}
+                        className="cp-swatch-grid"
                       >
                         {FRAME_COLOR_OPTIONS.map((opt) => {
                           const isSelected =
@@ -1638,16 +1669,14 @@ export const CoverPageStudioModal: React.FC = () => {
                             >
                               <span
                                 aria-hidden="true"
-                                style={{
-                                  width: '16px',
-                                  height: '16px',
-                                  borderRadius: '4px',
-                                  backgroundColor: opt.hex,
-                                  border: '1px solid rgba(22, 22, 22, 0.18)',
-                                  flexShrink: 0,
-                                }}
-                              />
-                              <span style={{ fontSize: '11.5px', fontWeight: isSelected ? 600 : 500, color: 'var(--ink)' }}>
+                                className="cp-swatch-chip"
+                                style={{ backgroundColor: opt.hex }}
+                              >
+                                {isSelected && (
+                                  <Check key="sel" size={11} strokeWidth={3} className="cp-swatch-check" />
+                                )}
+                              </span>
+                              <span style={{ fontSize: '11.5px', fontWeight: isSelected ? 600 : 500, color: 'var(--ink)', lineHeight: 1.25 }}>
                                 {opt.name}
                               </span>
                             </button>
@@ -1656,10 +1685,10 @@ export const CoverPageStudioModal: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="cp-controls-divider" style={{ margin: 0 }} />
+                    <div className="cp-controls-divider" />
 
                     {/* Margin Selector */}
-                    <div>
+                    <div className="cp-controls-section">
                       <span id="cp-margin-label" className="cp-field-label">Page margin</span>
                       <div
                         ref={marginSegRef}
@@ -1719,103 +1748,146 @@ export const CoverPageStudioModal: React.FC = () => {
                           Drag to reorder. Blank values fill automatically at export.
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        className="btn-primary cp-add-btn"
-                        onClick={addField}
-                      >
-                        <Plus size={13} aria-hidden="true" />
-                        <span>Add field</span>
-                      </button>
+                      {coverPageConfig.provenance_fields.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn-primary cp-add-btn"
+                          onClick={addField}
+                        >
+                          <Plus size={13} aria-hidden="true" />
+                          <span>Add field</span>
+                        </button>
+                      )}
                     </div>
 
-                    <div className="cp-table-scroll overscroll-contain" style={{ maxHeight: '460px' }}>
-                      <div
-                        className="cp-table-head"
-                        style={{ gridTemplateColumns: '22px minmax(150px, 180px) minmax(140px, 1fr) 58px', minWidth: '460px' }}
-                      >
-                        <span />
-                        <span>Label</span>
-                        <span>Value</span>
-                        <span style={{ textAlign: 'center' }}>Actions</span>
-                      </div>
-
-                      <div style={{ padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        {coverPageConfig.provenance_fields.map((f, idx) => (
-                          <div
-                            key={idx}
-                            draggable
-                            onDragStart={() => setDragFieldIdx(idx)}
-                            onDragOver={(e) => e.preventDefault()}
-                            onDrop={() => {
-                              if (dragFieldIdx !== null) {
-                                moveField(dragFieldIdx, idx);
-                                setDragFieldIdx(null);
-                              }
-                            }}
-                            onDragEnd={() => setDragFieldIdx(null)}
-                            className={`cp-drag-card${dragFieldIdx === idx ? ' cp-drag-card--dragging' : ''}`}
-                            style={{
-                              display: 'grid',
-                              gridTemplateColumns: '22px minmax(150px, 180px) minmax(140px, 1fr) 58px',
-                              gap: '8px',
-                              alignItems: 'center',
-                              padding: '7px 8px',
-                              opacity: f.visible ? 1 : 0.48,
-                            }}
-                          >
-                            <span className="cp-drag-handle" aria-hidden="true">
-                              <GripVertical size={14} />
-                            </span>
-
-                            <input
-                              type="text"
-                              aria-label={`Field ${idx + 1} label`}
-                              value={f.label}
-                              onChange={(e) => patchField(idx, { label: e.target.value })}
-                              placeholder="Field label..."
-                              className="cp-input cp-input--compact"
-                              style={{ fontWeight: 600 }}
-                            />
-
-                            <input
-                              type="text"
-                              aria-label={`Field ${idx + 1} value`}
-                              value={f.value ?? ''}
-                              onChange={(e) => patchField(idx, { value: e.target.value === '' ? null : e.target.value })}
-                              placeholder={`Auto: ${getResolvedFieldValue(f)}`}
-                              className="cp-input cp-input--compact cp-input--mono"
-                            />
-
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
-                              <button
-                                type="button"
-                                aria-label={f.visible ? `Hide field ${idx + 1}` : `Show field ${idx + 1}`}
-                                aria-pressed={f.visible}
-                                className={`cp-row-icon-btn${f.visible ? ' cp-row-icon-btn--active' : ''}`}
-                                onClick={() => patchField(idx, { visible: !f.visible })}
-                                title={f.visible ? 'Hide field on cover page' : 'Show field on cover page'}
-                              >
-                                {f.visible ? (
-                                  <Eye key="on" size={14} className="motion-eye-blink" aria-hidden="true" />
-                                ) : (
-                                  <EyeOff key="off" size={14} className="motion-eye-blink" aria-hidden="true" />
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`Remove field ${idx + 1}`}
-                                className="cp-row-icon-btn cp-row-icon-btn--danger btn-danger-icon"
-                                onClick={() => removeField(idx)}
-                                title="Remove field"
-                              >
-                                <Trash2 size={14} aria-hidden="true" />
-                              </button>
+                    {coverPageConfig.provenance_fields.length === 0 ? (
+                      <div className="cp-empty-state">
+                        <div className="cp-empty-wireframe" aria-hidden="true">
+                          {[0, 1, 2].map((i) => (
+                            <div key={i} style={{ display: 'grid', gridTemplateColumns: '32px 1fr', gap: '6px', alignItems: 'center' }}>
+                              <span className="cp-empty-wireframe-bar cp-empty-wireframe-bar--strong" />
+                              <span className="cp-empty-wireframe-bar" style={{ width: i === 1 ? '68%' : '92%' }} />
                             </div>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
+                        <div className="cp-empty-title">No metadata fields yet</div>
+                        <div className="cp-empty-desc">
+                          Add a field to display document details on the cover page.
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-primary cp-empty-cta"
+                          onClick={addField}
+                        >
+                          <Plus size={14} aria-hidden="true" />
+                          <span>Add field</span>
+                        </button>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="cp-table-scroll overscroll-contain" style={{ maxHeight: '460px' }}>
+                        <div className="cp-table-head cp-fields-head">
+                          <span />
+                          <span>Label</span>
+                          <span>Value</span>
+                          <span style={{ textAlign: 'center' }}>Actions</span>
+                        </div>
+
+                        <div className="cp-fields-list">
+                          {coverPageConfig.provenance_fields.map((f, idx) => {
+                            const isRemoving = removingFieldIdx === idx;
+                            const isDropAbove = dragFieldIdx !== null && dragOverFieldIdx === idx && dragFieldIdx > idx;
+                            const isDropBelow = dragFieldIdx !== null && dragOverFieldIdx === idx && dragFieldIdx < idx;
+                            return (
+                              <div
+                                key={idx}
+                                className={`cp-list-slot${isRemoving ? ' cp-list-slot--removing' : ''}`}
+                                style={{ animationDelay: `${Math.min(idx, 6) * 50}ms` }}
+                              >
+                                <div
+                                  draggable
+                                  onDragStart={() => setDragFieldIdx(idx)}
+                                  onDragOver={(e) => {
+                                    e.preventDefault();
+                                    if (dragFieldIdx !== null && dragFieldIdx !== idx) setDragOverFieldIdx(idx);
+                                  }}
+                                  onDragLeave={() => {
+                                    if (dragOverFieldIdx === idx) setDragOverFieldIdx(null);
+                                  }}
+                                  onDrop={() => {
+                                    if (dragFieldIdx !== null) moveField(dragFieldIdx, idx);
+                                    setDragFieldIdx(null);
+                                    setDragOverFieldIdx(null);
+                                  }}
+                                  onDragEnd={() => {
+                                    setDragFieldIdx(null);
+                                    setDragOverFieldIdx(null);
+                                  }}
+                                  className={[
+                                    'cp-drag-card',
+                                    'cp-fields-row',
+                                    dragFieldIdx === idx ? 'cp-drag-card--dragging' : '',
+                                    isDropAbove ? 'cp-drag-card--over-above' : '',
+                                    isDropBelow ? 'cp-drag-card--over-below' : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' ')}
+                                  style={{ opacity: f.visible ? 1 : 0.48 }}
+                                >
+                                  <span className="cp-drag-handle" aria-hidden="true">
+                                    <GripVertical size={14} />
+                                  </span>
+
+                                  <input
+                                    type="text"
+                                    aria-label={`Field ${idx + 1} label`}
+                                    value={f.label}
+                                    onChange={(e) => patchField(idx, { label: e.target.value })}
+                                    placeholder="Field label..."
+                                    className="cp-input cp-input--compact"
+                                    style={{ fontWeight: 600 }}
+                                  />
+
+                                  <input
+                                    type="text"
+                                    aria-label={`Field ${idx + 1} value`}
+                                    value={f.value ?? ''}
+                                    onChange={(e) => patchField(idx, { value: e.target.value === '' ? null : e.target.value })}
+                                    placeholder={`Auto: ${getResolvedFieldValue(f)}`}
+                                    className="cp-input cp-input--compact cp-input--mono"
+                                  />
+
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
+                                    <button
+                                      type="button"
+                                      aria-label={f.visible ? `Hide field ${idx + 1}` : `Show field ${idx + 1}`}
+                                      aria-pressed={f.visible}
+                                      className={`cp-row-icon-btn${f.visible ? ' cp-row-icon-btn--active' : ''}`}
+                                      onClick={() => patchField(idx, { visible: !f.visible })}
+                                      title={f.visible ? 'Hide field on cover page' : 'Show field on cover page'}
+                                    >
+                                      {f.visible ? (
+                                        <Eye key="on" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                      ) : (
+                                        <EyeOff key="off" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Remove field ${idx + 1}`}
+                                      className="cp-row-icon-btn cp-row-icon-btn--danger btn-danger-icon"
+                                      onClick={() => removeField(idx)}
+                                      title="Remove field"
+                                    >
+                                      <Trash2 size={14} aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1864,7 +1936,7 @@ export const CoverPageStudioModal: React.FC = () => {
                                 <span>/5</span>
                               </span>
                             </div>
-                            {coverPageConfig.signoff_boxes.length < 5 && (
+                            {coverPageConfig.signoff_boxes.length > 0 && coverPageConfig.signoff_boxes.length < 5 && (
                               <button
                                 type="button"
                                 className="btn-primary cp-add-btn"
@@ -1877,126 +1949,205 @@ export const CoverPageStudioModal: React.FC = () => {
                             )}
                           </div>
 
-                          <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                            {coverPageConfig.signoff_boxes.map((box, idx) => (
-                              <div
-                                key={idx}
-                                draggable
-                                onDragStart={() => setDragSignoffIdx(idx)}
-                                onDragOver={(e) => e.preventDefault()}
-                                onDrop={() => {
-                                  if (dragSignoffIdx !== null) {
-                                    moveSignoff(dragSignoffIdx, idx);
-                                    setDragSignoffIdx(null);
-                                  }
-                                }}
-                                onDragEnd={() => setDragSignoffIdx(null)}
-                                className={`cp-drag-card${dragSignoffIdx === idx ? ' cp-drag-card--dragging' : ''}`}
-                                style={{
-                                  padding: '12px 14px',
-                                  opacity: box.visible ? 1 : 0.48,
-                                  display: 'flex',
-                                  flexDirection: 'column',
-                                  gap: '10px',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                    <span className="cp-drag-handle" aria-hidden="true">
-                                      <GripVertical size={14} />
-                                    </span>
-                                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
-                                      Box #{idx + 1}
-                                    </span>
-                                  </div>
-
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
-                                    <button
-                                      type="button"
-                                      aria-label={box.visible ? `Hide sign-off box ${idx + 1}` : `Show sign-off box ${idx + 1}`}
-                                      aria-pressed={box.visible}
-                                      className={`cp-row-icon-btn${box.visible ? ' cp-row-icon-btn--active' : ''}`}
-                                      disabled={!coverPageConfig.show_signoff_grid}
-                                      onClick={() => patchSignoff(idx, { visible: !box.visible })}
-                                      title={box.visible ? 'Hide box' : 'Show box'}
-                                    >
-                                      {box.visible ? (
-                                        <Eye key="on" size={14} className="motion-eye-blink" aria-hidden="true" />
-                                      ) : (
-                                        <EyeOff key="off" size={14} className="motion-eye-blink" aria-hidden="true" />
-                                      )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-label={`Delete sign-off box ${idx + 1}`}
-                                      className="cp-row-icon-btn cp-row-icon-btn--danger btn-danger-icon"
-                                      disabled={!coverPageConfig.show_signoff_grid}
-                                      onClick={() => removeSignoff(idx)}
-                                      title="Delete sign-off box"
-                                    >
-                                      <Trash2 size={14} aria-hidden="true" />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-                                  <div>
-                                    <label htmlFor={`cp-signoff-role-${idx}`} className="cp-field-label" style={{ marginBottom: '4px' }}>
-                                      Role title
-                                    </label>
-                                    <input
-                                      id={`cp-signoff-role-${idx}`}
-                                      type="text"
-                                      value={box.role_label}
-                                      onChange={(e) => patchSignoff(idx, { role_label: e.target.value })}
-                                      placeholder="e.g. Lead Process Engineer"
-                                      className="cp-input cp-input--compact"
-                                      disabled={!coverPageConfig.show_signoff_grid}
-                                    />
-                                  </div>
-
-                                  <div>
-                                    <label htmlFor={`cp-signoff-name-${idx}`} className="cp-field-label" style={{ marginBottom: '4px' }}>
-                                      Signee name
-                                    </label>
-                                    <input
-                                      id={`cp-signoff-name-${idx}`}
-                                      type="text"
-                                      value={box.name ?? ''}
-                                      onChange={(e) => patchSignoff(idx, { name: e.target.value === '' ? null : e.target.value })}
-                                      placeholder="Auto: Lead Project Engineer"
-                                      className="cp-input cp-input--compact"
-                                      disabled={!coverPageConfig.show_signoff_grid}
-                                    />
-                                  </div>
-                                </div>
-
-                                <div style={{ display: 'flex', gap: '16px', paddingTop: '2px' }}>
-                                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--body)', cursor: 'pointer' }}>
-                                    <input
-                                      type="checkbox"
-                                      checked={box.include_signature_line}
-                                      disabled={!coverPageConfig.show_signoff_grid}
-                                      onChange={(e) => patchSignoff(idx, { include_signature_line: e.target.checked })}
-                                      style={{ accentColor: 'var(--primary)' }}
-                                    />
-                                    <span>Signature line</span>
-                                  </label>
-
-                                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--body)', cursor: 'pointer' }}>
-                                    <input
-                                      type="checkbox"
-                                      checked={box.include_date}
-                                      disabled={!coverPageConfig.show_signoff_grid}
-                                      onChange={(e) => patchSignoff(idx, { include_date: e.target.checked })}
-                                      style={{ accentColor: 'var(--primary)' }}
-                                    />
-                                    <span>Date stamp</span>
-                                  </label>
+                          {coverPageConfig.signoff_boxes.length === 0 ? (
+                            <div className="cp-empty-state">
+                              <div className="cp-empty-wireframe" aria-hidden="true">
+                                <div className="cp-empty-wireframe-boxes">
+                                  {[0, 1].map((i) => (
+                                    <div key={i} className="cp-empty-wireframe-box">
+                                      <span className="cp-empty-wireframe-bar cp-empty-wireframe-bar--strong" style={{ width: '75%' }} />
+                                      <span className="cp-empty-wireframe-bar" style={{ width: '100%', height: '3px', marginTop: '6px' }} />
+                                      <span className="cp-empty-wireframe-bar cp-empty-wireframe-bar--accent" style={{ width: '50%', height: '3px' }} />
+                                    </div>
+                                  ))}
                                 </div>
                               </div>
-                            ))}
-                          </div>
+                              <div className="cp-empty-title">No approval boxes yet</div>
+                              <div className="cp-empty-desc">
+                                Add a role box to collect signatures on the cover page.
+                              </div>
+                              <button
+                                type="button"
+                                className="btn-primary cp-empty-cta"
+                                disabled={!coverPageConfig.show_signoff_grid}
+                                onClick={addSignoff}
+                              >
+                                <Plus size={14} aria-hidden="true" />
+                                <span>Add box</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="cp-signoff-list">
+                              {coverPageConfig.signoff_boxes.map((box, idx) => {
+                                const isRemoving = removingSignoffIdx === idx;
+                                const isDropAbove = dragSignoffIdx !== null && dragOverSignoffIdx === idx && dragSignoffIdx > idx;
+                                const isDropBelow = dragSignoffIdx !== null && dragOverSignoffIdx === idx && dragSignoffIdx < idx;
+                                return (
+                                  <div
+                                    key={idx}
+                                    className={`cp-list-slot${isRemoving ? ' cp-list-slot--removing' : ''}`}
+                                    style={{ animationDelay: `${Math.min(idx, 6) * 50}ms` }}
+                                  >
+                                    <div
+                                      draggable={Boolean(coverPageConfig.show_signoff_grid)}
+                                      onDragStart={() => setDragSignoffIdx(idx)}
+                                      onDragOver={(e) => {
+                                        e.preventDefault();
+                                        if (dragSignoffIdx !== null && dragSignoffIdx !== idx) setDragOverSignoffIdx(idx);
+                                      }}
+                                      onDragLeave={() => {
+                                        if (dragOverSignoffIdx === idx) setDragOverSignoffIdx(null);
+                                      }}
+                                      onDrop={() => {
+                                        if (dragSignoffIdx !== null) moveSignoff(dragSignoffIdx, idx);
+                                        setDragSignoffIdx(null);
+                                        setDragOverSignoffIdx(null);
+                                      }}
+                                      onDragEnd={() => {
+                                        setDragSignoffIdx(null);
+                                        setDragOverSignoffIdx(null);
+                                      }}
+                                      className={[
+                                        'cp-drag-card',
+                                        'cp-signoff-card',
+                                        !box.visible ? 'cp-signoff-card--hidden' : '',
+                                        dragSignoffIdx === idx ? 'cp-drag-card--dragging' : '',
+                                        isDropAbove ? 'cp-drag-card--over-above' : '',
+                                        isDropBelow ? 'cp-drag-card--over-below' : '',
+                                      ]
+                                        .filter(Boolean)
+                                        .join(' ')}
+                                    >
+                                      <div className="cp-signoff-card-head">
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                          <span className="cp-drag-handle" aria-hidden="true">
+                                            <GripVertical size={14} />
+                                          </span>
+                                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
+                                            Box #{idx + 1}
+                                          </span>
+                                        </div>
+
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
+                                          <button
+                                            type="button"
+                                            aria-label={box.visible ? `Hide sign-off box ${idx + 1}` : `Show sign-off box ${idx + 1}`}
+                                            aria-pressed={box.visible}
+                                            className={`cp-row-icon-btn${box.visible ? ' cp-row-icon-btn--active' : ''}`}
+                                            disabled={!coverPageConfig.show_signoff_grid}
+                                            onClick={() => patchSignoff(idx, { visible: !box.visible })}
+                                            title={box.visible ? 'Hide box' : 'Show box'}
+                                          >
+                                            {box.visible ? (
+                                              <Eye key="on" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                            ) : (
+                                              <EyeOff key="off" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                            )}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            aria-label={`Delete sign-off box ${idx + 1}`}
+                                            className="cp-row-icon-btn cp-row-icon-btn--danger btn-danger-icon"
+                                            disabled={!coverPageConfig.show_signoff_grid}
+                                            onClick={() => removeSignoff(idx)}
+                                            title="Delete sign-off box"
+                                          >
+                                            <Trash2 size={14} aria-hidden="true" />
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      <div className="cp-signoff-grid">
+                                        <div>
+                                          <label htmlFor={`cp-signoff-role-${idx}`} className="cp-field-label" style={{ marginBottom: '4px' }}>
+                                            Role title
+                                          </label>
+                                          <input
+                                            id={`cp-signoff-role-${idx}`}
+                                            type="text"
+                                            value={box.role_label}
+                                            onChange={(e) => patchSignoff(idx, { role_label: e.target.value })}
+                                            placeholder="e.g. Lead Process Engineer"
+                                            className="cp-input cp-input--compact"
+                                            disabled={!coverPageConfig.show_signoff_grid}
+                                          />
+                                        </div>
+
+                                        <div>
+                                          <label htmlFor={`cp-signoff-name-${idx}`} className="cp-field-label" style={{ marginBottom: '4px' }}>
+                                            Signee name
+                                          </label>
+                                          <input
+                                            id={`cp-signoff-name-${idx}`}
+                                            type="text"
+                                            value={box.name ?? ''}
+                                            onChange={(e) => patchSignoff(idx, { name: e.target.value === '' ? null : e.target.value })}
+                                            placeholder="Auto: Lead Project Engineer"
+                                            className="cp-input cp-input--compact"
+                                            disabled={!coverPageConfig.show_signoff_grid}
+                                          />
+                                        </div>
+                                      </div>
+
+                                      <div className="cp-signoff-options">
+                                        <label
+                                          className="cp-check-label"
+                                          data-disabled={!coverPageConfig.show_signoff_grid ? 'true' : undefined}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            className="cp-check-native"
+                                            checked={box.include_signature_line}
+                                            disabled={!coverPageConfig.show_signoff_grid}
+                                            onChange={(e) => patchSignoff(idx, { include_signature_line: e.target.checked })}
+                                          />
+                                          <span className="cp-check-box" aria-hidden="true">
+                                            <svg viewBox="0 0 12 12" width="10" height="10" fill="none">
+                                              <path
+                                                className="cp-check-tick"
+                                                d="M2.2 6.3L4.8 8.9L9.8 3.4"
+                                                stroke="currentColor"
+                                                strokeWidth="2"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                              />
+                                            </svg>
+                                          </span>
+                                          <span>Signature line</span>
+                                        </label>
+
+                                        <label
+                                          className="cp-check-label"
+                                          data-disabled={!coverPageConfig.show_signoff_grid ? 'true' : undefined}
+                                        >
+                                          <input
+                                            type="checkbox"
+                                            className="cp-check-native"
+                                            checked={box.include_date}
+                                            disabled={!coverPageConfig.show_signoff_grid}
+                                            onChange={(e) => patchSignoff(idx, { include_date: e.target.checked })}
+                                          />
+                                          <span className="cp-check-box" aria-hidden="true">
+                                            <svg viewBox="0 0 12 12" width="10" height="10" fill="none">
+                                              <path
+                                                className="cp-check-tick"
+                                                d="M2.2 6.3L4.8 8.9L9.8 3.4"
+                                                stroke="currentColor"
+                                                strokeWidth="2"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                              />
+                                            </svg>
+                                          </span>
+                                          <span>Date stamp</span>
+                                        </label>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2013,7 +2164,7 @@ export const CoverPageStudioModal: React.FC = () => {
                   aria-labelledby="cp-tab-status"
                   className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
                 >
-                  <div className="cp-card cp-master-card">
+                  <div className="cp-card cp-master-card cp-section-cascade" style={{ animationDelay: '0ms' }}>
                     <div>
                       <div id="cp-banner-toggle-label" className="cp-master-title">
                         Show verification banner
@@ -2025,48 +2176,72 @@ export const CoverPageStudioModal: React.FC = () => {
                     <StudioSwitch
                       checked={Boolean(coverPageConfig.show_status_banner)}
                       labelledBy="cp-banner-toggle-label"
-                      onToggle={() => patchConfig({ show_status_banner: !coverPageConfig.show_status_banner })}
+                      onToggle={() => {
+                        const next = !coverPageConfig.show_status_banner;
+                        patchConfig({ show_status_banner: next });
+                        if (next) setBannerRevealSeq((s) => s + 1);
+                      }}
                     />
                   </div>
 
-                  <div
-                    className="cp-card"
-                    style={{
-                      padding: '14px 16px',
-                      backgroundColor: coverPageConfig.show_status_banner ? 'var(--success-surface)' : 'var(--surface-subtle)',
-                      borderColor: coverPageConfig.show_status_banner ? 'var(--success-border)' : 'var(--neutral-1)',
-                      opacity: coverPageConfig.show_status_banner ? 1 : 0.65,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '5px',
-                      transition: 'opacity 180ms var(--ease-standard), background-color 180ms var(--ease-standard), border-color 180ms var(--ease-standard)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <ShieldCheck
-                        size={16}
-                        color={coverPageConfig.show_status_banner ? 'var(--success-text)' : 'var(--muted)'}
-                        aria-hidden="true"
-                      />
-                      <span
-                        style={{
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          color: coverPageConfig.show_status_banner ? 'var(--success-text)' : 'var(--muted)',
-                        }}
-                      >
-                        Verified seal (standard)
-                      </span>
+                  {!coverPageConfig.show_status_banner && (
+                    <div className="cp-hidden-note">
+                      <EyeOff size={14} aria-hidden="true" />
+                      <span>The verification banner is hidden from the exported cover page.</span>
                     </div>
-                    <p
-                      style={{
-                        fontSize: '12px',
-                        color: coverPageConfig.show_status_banner ? 'var(--success-text)' : 'var(--muted)',
-                        margin: 0,
-                      }}
-                    >
-                      VERIFIED: {workpackSheets.length} sheets compiled from source documents
-                    </p>
+                  )}
+
+                  <div className="cp-accordion" data-open={coverPageConfig.show_status_banner ? 'true' : 'false'}>
+                    <div className="cp-accordion-clip">
+                      <div className="cp-accordion-inner" aria-hidden={!coverPageConfig.show_status_banner}>
+                        <div className="cp-seal-card cp-section-cascade" style={{ animationDelay: '50ms' }}>
+                          <div className="cp-seal-main">
+                            <span
+                              key={`seal-${tabSwitchSeq}-${bannerRevealSeq}`}
+                              className="cp-seal-badge"
+                              aria-hidden="true"
+                            >
+                              <svg viewBox="0 0 28 28" width="28" height="28" fill="none">
+                                <circle
+                                  cx="14"
+                                  cy="14"
+                                  r="12"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  className="cp-seal-circle"
+                                />
+                                <path
+                                  d="M9 14.3L12.4 17.7L19.2 10.6"
+                                  stroke="currentColor"
+                                  strokeWidth="2.2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  className="cp-seal-tick"
+                                />
+                              </svg>
+                            </span>
+                            <div>
+                              <div className="cp-seal-title">Verified seal (standard)</div>
+                              <p className="cp-seal-copy">
+                                VERIFIED:{' '}
+                                <RollingNumber value={workpackSheets.length} ariaLive="polite" />{' '}
+                                {workpackSheets.length === 1 ? 'sheet' : 'sheets'} compiled from source documents
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="cp-seal-meta">
+                            <span className="cp-seal-meta-item">
+                              <ShieldCheck size={13} aria-hidden="true" />
+                              <span>Emerald seal</span>
+                            </span>
+                            <span className="cp-seal-meta-item">
+                              <span>Below title block</span>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
