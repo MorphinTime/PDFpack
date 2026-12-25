@@ -744,7 +744,7 @@ export const EvidenceMatrix: React.FC = () => {
             );
             const confidencePct = Math.round(hit.confidence * 100);
             const isNotableTier = hit.match_tier !== 'EXACT_NATIVE' || confidencePct < 100;
-            const isExcludedForExport = isExcluded && exportMarkupStyle !== 'NONE';
+            const isMarkedForExport = !isExcluded && exportMarkupStyle !== 'NONE';
             const exportLabel = exportMarkupStyle === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight';
             const visibleCount = Math.min(searchResponse.hits.length, 10);
             const cardIdx = Math.min(idx, 9);
@@ -768,13 +768,11 @@ export const EvidenceMatrix: React.FC = () => {
                     backgroundColor: isTarget ? '#FFFFFF' : '#FAFAFC',
                     border: isTarget
                       ? '1px solid rgba(229, 50, 45, 0.35)'
-                      : isExcludedForExport
-                        ? '1px dashed var(--neutral-1)'
-                        : '1px solid var(--neutral-1)',
+                      : '1px solid var(--neutral-1)',
                     boxShadow: isTarget
                       ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
                       : 'none',
-                    opacity: isExcludedForExport && !isTarget ? 0.72 : 1,
+                    opacity: 1,
                     cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
@@ -817,8 +815,8 @@ export const EvidenceMatrix: React.FC = () => {
                       style={{
                         fontSize: '13.5px',
                         fontWeight: 600,
-                        color: isExcludedForExport ? 'var(--muted)' : 'var(--ink)',
-                        textDecoration: isExcludedForExport ? 'line-through' : 'none',
+                        color: 'var(--ink)',
+                        textDecoration: 'none',
                         letterSpacing: '-0.01em',
                         lineHeight: 1.25,
                         overflow: 'hidden',
@@ -860,17 +858,15 @@ export const EvidenceMatrix: React.FC = () => {
                         {isInWorkPack && <Check size={10} strokeWidth={2.8} aria-hidden="true" />}
                         <span>{isInWorkPack ? 'In pack' : 'Not in pack'}</span>
                       </span>
-                      {exportMarkupStyle !== 'NONE' && (
+                      {isMarkedForExport && (
                         <span
                           className={`hit-status-chip${
-                            isExcluded
-                              ? ' hit-status-chip--off'
-                              : exportMarkupStyle === 'CALLOUT_BOX'
-                                ? ' hit-status-chip--cad'
-                                : ' hit-status-chip--highlight'
+                            exportMarkupStyle === 'CALLOUT_BOX'
+                              ? ' hit-status-chip--cad'
+                              : ' hit-status-chip--highlight'
                           }`}
                         >
-                          <span>{isExcluded ? 'No markup' : exportLabel}</span>
+                          <span>{exportLabel}</span>
                         </span>
                       )}
                     </div>
@@ -1142,14 +1138,14 @@ export const EvidenceMatrix: React.FC = () => {
                             }}
                             aria-label={
                               isExcluded
-                                ? `Include this match in ${exportLabel} export`
-                                : `Exclude this match from ${exportLabel} export`
+                                ? `Apply ${exportLabel} to this match`
+                                : `Remove ${exportLabel} from this match`
                             }
                             aria-pressed={!isExcluded}
                             title={
                               isExcluded
-                                ? `Excluded from ${exportLabel} export — click to include`
-                                : `Included in ${exportLabel} export — click to exclude`
+                                ? `Click to apply ${exportLabel} for export`
+                                : `${exportLabel} applied — click to remove`
                             }
                           >
                             <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">

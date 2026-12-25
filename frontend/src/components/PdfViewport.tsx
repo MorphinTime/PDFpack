@@ -2183,7 +2183,7 @@ export const PdfViewport: React.FC = () => {
                             exportMarkupStyle === 'CALLOUT_BOX'
                               ? isMarkupActive
                                 ? '#DC2626'
-                                : 'var(--muted)'
+                                : color
                               : color
                           }
                           strokeOpacity="0.22"
@@ -2202,13 +2202,13 @@ export const PdfViewport: React.FC = () => {
                           height={hit.bbox.height + 3}
                           rx="1.5"
                           fill="none"
-                          stroke={isMarkupActive ? '#DC2626' : 'var(--muted)'}
-                          strokeWidth={isTargetHit ? 1.75 : isHovered ? 1.5 : 1.25}
-                          strokeDasharray={isExcluded ? '3,3' : 'none'}
+                          stroke={isMarkupActive ? '#DC2626' : color}
+                          strokeOpacity={isMarkupActive ? 1 : isTargetHit ? 0.85 : isHovered ? 0.65 : 0.45}
+                          strokeWidth={isMarkupActive ? (isTargetHit ? 2 : isHovered ? 1.75 : 1.5) : (isTargetHit ? 1.5 : 1)}
                           vectorEffect="non-scaling-stroke"
                           className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
                           style={{
-                            ['--pulse-color' as any]: '#DC2626',
+                            ['--pulse-color' as any]: isMarkupActive ? '#DC2626' : color,
                           }}
                         />
                       ) : (
@@ -2220,7 +2220,8 @@ export const PdfViewport: React.FC = () => {
                           rx="1.5"
                           fill="none"
                           stroke={color}
-                          strokeWidth={isTargetHit ? 1.75 : isHovered ? 1.5 : 1.25}
+                          strokeOpacity={isMarkupActive ? 1 : isTargetHit ? 0.8 : isHovered ? 0.6 : 0.4}
+                          strokeWidth={isTargetHit ? 1.75 : isHovered ? 1.5 : 1.1}
                           strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
                           vectorEffect="non-scaling-stroke"
                           className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
@@ -2239,10 +2240,10 @@ export const PdfViewport: React.FC = () => {
                         fill={exportMarkupStyle === 'HIGHLIGHT' && isMarkupActive ? '#F59E0B' : color}
                         fillOpacity={
                           isExcluded
-                            ? '0.06'
+                            ? (isTargetHit ? '0.20' : isHovered ? '0.16' : '0.10')
                             : exportMarkupStyle === 'HIGHLIGHT'
                               ? (isTargetHit ? '0.38' : isHovered ? '0.30' : '0.22')
-                              : (isTargetHit ? '0.32' : isHovered ? '0.24' : '0.15')
+                              : (isTargetHit ? '0.32' : isHovered ? '0.24' : '0.16')
                         }
                         rx="1"
                         style={{ mixBlendMode: 'multiply' }}
@@ -2507,7 +2508,7 @@ export const PdfViewport: React.FC = () => {
           const isExcluded = excludedHitIndicesForExport.includes(badgeGlobalIdx);
           const confidencePct = Math.round(badgeHit.confidence * 100);
           const markupLabel = isExcluded
-            ? 'Excluded'
+            ? null
             : exportMarkupStyle === 'CALLOUT_BOX'
               ? 'BOX'
               : exportMarkupStyle === 'HIGHLIGHT'

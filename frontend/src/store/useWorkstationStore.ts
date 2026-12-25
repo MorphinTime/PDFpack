@@ -721,8 +721,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       preserveActiveHit && prevActiveHitIndex >= 0
         ? prevResponse.hits[prevActiveHitIndex]
         : undefined;
-    const prevExcludedHits = preserveActiveHit
-      ? prevExcluded.map((i) => prevResponse.hits[i]).filter(Boolean)
+    const prevIncludedHits = preserveActiveHit
+      ? prevResponse.hits.filter((_, i) => !prevExcluded.includes(i))
       : [];
 
     if (!q) {
@@ -768,7 +768,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const currentDoc = get().document;
       let targetHitIdx = res.hits.length > 0 ? 0 : -1;
       let nextActivePage = get().activePageNumber;
-      let nextExcluded: number[] = [];
+      // Opt-in default: fresh searches start with 0 matches marked for export markup.
+      // When refreshing in place (preserveActiveHit), keep only previously marked hits active.
+      let nextExcluded: number[] = res.hits.map((_, i) => i);
 
       if (preserveActiveHit && prevActiveHit) {
         const matchedIdx = res.hits.findIndex((h) => isSameSearchHit(h, prevActiveHit));
@@ -777,9 +779,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         } else if (scope === 'ALL_VAULT') {
           targetHitIdx = -1;
         }
-        if (prevExcludedHits.length > 0) {
+        if (prevIncludedHits.length > 0) {
           nextExcluded = res.hits
-            .map((h, i) => (prevExcludedHits.some((ex) => isSameSearchHit(h, ex)) ? i : -1))
+            .map((h, i) => (prevIncludedHits.some((inc) => isSameSearchHit(h, inc)) ? -1 : i))
             .filter((i) => i >= 0);
         }
       } else if (res.hits.length > 0) {

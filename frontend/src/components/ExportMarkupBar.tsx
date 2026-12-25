@@ -199,7 +199,7 @@ export const ExportMarkupBar: React.FC<ExportMarkupBarProps> = ({
             value={includedCount}
             role="status"
             ariaLive="polite"
-            ariaLabel={`${includedCount} of ${totalCount} matches included in ${modeLabel} export`}
+            ariaLabel={`${includedCount} of ${totalCount} matches marked with ${modeLabel}`}
           />
           <span className="export-batch-count-total" aria-hidden="true">
             /<RollingNumber value={totalCount} ariaLive="off" />
@@ -245,7 +245,7 @@ export const ExportMarkupBar: React.FC<ExportMarkupBarProps> = ({
             .filter(Boolean)
             .join(' ')}
           onClick={handleSelectAll}
-          title={isAll ? 'All matches are included in PDF export' : 'Include all matches in PDF export'}
+          title={isAll ? `All matches marked with ${modeLabel}` : `Mark all matches with ${modeLabel}`}
         >
           <svg
             className="export-batch-check"
@@ -293,7 +293,7 @@ export const ExportMarkupBar: React.FC<ExportMarkupBarProps> = ({
               : 'export-batch-btn--inactive',
           ].join(' ')}
           onClick={handleSelectNone}
-          title={isNone ? 'No matches are included in PDF export' : 'Exclude all matches from PDF export'}
+          title={isNone ? `No matches marked with ${modeLabel}` : `Clear all ${modeLabel} marks`}
         >
           <SquareSlash
             key={nonePopSeq}
