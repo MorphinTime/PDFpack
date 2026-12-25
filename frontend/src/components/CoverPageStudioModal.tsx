@@ -486,15 +486,6 @@ export const CoverPageStudioModal: React.FC = () => {
     };
   }, [filteredDropdownTemplates, dropdownSearch]);
 
-  // Keep keyboard-highlighted dropdown row scrolled into view
-  useEffect(() => {
-    if (!presetMenuOpen || dropdownActiveIdx < 0) return;
-    const activeTmpl = dropdownListMeta.items[dropdownActiveIdx];
-    if (activeTmpl) {
-      dropdownItemRefs.current[activeTmpl.id]?.scrollIntoView({ block: 'nearest' });
-    }
-  }, [presetMenuOpen, dropdownActiveIdx, dropdownListMeta.items]);
-
   const applyTemplateConfig = (template: CoverPageTemplate) => {
     setCoverPageConfig({
       ...DEFAULT_COVER_PAGE_CONFIG,
@@ -1013,18 +1004,19 @@ export const CoverPageStudioModal: React.FC = () => {
                         onKeyDown={(e) => {
                           const total = dropdownListMeta.items.length;
                           if (total === 0) return;
+                          let nextIdx: number | null = null;
                           if (e.key === 'ArrowDown') {
                             e.preventDefault();
-                            setDropdownActiveIdx((prev) => (prev + 1) % total);
+                            nextIdx = (dropdownActiveIdx + 1) % total;
                           } else if (e.key === 'ArrowUp') {
                             e.preventDefault();
-                            setDropdownActiveIdx((prev) => (prev <= 0 ? total - 1 : prev - 1));
+                            nextIdx = dropdownActiveIdx <= 0 ? total - 1 : dropdownActiveIdx - 1;
                           } else if (e.key === 'Home') {
                             e.preventDefault();
-                            setDropdownActiveIdx(0);
+                            nextIdx = 0;
                           } else if (e.key === 'End') {
                             e.preventDefault();
-                            setDropdownActiveIdx(total - 1);
+                            nextIdx = total - 1;
                           } else if (e.key === 'Enter' && dropdownActiveIdx >= 0) {
                             e.preventDefault();
                             const picked = dropdownListMeta.items[dropdownActiveIdx];
@@ -1032,6 +1024,16 @@ export const CoverPageStudioModal: React.FC = () => {
                               applyTemplateConfig(picked);
                               setPresetMenuOpen(false);
                               templatesTriggerRef.current?.focus();
+                            }
+                            return;
+                          }
+                          if (nextIdx !== null) {
+                            setDropdownActiveIdx(nextIdx);
+                            const nextTmpl = dropdownListMeta.items[nextIdx];
+                            if (nextTmpl) {
+                              dropdownItemRefs.current[nextTmpl.id]?.scrollIntoView({
+                                block: 'nearest',
+                              });
                             }
                           }
                         }}
