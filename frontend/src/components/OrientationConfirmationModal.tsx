@@ -116,7 +116,12 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   const [rotationScope, setRotationScope] = useState<'all' | 'page'>('all');
   const [defaultAngle, setDefaultAngle] = useState<number>(0);
   const [pageOverrides, setPageOverrides] = useState<Record<number, number>>({});
+  const [stripFilter, setStripFilter] = useState<'all' | 'mixed'>('all');
+  const [thumbUrls, setThumbUrls] = useState<Record<number, string>>({});
   const previewCacheRef = useRef<Map<number, string>>(new Map());
+  const thumbQueueRef = useRef<number[]>([]);
+  const thumbInFlightRef = useRef<Set<number>>(new Set());
+  const thumbTrackRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef(true);
 
   // Continuous visual angle prevents awkward 270° -> 0° reverse spinning
@@ -170,6 +175,14 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
       .filter((p) => p.page > 1 && p.layout !== page1Layout)
       .map((p) => p.page);
   }, [docMeta, page1Layout]);
+  const mixedPageSet = useMemo(() => new Set(mixedPages), [mixedPages]);
+  const stripPages = useMemo(() => {
+    if (!docMeta) return [];
+    if (stripFilter === 'mixed' && mixedPages.length > 0) {
+      return docMeta.pages.filter((p) => mixedPageSet.has(p.page));
+    }
+    return docMeta.pages;
+  }, [docMeta, stripFilter, mixedPages.length, mixedPageSet]);
   const hasCurrentPageOverride = Object.prototype.hasOwnProperty.call(pageOverrides, currentPage);
   const overrideEntries = Object.entries(pageOverrides)
     .map(([p, deg]) => [Number(p), deg] as const)
@@ -204,7 +217,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
     };
   }, [file]);
 
-  // Fetch requested page preview (cached per page)
+  // Fetch requested page preview (cached per page & shared with filmstrip)
   useEffect(() => {
     let isMounted = true;
     const cached = previewCacheRef.current.get(currentPage);
@@ -216,6 +229,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
       .then((url) => {
         if (isMounted && mountedRef.current) {
           previewCacheRef.current.set(currentPage, url);
+          setThumbUrls((prev) => (prev[currentPage] ? prev : { ...prev, [currentPage]: url }));
           setPreviewUrl(url);
           setLoadingPreview(false);
         } else {
@@ -233,6 +247,82 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
       isMounted = false;
     };
   }, [file, currentPage]);
+
+  // Lazy-load visible filmstrip thumbnails (concurrency capped at 2)
+  useEffect(() => {
+    const track = thumbTrackRef.current;
+    if (!track || stripPages.length === 0) return;
+
+    let cancelled = false;
+
+    function drain() {
+      if (cancelled) return;
+      while (thumbInFlightRef.current.size < 2 && thumbQueueRef.current.length > 0) {
+        const nextPage = thumbQueueRef.current.shift()!;
+        if (thumbInFlightRef.current.has(nextPage) || previewCacheRef.current.has(nextPage)) {
+          continue;
+        }
+        thumbInFlightRef.current.add(nextPage);
+        generateQuickPreview(file, nextPage)
+          .then((url) => {
+            thumbInFlightRef.current.delete(nextPage);
+            if (!mountedRef.current) {
+              URL.revokeObjectURL(url);
+              return;
+            }
+            previewCacheRef.current.set(nextPage, url);
+            setThumbUrls((prev) => (prev[nextPage] ? prev : { ...prev, [nextPage]: url }));
+            drain();
+          })
+          .catch(() => {
+            thumbInFlightRef.current.delete(nextPage);
+            if (mountedRef.current) {
+              drain();
+            }
+          });
+      }
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let queued = false;
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const pageAttr = (entry.target as HTMLElement).dataset.page;
+          const pageNum = pageAttr ? Number(pageAttr) : NaN;
+          if (!Number.isFinite(pageNum)) continue;
+          if (
+            !previewCacheRef.current.has(pageNum) &&
+            !thumbInFlightRef.current.has(pageNum) &&
+            !thumbQueueRef.current.includes(pageNum)
+          ) {
+            thumbQueueRef.current.push(pageNum);
+            queued = true;
+          }
+        }
+        if (queued) drain();
+      },
+      { root: track, rootMargin: '0px 140px 0px 140px', threshold: 0.05 }
+    );
+
+    const nodes = track.querySelectorAll('[data-page]');
+    nodes.forEach((n) => observer.observe(n));
+
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [file, stripPages]);
+
+  // Keep active thumbnail visible in filmstrip
+  useEffect(() => {
+    const track = thumbTrackRef.current;
+    if (!track) return;
+    const activeEl = track.querySelector(`[data-page="${currentPage}"]`) as HTMLElement | null;
+    if (activeEl) {
+      activeEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    }
+  }, [currentPage, stripFilter]);
 
   // Observe preview stage dimensions so rotated sheets always fit cleanly inside
   useEffect(() => {
@@ -651,11 +741,12 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
           </button>
         </header>
 
-        {/* Two-column body: roomy preview stage + focused inspector */}
+        {/* Two-column body: roomy preview stage + filmstrip + focused inspector */}
         <div className="orient-body">
-          {/* Left: Interactive Preview Stage */}
-          <div
-            ref={stageRef}
+          {/* Left column: Interactive Preview Stage + Phase 2 Filmstrip */}
+          <div className="orient-left-col">
+            <div
+              ref={stageRef}
             className={`orient-stage${previewUrl && !previewError ? (zoom > 1 ? (isDragging ? ' orient-stage--dragging' : ' orient-stage--zoomed') : ' orient-stage--zoomable') : ''}`}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
@@ -896,6 +987,99 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                 </button>
               </div>
             )}
+          </div>
+
+          {/* Phase 2: Thumbnail filmstrip with All / Mixed filter */}
+          {pageCount > 1 && stripPages.length > 0 && (
+            <div className="orient-filmstrip" aria-label="Document page thumbnails">
+              <div className="orient-filmstrip-head">
+                <span className="orient-filmstrip-title">
+                  <span>Pages</span>
+                  <span className="orient-filmstrip-count">{pageCount}</span>
+                </span>
+
+                {mixedPages.length > 0 && (
+                  <div className="orient-filter-group" role="tablist" aria-label="Filter pages">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={stripFilter === 'all'}
+                      className={`orient-filter-btn${stripFilter === 'all' ? ' orient-filter-btn--active' : ''}`}
+                      onClick={() => setStripFilter('all')}
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={stripFilter === 'mixed'}
+                      className={`orient-filter-btn orient-filter-btn--mixed${
+                        stripFilter === 'mixed' ? ' orient-filter-btn--active' : ''
+                      }`}
+                      onClick={() => {
+                        setStripFilter('mixed');
+                        if (!mixedPageSet.has(currentPage) && mixedPages.length > 0) {
+                          setRotationScope('page');
+                          goToPage(mixedPages[0]);
+                        }
+                      }}
+                    >
+                      Mixed ({mixedPages.length})
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div ref={thumbTrackRef} className="orient-filmstrip-track">
+                {stripPages.map((p) => {
+                  const isActive = p.page === currentPage;
+                  const isMixed = mixedPageSet.has(p.page);
+                  const hasOverride = Object.prototype.hasOwnProperty.call(pageOverrides, p.page);
+                  const effAngle = hasOverride ? pageOverrides[p.page] : defaultAngle;
+                  const thumbUrl = thumbUrls[p.page];
+
+                  return (
+                    <button
+                      key={p.page}
+                      type="button"
+                      data-page={p.page}
+                      onClick={() => goToPage(p.page)}
+                      className={`orient-thumb${isActive ? ' orient-thumb--active' : ''}${
+                        isMixed ? ' orient-thumb--mixed' : ''
+                      }`}
+                      aria-current={isActive ? 'page' : undefined}
+                      title={
+                        isMixed
+                          ? `Page ${p.page} (${p.layout}, differs from page 1)`
+                          : `Page ${p.page} (${p.layout})`
+                      }
+                    >
+                      <div className="orient-thumb-frame">
+                        <div
+                          className={`orient-thumb-paper orient-thumb-paper--${p.layout}`}
+                          style={effAngle !== 0 ? { transform: `rotate(${effAngle}deg)` } : undefined}
+                        >
+                          {thumbUrl ? (
+                            <img
+                              src={thumbUrl}
+                              alt={`Page ${p.page} thumbnail`}
+                              className="orient-thumb-img"
+                              draggable={false}
+                            />
+                          ) : (
+                            <span className="orient-thumb-skeleton" aria-hidden="true" />
+                          )}
+                        </div>
+                      </div>
+                      {isMixed && <span className="orient-thumb-dot" aria-hidden="true" />}
+                      {hasOverride && <span className="orient-thumb-badge">{pageOverrides[p.page]}°</span>}
+                      <span className="orient-thumb-num">{p.page}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           </div>
 
           {/* Right: Control Inspector */}

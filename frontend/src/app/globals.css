@@ -11164,10 +11164,21 @@ button:active:not(:disabled) .switch-thumb {
   background-color: var(--canvas);
 }
 
+/* Left column: Preview stage + optional Phase 2 thumbnail filmstrip */
+.orient-left-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--neutral-1);
+  background-color: #ECECF2;
+}
+
 /* Left: Preview stage */
 .orient-stage {
   position: relative;
-  min-height: 460px;
+  flex: 1;
+  min-height: 360px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -11175,7 +11186,6 @@ button:active:not(:disabled) .switch-thumb {
   background-color: #ECECF2;
   background-image: radial-gradient(rgba(22, 22, 22, 0.11) 1px, transparent 1px);
   background-size: 18px 18px;
-  border-right: 1px solid var(--neutral-1);
   user-select: none;
   touch-action: none;
 }
@@ -11596,6 +11606,232 @@ button:active:not(:disabled) .switch-thumb {
 
 .orient-override-remove:hover {
   background-color: rgba(200, 40, 35, 0.14);
+}
+
+/* Phase 2: Bottom thumbnail filmstrip */
+.orient-filmstrip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  background-color: var(--surface-alt);
+  border-top: 1px solid var(--neutral-1);
+  flex-shrink: 0;
+}
+
+.orient-filmstrip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.orient-filmstrip-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.orient-filmstrip-count {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--faint);
+}
+
+.orient-filter-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  gap: 2px;
+}
+
+.orient-filter-btn {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 140ms var(--ease-standard),
+    color 140ms var(--ease-standard),
+    box-shadow 140ms var(--ease-standard);
+}
+
+.orient-filter-btn:hover {
+  color: var(--ink);
+}
+
+.orient-filter-btn--active {
+  background-color: var(--surface-alt);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(22, 22, 22, 0.08);
+}
+
+.orient-filter-btn--mixed.orient-filter-btn--active {
+  background-color: #FEF9E7;
+  color: #92400E;
+  box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.32);
+}
+
+.orient-filter-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+.orient-filmstrip-track {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 4px;
+  scroll-behavior: smooth;
+}
+
+.orient-thumb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color 140ms var(--ease-standard),
+    border-color 140ms var(--ease-standard),
+    transform 160ms var(--ease-standard);
+}
+
+.orient-thumb:hover {
+  background-color: var(--canvas);
+  border-color: var(--border-hover);
+}
+
+.orient-thumb:active {
+  transform: scale(0.95);
+}
+
+.orient-thumb:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+.orient-thumb--active {
+  background-color: var(--danger-surface-tint);
+  border-color: var(--primary);
+}
+
+.orient-thumb--mixed:not(.orient-thumb--active) {
+  border-color: rgba(217, 119, 6, 0.42);
+  background-color: rgba(254, 249, 231, 0.55);
+}
+
+.orient-thumb-frame {
+  position: relative;
+  width: 48px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.orient-thumb-paper {
+  position: relative;
+  background-color: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(22, 22, 22, 0.14), 0 0 0 1px rgba(22, 22, 22, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.orient-thumb-paper--portrait {
+  width: 34px;
+  height: 44px;
+}
+
+.orient-thumb-paper--landscape {
+  width: 44px;
+  height: 32px;
+}
+
+.orient-thumb-paper--square {
+  width: 38px;
+  height: 38px;
+}
+
+.orient-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.orient-thumb-skeleton {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #ECECF2 25%, #F6F6FA 50%, #ECECF2 75%);
+  background-size: 200% 100%;
+  animation: orient-shimmer 1.35s ease-in-out infinite;
+}
+
+.orient-thumb-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 4px;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: 0 1px 2px rgba(22, 22, 22, 0.25);
+}
+
+.orient-thumb-dot {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: #D97706;
+  box-shadow: 0 0 0 1.5px #FFFFFF;
+}
+
+.orient-thumb-num {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1;
+}
+
+.orient-thumb--active .orient-thumb-num {
+  color: var(--primary);
+  font-weight: 700;
 }
 
 .orient-error-card {
@@ -12164,10 +12400,12 @@ button:active:not(:disabled) .switch-thumb {
     grid-template-columns: minmax(0, 1fr);
     overflow-y: auto;
   }
-  .orient-stage {
-    min-height: 320px;
+  .orient-left-col {
     border-right: none;
     border-bottom: 1px solid var(--neutral-1);
+  }
+  .orient-stage {
+    min-height: 300px;
   }
   .orient-inspector {
     overflow-y: visible;
@@ -12187,12 +12425,15 @@ button:active:not(:disabled) .switch-thumb {
   .orient-top-marker,
   .orient-tool-btn,
   .orient-tool-btn svg,
-  .orient-header-icon {
+  .orient-header-icon,
+  .orient-thumb,
+  .orient-thumb-paper {
     transition: none !important;
     animation: none !important;
   }
   .orient-skeleton-line,
-  .orient-skeleton-block {
+  .orient-skeleton-block,
+  .orient-thumb-skeleton {
     animation: none !important;
   }
 }
