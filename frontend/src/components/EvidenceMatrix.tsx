@@ -8,6 +8,7 @@ import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay
 import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverlay';
 import { ExportMarkupBar } from './ExportMarkupBar';
 import { RollingNumber } from './RollingNumber';
+import { buildZeroResultTips } from './searchGuide';
 import {
   Target,
   Search,
@@ -38,8 +39,13 @@ export const EvidenceMatrix: React.FC = () => {
     removeAttachedMarkup,
     clearAttachedMarkupsForSheet,
     searchQuery,
+    setSearchQuery,
+    runSearch,
     searchScope,
     setSearchScope,
+    exactOnly,
+    includeFuzzy,
+    enableFuzzyAndSearch,
     searchResponse,
     activeHitIndex,
     setActiveHit,
@@ -361,10 +367,14 @@ export const EvidenceMatrix: React.FC = () => {
     const map: Record<string, string> = {
       AUTO: 'Auto',
       WORD: 'Word',
+      TAG: 'Tag',
+      NUMBER: 'Number',
+      'SPEC / SYMBOL': 'Spec / symbol',
       PHRASE: 'Phrase',
       REGEX: 'Regex',
       FUZZY: 'Fuzzy',
       BOOLEAN: 'Boolean',
+      PROXIMITY: 'Proximity',
       WILDCARD: 'Wildcard',
     };
     const key = value.toUpperCase();
@@ -771,7 +781,7 @@ export const EvidenceMatrix: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Action CTA */}
+                  {/* Action CTA + Query-Aware Recovery Tips */}
                   <div
                     style={{
                       padding: '12px 14px',
@@ -782,6 +792,58 @@ export const EvidenceMatrix: React.FC = () => {
                       gap: '8px',
                     }}
                   >
+                    {(() => {
+                      const tips = buildZeroResultTips({
+                        query: lastSearchQuery || searchQuery,
+                        reason: searchResponse.zero_result_reason,
+                        scope: searchScope,
+                        vaultCount: vaultDocuments.length,
+                        includeFuzzy,
+                        exactOnly,
+                      });
+                      if (tips.length === 0) return null;
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '2px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)' }}>
+                            Try another way
+                          </span>
+                          {tips.map((tip) => (
+                            <button
+                              key={tip.id}
+                              type="button"
+                              className="search-recovery-tip"
+                              onClick={() => {
+                                if (tip.action.kind === 'query') {
+                                  setSearchQuery(tip.action.value);
+                                  runSearch();
+                                } else if (tip.action.kind === 'fuzzy') {
+                                  enableFuzzyAndSearch();
+                                } else if (tip.action.kind === 'vault') {
+                                  setSearchScope('ALL_VAULT');
+                                } else if (tip.action.kind === 'guide') {
+                                  setTutorialModal(true, 2);
+                                }
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <div className="search-recovery-tip-title">
+                                  {tip.label}
+                                </div>
+                                <div className="search-recovery-tip-desc">
+                                  {tip.detail}
+                                </div>
+                              </div>
+                              <ArrowRight
+                                size={13}
+                                color="var(--primary)"
+                                className="search-recovery-tip-arrow"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
                     {searchScope === 'ACTIVE_DOC' &&
                       document?.indexing_bypassed &&
                       !isBackgroundIndexing && (
@@ -831,6 +893,13 @@ export const EvidenceMatrix: React.FC = () => {
                     >
                       <X size={12} strokeWidth={2} />
                       Clear search
+                    </button>
+                    <button
+                      type="button"
+                      className="search-recovery-guide-link"
+                      onClick={() => setTutorialModal(true, 2)}
+                    >
+                      See all 7 search modes
                     </button>
                   </div>
                 </div>

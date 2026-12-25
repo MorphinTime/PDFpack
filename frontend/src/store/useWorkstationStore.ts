@@ -323,6 +323,8 @@ interface WorkstationState {
   isSearching: boolean;
   lastSearchQuery: string;
   exactOnly: boolean;
+  includeFuzzy: boolean;
+  caseSensitive: boolean;
   searchResponse: SearchResponse;
   activeHitIndex: number;
   selectedPages: number[];
@@ -417,6 +419,9 @@ interface WorkstationState {
   clearSearch: () => void;
   setIsSearching: (searching: boolean) => void;
   toggleExactOnly: () => void;
+  toggleIncludeFuzzy: () => void;
+  toggleCaseSensitive: () => void;
+  enableFuzzyAndSearch: () => void;
   toggleHighlights: () => void;
   setShowHighlights: (show: boolean) => void;
   runSearch: (
@@ -492,6 +497,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   isSearching: false,
   lastSearchQuery: '',
   exactOnly: false,
+  includeFuzzy: false,
+  caseSensitive: false,
   showHighlights: true,
   searchResponse: EMPTY_SEARCH_RESPONSE,
   activeHitIndex: -1,
@@ -1032,8 +1039,37 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
 
   toggleExactOnly: () => {
-    set((state) => ({ exactOnly: !state.exactOnly }));
-    get().runSearch();
+    set((state) => ({
+      exactOnly: !state.exactOnly,
+      ...(!state.exactOnly ? { includeFuzzy: false } : {}),
+    }));
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  toggleIncludeFuzzy: () => {
+    set((state) => ({
+      includeFuzzy: !state.includeFuzzy,
+      ...(!state.includeFuzzy ? { exactOnly: false } : {}),
+    }));
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  toggleCaseSensitive: () => {
+    set((state) => ({ caseSensitive: !state.caseSensitive }));
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  enableFuzzyAndSearch: () => {
+    set({ includeFuzzy: true, exactOnly: false });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
   },
 
   toggleHighlights: () => {
@@ -1053,6 +1089,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       document: docAtStart,
       searchQuery,
       exactOnly,
+      includeFuzzy,
+      caseSensitive,
       searchResponse: prevResponse,
       activeHitIndex: prevActiveHitIndex,
       excludedHitIndicesForExport: prevExcluded,
@@ -1103,8 +1141,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     try {
       const res =
         scope === 'ALL_VAULT'
-          ? await searchVault(q, modes, false)
-          : await searchDocument(docAtStart!.document_id, q, modes, false);
+          ? await searchVault(q, modes, includeFuzzy, caseSensitive)
+          : await searchDocument(
+              docAtStart!.document_id,
+              q,
+              modes,
+              includeFuzzy,
+              caseSensitive
+            );
 
       if (requestId !== activeSearchRequestId) return;
 

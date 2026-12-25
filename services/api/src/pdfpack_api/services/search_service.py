@@ -76,14 +76,15 @@ class SearchService:
         if request.include_fuzzy:
             allowed_modes.add(MatchTier.FUZZY_CANDIDATE)
 
-        # Dynamic Candidate Page Pruning: prune unneeded pages in O(1) for sub-second search on 1000+ sheets
+        # Dynamic Candidate Page Pruning: prune unneeded pages in O(1) for sub-second search on 1000+ sheets.
+        # Skip strict pruning when fuzzy matching is enabled so 1-edit typos (e.g. VALV -> VALVE) are not dropped.
         candidate_pages = candidate_pages_override
-        if candidate_pages is None and detected_mode in ("WORD", "TAG", "SPEC / SYMBOL", "NUMBER"):
+        if candidate_pages is None and not request.include_fuzzy and detected_mode in ("WORD", "TAG", "SPEC / SYMBOL", "NUMBER"):
             lookup_tokens = cls._build_lookup_tokens(raw_query)
 
-            # Check OCR lookalike permutations if confusion tier or fuzzy search is active
+            # Check OCR lookalike permutations if confusion tier is active
             w_idx = getattr(repo, "doc_word_index", {}).get(document_id, {})
-            if (MatchTier.OCR_CONFUSION in allowed_modes or request.include_fuzzy) and w_idx:
+            if MatchTier.OCR_CONFUSION in allowed_modes and w_idx:
                 confusion_rx = TagNormalizer.build_confusion_boundary_regex(raw_query)
                 q_len = len(raw_query)
                 for w_token in w_idx.keys():
@@ -92,7 +93,7 @@ class SearchService:
 
             candidate_pages = repo.get_candidate_pages(document_id, lookup_tokens, match_any=True)
 
-        elif candidate_pages is None and detected_mode == "PHRASE":
+        elif candidate_pages is None and not request.include_fuzzy and detected_mode == "PHRASE":
             clean_words = [w for w in re.split(r"\s+", raw_query.strip().strip('"')) if w]
             if clean_words:
                 tokens = {w.upper() for w in clean_words}
@@ -131,6 +132,7 @@ class SearchService:
                 regions_by_page=active_regions_by_page,
                 regex_query=raw_query,
                 allowed_modes=allowed_modes,
+                case_sensitive=request.case_sensitive,
             )
             canonical_query = raw_query
         else:
@@ -395,9 +397,9 @@ class SearchService:
         tokens = clean_q.split()
 
         universal_regex = TagNormalizer.build_universal_regex(clean_q, case_sensitive=case_sensitive)
-        strict_tag_regex = TagNormalizer.build_strict_boundary_regex(clean_q)
+        strict_tag_regex = TagNormalizer.build_strict_boundary_regex(clean_q, case_sensitive=case_sensitive)
         confusion_regex = None
-        if MatchTier.OCR_CONFUSION in allowed_modes or include_fuzzy:
+        if not case_sensitive and (MatchTier.OCR_CONFUSION in allowed_modes or include_fuzzy):
             confusion_regex = TagNormalizer.build_confusion_boundary_regex(clean_q)
 
         hits: List[SearchHit] = []
@@ -433,17 +435,21 @@ class SearchService:
 
                 # Priority 1: Universal word/symbol regex
                 match = universal_regex.search(target_str)
-                if not match and target_norm:
+                if not match and not case_sensitive and target_norm:
                     match = universal_regex.search(target_norm)
 
                 # Priority 2: Strict tag regex
                 if not match:
-                    match = strict_tag_regex.search(target_str) or (target_norm and strict_tag_regex.search(target_norm))
+                    match = strict_tag_regex.search(target_str) or (
+                        not case_sensitive and target_norm and strict_tag_regex.search(target_norm)
+                    )
 
                 # Priority 3: OCR visual confusion regex
                 is_confusion = False
                 if not match and confusion_regex:
-                    match = confusion_regex.search(target_str) or (target_norm and confusion_regex.search(target_norm))
+                    match = confusion_regex.search(target_str) or (
+                        not case_sensitive and target_norm and confusion_regex.search(target_norm)
+                    )
                     if match:
                         is_confusion = True
 
@@ -500,7 +506,16 @@ class SearchService:
                 elif include_fuzzy:
                     q_cmp = clean_q if case_sensitive else clean_q.upper()
                     t_cmp = target_str if case_sensitive else target_str.upper()
-                    if q_cmp in t_cmp or (len(q_cmp) > 3 and levenshtein_distance(q_cmp, t_cmp) <= 1):
+                    is_fuzzy_hit = q_cmp in t_cmp
+                    if not is_fuzzy_hit and len(q_cmp) > 3:
+                        if abs(len(t_cmp) - len(q_cmp)) <= 1 and levenshtein_distance(q_cmp, t_cmp) <= 1:
+                            is_fuzzy_hit = True
+                        elif " " in t_cmp or "\t" in t_cmp:
+                            for tok in re.split(r"[\s,;()\[\]{}]+", t_cmp):
+                                if abs(len(tok) - len(q_cmp)) <= 1 and levenshtein_distance(q_cmp, tok) <= 1:
+                                    is_fuzzy_hit = True
+                                    break
+                    if is_fuzzy_hit:
                         tier = MatchTier.FUZZY_CANDIDATE
                         if tier in allowed_modes:
                             page_hits.append(
@@ -669,14 +684,14 @@ class SearchService:
         allowed_modes: Set[MatchTier],
         case_sensitive: bool = False,
     ) -> List[SearchHit]:
-        wildcard_regex = TagNormalizer.build_wildcard_regex(wildcard_query)
+        wildcard_regex = TagNormalizer.build_wildcard_regex(wildcard_query, case_sensitive=case_sensitive)
         hits: List[SearchHit] = []
 
         for p_num, regions in regions_by_page.items():
             for region in regions:
                 target_str = region.raw_text
                 match = wildcard_regex.search(target_str)
-                if not match:
+                if not match and not case_sensitive:
                     match = wildcard_regex.search(region.normalized_text)
 
                 if not match:
@@ -709,9 +724,10 @@ class SearchService:
         regions_by_page: Dict[int, List[PageTextRegion]],
         regex_query: str,
         allowed_modes: Set[MatchTier],
+        case_sensitive: bool = False,
     ) -> Tuple[List[SearchHit], bool]:
         try:
-            pattern = TagNormalizer.build_regex_pattern(regex_query)
+            pattern = TagNormalizer.build_regex_pattern(regex_query, case_sensitive=case_sensitive)
         except Exception as e:
             logger.warning("regex_pattern_rejected", error=str(e), query=regex_query)
             # If pattern is invalid or rejected by ReDoS protection, return empty hits gracefully
@@ -734,7 +750,7 @@ class SearchService:
                     break
 
                 match = pattern.search(region.raw_text)
-                if not match:
+                if not match and not case_sensitive:
                     match = pattern.search(region.normalized_text)
 
                 if not match:
@@ -803,6 +819,7 @@ class SearchService:
                         query=cleaned,
                         allowed_modes=allowed_modes,
                         include_fuzzy=False,
+                        case_sensitive=case_sensitive,
                     )
                     if not res and len(cleaned.split()) > 1:
                         res = PhraseMatcher.find_phrase_hits_on_page(

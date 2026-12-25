@@ -76,7 +76,8 @@ export async function searchDocument(
   docId: string,
   query: string,
   modes: MatchTier[],
-  includeFuzzy: boolean
+  includeFuzzy: boolean,
+  caseSensitive = false
 ): Promise<SearchResponse> {
   if (!docId || !query.trim()) {
     return {
@@ -96,7 +97,7 @@ export async function searchDocument(
       query: query.trim(),
       modes,
       include_fuzzy: includeFuzzy,
-      case_sensitive: false,
+      case_sensitive: caseSensitive,
     }),
   });
 
@@ -111,7 +112,8 @@ export async function searchDocument(
 export async function searchVault(
   query: string,
   modes: MatchTier[],
-  includeFuzzy: boolean
+  includeFuzzy: boolean,
+  caseSensitive = false
 ): Promise<SearchResponse> {
   if (!query.trim()) {
     return {
@@ -131,7 +133,7 @@ export async function searchVault(
       query: query.trim(),
       modes,
       include_fuzzy: includeFuzzy,
-      case_sensitive: false,
+      case_sensitive: caseSensitive,
     }),
   });
 

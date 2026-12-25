@@ -140,7 +140,7 @@ class TagNormalizer:
         return results
 
     @staticmethod
-    def build_strict_boundary_regex(tag_query: str) -> re.Pattern:
+    def build_strict_boundary_regex(tag_query: str, case_sensitive: bool = False) -> re.Pattern:
         """
         Constructs a compiled regex that enforces strict word boundaries against
         unintended prefix/suffix alphanumeric expansion or sub-tag leakage.
@@ -152,14 +152,20 @@ class TagNormalizer:
         - Negative lookbehind: not preceded by [A-Z0-9] and not preceded by delimiter + [A-Z0-9]
         - Negative lookahead: not followed by [A-Z0-9] and not followed by delimiter + [A-Z0-9]
         """
-        norm = TagNormalizer.normalize_text(tag_query)
-        parts = [re.escape(p) for p in TAG_SPLIT_REGEX.split(norm) if p]
+        if case_sensitive:
+            cleaned = re.sub(r"^[^\w]+|[^\w]+$", "", unicodedata.normalize("NFKC", tag_query).strip())
+            parts = [re.escape(p) for p in TAG_SPLIT_REGEX.split(cleaned) if p]
+            flags = 0
+        else:
+            norm = TagNormalizer.normalize_text(tag_query)
+            parts = [re.escape(p) for p in TAG_SPLIT_REGEX.split(norm) if p]
+            flags = re.IGNORECASE
 
         if not parts:
             # Fallback for single term
             escaped = re.escape(tag_query.strip())
-            pattern = rf"(?<![A-Z0-9]){escaped}(?![A-Z0-9])"
-            return re.compile(pattern, re.IGNORECASE)
+            pattern = rf"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])"
+            return re.compile(pattern, flags)
 
         # Build separator pattern between parts: allow space, hyphen, underscore, or none
         sep_pattern = r"[\s\-_]?"
@@ -171,14 +177,14 @@ class TagNormalizer:
         # 2. Negative lookahead: not followed by alphanumeric directly (e.g., '001AB'),
         #    and not followed by compound delimiter + alphanumeric (e.g., '001A-1')
         pattern = (
-            r"(?<![A-Z0-9])"
-            r"(?<![A-Z0-9][\-_/])"
+            r"(?<![A-Za-z0-9])"
+            r"(?<![A-Za-z0-9][\-_/])"
             rf"(?:{inner_pattern})"
-            r"(?![A-Z0-9])"
-            r"(?![\-_/][A-Z0-9])"
+            r"(?![A-Za-z0-9])"
+            r"(?![\-_/][A-Za-z0-9])"
         )
 
-        return re.compile(pattern, re.IGNORECASE)
+        return re.compile(pattern, flags)
 
     @staticmethod
     def build_confusion_boundary_regex(tag_query: str) -> re.Pattern:
@@ -338,7 +344,7 @@ class TagNormalizer:
         return tokens
 
     @staticmethod
-    def build_wildcard_regex(wildcard_query: str) -> re.Pattern:
+    def build_wildcard_regex(wildcard_query: str, case_sensitive: bool = False) -> re.Pattern:
         """
         Converts wildcard expressions like 'PT-*', '*001A', 'TI-?001' into compiled regex
         with strict alphanumeric boundary protections.
@@ -348,15 +354,16 @@ class TagNormalizer:
         parts = []
         for char in q:
             if char == "*":
-                parts.append(r"[A-Z0-9_\-]*")
+                parts.append(r"[A-Za-z0-9_\-]*")
             elif char == "?":
-                parts.append(r"[A-Z0-9_\-]")
+                parts.append(r"[A-Za-z0-9_\-]")
             else:
                 parts.append(re.escape(char))
 
         inner = "".join(parts)
-        pattern = rf"(?<![A-Z0-9]){inner}(?![A-Z0-9])"
-        return re.compile(pattern, re.IGNORECASE)
+        pattern = rf"(?<![A-Za-z0-9]){inner}(?![A-Za-z0-9])"
+        flags = 0 if case_sensitive else re.IGNORECASE
+        return re.compile(pattern, flags)
 
     DANGEROUS_REDOS_PATTERNS = [
         re.compile(r"\([^)]*[\+\*][^)]*\)[\+\*\{]"),
@@ -364,9 +371,9 @@ class TagNormalizer:
     ]
 
     @classmethod
-    def build_regex_pattern(cls, regex_query: str) -> re.Pattern:
+    def build_regex_pattern(cls, regex_query: str, case_sensitive: bool = False) -> re.Pattern:
         """
-        Compiles a user regex pattern safely with case-insensitivity and ReDoS sanitization (SEC-06).
+        Compiles a user regex pattern safely with ReDoS sanitization (SEC-06).
         Enforces 128-character maximum length and blocks dangerous nested quantifiers.
         """
         q = regex_query.strip()
@@ -384,7 +391,8 @@ class TagNormalizer:
             if danger.search(raw_pat):
                 raise ValueError("Dangerous regular expression rejected: nested quantifiers or potential ReDoS vulnerability detected.")
 
-        return re.compile(raw_pat, re.IGNORECASE)
+        flags = 0 if case_sensitive else re.IGNORECASE
+        return re.compile(raw_pat, flags)
 
     # --------------------------------------------------------------------------
     # Autocomplete & Lexicon Tokenization (All PDF Types)

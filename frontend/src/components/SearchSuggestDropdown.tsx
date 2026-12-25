@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import type { SearchScope, SuggestItem } from '../types';
+import { classifyQueryClient } from './searchGuide';
 
 export interface SearchSuggestDropdownProps {
   listboxId: string;
@@ -15,6 +16,7 @@ export interface SearchSuggestDropdownProps {
   hasFetched: boolean;
   onHighlight: (index: number) => void;
   onSelect: (item: SuggestItem) => void;
+  onOpenGuide?: () => void;
 }
 
 const KIND_LABELS: Record<string, string> = {
@@ -168,6 +170,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
   hasFetched,
   onHighlight,
   onSelect,
+  onOpenGuide,
 }) => {
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [visibleCount, setVisibleCount] = useState(RENDER_CHUNK_SIZE);
@@ -203,6 +206,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
   const displayNeedle = effectiveToken || query.trim();
   const visibleItems = suggestions.slice(0, visibleCount);
   const totalCount = Math.max(totalCandidates, suggestions.length);
+  const detectedMode = query.trim() ? classifyQueryClient(query) : null;
 
   return (
     <div
@@ -216,6 +220,14 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
           {totalCount > 0 && (
             <span className="cp-tmpl-menu-count" aria-hidden="true">
               {totalCount}
+            </span>
+          )}
+          {detectedMode && (
+            <span
+              className="header-search-suggest-mode-pill"
+              title={`Detected search mode: ${detectedMode.label}`}
+            >
+              {detectedMode.label}
             </span>
           )}
         </span>
@@ -297,16 +309,28 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
       )}
 
       {!showEmpty && suggestions.length > 0 && (
-        <div className="header-search-suggest-foot" aria-hidden="true">
-          <span>
-            <kbd className="cp-tmpl-kbd">↑↓</kbd> Move
-          </span>
-          <span>
-            <kbd className="cp-tmpl-kbd">Tab</kbd> Fill
-          </span>
-          <span>
-            <kbd className="cp-tmpl-kbd">Enter</kbd> Search
-          </span>
+        <div className="header-search-suggest-foot">
+          <div className="header-search-suggest-keys" aria-hidden="true">
+            <span>
+              <kbd className="cp-tmpl-kbd">↑↓</kbd> Move
+            </span>
+            <span>
+              <kbd className="cp-tmpl-kbd">Tab</kbd> Fill
+            </span>
+            <span>
+              <kbd className="cp-tmpl-kbd">Enter</kbd> Search
+            </span>
+          </div>
+          {onOpenGuide && (
+            <button
+              type="button"
+              className="header-search-suggest-tips-link"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onOpenGuide}
+            >
+              Search tips
+            </button>
+          )}
         </div>
       )}
     </div>

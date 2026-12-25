@@ -12,8 +12,10 @@ import {
   FolderOpen,
   Database,
   Zap,
+  HelpCircle,
 } from 'lucide-react';
 import { SearchScopeToggle } from './SearchScopeToggle';
+import { SearchGuidePopover } from './SearchGuidePopover';
 import {
   SearchSuggestDropdown,
   getEffectiveSuggestToken,
@@ -39,6 +41,10 @@ export const Header: React.FC = () => {
     offloadActiveDocument,
     isBackgroundIndexing,
     setVaultModal,
+    setTutorialModal,
+    exactOnly,
+    includeFuzzy,
+    caseSensitive,
     workpackSheets,
     vaultDocuments,
     loadDocumentById,
@@ -60,8 +66,12 @@ export const Header: React.FC = () => {
   const [suggestHasFetched, setSuggestHasFetched] = useState(false);
   const [suggestActiveIndex, setSuggestActiveIndex] = useState(-1);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  const hasCustomSearchOptions = exactOnly || includeFuzzy || caseSensitive;
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
+  const guideTriggerRef = useRef<HTMLButtonElement>(null);
   const suggestAbortRef = useRef<AbortController | null>(null);
   const suggestRequestSeqRef = useRef(0);
   const suppressSuggestValueRef = useRef<string | null>(null);
@@ -110,6 +120,7 @@ export const Header: React.FC = () => {
       if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
         setSuggestOpen(false);
         setSuggestActiveIndex(-1);
+        setGuideOpen(false);
       }
     };
     const handleEscape = (e: KeyboardEvent) => {
@@ -326,7 +337,9 @@ export const Header: React.FC = () => {
 
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (suggestOpen) {
+      if (guideOpen) {
+        setGuideOpen(false);
+      } else if (suggestOpen) {
         setSuggestOpen(false);
         setSuggestActiveIndex(-1);
       } else {
@@ -363,6 +376,7 @@ export const Header: React.FC = () => {
     suggestAbortRef.current?.abort();
     suppressSuggestValueRef.current = trimmed;
     setSuggestOpen(false);
+    setGuideOpen(false);
     setSuggestLoading(false);
     setSuggestActiveIndex(-1);
     if (trimmed) {
@@ -736,6 +750,7 @@ export const Header: React.FC = () => {
               onFocus={() => {
                 suppressSuggestValueRef.current = null;
                 setIsSearchFocused(true);
+                setGuideOpen(false);
                 const { token } = getEffectiveSuggestToken(inputVal);
                 if (token.length >= 2 && !isSearchDisabled) {
                   setSuggestOpen(true);
@@ -746,6 +761,7 @@ export const Header: React.FC = () => {
               }}
               onChange={(e) => {
                 suppressSuggestValueRef.current = null;
+                setGuideOpen(false);
                 setInputVal(e.target.value);
                 setSuggestActiveIndex(-1);
               }}
@@ -772,6 +788,41 @@ export const Header: React.FC = () => {
               </button>
             )}
 
+            {/* Search Guide & Options Trigger */}
+            {!isSearchDisabled && (
+              <button
+                ref={guideTriggerRef}
+                type="button"
+                onClick={() => {
+                  const next = !guideOpen;
+                  setGuideOpen(next);
+                  if (next) {
+                    setSuggestOpen(false);
+                    setSuggestActiveIndex(-1);
+                  }
+                }}
+                onMouseDown={(e) => e.preventDefault()}
+                className={`header-search-guide-btn${guideOpen ? ' header-search-guide-btn--open' : ''}`}
+                aria-expanded={guideOpen}
+                aria-haspopup="dialog"
+                title={
+                  hasCustomSearchOptions
+                    ? 'Search guide & options (custom options active)'
+                    : 'Search guide & options'
+                }
+                aria-label={
+                  hasCustomSearchOptions
+                    ? 'Search guide and options (custom options active)'
+                    : 'Search guide and options'
+                }
+              >
+                <HelpCircle size={13.5} strokeWidth={2} aria-hidden="true" />
+                {hasCustomSearchOptions && (
+                  <span className="header-search-guide-dot" aria-hidden="true" />
+                )}
+              </button>
+            )}
+
             {/* Contextual inline action when Quick Mode skipped indexing */}
             {searchScope === 'ACTIVE_DOC' && document?.indexing_bypassed && !isBackgroundIndexing && (
               <button
@@ -787,7 +838,7 @@ export const Header: React.FC = () => {
             )}
           </div>
 
-          {suggestOpen && !isSearchDisabled && (
+          {suggestOpen && !guideOpen && !isSearchDisabled && (
             <SearchSuggestDropdown
               listboxId={SUGGEST_LISTBOX_ID}
               scope={searchScope}
@@ -800,6 +851,21 @@ export const Header: React.FC = () => {
               hasFetched={suggestHasFetched}
               onHighlight={setSuggestActiveIndex}
               onSelect={(item) => applySuggestion(item, true)}
+              onOpenGuide={() => {
+                setSuggestOpen(false);
+                setSuggestActiveIndex(-1);
+                setGuideOpen(true);
+              }}
+            />
+          )}
+
+          {guideOpen && !isSearchDisabled && (
+            <SearchGuidePopover
+              onClose={() => {
+                setGuideOpen(false);
+                window.setTimeout(() => guideTriggerRef.current?.focus(), 0);
+              }}
+              onOpenFullGuide={() => setTutorialModal(true, 2)}
             />
           )}
         </div>
