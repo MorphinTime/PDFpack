@@ -271,36 +271,67 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
         <div className={styles.flowLineRight} aria-hidden="true" />
 
         <div ref={rigRef} className={styles.rig}>
-          {/* === CONTINUOUS INFINITE INCOMING MULTI-PDF STREAM (3 directions -> Pages rail) === */}
+          {/* === CONTINUOUS MULTI-PDF BUNCHES FLYING IN BEHIND LEFT PAGES RAIL === */}
           <div className={styles.incomingLayer} aria-hidden="true">
-            <div className={`${styles.flyInPdf} ${styles.flyInTop}`}>
-              <FileText size={12} strokeWidth={1.6} className={styles.redIcon} />
-              <span>P&amp;ID-042.pdf</span>
+            {/* Bunch 1: Large P&ID multi-page stack from top-left */}
+            <div className={`${styles.pdfBunch} ${styles.bunchLarge} ${styles.bunchTop}`}>
+              <span className={styles.bunchBack2} />
+              <span className={styles.bunchBack1} />
+              <div className={styles.bunchFront}>
+                <span className={styles.bunchFold} />
+                <span className={styles.bunchBadge}>PDF</span>
+                <div className={styles.bunchLines}>
+                  <i />
+                  <i />
+                  <i />
+                </div>
+                <span className={styles.bunchLabel}>P&amp;ID</span>
+              </div>
             </div>
-            <div className={`${styles.flyInPdf} ${styles.flyInMid}`}>
-              <FileText size={12} strokeWidth={1.6} className={styles.redIcon} />
-              <span>GA-118.pdf</span>
+
+            {/* Bunch 2: Medium GA drawing stack from mid-left */}
+            <div className={`${styles.pdfBunch} ${styles.bunchMed} ${styles.bunchMid}`}>
+              <span className={styles.bunchBack1} />
+              <div className={styles.bunchFront}>
+                <span className={styles.bunchFold} />
+                <span className={`${styles.bunchBadge} ${styles.bunchBadgeBlue}`}>PDF</span>
+                <div className={styles.bunchLines}>
+                  <i />
+                  <i />
+                </div>
+                <span className={styles.bunchLabel}>GA</span>
+              </div>
             </div>
-            <div className={`${styles.flyInPdf} ${styles.flyInBot}`}>
-              <FileText size={12} strokeWidth={1.6} className={styles.redIcon} />
-              <span>LOOP-09.pdf</span>
+
+            {/* Bunch 3: Compact LOOP sheet stack from bottom-left */}
+            <div className={`${styles.pdfBunch} ${styles.bunchSmall} ${styles.bunchBot}`}>
+              <span className={styles.bunchBack1} />
+              <div className={styles.bunchFront}>
+                <span className={styles.bunchFold} />
+                <span className={`${styles.bunchBadge} ${styles.bunchBadgeGreen}`}>PDF</span>
+                <div className={styles.bunchLines}>
+                  <i />
+                  <i />
+                </div>
+                <span className={styles.bunchLabel}>LOOP</span>
+              </div>
             </div>
           </div>
 
-          {/* === CONTINUOUS INFINITE OUTGOING WORKPACK STREAM (WorkPack -> straight right) === */}
+          {/* === CONTINUOUS WORKPACK BUNDLES POPPING OUT FROM OUTER RIGHT EDGE === */}
           <div className={styles.outgoingLayer} aria-hidden="true">
-            <div className={`${styles.exportPack} ${styles.exportLoop1}`}>
+            <div className={`${styles.exportPack} ${styles.exportVar1}`}>
               <div className={styles.exportBackSheet} />
               <div className={styles.realCoverCard}>
                 <div className={styles.coverNavy}>
-                  <strong>WorkPack Cover Sheet</strong>
-                  <span>Source document index</span>
+                  <strong>WorkPack</strong>
+                  <span>Cover Sheet</span>
                 </div>
-                <div className={styles.coverVerified}>VERIFIED · 3 sheets</div>
+                <div className={styles.coverVerified}>VERIFIED · 3</div>
                 <div className={styles.coverTable}>
-                  <div><span>#1</span><strong>P&amp;ID-042</strong></div>
+                  <div><span>#1</span><strong>P&amp;ID</strong></div>
                   <div><span>#2</span><strong>GA-118</strong></div>
-                  <div><span>#3</span><strong>LOOP-09</strong></div>
+                  <div><span>#3</span><strong>LOOP</strong></div>
                 </div>
                 <div className={styles.coverSigs}>
                   <i />
@@ -310,17 +341,17 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
               </div>
             </div>
 
-            <div className={`${styles.exportPack} ${styles.exportLoop2}`}>
+            <div className={`${styles.exportPack} ${styles.exportVar2}`}>
               <div className={styles.exportBackSheet} />
               <div className={styles.realCoverCard}>
                 <div className={styles.coverNavy}>
-                  <strong>WorkPack Cover Sheet</strong>
-                  <span>Source document index</span>
+                  <strong>WorkPack</strong>
+                  <span>Cover Sheet</span>
                 </div>
-                <div className={styles.coverVerified}>VERIFIED · 2 sheets</div>
+                <div className={styles.coverVerified}>VERIFIED · 2</div>
                 <div className={styles.coverTable}>
                   <div><span>#1</span><strong>GA-118</strong></div>
-                  <div><span>#2</span><strong>LOOP-09</strong></div>
+                  <div><span>#2</span><strong>LOOP</strong></div>
                 </div>
                 <div className={styles.coverSigs}>
                   <i />
