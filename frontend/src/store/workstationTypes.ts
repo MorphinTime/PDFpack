@@ -9,8 +9,11 @@ import {
   ExportResponse,
   ManualAnnotation,
   MarkupStyle,
+  MatchTier,
   SearchResponse,
   SearchScope,
+  SearchSortBy,
+  SearchType,
   VaultStats,
   WorkPackSheetItem,
 } from '../types';
@@ -80,6 +83,13 @@ export interface WorkstationState {
   exactOnly: boolean;
   includeFuzzy: boolean;
   caseSensitive: boolean;
+  searchType: SearchType;
+  searchSortBy: SearchSortBy;
+  fuzzyMaxDistance: 1 | 2;
+  sourceFilter: 'ALL' | 'NATIVE' | 'OCR';
+  tierFilter: MatchTier | 'ALL';
+  searchError: string | null;
+  isLoadingMoreHits: boolean;
   searchResponse: SearchResponse;
   activeHitIndex: number;
   selectedPages: number[];
@@ -171,7 +181,14 @@ export interface WorkstationState {
   toggleExactOnly: () => void;
   toggleIncludeFuzzy: () => void;
   toggleCaseSensitive: () => void;
-  enableFuzzyAndSearch: () => void;
+  setSearchType: (mode: SearchType) => void;
+  setSearchSortBy: (sortBy: SearchSortBy) => void;
+  setFuzzyMaxDistance: (distance: 1 | 2) => void;
+  setSourceFilter: (source: 'ALL' | 'NATIVE' | 'OCR') => void;
+  setTierFilter: (tier: MatchTier | 'ALL') => void;
+  resetSearchOptions: () => void;
+  enableFuzzyAndSearch: (distance?: 1 | 2) => void;
+  loadMoreHits: () => Promise<void>;
   toggleHighlights: () => void;
   setShowHighlights: (show: boolean) => void;
   runSearch: (

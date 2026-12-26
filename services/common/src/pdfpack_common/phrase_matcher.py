@@ -1,32 +1,144 @@
 """
-PDFpack Spatial Phrase & Multi-Word Line Reassembly Engine.
-Locates multi-word phrases across spatially adjacent and reading-order word bounding boxes,
-synthesizing exact union bounding boxes for sub-millimeter highlight rendering.
+PDFpack Spatial Phrase, Hyphenated Line-Break & Multi-Part ISA-5.1 Bubble Reassembly Engine.
+- Word-boundary token matching (prevents 'BALL VALVE' matching 'BASEBALL VALVES')
+- OCR confusion and Damerau-Levenshtein fuzzy phrase tolerance (strict tier ceilings)
+- Hyphenated line-break reassembly ('FEED-' + 'WATER' -> 'FEEDWATER')
+- O(N) dict-indexed 2/3/4-part stacked instrument bubble matching across 0/90/180/270 deg
 """
 
 from __future__ import annotations
 
-import re
 import math
-from typing import List, Optional, Tuple, Set
-from uuid import uuid4
+import re
+from typing import Dict, List, Optional, Set, Tuple
 
+from pdfpack_common.fuzzy import damerau_levenshtein_distance
+from pdfpack_common.matching import is_confusion_match
 from pdfpack_common.models import (
-    PageTextRegion,
     BoundingBox,
-    SearchHit,
     MatchTier,
     MatchTierConfidence,
+    PageTextRegion,
+    SearchHit,
 )
 from pdfpack_common.normalizer import TagNormalizer
+
+_COMPOSITE_KINDS = {"BLOCK", "TABLE_ROW"}
+
+
+def _word_boundary_regex(token: str, case_sensitive: bool) -> re.Pattern[str]:
+    prefix = r"(?<![A-Za-z0-9])" if token and token[0].isalnum() else ""
+    suffix = r"(?![A-Za-z0-9])" if token and token[-1].isalnum() else ""
+    flags = 0 if case_sensitive else re.IGNORECASE
+    return re.compile(f"{prefix}{re.escape(token)}{suffix}", flags)
+
+
+def _match_token_against_region(
+    target_token: str,
+    region: PageTextRegion,
+    *,
+    case_sensitive: bool,
+    allow_confusion: bool,
+    allow_fuzzy: bool,
+    fuzzy_max_distance: int,
+    boundary_rx: re.Pattern[str],
+) -> Optional[Tuple[str, int]]:
+    """
+    Returns (match_kind, edit_distance) where match_kind in ('EXACT', 'CONFUSION', 'FUZZY'),
+    or None if no boundary-safe match exists.
+    """
+    raw = region.raw_text or ""
+    norm = region.normalized_text or ""
+    if boundary_rx.search(raw):
+        return ("EXACT", 0)
+    if not case_sensitive and norm and boundary_rx.search(norm):
+        return ("EXACT", 0)
+
+    # Check single-token comparisons against raw/norm
+    clean_r = raw.strip(" ,;:()[]{}\"'")
+    t_cmp = target_token if case_sensitive else target_token.upper()
+    r_cmp = clean_r if case_sensitive else clean_r.upper()
+    if t_cmp == r_cmp:
+        return ("EXACT", 0)
+
+    if allow_confusion and not case_sensitive and len(t_cmp) >= 2 and abs(len(r_cmp) - len(t_cmp)) <= 1:
+        if is_confusion_match(t_cmp, r_cmp):
+            return ("CONFUSION", 0)
+
+    if allow_fuzzy and len(t_cmp) >= 4:
+        eff_max = 1 if len(t_cmp) <= 5 else max(1, min(2, fuzzy_max_distance))
+        if abs(len(r_cmp) - len(t_cmp)) <= eff_max:
+            d = damerau_levenshtein_distance(t_cmp, r_cmp, max_dist=eff_max)
+            if d <= eff_max:
+                return ("FUZZY", d)
+
+    return None
+
+
+def _pair_is_spatially_adjacent(prev_reg: PageTextRegion, candidate: PageTextRegion) -> bool:
+    """Checks tight directional adjacency along horizontal (0/180) or vertical (90/270) lines."""
+    max_h = max(prev_reg.bbox.height, candidate.bbox.height, 4.0)
+    max_w = max(prev_reg.bbox.width, candidate.bbox.width, 4.0)
+
+    # Horizontal reading flow (LTR 0° or RTL 180°)
+    same_horiz = abs(candidate.bbox.y - prev_reg.bbox.y) <= (max_h * 0.85)
+    if same_horiz:
+        gap_ltr = candidate.bbox.x - (prev_reg.bbox.x + prev_reg.bbox.width)
+        gap_rtl = prev_reg.bbox.x - (candidate.bbox.x + candidate.bbox.width)
+        if (-max_h * 0.5 <= gap_ltr <= max_h * 8.0) or (-max_h * 0.5 <= gap_rtl <= max_h * 8.0):
+            return True
+
+    # Vertical reading flow (90° / 270°)
+    same_vert = abs(candidate.bbox.x - prev_reg.bbox.x) <= (max_w * 0.85)
+    if same_vert:
+        gap_ttb = prev_reg.bbox.y - (candidate.bbox.y + candidate.bbox.height)
+        gap_btt = candidate.bbox.y - (prev_reg.bbox.y + prev_reg.bbox.height)
+        if (-max_w * 0.5 <= gap_ttb <= max_w * 8.0) or (-max_w * 0.5 <= gap_btt <= max_w * 8.0):
+            return True
+
+    # Allow clean single-line wrap (next baseline down with modest vertical gap)
+    y_drop = prev_reg.bbox.y - (candidate.bbox.y + candidate.bbox.height)
+    if -max_h * 0.5 <= y_drop <= max_h * 2.2 and (candidate.reading_order - prev_reg.reading_order) <= 2:
+        return True
+
+    return False
+
+
+def _pair_is_bubble_adjacent(r1: PageTextRegion, r2: PageTextRegion) -> bool:
+    """Checks 4-angle cardinal alignment or tight circular radial proximity inside an ISA-5.1 bubble."""
+    cx1 = r1.bbox.x + r1.bbox.width / 2.0
+    cy1 = r1.bbox.y + r1.bbox.height / 2.0
+    cx2 = r2.bbox.x + r2.bbox.width / 2.0
+    cy2 = r2.bbox.y + r2.bbox.height / 2.0
+
+    max_h = max(r1.bbox.height, r2.bbox.height, 4.0)
+    max_w = max(r1.bbox.width, r2.bbox.width, 4.0)
+    max_dim = max(max_h, max_w)
+
+    y_gap_std = r1.bbox.y - (r2.bbox.y + r2.bbox.height)
+    y_gap_inv = r2.bbox.y - (r1.bbox.y + r1.bbox.height)
+    x_gap_ltr = r2.bbox.x - (r1.bbox.x + r1.bbox.width)
+    x_gap_rtl = r1.bbox.x - (r2.bbox.x + r2.bbox.width)
+
+    if (-0.5 * max_h <= y_gap_std <= 2.5 * max_h) and abs(cx1 - cx2) <= max_w * 0.9:
+        return True
+    if (-0.5 * max_h <= y_gap_inv <= 2.5 * max_h) and abs(cx1 - cx2) <= max_w * 0.9:
+        return True
+    if (-0.5 * max_w <= x_gap_ltr <= 2.5 * max_w) and abs(cy1 - cy2) <= max_h * 0.9:
+        return True
+    if (-0.5 * max_w <= x_gap_rtl <= 2.5 * max_w) and abs(cy1 - cy2) <= max_h * 0.9:
+        return True
+
+    center_dist = math.hypot(cx1 - cx2, cy1 - cy2)
+    return center_dist <= (max_dim * 2.2) and (
+        abs(cx1 - cx2) <= max_dim * 1.2 or abs(cy1 - cy2) <= max_dim * 1.2
+    )
 
 
 class PhraseMatcher:
     """
-    Finds multi-word phrases across word regions on a document page.
-    Handles:
-    1. Single region containing full phrase
-    2. Multi-region sequences ordered by reading flow and spatial baseline alignment
+    Finds multi-word phrases, hyphenated line-breaks, and stacked ISA-5.1 bubble tags
+    across word regions on a document page.
     """
 
     @classmethod
@@ -37,6 +149,8 @@ class PhraseMatcher:
         phrase_query: str,
         allowed_modes: Set[MatchTier],
         case_sensitive: bool = False,
+        include_fuzzy: bool = False,
+        fuzzy_max_distance: int = 1,
     ) -> List[SearchHit]:
         hits: List[SearchHit] = []
         tokens = TagNormalizer.parse_phrase_tokens(phrase_query)
@@ -44,157 +158,192 @@ class PhraseMatcher:
             return hits
 
         clean_phrase = " ".join(tokens)
-        norm_phrase = " ".join(TagNormalizer.normalize_text(t) or t for t in tokens)
+        prefix = r"(?<![A-Za-z0-9])" if clean_phrase[0].isalnum() else ""
+        suffix = r"(?![A-Za-z0-9])" if clean_phrase[-1].isalnum() else ""
+        phrase_re = re.compile(
+            f"{prefix}" + r"\s+".join(re.escape(t) for t in tokens) + f"{suffix}",
+            0 if case_sensitive else re.IGNORECASE,
+        )
 
-        # Build flexible whitespace pattern for single region containment
-        escaped_tokens = [re.escape(t) for t in tokens]
-        phrase_re = re.compile(r"\s+".join(escaped_tokens), 0 if case_sensitive else re.IGNORECASE)
-
-        # 1. Check if full phrase is embedded within any single region
+        # 1. Single-region full phrase match (boundary-safe; stores exact span for composites)
         for r in regions:
-            target_raw = r.raw_text if case_sensitive else r.raw_text.upper()
-            target_norm = r.normalized_text if case_sensitive else r.normalized_text.upper()
-            check_phrase = clean_phrase if case_sensitive else clean_phrase.upper()
-            check_norm = norm_phrase if case_sensitive else norm_phrase.upper()
+            match = phrase_re.search(r.raw_text or "")
+            if not match and not case_sensitive and r.normalized_text:
+                match = phrase_re.search(r.normalized_text)
+            if not match:
+                continue
 
-            if (
-                phrase_re.search(r.raw_text)
-                or (r.normalized_text and phrase_re.search(r.normalized_text))
-                or check_phrase in target_raw
-                or check_norm in target_norm
-            ):
-                source_is_native = (r.source_type.upper() == "NATIVE")
-                tier = MatchTier.EXACT_NATIVE if source_is_native else MatchTier.EXACT_OCR
-                if tier not in allowed_modes:
-                    tier = MatchTier.NORMALIZED_VARIANT
-                if tier in allowed_modes:
-                    conf = (
-                        MatchTierConfidence.EXACT_NATIVE
-                        if tier == MatchTier.EXACT_NATIVE
-                        else MatchTierConfidence.EXACT_OCR
+            source_is_native = (r.source_type.upper() == "NATIVE")
+            tier = MatchTier.EXACT_NATIVE if source_is_native else MatchTier.EXACT_OCR
+            if tier not in allowed_modes:
+                tier = MatchTier.NORMALIZED_VARIANT
+            if tier not in allowed_modes:
+                continue
+
+            matched_span = match.group(0)
+            conf = (
+                MatchTierConfidence.EXACT_NATIVE
+                if tier == MatchTier.EXACT_NATIVE
+                else (MatchTierConfidence.EXACT_OCR if tier == MatchTier.EXACT_OCR else MatchTierConfidence.NORMALIZED_VARIANT)
+            )
+            hits.append(
+                SearchHit(
+                    page_number=page_number,
+                    match_tier=tier,
+                    matched_text=r.raw_text if r.region_kind not in _COMPOSITE_KINDS else matched_span,
+                    confidence=round(conf, 2),
+                    bbox=r.bbox,
+                    context_snippet=f"PHRASE [{matched_span}] FOUND ON PAGE {page_number}",
+                    matched_tokens=tokens,
+                    is_phrase=True,
+                    source_type="NATIVE" if source_is_native else "OCR",
+                    region_kind=r.region_kind,
+                )
+            )
+
+        # 2. Hyphenated line-break reassembly for single-word queries (e.g. 'FEED-' + 'WATER')
+        atomic_sorted = sorted(
+            [r for r in regions if r.region_kind not in _COMPOSITE_KINDS and (r.raw_text or "").strip()],
+            key=lambda reg: reg.reading_order,
+        )
+        if len(tokens) == 1 and len(tokens[0]) >= 5:
+            target_cmp = tokens[0] if case_sensitive else tokens[0].upper()
+            for i in range(len(atomic_sorted) - 1):
+                r1 = atomic_sorted[i]
+                t1 = (r1.raw_text or "").strip()
+                if not t1.endswith("-") or len(t1) < 2:
+                    continue
+                r2 = atomic_sorted[i + 1]
+                t2 = (r2.raw_text or "").strip().strip(",;:.)")
+                if not t2 or not _pair_is_spatially_adjacent(r1, r2):
+                    continue
+                joined = f"{t1[:-1]}{t2}"
+                joined_cmp = joined if case_sensitive else joined.upper()
+                if joined_cmp == target_cmp:
+                    all_native = (r1.source_type.upper() == "NATIVE" and r2.source_type.upper() == "NATIVE")
+                    tier = MatchTier.NORMALIZED_VARIANT if MatchTier.NORMALIZED_VARIANT in allowed_modes else (
+                        MatchTier.EXACT_NATIVE if all_native else MatchTier.EXACT_OCR
                     )
-                    hits.append(
-                        SearchHit(
-                            page_number=page_number,
-                            match_tier=tier,
-                            matched_text=r.raw_text,
-                            confidence=round(conf, 2),
-                            bbox=r.bbox,
-                            context_snippet=f"PHRASE [{r.raw_text}] FOUND ON PAGE {page_number}",
-                            matched_tokens=tokens,
-                            is_phrase=True,
+                    if tier in allowed_modes:
+                        union_bbox = _union_bbox([r1, r2])
+                        hits.append(
+                            SearchHit(
+                                page_number=page_number,
+                                match_tier=tier,
+                                matched_text=f"{t1}{t2}",
+                                confidence=round(
+                                    MatchTierConfidence.NORMALIZED_VARIANT if tier == MatchTier.NORMALIZED_VARIANT else MatchTierConfidence.EXACT_OCR,
+                                    2,
+                                ),
+                                bbox=union_bbox,
+                                context_snippet=f"HYPHENATED [{t1}{t2}] ON PAGE {page_number}",
+                                matched_tokens=[t1, t2],
+                                is_phrase=True,
+                                source_type="NATIVE" if all_native else "OCR",
+                                region_kind=r1.region_kind,
+                            )
                         )
-                    )
+            return hits
 
-        # If phrase has only 1 token and we already searched single regions, return
         if len(tokens) <= 1:
             return hits
 
-        # 2. Multi-region spatial / reading-order sequence matching
-        # Sort regions by reading order
-        sorted_regions = sorted(regions, key=lambda reg: reg.reading_order)
-        num_tokens = len(tokens)
+        # 3. Multi-region atomic sequence matching (boundary-safe + OCR confusion + fuzzy + hyphen-aware)
+        allow_confusion = (MatchTier.OCR_CONFUSION in allowed_modes) and not case_sensitive
+        allow_fuzzy = include_fuzzy and (MatchTier.FUZZY_CANDIDATE in allowed_modes)
         norm_tokens = [
             t if case_sensitive else (TagNormalizer.normalize_text(t).upper() or t.upper())
             for t in tokens
         ]
+        boundary_rxs = [_word_boundary_regex(t, case_sensitive=case_sensitive) for t in tokens]
 
-        def token_matches_region(token: str, region: PageTextRegion) -> bool:
-            r_norm = region.normalized_text if case_sensitive else region.normalized_text.upper()
-            r_raw = region.raw_text if case_sensitive else region.raw_text.upper()
-            return (
-                token == r_norm
-                or token == r_raw
-                or (token and token in r_raw)
-                or (token and token in r_norm)
-            )
-
-        n_reg = len(sorted_regions)
+        n_reg = len(atomic_sorted)
+        num_tokens = len(norm_tokens)
         for i in range(n_reg):
-            # Check if region i matches the first token
-            if not token_matches_region(norm_tokens[0], sorted_regions[i]):
+            first_match = _match_token_against_region(
+                norm_tokens[0],
+                atomic_sorted[i],
+                case_sensitive=case_sensitive,
+                allow_confusion=allow_confusion,
+                allow_fuzzy=allow_fuzzy,
+                fuzzy_max_distance=fuzzy_max_distance,
+                boundary_rx=boundary_rxs[0],
+            )
+            if first_match is None:
                 continue
 
-            matched_regions = [sorted_regions[i]]
+            matched_regions = [atomic_sorted[i]]
+            used_confusion = (first_match[0] == "CONFUSION")
+            used_fuzzy = (first_match[0] == "FUZZY")
+            max_edit = first_match[1]
             current_idx = i
-
-            # Try to match consecutive tokens
             match_success = True
+
             for t_idx in range(1, num_tokens):
-                target_token = norm_tokens[t_idx]
                 next_found = False
-
-                # Look in the next few regions (allow up to 2 intervening noise characters or layout gaps)
                 for lookahead in range(current_idx + 1, min(current_idx + 4, n_reg)):
-                    candidate = sorted_regions[lookahead]
-                    if token_matches_region(target_token, candidate):
-                        # Spatial check: verify vertical alignment (same line) or reading flow
-                        prev_reg = matched_regions[-1]
-                        y_diff = abs(candidate.bbox.y - prev_reg.bbox.y)
-                        x_diff = abs(candidate.bbox.x - prev_reg.bbox.x)
-                        line_height = max(candidate.bbox.height, prev_reg.bbox.height)
-                        line_width = max(candidate.bbox.width, prev_reg.bbox.width)
-
-                        # Check horizontal line alignment, vertical line alignment (for 90°/270°),
-                        # consecutive reading order, or proximate Euclidean cluster
-                        is_same_line_horiz = y_diff <= (line_height * 0.8)
-                        is_same_line_vert = x_diff <= (line_width * 0.8)
-                        is_consecutive_flow = (candidate.reading_order - prev_reg.reading_order) <= 2
-                        center_dist = math.hypot(
-                            (candidate.bbox.x + candidate.bbox.width / 2.0) - (prev_reg.bbox.x + prev_reg.bbox.width / 2.0),
-                            (candidate.bbox.y + candidate.bbox.height / 2.0) - (prev_reg.bbox.y + prev_reg.bbox.height / 2.0),
-                        )
-                        is_proximate = center_dist <= max(line_width, line_height) * 4.0
-
-                        if is_same_line_horiz or is_same_line_vert or is_consecutive_flow or is_proximate:
-                            matched_regions.append(candidate)
-                            current_idx = lookahead
-                            next_found = True
-                            break
-
+                    candidate = atomic_sorted[lookahead]
+                    if not _pair_is_spatially_adjacent(matched_regions[-1], candidate):
+                        continue
+                    res = _match_token_against_region(
+                        norm_tokens[t_idx],
+                        candidate,
+                        case_sensitive=case_sensitive,
+                        allow_confusion=allow_confusion,
+                        allow_fuzzy=allow_fuzzy,
+                        fuzzy_max_distance=fuzzy_max_distance,
+                        boundary_rx=boundary_rxs[t_idx],
+                    )
+                    if res is not None:
+                        matched_regions.append(candidate)
+                        if res[0] == "CONFUSION":
+                            used_confusion = True
+                        elif res[0] == "FUZZY":
+                            used_fuzzy = True
+                            max_edit = max(max_edit, res[1])
+                        current_idx = lookahead
+                        next_found = True
+                        break
                 if not next_found:
                     match_success = False
                     break
 
-            if match_success and len(matched_regions) == num_tokens:
-                # Union the bounding boxes
-                min_x = min(r.bbox.x for r in matched_regions)
-                min_y = min(r.bbox.y for r in matched_regions)
-                max_x = max(r.bbox.x + r.bbox.width for r in matched_regions)
-                max_y = max(r.bbox.y + r.bbox.height for r in matched_regions)
+            if not (match_success and len(matched_regions) == num_tokens):
+                continue
 
-                union_bbox = BoundingBox(
-                    x=round(min_x, 2),
-                    y=round(min_y, 2),
-                    width=round(max_x - min_x, 2),
-                    height=round(max_y - min_y, 2),
-                )
-
-                all_native = all(r.source_type.upper() == "NATIVE" for r in matched_regions)
+            union_bbox = _union_bbox(matched_regions)
+            all_native = all(r.source_type.upper() == "NATIVE" for r in matched_regions)
+            if used_fuzzy:
+                tier = MatchTier.FUZZY_CANDIDATE
+                conf = MatchTierConfidence.FUZZY_CANDIDATE if max_edit <= 1 else MatchTierConfidence.FUZZY_DISTANCE_2
+            elif used_confusion:
+                tier = MatchTier.OCR_CONFUSION
+                conf = MatchTierConfidence.OCR_CONFUSION
+            else:
                 tier = MatchTier.EXACT_NATIVE if all_native else MatchTier.EXACT_OCR
+                conf = MatchTierConfidence.EXACT_NATIVE if all_native else MatchTierConfidence.EXACT_OCR
                 if tier not in allowed_modes:
                     tier = MatchTier.NORMALIZED_VARIANT
+                    conf = MatchTierConfidence.NORMALIZED_VARIANT
 
-                if tier in allowed_modes:
-                    matched_str = " ".join(r.raw_text for r in matched_regions)
-                    conf = (
-                        MatchTierConfidence.EXACT_NATIVE
-                        if tier == MatchTier.EXACT_NATIVE
-                        else MatchTierConfidence.EXACT_OCR
+            if tier in allowed_modes:
+                matched_str = " ".join(r.raw_text for r in matched_regions)
+                hits.append(
+                    SearchHit(
+                        page_number=page_number,
+                        match_tier=tier,
+                        matched_text=matched_str,
+                        confidence=round(conf, 2),
+                        bbox=union_bbox,
+                        context_snippet=f"PHRASE [{matched_str}] FOUND ON PAGE {page_number}",
+                        matched_tokens=tokens,
+                        is_phrase=True,
+                        source_type="NATIVE" if all_native else "OCR",
+                        region_kind=matched_regions[0].region_kind,
+                        edit_distance=max_edit if used_fuzzy else 0,
+                        requires_verification=tier in (MatchTier.OCR_CONFUSION, MatchTier.FUZZY_CANDIDATE),
                     )
-                    snippet = f"PHRASE [{matched_str}] FOUND ON PAGE {page_number}"
-                    hits.append(
-                        SearchHit(
-                            page_number=page_number,
-                            match_tier=tier,
-                            matched_text=matched_str,
-                            confidence=round(conf, 2),
-                            bbox=union_bbox,
-                            context_snippet=snippet,
-                            matched_tokens=tokens,
-                            is_phrase=True,
-                        )
-                    )
+                )
 
         return hits
 
@@ -208,95 +357,116 @@ class PhraseMatcher:
         case_sensitive: bool = False,
     ) -> List[SearchHit]:
         """
-        Detects vertically stacked or rotated instrument balloon / bubble tags (e.g. top: 'PT', bottom: '001A')
-        common in P&ID drawings and synthesizes union bounding box hits across any page rotation (0°, 90°, 180°, 270°).
+        O(N) dict-indexed detection of 2, 3, or 4-part vertically stacked or rotated
+        ISA-5.1 instrument balloon tags (e.g. 'PT / 001A', '10 / FV / 102B') across
+        0°, 90°, 180°, and 270°, with optional OCR lookalike tolerance (e.g. 'PT / O01A').
         """
-        import re
         hits: List[SearchHit] = []
         norm_query = TagNormalizer.normalize_text(tag_query)
         parts = [p for p in re.split(r"[\s\-_/.]+", norm_query) if p]
-        if len(parts) != 2:
+        if not (2 <= len(parts) <= 4):
             return hits
 
-        top_target = parts[0] if case_sensitive else parts[0].upper()
-        bottom_target = parts[1] if case_sensitive else parts[1].upper()
+        allow_confusion = (MatchTier.OCR_CONFUSION in allowed_modes) and not case_sensitive
 
-        for r_top in regions:
-            t_norm = r_top.normalized_text if case_sensitive else r_top.normalized_text.upper()
-            t_raw = r_top.raw_text if case_sensitive else r_top.raw_text.upper()
-            if top_target != t_norm and top_target != t_raw:
+        # Index atomic regions by normalized text and OCR skeleton for O(1) part lookup
+        exact_index: Dict[str, List[PageTextRegion]] = {}
+        skel_index: Dict[str, List[PageTextRegion]] = {}
+        for r in regions:
+            if r.region_kind in _COMPOSITE_KINDS:
                 continue
+            r_norm = r.normalized_text if case_sensitive else (r.normalized_text or "").upper()
+            r_raw = r.raw_text if case_sensitive else (r.raw_text or "").upper()
+            if r_norm:
+                exact_index.setdefault(r_norm, []).append(r)
+            if r_raw and r_raw != r_norm:
+                exact_index.setdefault(r_raw, []).append(r)
+            if allow_confusion and r_norm:
+                sk = TagNormalizer.ocr_skeleton(r_norm)
+                if sk:
+                    skel_index.setdefault(sk, []).append(r)
 
-            top_cx = r_top.bbox.x + r_top.bbox.width / 2.0
-            top_cy = r_top.bbox.y + r_top.bbox.height / 2.0
+        def _candidates_for(part: str) -> List[Tuple[PageTextRegion, bool]]:
+            key = part if case_sensitive else part.upper()
+            exact_regs = exact_index.get(key, [])
+            seen_ids = {r.id for r in exact_regs}
+            out: List[Tuple[PageTextRegion, bool]] = [(r, False) for r in exact_regs]
+            if allow_confusion:
+                sk = TagNormalizer.ocr_skeleton(part)
+                for r in skel_index.get(sk, []):
+                    if r.id in seen_ids:
+                        continue
+                    if is_confusion_match(part, r.normalized_text or r.raw_text):
+                        seen_ids.add(r.id)
+                        out.append((r, True))
+            return out
 
-            for r_bot in regions:
-                if r_top.id == r_bot.id:
-                    continue
-                b_norm = r_bot.normalized_text if case_sensitive else r_bot.normalized_text.upper()
-                b_raw = r_bot.raw_text if case_sensitive else r_bot.raw_text.upper()
-                if bottom_target != b_norm and bottom_target != b_raw:
-                    continue
+        part_candidates = [_candidates_for(p) for p in parts]
+        if any(not cands for cands in part_candidates):
+            return hits
 
-                bot_cx = r_bot.bbox.x + r_bot.bbox.width / 2.0
-                bot_cy = r_bot.bbox.y + r_bot.bbox.height / 2.0
+        # DFS over short chains (depth <= 4) with tight spatial bubble adjacency
+        seen_chains: Set[Tuple[str, ...]] = set()
 
-                max_h = max(r_top.bbox.height, r_bot.bbox.height)
-                max_w = max(r_top.bbox.width, r_bot.bbox.width)
-                max_dim = max(max_h, max_w)
-
-                # Check 4 cardinal orientations and circular bubble proximity:
-                # 1. Vertical standard (0°: r_top is higher on page than r_bot)
-                y_gap_std = r_top.bbox.y - (r_bot.bbox.y + r_bot.bbox.height)
-                is_vert_std = (-0.5 * max_h <= y_gap_std <= 2.5 * max_h) and (abs(top_cx - bot_cx) <= max_w * 0.9)
-
-                # 2. Inverted vertical (180°: r_bot is higher than r_top)
-                y_gap_inv = r_bot.bbox.y - (r_top.bbox.y + r_top.bbox.height)
-                is_vert_inv = (-0.5 * max_h <= y_gap_inv <= 2.5 * max_h) and (abs(top_cx - bot_cx) <= max_w * 0.9)
-
-                # 3. Horizontal adjacent LTR (90°: r_top is to the left of r_bot)
-                x_gap_ltr = r_bot.bbox.x - (r_top.bbox.x + r_top.bbox.width)
-                is_horiz_ltr = (-0.5 * max_w <= x_gap_ltr <= 2.5 * max_w) and (abs(top_cy - bot_cy) <= max_h * 0.9)
-
-                # 4. Horizontal adjacent RTL (270°: r_bot is to the left of r_top)
-                x_gap_rtl = r_top.bbox.x - (r_bot.bbox.x + r_bot.bbox.width)
-                is_horiz_rtl = (-0.5 * max_w <= x_gap_rtl <= 2.5 * max_w) and (abs(top_cy - bot_cy) <= max_h * 0.9)
-
-                # 5. General circular radial proximity inside bubble
-                center_dist = math.hypot(top_cx - bot_cx, top_cy - bot_cy)
-                is_bubble_rad = center_dist <= (max_dim * 2.2) and (
-                    abs(top_cx - bot_cx) <= max_dim * 1.2 or abs(top_cy - bot_cy) <= max_dim * 1.2
+        def _dfs(idx: int, chain: List[PageTextRegion], used_ids: Set, has_confusion: bool) -> None:
+            if idx == len(parts):
+                sig = tuple(sorted(str(r.id) for r in chain))
+                if sig in seen_chains:
+                    return
+                seen_chains.add(sig)
+                all_native = all(r.source_type.upper() == "NATIVE" for r in chain)
+                if has_confusion:
+                    tier = MatchTier.OCR_CONFUSION
+                    conf = MatchTierConfidence.OCR_CONFUSION
+                else:
+                    tier = MatchTier.EXACT_NATIVE if all_native else MatchTier.EXACT_OCR
+                    conf = 0.98 if all_native else 0.92
+                if tier not in allowed_modes:
+                    return
+                union_bbox = _union_bbox(chain)
+                combined_text = "-".join(r.raw_text for r in chain)
+                hits.append(
+                    SearchHit(
+                        page_number=page_number,
+                        match_tier=tier,
+                        matched_text=combined_text,
+                        confidence=round(conf, 2),
+                        bbox=union_bbox,
+                        context_snippet=f"BUBBLE TAG [{combined_text}] RECORDED ON PAGE {page_number}",
+                        is_phrase=True,
+                        matched_tokens=parts,
+                        source_type="NATIVE" if all_native else "OCR",
+                        region_kind="BUBBLE",
+                        requires_verification=has_confusion,
+                    )
                 )
+                return
 
-                if is_vert_std or is_vert_inv or is_horiz_ltr or is_horiz_rtl or is_bubble_rad:
-                        # Stacked bubble tag matched!
-                        min_x = min(r_top.bbox.x, r_bot.bbox.x)
-                        min_y = min(r_bot.bbox.y, r_top.bbox.y)
-                        max_x = max(r_top.bbox.x + r_top.bbox.width, r_bot.bbox.x + r_bot.bbox.width)
-                        max_y = max(r_top.bbox.y + r_top.bbox.height, r_bot.bbox.y + r_bot.bbox.height)
-                        union_bbox = BoundingBox(
-                            x=round(min_x, 2),
-                            y=round(min_y, 2),
-                            width=round(max_x - min_x, 2),
-                            height=round(max_y - min_y, 2),
-                        )
-                        combined_text = f"{r_top.raw_text}-{r_bot.raw_text}"
-                        all_native = (
-                            r_top.source_type.upper() == "NATIVE"
-                            and r_bot.source_type.upper() == "NATIVE"
-                        )
-                        tier = MatchTier.EXACT_NATIVE if all_native else MatchTier.EXACT_OCR
-                        if tier in allowed_modes:
-                            hits.append(
-                                SearchHit(
-                                    page_number=page_number,
-                                    match_tier=tier,
-                                    matched_text=combined_text,
-                                    confidence=0.98 if all_native else 0.92,
-                                    bbox=union_bbox,
-                                    context_snippet=f"BUBBLE TAG [{combined_text}] RECORDED ON PAGE {page_number}",
-                                    is_phrase=True,
-                                    matched_tokens=parts,
-                                )
-                            )
+            prev = chain[-1]
+            for cand_reg, is_conf in part_candidates[idx]:
+                if cand_reg.id in used_ids:
+                    continue
+                if _pair_is_bubble_adjacent(prev, cand_reg):
+                    used_ids.add(cand_reg.id)
+                    chain.append(cand_reg)
+                    _dfs(idx + 1, chain, used_ids, has_confusion or is_conf)
+                    chain.pop()
+                    used_ids.remove(cand_reg.id)
+
+        for start_reg, is_conf in part_candidates[0]:
+            _dfs(1, [start_reg], {start_reg.id}, is_conf)
+
         return hits
+
+
+def _union_bbox(regions: List[PageTextRegion]) -> BoundingBox:
+    min_x = min(r.bbox.x for r in regions)
+    min_y = min(r.bbox.y for r in regions)
+    max_x = max(r.bbox.x + r.bbox.width for r in regions)
+    max_y = max(r.bbox.y + r.bbox.height for r in regions)
+    return BoundingBox(
+        x=round(min_x, 2),
+        y=round(min_y, 2),
+        width=round(max(0.1, max_x - min_x), 2),
+        height=round(max(0.1, max_y - min_y), 2),
+    )

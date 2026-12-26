@@ -5,7 +5,7 @@ and the PostgreSQL 16 adapter planned for multi-replica / 200-user scale.
 
 from __future__ import annotations
 
-from typing import Any, List, Optional, Protocol, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Set, Tuple
 from uuid import UUID
 
 from pdfpack_common.models import DocStatus, PageInventoryRecord, PageStatus, PageTextRegion
@@ -56,6 +56,56 @@ class RepositoryProtocol(Protocol):
     def add_regions(self, doc_id: UUID, new_regions: List[PageTextRegion]) -> None: ...
 
     def get_regions(self, doc_id: UUID) -> List[PageTextRegion]: ...
+
+    def get_regions_for_pages(
+        self,
+        doc_id: UUID,
+        page_numbers: Set[int],
+    ) -> Dict[int, List[PageTextRegion]]: ...
+
+    def has_complete_lexicon(self, document_ids: List[UUID]) -> bool: ...
+
+    def get_symspell_candidate_pages(
+        self,
+        document_ids: List[UUID],
+        delete_keys: Set[str],
+    ) -> Optional[Dict[UUID, Set[int]]]: ...
+
+    def get_bigram_candidate_pages(
+        self,
+        document_ids: List[UUID],
+        bigrams: List[str],
+    ) -> Optional[Dict[UUID, Set[int]]]: ...
+
+    def get_spec_candidate_pages(
+        self,
+        document_ids: List[UUID],
+        dimension: str,
+        min_value: Optional[float],
+        max_value: Optional[float],
+        inclusive_min: bool = True,
+        inclusive_max: bool = True,
+    ) -> Optional[Dict[UUID, Set[int]]]: ...
+
+    def get_skeleton_candidate_pages(
+        self,
+        document_ids: List[UUID],
+        skeleton_tokens: Set[str],
+    ) -> Optional[Dict[UUID, Set[int]]]: ...
+
+    def search_fts_literal_pages(
+        self,
+        document_ids: List[UUID],
+        literals: List[str],
+        match_any: bool = False,
+    ) -> Optional[Dict[UUID, Set[int]]]: ...
+
+    def get_posting_df_and_stats(
+        self,
+        doc_id: UUID,
+        terms: Set[str],
+        page_numbers: Optional[Set[int]] = None,
+    ) -> Dict[str, Any]: ...
 
     def save_export(self, export_data: dict) -> None: ...
 

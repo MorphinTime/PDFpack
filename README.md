@@ -59,13 +59,16 @@ Open the workstation:
 
 | Mode | Example | Behavior |
 | :--- | :--- | :--- |
+| `EXACT` | `PT-001A` | Literal boundary match with no variants, lookalikes, or fuzzy edits |
 | `TAG` | `PT 001A`, `10-FV-102B` | Boundary-safe alphanumeric match across `-`, `_`, `/`, `.`, and whitespace |
-| `PHRASE` | `"FEEDWATER CONTROL"` | Contiguous spatial phrase match with unified bounding box |
-| `BOOLEAN` | `PT-001A AND VALVE NOT SPARE` | Per-page RPN boolean evaluation with `( )` grouping |
-| `PROXIMITY` | `SUCTION NEAR/100 TRANSMITTER` | Euclidean distance between word box centers (PDF points) |
-| `WILDCARD` | `PID-*`, `TI-?001` | Prefix, suffix, and infix wildcards with boundary protection |
-| `REGEX` | `/PID-\d+/` | ReDoS-protected regular expression search |
-| `ISA-5.1` | Stacked bubbles (`PT` over `001A`) | Reassembles vertical instrument balloon tags into `PT-001A` |
+| `PHRASE` | `"FEEDWATER CONTROL"` | Word-boundary spatial phrase match with OCR/fuzzy tolerance and hyphenated line breaks |
+| `SPEC_RANGE` | `>=150 PSI`, `100..500`, `DN50` | Canonical unit conversion (bar/psi, mm/in, DN↔inches), tolerances (`±5%`), and B-tree range scan |
+| `BOOLEAN` | `(PT-001A OR /FV-\d+/) AND NOT SPARE` | AST-validated per-page Boolean logic with phrases, wildcards, regex, and specs |
+| `PROXIMITY` | `SUCTION NEAR/100 TRANSMITTER` | Center or edge distance between word boxes in PDF points |
+| `WILDCARD` | `PID-*`, `TI-?001` | Prefix, suffix, and infix wildcards with trigram literal pruning |
+| `FUZZY` | `VAVLE`, `COMPRESER` | SymSpell deletion index + Damerau-Levenshtein (1–2 edits, transpositions) |
+| `REGEX` | `/PID-\d+/` | AST ReDoS-validated regex with trigram literal pruning (HTTP `422` on invalid/unsafe patterns) |
+| `ISA-5.1` | Stacked bubbles (`10 / FV / 102B`) | O(N) 2–4 part vertical/rotated instrument balloon reassembly with OCR lookalike tolerance |
 
 ### 5-Tier Match Taxonomy
 

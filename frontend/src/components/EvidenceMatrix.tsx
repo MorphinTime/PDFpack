@@ -9,7 +9,7 @@ import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay
 import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverlay';
 import { ExportMarkupBar } from './ExportMarkupBar';
 import { RollingNumber } from './RollingNumber';
-import { buildZeroResultTips } from './searchGuide';
+import { buildZeroResultTips, SEARCH_MODES } from './searchGuide';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   Target,
@@ -39,6 +39,15 @@ export const EvidenceMatrix: React.FC = () => {
     setSearchScope,
     exactOnly,
     includeFuzzy,
+    searchSortBy,
+    sourceFilter,
+    tierFilter,
+    searchError,
+    isLoadingMoreHits,
+    setSearchSortBy,
+    setSourceFilter,
+    setTierFilter,
+    loadMoreHits,
     enableFuzzyAndSearch,
     searchResponse,
     activeHitIndex,
@@ -70,6 +79,15 @@ export const EvidenceMatrix: React.FC = () => {
     setSearchScope: s.setSearchScope,
     exactOnly: s.exactOnly,
     includeFuzzy: s.includeFuzzy,
+    searchSortBy: s.searchSortBy,
+    sourceFilter: s.sourceFilter,
+    tierFilter: s.tierFilter,
+    searchError: s.searchError,
+    isLoadingMoreHits: s.isLoadingMoreHits,
+    setSearchSortBy: s.setSearchSortBy,
+    setSourceFilter: s.setSourceFilter,
+    setTierFilter: s.setTierFilter,
+    loadMoreHits: s.loadMoreHits,
     enableFuzzyAndSearch: s.enableFuzzyAndSearch,
     searchResponse: s.searchResponse,
     activeHitIndex: s.activeHitIndex,
@@ -408,8 +426,10 @@ export const EvidenceMatrix: React.FC = () => {
       AUTO: 'Auto',
       WORD: 'Word',
       TAG: 'Tag',
+      EXACT: 'Exact',
       NUMBER: 'Number',
       'SPEC / SYMBOL': 'Spec / symbol',
+      SPEC_RANGE: 'Spec range',
       PHRASE: 'Phrase',
       REGEX: 'Regex',
       FUZZY: 'Fuzzy',
@@ -541,6 +561,57 @@ export const EvidenceMatrix: React.FC = () => {
         </div>
       </div>
 
+      {/* Facet & sort strip when results or active filters exist */}
+      {(searchResponse.hits.length > 0 || sourceFilter !== 'ALL' || tierFilter !== 'ALL') && !searchError && (
+        <div className="search-facet-bar" role="region" aria-label="Filter and sort results">
+          <div className="search-facet-chips">
+            {searchResponse.facets?.by_source_type &&
+              Object.entries(searchResponse.facets.by_source_type).map(([src, count]) => {
+                const isActive = sourceFilter === src;
+                const label = src === 'OCR' ? 'OCR' : 'Native';
+                return (
+                  <button
+                    key={src}
+                    type="button"
+                    className="header-search-opt-pill search-facet-chip"
+                    aria-pressed={isActive}
+                    data-active={isActive ? 'true' : 'false'}
+                    onClick={() => setSourceFilter(isActive ? 'ALL' : (src as 'NATIVE' | 'OCR'))}
+                  >
+                    <span>{label}</span>
+                    <span className="search-facet-count">{count}</span>
+                  </button>
+                );
+              })}
+            {tierFilter !== 'ALL' && (
+              <button
+                type="button"
+                className="header-search-opt-pill search-facet-chip"
+                aria-pressed={true}
+                data-active="true"
+                onClick={() => setTierFilter('ALL')}
+              >
+                <span>{getTierBadge(tierFilter).label}</span>
+                <X size={10} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className="search-sort-cycle-btn"
+            onClick={() => {
+              const order = ['PAGE', 'RELEVANCE', 'CONFIDENCE'] as const;
+              const next = order[(order.indexOf(searchSortBy) + 1) % order.length];
+              setSearchSortBy(next);
+            }}
+            title="Cycle result sort order"
+            aria-label={`Sort order: ${searchSortBy}. Click to change.`}
+          >
+            Sort: {searchSortBy === 'PAGE' ? 'Page' : searchSortBy === 'RELEVANCE' ? 'Relevance' : 'Confidence'}
+          </button>
+        </div>
+      )}
+
       {/* Export Markup Batch Actions Bar */}
       {searchResponse.hits.length > 0 && exportMarkupStyle !== 'NONE' && (
         <ExportMarkupBar
@@ -594,6 +665,30 @@ export const EvidenceMatrix: React.FC = () => {
               <span>Search entire vault</span>
               <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
             </button>
+          </div>
+        ) : searchError ? (
+          <div className="search-error-banner" role="alert">
+            <div className="search-error-head">
+              <AlertCircle size={15} aria-hidden="true" />
+              <span>Check search syntax</span>
+            </div>
+            <p className="search-error-message">{searchError}</p>
+            <div className="search-error-actions">
+              <button
+                type="button"
+                className="header-search-opt-pill"
+                onClick={() => setTutorialModal(true, 2)}
+              >
+                Open search guide
+              </button>
+              <button
+                type="button"
+                className="header-search-opt-pill"
+                onClick={clearSearch}
+              >
+                Clear search
+              </button>
+            </div>
           </div>
         ) : searchResponse.hits.length === 0 ? (
           isSearching ? (
@@ -934,7 +1029,7 @@ export const EvidenceMatrix: React.FC = () => {
                       className="search-recovery-guide-link"
                       onClick={() => setTutorialModal(true, 2)}
                     >
-                      See all 7 search modes
+                      See all {SEARCH_MODES.length} search modes
                     </button>
                   </div>
                 </div>
@@ -1461,21 +1556,42 @@ export const EvidenceMatrix: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Real Surrounding Context (only when actual sentence/table text exists) */}
+                {/* Spec equivalence & fuzzy edit distance badges */}
+                {(hit.matched_spec?.equivalence || (typeof hit.edit_distance === 'number' && hit.edit_distance > 0)) && (
+                  <div className="hit-card-extra-badges">
+                    {hit.matched_spec?.equivalence && (
+                      <span className="hit-card-mini-badge" title="Equivalent nominal pipe size">
+                        {hit.matched_spec.equivalence}
+                      </span>
+                    )}
+                    {typeof hit.edit_distance === 'number' && hit.edit_distance > 0 && (
+                      <span className="hit-card-mini-badge" title="Character edits from your query">
+                        {hit.edit_distance} {hit.edit_distance === 1 ? 'edit' : 'edits'}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Real Surrounding Context (with highlighted match offsets) */}
                 {hasRealContext && (
-                  <div
-                    style={{
-                      fontSize: '11px',
-                      color: 'var(--muted)',
-                      lineHeight: '1.35',
-                      fontFamily: 'var(--font-sans)',
-                      marginTop: '2px',
-                      paddingTop: '4px',
-                      borderTop: '1px solid var(--neutral-1)',
-                      wordBreak: 'break-word',
-                    }}
-                  >
-                    {hit.context_snippet}
+                  <div className="hit-card-context">
+                    {(() => {
+                      const offs = hit.highlight_offsets;
+                      if (!offs || offs.length === 0) return hit.context_snippet;
+                      const [h0, h1] = offs[0];
+                      if (h0 < 0 || h1 <= h0 || h1 > hit.context_snippet.length) {
+                        return hit.context_snippet;
+                      }
+                      return (
+                        <>
+                          {hit.context_snippet.slice(0, h0)}
+                          <mark className="hit-card-context-mark">
+                            {hit.context_snippet.slice(h0, h1)}
+                          </mark>
+                          {hit.context_snippet.slice(h1)}
+                        </>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -1540,6 +1656,18 @@ export const EvidenceMatrix: React.FC = () => {
           })}
           {hitBottomSpacer > 0 && (
             <div aria-hidden="true" style={{ height: `${hitBottomSpacer}px`, flexShrink: 0 }} />
+          )}
+          {searchResponse.pagination?.has_more && (
+            <button
+              type="button"
+              className="search-load-more-btn"
+              onClick={loadMoreHits}
+              disabled={isLoadingMoreHits}
+            >
+              {isLoadingMoreHits
+                ? 'Loading more matches…'
+                : `Load more (${searchResponse.hits.length} of ${searchResponse.total_hits})`}
+            </button>
           )}
           </>
         )}

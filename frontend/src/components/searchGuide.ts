@@ -4,9 +4,11 @@ export type SearchModeId =
   | 'word'
   | 'tag'
   | 'phrase'
+  | 'spec_range'
   | 'wildcard'
   | 'boolean'
   | 'proximity'
+  | 'fuzzy'
   | 'regex';
 
 export type SearchModeGroup = 'basic' | 'advanced';
@@ -60,7 +62,18 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     example: '"FEEDWATER CONTROL"',
     extraExamples: ['"FEEDWATER CONTROL"', 'ball valve'],
     whenToUse: 'You want words sitting right next to each other on the page.',
-    howItWorks: 'Quotes keep multi-word labels together and draw one combined box.',
+    howItWorks: 'Matches word boundaries, handles OCR lookalikes and hyphenated line breaks, and draws one box.',
+  },
+  {
+    id: 'spec_range',
+    group: 'advanced',
+    badge: 'SPEC',
+    title: 'Spec range or unit',
+    syntax: '..  >=  ±  DN',
+    example: '>=150 PSI',
+    extraExamples: ['>=150 PSI', '100..500', '150 PSI ±5%', 'DN50'],
+    whenToUse: 'You want pressure, size, flow, temperature, or pipe equivalents like DN50 and 2".',
+    howItWorks: 'Converts units before comparing (bar to psi, mm to in, DN50 to 2") using an indexed spec table.',
   },
   {
     id: 'wildcard',
@@ -82,10 +95,10 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     example: 'PT-001A AND VALVE NOT SPARE',
     extraExamples: [
       'PT-001A AND VALVE NOT SPARE',
-      '(PT-001A OR PT-002A) AND PUMP',
+      '(PT-001A OR /FV-\\d+/) AND >=150PSI',
     ],
     whenToUse: 'You need multiple terms on the same page or want to leave words out.',
-    howItWorks: 'Runs per page. NOT after a term acts like AND NOT. Works with phrases and wildcards inside.',
+    howItWorks: 'Runs per page. Supports phrases, wildcards, /regex/, and spec ranges inside parentheses.',
   },
   {
     id: 'proximity',
@@ -99,6 +112,17 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     howItWorks: 'N is the distance in PDF points between box centers (72 pt = 1 inch, so NEAR/100 is about 1.4 in).',
   },
   {
+    id: 'fuzzy',
+    group: 'advanced',
+    badge: 'FUZZY',
+    title: 'Fuzzy typo match',
+    syntax: '1 or 2 edits',
+    example: 'VAVLE',
+    extraExamples: ['VAVLE', 'COMPRESER', 'TRANSMITER'],
+    whenToUse: 'A word may have swapped letters or scan typos.',
+    howItWorks: 'Catches transpositions, missing letters, and extra letters using a deletion index. Kept below exact tiers.',
+  },
+  {
     id: 'regex',
     group: 'advanced',
     badge: 'REGEX',
@@ -107,14 +131,14 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     example: '/PID-\\d+/',
     extraExamples: ['/PID-\\d+/', '/PT-00[1-5][A-B]?/'],
     whenToUse: 'You need strict numbering rules that * and ? cannot express.',
-    howItWorks: 'Wrap in /.../ or start with regex:. Up to 128 chars with a 1.5s limit. Nested quantifiers are blocked.',
+    howItWorks: 'Wrap in /.../ or start with regex:. Up to 128 chars with a 1.5s limit. Invalid or unsafe patterns return an error.',
   },
 ];
 
 export const SEARCH_DEFAULT_NOTES: string[] = [
-  'Case is ignored by default. Switch on Case sensitive in the ? menu if case matters.',
+  'Case is ignored by default. Turn on Case sensitive in the ? menu when case matters.',
   'OCR lookalikes (O/0, I/1/L, S/5, B/8) are checked automatically unless Exact only is on.',
-  'Turn on Fuzzy matches in the ? menu to catch single-letter typos on noisy scans.',
+  'Pick Fuzzy (1 or 2 edits) in the ? menu to catch typos and swapped letters on scans.',
 ];
 
 export type DetectedQueryLabel =
@@ -126,6 +150,7 @@ export type DetectedQueryLabel =
   | 'Wildcard'
   | 'Boolean'
   | 'Proximity'
+  | 'Fuzzy'
   | 'Regex';
 
 /**
@@ -154,18 +179,28 @@ export function classifyQueryClient(rawQuery: string): {
     return { modeId: 'phrase', label: 'Phrase' };
   }
 
-  const upper = s.toUpperCase();
-  if (/\bNEAR\/\d+\b/.test(upper)) {
+  const upper = s.toUpperCase().replace(/[()]/g, ' ');
+  if (
+    /\bNEAR(?:\/\d+)?\b/.test(upper) &&
+    !['AND', 'OR', 'NOT'].some((op) => ` ${upper} `.includes(` ${op} `))
+  ) {
     return { modeId: 'proximity', label: 'Proximity' };
   }
-  if (
-    ['AND', 'OR', 'NOT'].some((op) => ` ${upper} `.includes(` ${op} `))
-  ) {
+  if (['AND', 'OR', 'NOT'].some((op) => ` ${upper} `.includes(` ${op} `))) {
     return { modeId: 'boolean', label: 'Boolean' };
   }
 
   if (s.includes('*') || s.includes('?')) {
     return { modeId: 'wildcard', label: 'Wildcard' };
+  }
+
+  if (
+    /^(?:>=|<=|>|<|=)/.test(s) ||
+    /^\S+\.\.\S+/.test(s) ||
+    /(?:±|\+\/-)/.test(s) ||
+    /^\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?\s*(?:psi|psig|psia|bar|barg|bara|kpa|mpa|pa|mm|cm|m|in|ft|gpm|lpm|v|mv|kv|a|ma|kg|lb|c|f|k|°c|°f|%)$/i.test(s)
+  ) {
+    return { modeId: 'spec_range', label: 'Spec' };
   }
 
   const tokens = s.split(/\s+/);
@@ -283,8 +318,18 @@ export function buildZeroResultTips(params: {
     tips.push({
       id: 'try-fuzzy',
       label: 'Try fuzzy matching',
-      detail: 'Catches single-letter typos and noisy scan text.',
+      detail: 'Catches typos, swapped letters, and rough scan text.',
       action: { kind: 'fuzzy' },
+    });
+  }
+
+  // Spec / range query with no matches -> suggest checking unit or wider range
+  if (modeId === 'spec_range') {
+    tips.push({
+      id: 'spec-syntax',
+      label: 'Check range or unit syntax',
+      detail: 'Try 100..500, >=150 PSI, 150 PSI ±5%, or switch Mode to Spec for DN50.',
+      action: { kind: 'guide' },
     });
   }
 

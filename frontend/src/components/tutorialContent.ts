@@ -35,7 +35,7 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   {
     id: 'search',
     shortTitle: 'Search modes',
-    title: '7 ways to search',
+    title: `${SEARCH_MODES.length} ways to search`,
     summary:
       'Pick a mode based on what you know. Search ignores case and checks OCR lookalikes by default, or change options from the ? button in the search bar.',
   },

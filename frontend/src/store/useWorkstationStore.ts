@@ -91,6 +91,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   exactOnly: false,
   includeFuzzy: false,
   caseSensitive: false,
+  searchType: 'AUTO',
+  searchSortBy: 'PAGE',
+  fuzzyMaxDistance: 1,
+  sourceFilter: 'ALL',
+  tierFilter: 'ALL',
+  searchError: null,
+  isLoadingMoreHits: false,
   showHighlights: true,
   searchResponse: EMPTY_SEARCH_RESPONSE,
   activeHitIndex: -1,
@@ -626,6 +633,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       activeHitIndex: -1,
       excludedHitIndicesForExport: [],
       isSearching: false,
+      searchError: null,
+      isLoadingMoreHits: false,
       lastSearchQuery: '',
     });
   },
@@ -657,10 +666,124 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
-  enableFuzzyAndSearch: () => {
-    set({ includeFuzzy: true, exactOnly: false });
+  enableFuzzyAndSearch: (distance?: 1 | 2) => {
+    set((state) => ({
+      includeFuzzy: true,
+      exactOnly: false,
+      fuzzyMaxDistance: distance ?? state.fuzzyMaxDistance,
+    }));
     if (get().searchQuery.trim()) {
       get().runSearch();
+    }
+  },
+
+  setSearchType: (searchType) => {
+    set({
+      searchType,
+      ...(searchType === 'EXACT' ? { exactOnly: true, includeFuzzy: false } : {}),
+      ...(searchType === 'FUZZY' ? { includeFuzzy: true, exactOnly: false } : {}),
+    });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  setSearchSortBy: (searchSortBy) => {
+    set({ searchSortBy });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  setFuzzyMaxDistance: (fuzzyMaxDistance) => {
+    set({ fuzzyMaxDistance });
+    if (get().searchQuery.trim() && (get().includeFuzzy || get().searchType === 'FUZZY')) {
+      get().runSearch();
+    }
+  },
+
+  setSourceFilter: (sourceFilter) => {
+    set({ sourceFilter });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  setTierFilter: (tierFilter) => {
+    set({ tierFilter });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  resetSearchOptions: () => {
+    set({
+      exactOnly: false,
+      includeFuzzy: false,
+      caseSensitive: false,
+      searchType: 'AUTO',
+      searchSortBy: 'PAGE',
+      fuzzyMaxDistance: 1,
+      sourceFilter: 'ALL',
+      tierFilter: 'ALL',
+      searchError: null,
+    });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  loadMoreHits: async () => {
+    const state = get();
+    const pagination = state.searchResponse.pagination;
+    if (!pagination?.has_more || state.isLoadingMoreHits) return;
+    const q = (state.lastSearchQuery || state.searchQuery).trim();
+    if (!q) return;
+    const requestId = activeSearchRequestId;
+    const scope = state.searchScope;
+    const baseModes: MatchTier[] = state.exactOnly
+      ? ['EXACT_NATIVE', 'EXACT_OCR']
+      : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
+    const modes: MatchTier[] =
+      state.tierFilter !== 'ALL' ? [state.tierFilter] : baseModes;
+    const opts = {
+      searchType: state.searchType,
+      fuzzyMaxDistance: state.fuzzyMaxDistance,
+      sortBy: state.searchSortBy,
+      limit: pagination.limit || 200,
+      offset: state.searchResponse.hits.length,
+      includeFacets: false,
+      includeContext: true,
+      ...(state.sourceFilter !== 'ALL'
+        ? { filters: { source_types: [state.sourceFilter] as Array<'NATIVE' | 'OCR'> } }
+        : {}),
+    };
+    set({ isLoadingMoreHits: true });
+    try {
+      const next =
+        scope === 'ALL_VAULT'
+          ? await searchVault(q, modes, state.includeFuzzy, state.caseSensitive, opts)
+          : await searchDocument(
+              state.document!.document_id,
+              q,
+              modes,
+              state.includeFuzzy,
+              state.caseSensitive,
+              opts
+            );
+      if (requestId !== activeSearchRequestId) return;
+      set((curr) => ({
+        isLoadingMoreHits: false,
+        searchResponse: {
+          ...curr.searchResponse,
+          hits: [...curr.searchResponse.hits, ...next.hits],
+          pagination: next.pagination ?? curr.searchResponse.pagination,
+          truncated: next.truncated,
+        },
+      }));
+    } catch {
+      if (requestId !== activeSearchRequestId) return;
+      set({ isLoadingMoreHits: false });
     }
   },
 
@@ -683,6 +806,11 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       exactOnly,
       includeFuzzy,
       caseSensitive,
+      searchType,
+      searchSortBy,
+      fuzzyMaxDistance,
+      sourceFilter,
+      tierFilter,
       searchResponse: prevResponse,
       activeHitIndex: prevActiveHitIndex,
     } = get();
@@ -700,6 +828,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         activeHitIndex: -1,
         excludedHitIndicesForExport: [],
         isSearching: false,
+        searchError: null,
+        isLoadingMoreHits: false,
         lastSearchQuery: '',
       });
       return;
@@ -711,6 +841,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         activeHitIndex: -1,
         excludedHitIndicesForExport: [],
         isSearching: false,
+        searchError: null,
+        isLoadingMoreHits: false,
         lastSearchQuery: '',
       });
       return;
@@ -718,24 +850,40 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
     set({
       isSearching: true,
+      searchError: null,
+      isLoadingMoreHits: false,
       lastSearchQuery: q,
       ...(preserveActiveHit ? {} : { excludedHitIndicesForExport: [] }),
     });
 
-    const modes: MatchTier[] = exactOnly
+    const baseModes: MatchTier[] = exactOnly
       ? ['EXACT_NATIVE', 'EXACT_OCR']
       : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
+    const modes: MatchTier[] = tierFilter !== 'ALL' ? [tierFilter] : baseModes;
+    const reqOptions = {
+      searchType,
+      fuzzyMaxDistance,
+      sortBy: searchSortBy,
+      limit: 200,
+      offset: 0,
+      includeFacets: true,
+      includeContext: true,
+      ...(sourceFilter !== 'ALL'
+        ? { filters: { source_types: [sourceFilter] as Array<'NATIVE' | 'OCR'> } }
+        : {}),
+    };
 
     try {
       const res =
         scope === 'ALL_VAULT'
-          ? await searchVault(q, modes, includeFuzzy, caseSensitive)
+          ? await searchVault(q, modes, includeFuzzy, caseSensitive, reqOptions)
           : await searchDocument(
               docAtStart!.document_id,
               q,
               modes,
               includeFuzzy,
-              caseSensitive
+              caseSensitive,
+              reqOptions
             );
 
       if (requestId !== activeSearchRequestId) return;
@@ -787,12 +935,17 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       }
     } catch (err) {
       if (requestId !== activeSearchRequestId) return;
-      console.error('Search query failed:', err);
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Search query failed. Check your pattern and try again.';
       set({
         searchResponse: EMPTY_SEARCH_RESPONSE,
         activeHitIndex: -1,
         excludedHitIndicesForExport: [],
         isSearching: false,
+        isLoadingMoreHits: false,
+        searchError: message,
         lastSearchQuery: q,
       });
     }

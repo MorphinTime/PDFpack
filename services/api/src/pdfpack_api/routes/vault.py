@@ -26,6 +26,7 @@ from pdfpack_api.auth import (
 )
 from pdfpack_api.errors import ValidationAppError
 from pdfpack_api.events import event_bus
+from pdfpack_api.metrics import metrics_registry
 from pdfpack_api.idempotency import (
     check_or_claim_idempotency,
     complete_idempotency,
@@ -41,6 +42,7 @@ from pdfpack_common.models import (
     SuggestItem,
 )
 from pdfpack_common.normalizer import TagNormalizer
+from pdfpack_common.search_errors import SearchQueryError
 from pdfpack_common.tasks import TaskQueue
 import structlog
 
@@ -211,7 +213,11 @@ async def search_vault_documents(
     _enforce_prod_ws(identity)
     org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
     documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
-    return await asyncio.to_thread(SearchService.execute_vault_search, documents, request)
+    try:
+        return await asyncio.to_thread(SearchService.execute_vault_search, documents, request)
+    except SearchQueryError as exc:
+        metrics_registry.record_search_error(exc.code)
+        raise ValidationAppError(code=exc.code, message=exc.message, details=exc.details) from exc
 
 
 @router.post("/bulk-delete")

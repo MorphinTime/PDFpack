@@ -31,6 +31,15 @@ SEARCH_TERM_COLUMNS = (
     "hit_count, page_count, source_mask"
 )
 
+SEARCH_SPEC_COLUMNS = (
+    "id, document_id, page_number, region_id, dimension, canonical_value, "
+    "raw_unit, raw_text, source_type"
+)
+
+DOC_SEARCH_STATS_COLUMNS = (
+    "document_id, total_pages, total_tokens, avg_page_tokens"
+)
+
 
 class ClosingConnection(sqlite3.Connection):
     """SQLite connection that ALWAYS closes its FD on context-manager exit."""

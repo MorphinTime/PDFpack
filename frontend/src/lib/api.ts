@@ -1,4 +1,12 @@
-import { DocumentMeta, SearchResponse, SearchSuggestResponse, SearchScope, ExportResponse, MatchTier } from '../types';
+import {
+  DocumentMeta,
+  SearchResponse,
+  SearchSuggestResponse,
+  SearchScope,
+  SearchRequestOptions,
+  ExportResponse,
+  MatchTier,
+} from '../types';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
@@ -119,12 +127,41 @@ export function getPageThumbnailUrl(
   return `${API_BASE}/documents/${docId}/pages/${pageNumber}/thumbnail`;
 }
 
+function buildSearchPayload(
+  query: string,
+  modes: MatchTier[],
+  includeFuzzy: boolean,
+  caseSensitive: boolean,
+  options?: SearchRequestOptions
+) {
+  return {
+    query: query.trim(),
+    modes,
+    include_fuzzy: includeFuzzy,
+    case_sensitive: caseSensitive,
+    ...(options?.searchType ? { search_type: options.searchType } : {}),
+    ...(options?.fuzzyMaxDistance ? { fuzzy_max_distance: options.fuzzyMaxDistance } : {}),
+    ...(typeof options?.proximityDistance === 'number' && options.proximityDistance > 0
+      ? { proximity_distance: options.proximityDistance }
+      : {}),
+    ...(options?.proximityMetric ? { proximity_metric: options.proximityMetric } : {}),
+    ...(options?.sortBy ? { sort_by: options.sortBy } : {}),
+    ...(options?.filters ? { filters: options.filters } : {}),
+    ...(typeof options?.limit === 'number' ? { limit: options.limit } : {}),
+    ...(typeof options?.offset === 'number' ? { offset: options.offset } : {}),
+    ...(typeof options?.includeFacets === 'boolean' ? { include_facets: options.includeFacets } : {}),
+    ...(typeof options?.includeContext === 'boolean' ? { include_context: options.includeContext } : {}),
+    ...(typeof options?.explain === 'boolean' ? { explain: options.explain } : {}),
+  };
+}
+
 export async function searchDocument(
   docId: string,
   query: string,
   modes: MatchTier[],
   includeFuzzy: boolean,
-  caseSensitive = false
+  caseSensitive = false,
+  options?: SearchRequestOptions
 ): Promise<SearchResponse> {
   if (!docId || !query.trim()) {
     return {
@@ -140,17 +177,12 @@ export async function searchDocument(
   const res = await apiFetch(`${API_BASE}/documents/${docId}/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      query: query.trim(),
-      modes,
-      include_fuzzy: includeFuzzy,
-      case_sensitive: caseSensitive,
-    }),
+    body: JSON.stringify(buildSearchPayload(query, modes, includeFuzzy, caseSensitive, options)),
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Search request failed' }));
-    throw new Error(err.detail || 'Search request failed');
+    const err = await res.json().catch(() => null);
+    throw new Error(extractApiErrorMessage(err, 'Search request failed'));
   }
 
   return await res.json();
@@ -160,7 +192,8 @@ export async function searchVault(
   query: string,
   modes: MatchTier[],
   includeFuzzy: boolean,
-  caseSensitive = false
+  caseSensitive = false,
+  options?: SearchRequestOptions
 ): Promise<SearchResponse> {
   if (!query.trim()) {
     return {
@@ -176,17 +209,12 @@ export async function searchVault(
   const res = await apiFetch(`${API_BASE}/vault/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      query: query.trim(),
-      modes,
-      include_fuzzy: includeFuzzy,
-      case_sensitive: caseSensitive,
-    }),
+    body: JSON.stringify(buildSearchPayload(query, modes, includeFuzzy, caseSensitive, options)),
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Vault search request failed' }));
-    throw new Error(err.detail || 'Vault search request failed');
+    const err = await res.json().catch(() => null);
+    throw new Error(extractApiErrorMessage(err, 'Vault search request failed'));
   }
 
   return await res.json();

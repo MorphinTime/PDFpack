@@ -253,14 +253,20 @@ class TagNormalizer:
         ):
             return "PHRASE"
 
-        # Boolean / Proximity operators
-        upper = s.upper()
-        if any(f" {op} " in f" {upper} " for op in ("AND", "OR", "NOT")) or re.search(r"\bNEAR/\d+\b", upper):
+        # Boolean / Proximity operators (normalize parentheses so AND(A OR B) detects cleanly)
+        upper_spaced = s.upper().replace("(", " ").replace(")", " ")
+        if any(f" {op} " in f" {upper_spaced} " for op in ("AND", "OR", "NOT")) or re.search(r"\bNEAR(?:/\d+)?\b", upper_spaced):
             return "BOOLEAN"
 
         # Wildcards
         if "*" in s or "?" in s:
             return "WILDCARD"
+
+        # Explicit engineering spec/range/comparator/tolerance syntax (keeps DN-50 / PT-001A as TAG)
+        from pdfpack_common.spec_units import parse_spec_query
+
+        if parse_spec_query(s, allow_implicit_pipe_or_value=False) is not None:
+            return "SPEC_RANGE"
 
         tokens = s.split()
         if len(tokens) > 1:
@@ -313,6 +319,35 @@ class TagNormalizer:
         return re.compile(pattern, flags)
 
     @staticmethod
+    def build_exact_word_regex(query: str, case_sensitive: bool = False) -> re.Pattern:
+        """
+        Strict boundary-safe regex matching the literal query without separator rewriting
+        or OCR lookalikes (used by explicit SearchType.EXACT).
+        """
+        clean_q = query.strip()
+        tokens = clean_q.split()
+        if not tokens:
+            return re.compile(re.escape(clean_q), 0 if case_sensitive else re.IGNORECASE)
+        inner = r"\s+".join(re.escape(t) for t in tokens)
+        prefix = r"(?<![A-Za-z0-9])" if re.match(r"^[A-Za-z0-9]", clean_q) else ""
+        suffix = r"(?![A-Za-z0-9])" if re.search(r"[A-Za-z0-9]$", clean_q) else ""
+        return re.compile(f"{prefix}{inner}{suffix}", 0 if case_sensitive else re.IGNORECASE)
+
+    @staticmethod
+    def classify_query_mode_detail(query: str) -> str:
+        """
+        Detailed query mode classification that distinguishes PROXIMITY from BOOLEAN
+        for UI badges and telemetry while keeping detect_search_type backward-compatible.
+        """
+        s = query.strip()
+        upper_spaced = s.upper().replace("(", " ").replace(")", " ")
+        if re.search(r"\bNEAR(?:/\d+)?\b", upper_spaced) and not any(
+            f" {op} " in f" {upper_spaced} " for op in ("AND", "OR", "NOT")
+        ):
+            return "PROXIMITY"
+        return TagNormalizer.classify_query_type(query)
+
+    @staticmethod
     def detect_search_type(query: str) -> str:
         """
         Infers the search type based on query syntax:
@@ -320,11 +355,12 @@ class TagNormalizer:
         - BOOLEAN: contains AND, OR, NOT, or NEAR/N
         - PHRASE: enclosed in quotes or multi-word natural text
         - WILDCARD: contains '*' or '?'
+        - SPEC_RANGE: explicit range/comparator/tolerance (100..500, >=150 PSI)
         - TAG: Standard tag / identifier
         - WORD: general word / keyword
         """
         classified = TagNormalizer.classify_query_type(query)
-        if classified in ("REGEX", "BOOLEAN", "WILDCARD", "PHRASE"):
+        if classified in ("REGEX", "BOOLEAN", "WILDCARD", "PHRASE", "SPEC_RANGE"):
             return classified
         elif classified == "TAG":
             return "TAG"
@@ -347,10 +383,10 @@ class TagNormalizer:
     def build_wildcard_regex(wildcard_query: str, case_sensitive: bool = False) -> re.Pattern:
         """
         Converts wildcard expressions like 'PT-*', '*001A', 'TI-?001' into compiled regex
-        with strict alphanumeric boundary protections.
+        with strict alphanumeric boundary protections. Collapses consecutive '*' to avoid
+        redundant backtracking.
         """
-        q = wildcard_query.strip()
-        # Escape everything except * and ?
+        q = re.sub(r"\*{2,}", "*", wildcard_query.strip())
         parts = []
         for char in q:
             if char == "*":
@@ -361,7 +397,9 @@ class TagNormalizer:
                 parts.append(re.escape(char))
 
         inner = "".join(parts)
-        pattern = rf"(?<![A-Za-z0-9]){inner}(?![A-Za-z0-9])"
+        prefix = r"(?<![A-Za-z0-9])" if q and (q[0].isalnum() or q[0] in "*?") else ""
+        suffix = r"(?![A-Za-z0-9])" if q and (q[-1].isalnum() or q[-1] in "*?") else ""
+        pattern = f"{prefix}{inner}{suffix}"
         flags = 0 if case_sensitive else re.IGNORECASE
         return re.compile(pattern, flags)
 
@@ -381,51 +419,12 @@ class TagNormalizer:
     @classmethod
     def build_regex_pattern(cls, regex_query: str, case_sensitive: bool = False) -> re.Pattern:
         """
-        Compiles a user regex pattern safely with hardened ReDoS sanitization (SEC-06 / P1-9).
-        Enforces 128-character maximum length, nesting depth limit, quantifier cap, and blocks
-        nested quantifiers, quantified alternations, and backreferences.
+        Compiles a user regex pattern safely via AST ReDoS validation (pdfpack_common.regex_utils).
+        Raises RegexValidationError (subclass of ValueError) on invalid or unsafe patterns.
         """
-        q = regex_query.strip()
-        if q.startswith("/") and q.endswith("/") and len(q) > 2:
-            raw_pat = q[1:-1]
-        elif q.lower().startswith("regex:"):
-            raw_pat = q[6:].strip()
-        else:
-            raw_pat = q
+        from pdfpack_common.regex_utils import compile_safe_regex
 
-        if len(raw_pat) > 128:
-            raise ValueError(f"Regex pattern exceeds maximum allowed length of 128 characters ({len(raw_pat)} chars).")
-
-        # Guard against deep parenthetical nesting or excessive quantifier count
-        depth = 0
-        max_depth = 0
-        escaped = False
-        for ch in raw_pat:
-            if escaped:
-                escaped = False
-                continue
-            if ch == "\\":
-                escaped = True
-                continue
-            if ch == "(":
-                depth += 1
-                if depth > max_depth:
-                    max_depth = depth
-            elif ch == ")":
-                depth = max(0, depth - 1)
-        if max_depth > 3:
-            raise ValueError("Dangerous regular expression rejected: excessive group nesting depth.")
-
-        quantifier_count = len(re.findall(r"(?<!\\)[\+\*]", raw_pat))
-        if quantifier_count > 6:
-            raise ValueError("Dangerous regular expression rejected: excessive quantifier count.")
-
-        for danger in cls.DANGEROUS_REDOS_PATTERNS:
-            if danger.search(raw_pat):
-                raise ValueError("Dangerous regular expression rejected: nested quantifiers or potential ReDoS vulnerability detected.")
-
-        flags = 0 if case_sensitive else re.IGNORECASE
-        return re.compile(raw_pat, flags)
+        return compile_safe_regex(regex_query, case_sensitive=case_sensitive).pattern
 
     # --------------------------------------------------------------------------
     # Autocomplete & Lexicon Tokenization (All PDF Types)

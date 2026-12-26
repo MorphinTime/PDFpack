@@ -5,7 +5,8 @@ Strictly implements Docs/Architecture.md Section 3.4.
 
 from __future__ import annotations
 
-from typing import Optional, Tuple, Set, List
+from typing import Optional, Tuple
+from pdfpack_common.fuzzy import damerau_levenshtein_distance
 from pdfpack_common.models import MatchTier, MatchTierConfidence
 from pdfpack_common.normalizer import TagNormalizer
 
@@ -69,7 +70,7 @@ def is_confusion_match(str1: str, str2: str) -> bool:
     if len(c1) == len(c2):
         has_confusion = False
         all_valid = True
-        for char1, char2 in zip(c1, c2):
+        for char1, char2 in zip(c1, c2, strict=True):
             if char1 == char2:
                 continue
             valid_alts = CONFUSION_MAP.get(char1, set())
@@ -97,44 +98,70 @@ class MatchClassifier:
     """
 
     @staticmethod
-    def classify(
+    def classify_detailed(
         query: str,
         matched_text: str,
         source_type: str,  # 'NATIVE' or 'OCR'
-    ) -> Optional[Tuple[MatchTier, float]]:
+        *,
+        max_fuzzy_distance: int = 1,
+        case_sensitive: bool = False,
+    ) -> Optional[Tuple[MatchTier, float, int]]:
         """
-        Classifies a match into one of the 5 tiers:
-        - Tier 1: EXACT_NATIVE (1.00)
-        - Tier 2: EXACT_OCR (0.95)
-        - Tier 3: NORMALIZED_VARIANT (0.90)
-        - Tier 4: OCR_CONFUSION (0.75)
-        - Tier 5: FUZZY_CANDIDATE (0.50)
+        Classifies a match into one of the 5 tiers with edit distance:
+        - Tier 1: EXACT_NATIVE (1.00, d=0)
+        - Tier 2: EXACT_OCR (0.95, d=0)
+        - Tier 3: NORMALIZED_VARIANT (0.90, d=0)
+        - Tier 4: OCR_CONFUSION (0.75, d=0)
+        - Tier 5: FUZZY_CANDIDATE (0.50 for d=1, 0.40 for d=2)
+        Uses banded Damerau-Levenshtein so transpositions (e.g. VAVLE <-> VALVE) count as 1 edit.
         """
         raw_query = query.strip()
         raw_matched = matched_text.strip()
         source_is_native = (source_type.upper() == "NATIVE")
 
-        # 1. Exact raw text match (case-insensitive)
-        if raw_query.upper() == raw_matched.upper():
+        # 1. Exact raw text match
+        q_exact = raw_query if case_sensitive else raw_query.upper()
+        m_exact = raw_matched if case_sensitive else raw_matched.upper()
+        if q_exact == m_exact:
             if source_is_native:
-                return (MatchTier.EXACT_NATIVE, MatchTierConfidence.EXACT_NATIVE)
-            else:
-                return (MatchTier.EXACT_OCR, MatchTierConfidence.EXACT_OCR)
+                return (MatchTier.EXACT_NATIVE, MatchTierConfidence.EXACT_NATIVE, 0)
+            return (MatchTier.EXACT_OCR, MatchTierConfidence.EXACT_OCR, 0)
 
         norm_query = TagNormalizer.canonicalize_tag(query)
         norm_matched = TagNormalizer.canonicalize_tag(matched_text)
 
         # 2. Canonical variant match across punctuation / spacing
         if norm_query == norm_matched:
-            # Different separators/spacing (e.g. 'PT 001A' vs 'PT-001A')
-            return (MatchTier.NORMALIZED_VARIANT, MatchTierConfidence.NORMALIZED_VARIANT)
+            return (MatchTier.NORMALIZED_VARIANT, MatchTierConfidence.NORMALIZED_VARIANT, 0)
 
-        # 3. OCR Confusion (Lookalike characters '0'<->'O', '1'<->'I')
-        if is_confusion_match(norm_query, norm_matched):
-            return (MatchTier.OCR_CONFUSION, MatchTierConfidence.OCR_CONFUSION)
+        # 3. OCR Confusion (Lookalike characters '0'<->'O', '1'<->'I', ISA-5.1 loop disambiguation)
+        if not case_sensitive and is_confusion_match(norm_query, norm_matched):
+            return (MatchTier.OCR_CONFUSION, MatchTierConfidence.OCR_CONFUSION, 0)
 
-        # 4. Fuzzy Levenshtein Distance <= 1 on tag stem
-        if levenshtein_distance(norm_query, norm_matched) <= 1:
-            return (MatchTier.FUZZY_CANDIDATE, MatchTierConfidence.FUZZY_CANDIDATE)
+        # 4. Fuzzy Damerau-Levenshtein Distance <= max_fuzzy_distance
+        eff_max = max(1, min(2, int(max_fuzzy_distance)))
+        # Avoid noisy d=2 matches on short strings
+        if min(len(norm_query), len(norm_matched)) <= 4:
+            eff_max = 1
+        dist = damerau_levenshtein_distance(norm_query, norm_matched, max_dist=eff_max)
+        if dist <= eff_max:
+            conf = (
+                MatchTierConfidence.FUZZY_CANDIDATE
+                if dist <= 1
+                else MatchTierConfidence.FUZZY_DISTANCE_2
+            )
+            return (MatchTier.FUZZY_CANDIDATE, conf, dist)
 
         return None
+
+    @staticmethod
+    def classify(
+        query: str,
+        matched_text: str,
+        source_type: str,  # 'NATIVE' or 'OCR'
+    ) -> Optional[Tuple[MatchTier, float]]:
+        """Backward-compatible wrapper returning (MatchTier, confidence)."""
+        res = MatchClassifier.classify_detailed(query, matched_text, source_type, max_fuzzy_distance=1)
+        if res is None:
+            return None
+        return (res[0], res[1])

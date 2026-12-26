@@ -23,11 +23,12 @@ import time as _time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_OID, UUID, uuid4, uuid5
 
 from pdfpack_common.db import get_session_factory, is_postgres_enabled
+from pdfpack_common.fuzzy import damerau_levenshtein_distance, symspell_lookup_keys
 from pdfpack_common.logger import get_logger
-from pdfpack_common.matching import is_confusion_match, levenshtein_distance
+from pdfpack_common.matching import is_confusion_match
 from pdfpack_common.models import (
     BoundingBox,
     DocStatus,
@@ -45,7 +46,15 @@ from pdfpack_common.repositories.sql_helpers import (
     SEARCH_TERM_COLUMNS,
     escape_like,
 )
-from pdfpack_common.repository import DurableRepository
+from pdfpack_common.search_lexicon import (
+    aggregate_bigrams_from_regions,
+    aggregate_lexicon_from_regions,
+    aggregate_specs_from_regions,
+    build_symspell_delete_rows,
+    merge_suggest_rows,
+    prefix_upper_bound,
+    rank_suggest_candidates,
+)
 from pdfpack_common.settings import get_database_url
 
 logger = get_logger("pdfpack_common.repositories.postgres")
@@ -55,6 +64,9 @@ _DOC_LINKED_TABLES = (
     "text_regions",
     "search_term_pages",
     "search_terms",
+    "search_term_deletes",
+    "search_specs",
+    "doc_search_stats",
     "search_bigram_pages",
     "search_bigrams",
     "pages",
@@ -411,10 +423,10 @@ class AsyncPostgresRepository:
         regions: list[PageTextRegion],
         page_map: dict[str, int],
     ) -> int:
-        """Atomically upserts search_term_pages, search_terms, search_bigram_pages, and search_bigrams."""
+        """Atomically upserts lexicon, SymSpell deletes, bigrams, specs, and BM25 stats."""
         from sqlalchemy import text
 
-        per_term_page, term_meta = DurableRepository._aggregate_lexicon_from_regions(regions, page_map)
+        per_term_page, term_meta, page_token_counts = aggregate_lexicon_from_regions(regions, page_map)
         if not per_term_page:
             return 0
 
@@ -504,7 +516,103 @@ class AsyncPostgresRepository:
                 agg_rows,
             )
 
-        per_phrase_page, phrase_meta = DurableRepository._aggregate_bigrams_from_regions(regions, page_map)
+        del_tuples = build_symspell_delete_rows(doc_id_str, term_meta, max_dist=2)
+        if del_tuples:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO search_term_deletes (document_id, delete_key, term_norm)
+                    VALUES (:doc_id, :delete_key, :term_norm)
+                    ON CONFLICT (document_id, delete_key, term_norm) DO NOTHING
+                    """
+                ),
+                [
+                    {"doc_id": d_id, "delete_key": dk, "term_norm": tn}
+                    for d_id, dk, tn in del_tuples
+                ],
+            )
+
+        spec_records = aggregate_specs_from_regions(regions, page_map)
+        if spec_records:
+            await session.execute(
+                text(
+                    """
+                    INSERT INTO search_specs (
+                        id, document_id, page_number, region_id, dimension,
+                        canonical_value, raw_unit, raw_text, source_type
+                    ) VALUES (
+                        :id, :doc_id, :page_number, :region_id, :dimension,
+                        :canonical_value, :raw_unit, :raw_text, :source_type
+                    )
+                    ON CONFLICT (id) DO UPDATE SET
+                        canonical_value = EXCLUDED.canonical_value,
+                        raw_unit = EXCLUDED.raw_unit,
+                        raw_text = EXCLUDED.raw_text
+                    """
+                ),
+                [
+                    {
+                        "id": str(uuid5(NAMESPACE_OID, f"{doc_id_str}:{rec.region_id}:{rec.dimension.value}:{rec.canonical_value}")),
+                        "doc_id": doc_id_str,
+                        "page_number": int(rec.page_number),
+                        "region_id": rec.region_id,
+                        "dimension": rec.dimension.value,
+                        "canonical_value": float(rec.canonical_value),
+                        "raw_unit": rec.raw_unit,
+                        "raw_text": rec.raw_text,
+                        "source_type": rec.source_type,
+                    }
+                    for rec in spec_records
+                ],
+            )
+
+        if page_token_counts:
+            await session.execute(
+                text(
+                    """
+                    UPDATE pages
+                    SET token_count = token_count + :cnt
+                    WHERE document_id = :doc_id AND page_number = :page_number
+                    """
+                ),
+                [
+                    {"cnt": int(cnt), "doc_id": doc_id_str, "page_number": int(p_num)}
+                    for p_num, cnt in page_token_counts.items()
+                ],
+            )
+            stat_res = await session.execute(
+                text(
+                    """
+                    SELECT COUNT(*) AS cnt, COALESCE(SUM(token_count), 0) AS total_tok,
+                           COALESCE(AVG(NULLIF(token_count, 0)), 0.0) AS avg_tok
+                    FROM pages
+                    WHERE document_id = :doc_id AND token_count > 0
+                    """
+                ),
+                {"doc_id": doc_id_str},
+            )
+            s_row = stat_res.mappings().first()
+            if s_row:
+                await session.execute(
+                    text(
+                        """
+                        INSERT INTO doc_search_stats (document_id, total_pages, total_tokens, avg_page_tokens)
+                        VALUES (:doc_id, :total_pages, :total_tokens, :avg_page_tokens)
+                        ON CONFLICT (document_id) DO UPDATE SET
+                            total_pages = EXCLUDED.total_pages,
+                            total_tokens = EXCLUDED.total_tokens,
+                            avg_page_tokens = EXCLUDED.avg_page_tokens
+                        """
+                    ),
+                    {
+                        "doc_id": doc_id_str,
+                        "total_pages": int(s_row["cnt"] or 0),
+                        "total_tokens": int(s_row["total_tok"] or 0),
+                        "avg_page_tokens": float(s_row["avg_tok"] or 0.0),
+                    },
+                )
+
+        per_phrase_page, phrase_meta = aggregate_bigrams_from_regions(regions, page_map)
         if per_phrase_page:
             sbp_rows = [
                 {
@@ -676,6 +784,302 @@ class AsyncPostgresRepository:
                 grouped.setdefault(page_number, []).append(region)
             return grouped
 
+    async def get_regions_for_pages(
+        self,
+        doc_id: UUID,
+        page_numbers: set[int],
+    ) -> dict[int, list[PageTextRegion]]:
+        """Selectively hydrates text_regions ONLY for surviving candidate pages."""
+        from sqlalchemy import text
+
+        sorted_pages = sorted(int(p) for p in page_numbers if int(p) >= 1)
+        if not sorted_pages:
+            return {}
+        grouped: dict[int, list[PageTextRegion]] = {}
+        async with self._session() as session:
+            for i in range(0, len(sorted_pages), 400):
+                chunk = sorted_pages[i : i + 400]
+                p_ph, p_params = _in_clause("pg", chunk)
+                res = await session.execute(
+                    text(
+                        f"SELECT tr.{REGION_COLUMNS.replace(', ', ', tr.')}, p.page_number AS page_number "
+                        "FROM text_regions tr "
+                        "JOIN pages p ON p.id = tr.page_id "
+                        f"WHERE tr.document_id = :doc_id AND p.page_number IN ({p_ph}) "
+                        "ORDER BY p.page_number ASC, tr.reading_order ASC"
+                    ),
+                    {"doc_id": str(doc_id), **p_params},
+                )
+                for row in res.mappings().all():
+                    region = _row_to_region(row, fallback_doc_id=doc_id)
+                    grouped.setdefault(int(row["page_number"]), []).append(region)
+        return grouped
+
+    async def has_complete_lexicon(self, document_ids: list[UUID]) -> bool:
+        from sqlalchemy import text
+
+        if not document_ids:
+            return True
+        doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
+        async with self._session() as session:
+            missing = await session.execute(
+                text(
+                    f"""
+                    SELECT d.id
+                    FROM documents d
+                    WHERE d.id IN ({doc_ph})
+                      AND EXISTS (SELECT 1 FROM text_regions tr WHERE tr.document_id = d.id LIMIT 1)
+                      AND NOT EXISTS (SELECT 1 FROM search_terms st WHERE st.document_id = d.id LIMIT 1)
+                    LIMIT 1
+                    """
+                ),
+                doc_params,
+            )
+            return missing.first() is None
+
+    async def get_symspell_candidate_pages(
+        self,
+        document_ids: list[UUID],
+        delete_keys: set[str],
+    ) -> dict[UUID, set[int]] | None:
+        from sqlalchemy import text
+
+        keys = sorted(k for k in delete_keys if k and len(k) >= 2)
+        if not document_ids or not keys:
+            return None
+        if not await self.has_complete_lexicon(document_ids):
+            return None
+        doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
+        result: dict[UUID, set[int]] = {}
+        async with self._session() as session:
+            for i in range(0, len(keys), 350):
+                chunk = keys[i : i + 350]
+                dk_ph, dk_params = _in_clause("dk", chunk)
+                res = await session.execute(
+                    text(
+                        "SELECT DISTINCT stp.document_id, stp.page_number "
+                        "FROM search_term_deletes std "
+                        "JOIN search_term_pages stp "
+                        "  ON stp.document_id = std.document_id AND stp.term_norm = std.term_norm "
+                        f"WHERE std.document_id IN ({doc_ph}) AND std.delete_key IN ({dk_ph})"
+                    ),
+                    {**doc_params, **dk_params},
+                )
+                for row in res.mappings().all():
+                    result.setdefault(UUID(str(row["document_id"])), set()).add(int(row["page_number"]))
+        return result
+
+    async def get_bigram_candidate_pages(
+        self,
+        document_ids: list[UUID],
+        bigrams: list[str],
+    ) -> dict[UUID, set[int]] | None:
+        from sqlalchemy import text
+
+        bg_norm = list(dict.fromkeys(b.upper().strip() for b in bigrams if b and b.strip()))
+        if not document_ids or not bg_norm:
+            return None
+        if not await self.has_complete_lexicon(document_ids):
+            return None
+        doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
+        bg_ph, bg_params = _in_clause("bg", bg_norm)
+        result: dict[UUID, set[int]] = {}
+        async with self._session() as session:
+            res = await session.execute(
+                text(
+                    "SELECT document_id, page_number FROM search_bigram_pages "
+                    f"WHERE document_id IN ({doc_ph}) AND phrase_norm IN ({bg_ph}) "
+                    "GROUP BY document_id, page_number "
+                    "HAVING COUNT(DISTINCT phrase_norm) >= :needed"
+                ),
+                {**doc_params, **bg_params, "needed": len(bg_norm)},
+            )
+            for row in res.mappings().all():
+                result.setdefault(UUID(str(row["document_id"])), set()).add(int(row["page_number"]))
+        return result
+
+    async def get_spec_candidate_pages(
+        self,
+        document_ids: list[UUID],
+        dimension: str,
+        min_value: float | None,
+        max_value: float | None,
+        inclusive_min: bool = True,
+        inclusive_max: bool = True,
+    ) -> dict[UUID, set[int]] | None:
+        from sqlalchemy import text
+
+        if not document_ids:
+            return None
+        doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
+        clauses = [f"document_id IN ({doc_ph})", "dimension = :dim"]
+        params: dict[str, Any] = {**doc_params, "dim": dimension}
+        if min_value is not None:
+            clauses.append(f"canonical_value {'>=' if inclusive_min else '>'} :min_val")
+            params["min_val"] = float(min_value)
+        if max_value is not None:
+            clauses.append(f"canonical_value {'<=' if inclusive_max else '<'} :max_val")
+            params["max_val"] = float(max_value)
+        result: dict[UUID, set[int]] = {}
+        async with self._session() as session:
+            res = await session.execute(
+                text(f"SELECT DISTINCT document_id, page_number FROM search_specs WHERE {' AND '.join(clauses)}"),
+                params,
+            )
+            for row in res.mappings().all():
+                result.setdefault(UUID(str(row["document_id"])), set()).add(int(row["page_number"]))
+        return result
+
+    async def get_skeleton_candidate_pages(
+        self,
+        document_ids: list[UUID],
+        skeleton_tokens: set[str],
+    ) -> dict[UUID, set[int]] | None:
+        from sqlalchemy import text
+
+        skels = sorted(s for s in skeleton_tokens if s and len(s) >= 2)
+        if not document_ids or not skels:
+            return None
+        if not await self.has_complete_lexicon(document_ids):
+            return None
+        doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
+        sk_ph, sk_params = _in_clause("sk", skels)
+        result: dict[UUID, set[int]] = {}
+        async with self._session() as session:
+            res = await session.execute(
+                text(
+                    "SELECT DISTINCT stp.document_id, stp.page_number "
+                    "FROM search_terms st "
+                    "JOIN search_term_pages stp "
+                    "  ON stp.document_id = st.document_id AND stp.term_norm = st.term_norm "
+                    f"WHERE st.document_id IN ({doc_ph}) AND st.term_skeleton IN ({sk_ph})"
+                ),
+                {**doc_params, **sk_params},
+            )
+            for row in res.mappings().all():
+                result.setdefault(UUID(str(row["document_id"])), set()).add(int(row["page_number"]))
+        return result
+
+    async def search_fts_literal_pages(
+        self,
+        document_ids: list[UUID],
+        literals: list[str],
+        match_any: bool = False,
+    ) -> dict[UUID, set[int]] | None:
+        """Uses PostgreSQL pg_trgm GIN indexes to prune wildcard/regex/symbol queries."""
+        from sqlalchemy import text
+
+        clean_lits = [lit.strip() for lit in literals if lit and len(lit.strip()) >= 3]
+        if not document_ids or not clean_lits:
+            return None
+        doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
+        per_doc_sets: dict[UUID, set[int]] | None = {} if match_any else None
+        async with self._session() as session:
+            for lit in clean_lits:
+                res = await session.execute(
+                    text(
+                        "SELECT DISTINCT tr.document_id, p.page_number "
+                        "FROM text_regions tr "
+                        "JOIN pages p ON p.id = tr.page_id "
+                        f"WHERE tr.document_id IN ({doc_ph}) "
+                        "AND (tr.normalized_text ILIKE :pat ESCAPE '\\' OR tr.raw_text ILIKE :pat ESCAPE '\\')"
+                    ),
+                    {**doc_params, "pat": f"%{escape_like(lit)}%"},
+                )
+                lit_map: dict[UUID, set[int]] = {}
+                for row in res.mappings().all():
+                    lit_map.setdefault(UUID(str(row["document_id"])), set()).add(int(row["page_number"]))
+                if match_any:
+                    assert per_doc_sets is not None
+                    for d_u, p_set in lit_map.items():
+                        per_doc_sets.setdefault(d_u, set()).update(p_set)
+                else:
+                    if per_doc_sets is None:
+                        per_doc_sets = lit_map
+                    else:
+                        for d_u in list(per_doc_sets.keys()):
+                            if d_u not in lit_map:
+                                del per_doc_sets[d_u]
+                            else:
+                                per_doc_sets[d_u].intersection_update(lit_map[d_u])
+                                if not per_doc_sets[d_u]:
+                                    del per_doc_sets[d_u]
+                        if not per_doc_sets:
+                            break
+        return per_doc_sets or {}
+
+    async def get_posting_df_and_stats(
+        self,
+        doc_id: UUID,
+        terms: set[str],
+        page_numbers: set[int] | None = None,
+    ) -> dict[str, Any]:
+        from sqlalchemy import text
+
+        doc_str = str(doc_id)
+        out: dict[str, Any] = {
+            "total_pages": 1,
+            "avg_page_tokens": 50.0,
+            "page_tokens": {},
+            "doc_freqs": {},
+            "page_term_tf": {},
+        }
+        async with self._session() as session:
+            s_res = await session.execute(
+                text("SELECT total_pages, avg_page_tokens FROM doc_search_stats WHERE document_id = :doc_id"),
+                {"doc_id": doc_str},
+            )
+            s_row = s_res.mappings().first()
+            if s_row and int(s_row["total_pages"] or 0) > 0:
+                out["total_pages"] = int(s_row["total_pages"])
+                out["avg_page_tokens"] = max(1.0, float(s_row["avg_page_tokens"] or 50.0))
+
+            if page_numbers:
+                pg_list = sorted(int(p) for p in page_numbers if int(p) >= 1)
+                for i in range(0, len(pg_list), 400):
+                    chunk = pg_list[i : i + 400]
+                    pg_ph, pg_params = _in_clause("pg", chunk)
+                    p_res = await session.execute(
+                        text(
+                            "SELECT page_number, token_count FROM pages "
+                            f"WHERE document_id = :doc_id AND page_number IN ({pg_ph}) AND token_count > 0"
+                        ),
+                        {"doc_id": doc_str, **pg_params},
+                    )
+                    for row in p_res.mappings().all():
+                        out["page_tokens"][int(row["page_number"])] = int(row["token_count"])
+            else:
+                p_res = await session.execute(
+                    text("SELECT page_number, token_count FROM pages WHERE document_id = :doc_id AND token_count > 0"),
+                    {"doc_id": doc_str},
+                )
+                for row in p_res.mappings().all():
+                    out["page_tokens"][int(row["page_number"])] = int(row["token_count"])
+
+            norm_terms = sorted({t.upper().strip() for t in terms if t and t.strip()})
+            for i in range(0, len(norm_terms), 400):
+                term_chunk = norm_terms[i : i + 400]
+                ph, t_params = _in_clause("t", term_chunk)
+                df_res = await session.execute(
+                    text(
+                        f"SELECT term_norm, page_count FROM search_terms "
+                        f"WHERE document_id = :doc_id AND term_norm IN ({ph})"
+                    ),
+                    {"doc_id": doc_str, **t_params},
+                )
+                for row in df_res.mappings().all():
+                    out["doc_freqs"][row["term_norm"]] = int(row["page_count"])
+                tf_res = await session.execute(
+                    text(
+                        f"SELECT term_norm, page_number, hit_count FROM search_term_pages "
+                        f"WHERE document_id = :doc_id AND term_norm IN ({ph})"
+                    ),
+                    {"doc_id": doc_str, **t_params},
+                )
+                for row in tf_res.mappings().all():
+                    out["page_term_tf"][(row["term_norm"], int(row["page_number"]))] = int(row["hit_count"])
+        return out
+
     # ------------------------------------------------------------------
     # Search, Suggest & Candidate Page Pruning (pg_trgm + B-tree)
     # ------------------------------------------------------------------
@@ -712,37 +1116,7 @@ class AsyncPostgresRepository:
             exact_norm: str = "",
             exact_compact: str = "",
         ) -> None:
-            for row in rows:
-                t_norm = row["term_norm"]
-                is_exact = bool(exact_norm and (t_norm == exact_norm or row["term_compact"] == exact_compact))
-                m_type = "EXACT" if is_exact else match_type
-                m_rank = 6 if is_exact else match_rank
-                hits = int(row["hit_count"])
-                pages = int(row["page_count"])
-                mask = int(row["source_mask"])
-                doc_val = str(row["document_id"])
-                existing = candidates.get(t_norm)
-                if existing is None:
-                    candidates[t_norm] = {
-                        "term": t_norm,
-                        "display_term": row["display_term"],
-                        "term_kind": row["term_kind"],
-                        "match_type": m_type,
-                        "match_rank": m_rank,
-                        "hit_count": hits,
-                        "page_count": pages,
-                        "doc_ids": {doc_val},
-                        "source_mask": mask,
-                    }
-                else:
-                    if m_rank > existing["match_rank"]:
-                        existing["match_rank"] = m_rank
-                        existing["match_type"] = m_type
-                    if doc_val not in existing["doc_ids"]:
-                        existing["doc_ids"].add(doc_val)
-                        existing["hit_count"] += hits
-                        existing["page_count"] += pages
-                        existing["source_mask"] |= mask
+            merge_suggest_rows(candidates, rows, match_type, match_rank, exact_norm, exact_compact)
 
         is_tag_like = False
         async with self._session() as session:
@@ -806,8 +1180,8 @@ class AsyncPostgresRepository:
                     return ([], 0)
 
                 is_tag_like = any(ch.isdigit() for ch in q_clean) or any(ch in q_clean for ch in "-_/.#")
-                prefix_upper = DurableRepository._prefix_upper_bound(q_clean)
-                compact_upper = DurableRepository._prefix_upper_bound(q_compact) if q_compact else "\uffff"
+                prefix_upper = prefix_upper_bound(q_clean)
+                compact_upper = prefix_upper_bound(q_compact) if q_compact else "\uffff"
 
                 res = await session.execute(
                     text(
@@ -875,55 +1249,33 @@ class AsyncPostgresRepository:
                         if ocr_rows:
                             _merge_rows(ocr_rows, "OCR_CONFUSION", 2, exact_norm=q_clean, exact_compact=q_compact)
 
-                    q_len = len(q_compact)
-                    t_budget = _time.perf_counter()
-                    res = await session.execute(
-                        text(
-                            f"SELECT {SEARCH_TERM_COLUMNS} FROM search_terms "
-                            f"WHERE document_id IN ({doc_ph}) "
-                            "AND CHAR_LENGTH(term_compact) BETWEEN :min_len AND :max_len"
-                        ),
-                        {**doc_params, "min_len": max(2, q_len - 1), "max_len": q_len + 1},
-                    )
-                    fuzzy_rows = []
-                    for row in res.mappings().all():
-                        if _time.perf_counter() - t_budget > 0.25:
-                            break
-                        if row["term_norm"] in candidates:
-                            continue
-                        if levenshtein_distance(q_compact, row["term_compact"]) <= 1:
-                            fuzzy_rows.append(row)
+                    del_keys = sorted(symspell_lookup_keys(q_compact, max_dist=1))
+                    fuzzy_rows: list[Any] = []
+                    seen_fuzzy: set[tuple[str, str]] = set()
+                    for i in range(0, len(del_keys), 300):
+                        dk_chunk = del_keys[i : i + 300]
+                        dk_ph, dk_params = _in_clause("dk", dk_chunk)
+                        res = await session.execute(
+                            text(
+                                f"SELECT st.{SEARCH_TERM_COLUMNS.replace(', ', ', st.')} "
+                                "FROM search_term_deletes std "
+                                "JOIN search_terms st "
+                                "  ON st.document_id = std.document_id AND st.term_norm = std.term_norm "
+                                f"WHERE std.document_id IN ({doc_ph}) AND std.delete_key IN ({dk_ph})"
+                            ),
+                            {**doc_params, **dk_params},
+                        )
+                        for row in res.mappings().all():
+                            rk = (str(row["document_id"]), row["term_norm"])
+                            if rk in seen_fuzzy or row["term_norm"] in candidates:
+                                continue
+                            if damerau_levenshtein_distance(q_compact, row["term_compact"], max_dist=1) <= 1:
+                                seen_fuzzy.add(rk)
+                                fuzzy_rows.append(row)
                     if fuzzy_rows:
                         _merge_rows(fuzzy_rows, "FUZZY", 1, exact_norm=q_clean, exact_compact=q_compact)
 
-        ranked = sorted(
-            candidates.values(),
-            key=lambda item: (
-                -item["match_rank"],
-                -(1 if (is_tag_like and item["term_kind"] == "TAG") else 0),
-                -len(item["doc_ids"]),
-                -item["page_count"],
-                -item["hit_count"],
-                len(item["term"]),
-                item["term"],
-            ),
-        )
-        total = len(ranked)
-        sliced = ranked if safe_limit is None else ranked[:safe_limit]
-        items = [
-            {
-                "term": entry["term"],
-                "display_term": entry["display_term"],
-                "term_kind": entry["term_kind"],
-                "match_type": entry["match_type"],
-                "hit_count": entry["hit_count"],
-                "page_count": entry["page_count"],
-                "doc_count": len(entry["doc_ids"]),
-                "source_types": _format_source_types(entry["source_mask"]),
-            }
-            for entry in sliced
-        ]
-        return (items, total)
+        return rank_suggest_candidates(candidates, is_tag_like=is_tag_like, limit=safe_limit)
 
     async def suggest_phrases(
         self,
@@ -945,7 +1297,7 @@ class AsyncPostgresRepository:
             return ([], 0)
 
         prefix = f"{p1} {p2}"
-        upper = DurableRepository._prefix_upper_bound(prefix)
+        upper = prefix_upper_bound(prefix)
         doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
         merged: dict[str, dict[str, Any]] = {}
 

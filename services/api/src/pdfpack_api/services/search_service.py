@@ -1,50 +1,100 @@
 """
-PDFpack Powerful Multi-Modal Search Service.
-Strictly implements Docs/Architecture.md Section 3.4 & Section 6.1 (Endpoint 3).
+PDFpack Multi-Modal Search Service.
 Supports:
-1. Deterministic Tag Search with 5-tier classification & hard boundary protection
-2. Spatial Multi-Word Phrase Search with unified bounding box synthesis
-3. Boolean Logic (AND, OR, NOT) & Spatial Proximity Search (NEAR/N)
-4. Wildcard Pattern Matching (*, ?)
-5. Arbitrary Regular Expression Search (/pattern/ or regex:pattern)
+1. Deterministic Tag & Exact Search with 5-tier classification & strict tier ceilings
+2. Spatial Multi-Word Phrase Search (word-boundary, OCR/fuzzy tolerant, hyphen line-breaks)
+3. Multi-part (2-4) ISA-5.1 Stacked Instrument Balloon / Bubble Matching
+4. Boolean AST Logic (AND, OR, NOT, nested parens, /regex/, specs) & Proximity (NEAR/N)
+5. Wildcard (*, ?) with literal trigram pruning & collapsed quantifiers
+6. AST-validated Safe Regular Expression Search (HTTP 422 on invalid/ReDoS)
+7. SymSpell + Damerau-Levenshtein Fuzzy Search (edit distance 1-2, transpositions)
+8. Canonical Engineering Spec, Unit Conversion & Range Search (100..500, >=150 PSI, DN50 <-> 2")
+9. Okapi BM25 ranking, real surrounding-text context snippets, facets, filters & pagination
 """
 
 from __future__ import annotations
 
-import time
 import re
-from typing import List, Dict, Any, Optional, Set, Tuple
+import time
+from collections import Counter
+from typing import Any, Dict, List, Optional, Set, Tuple
 from uuid import UUID, uuid4
+
 import structlog
+
+from pdfpack_api.metrics import metrics_registry
+from pdfpack_api.repository import repo
+from pdfpack_api.services.query_planner import QueryPlanner, SearchPlan
+from pdfpack_common.boolean_eval import (
+    BooleanQueryEvaluator,
+    LeafNode,
+    PhraseNode,
+    RegexNode,
+    SpecNode,
+    TermNode,
+    WildcardNode,
+)
+from pdfpack_common.coordinates import (
+    calculate_intersection_over_min,
+    calculate_iou,
+)
+from pdfpack_common.fuzzy import damerau_levenshtein_distance, symspell_lookup_keys
+from pdfpack_common.matching import MatchClassifier
+from pdfpack_common.models import (
+    DocumentFacetItem,
+    MatchTier,
+    MatchTierConfidence,
+    PageFacetItem,
+    PageStatus,
+    PageTextRegion,
+    SearchFacets,
+    SearchHit,
+    SearchPagination,
+    SearchQueryRequest,
+    SearchResponse,
+    SearchSortBy,
+    SpecDimension,
+)
+from pdfpack_common.normalizer import TagNormalizer
+from pdfpack_common.phrase_matcher import PhraseMatcher
+from pdfpack_common.ranking import (
+    TIER_CONFIDENCE_CEILING,
+    build_context_snippet,
+    compute_bm25_term,
+    score_hit,
+)
+from pdfpack_common.regex_utils import MAX_REGEX_REGION_CHARS, CompiledSafeRegex
+from pdfpack_common.search_errors import DocumentNotFoundError
+from pdfpack_common.spec_units import SpecQuery, extract_spec_records_from_page, format_spec_badge
 
 logger = structlog.get_logger("pdfpack_api.search_service")
 
-from pdfpack_common.models import (
-    SearchQueryRequest,
-    SearchResponse,
-    SearchHit,
-    MatchTier,
-    MatchTierConfidence,
-    PageStatus,
-    SearchType,
-    PageTextRegion,
-)
-from pdfpack_common.normalizer import TagNormalizer
-from pdfpack_common.matching import MatchClassifier, levenshtein_distance
-from pdfpack_common.phrase_matcher import PhraseMatcher
-from pdfpack_common.boolean_eval import BooleanQueryEvaluator
-from pdfpack_common.coordinates import (
-    calculate_iou,
-    calculate_intersection_over_min,
-    calculate_containment_ratio,
-)
-from pdfpack_api.repository import repo
+_TIER_WEIGHTS = {
+    MatchTier.EXACT_NATIVE: 50,
+    MatchTier.EXACT_OCR: 40,
+    MatchTier.NORMALIZED_VARIANT: 30,
+    MatchTier.OCR_CONFUSION: 20,
+    MatchTier.FUZZY_CANDIDATE: 10,
+}
+_REGION_KIND_PRIORITY = {
+    "BUBBLE": 5,
+    "TAG_STITCHED": 4,
+    "WORD": 3,
+    "OCR_WORD": 3,
+    "TABLE_CELL": 3,
+    "ANNOTATION": 2,
+    "BLOCK": 1,
+    "TABLE_ROW": 1,
+}
+_SINGLE_DOC_REGEX_BUDGET_S = 1.5
+_VAULT_REGEX_BUDGET_S = 3.0
 
 
 class SearchService:
     """
-    Executes sub-50ms deterministic and advanced multi-modal search with
-    fail-closed coverage auditing and coordinate-faithful spatial bounding boxes.
+    Executes index-backed deterministic and multi-modal search using selective
+    page hydration (zero full-corpus RAM requirement), strict tier integrity,
+    fail-closed coverage auditing, and coordinate-faithful bounding boxes.
     """
 
     @classmethod
@@ -53,139 +103,181 @@ class SearchService:
         document_id: UUID,
         request: SearchQueryRequest,
         candidate_pages_override: Optional[Set[int]] = None,
+        plan_override: Optional[SearchPlan] = None,
+        time_budget_deadline: Optional[float] = None,
+        _record_metrics: bool = True,
+        _apply_pagination: bool = True,
     ) -> SearchResponse:
         t_start = time.perf_counter()
         doc = repo.get_document(document_id)
         if not doc:
-            raise ValueError(f"Document {document_id} not found.")
+            raise DocumentNotFoundError(f"Document {document_id} not found.")
 
         search_run_id = uuid4()
-        raw_query = request.query.strip()
+        plan = plan_override or QueryPlanner.plan(request)
+        detected_mode = plan.effective_mode
 
-        # Determine effective search mode and query classification
-        classified_type = TagNormalizer.classify_query_type(raw_query)
-        if request.search_type == SearchType.AUTO:
-            detected_mode = classified_type
+        # 1. Database-level candidate page pruning before touching text_regions
+        if candidate_pages_override is not None:
+            candidate_pages: Optional[Set[int]] = set(candidate_pages_override)
+            pruning_strategy = "POSTINGS"
         else:
-            detected_mode = request.search_type.value
+            candidate_pages, pruning_strategy = cls._prune_single_doc_pages(document_id, plan)
 
-        # Retrieve indexed regions and page metadata via O(1) page cache
-        regions_by_page = repo.get_regions_by_page(document_id)
+        # Intersect explicit page filter BEFORE hydrating any regions
+        filter_pages: Optional[Set[int]] = (
+            {int(p) for p in request.filters.page_numbers}
+            if (request.filters and request.filters.page_numbers)
+            else None
+        )
+        if filter_pages is not None:
+            candidate_pages = (
+                (candidate_pages & filter_pages) if candidate_pages is not None else set(filter_pages)
+            )
 
-        allowed_modes = set(request.modes)
-        if request.include_fuzzy:
-            allowed_modes.add(MatchTier.FUZZY_CANDIDATE)
-
-        # Dynamic Candidate Page Pruning: prune unneeded pages in O(1) for sub-second search on 1000+ sheets.
-        # Skip strict pruning when fuzzy matching is enabled so 1-edit typos (e.g. VALV -> VALVE) are not dropped.
-        candidate_pages = candidate_pages_override
-        if candidate_pages is None and not request.include_fuzzy and detected_mode in ("WORD", "TAG", "SPEC / SYMBOL", "NUMBER"):
-            lookup_tokens = cls._build_lookup_tokens(raw_query)
-
-            # Check OCR lookalike permutations if confusion tier is active
-            w_idx = getattr(repo, "doc_word_index", {}).get(document_id, {})
-            if MatchTier.OCR_CONFUSION in allowed_modes and w_idx:
-                confusion_rx = TagNormalizer.build_confusion_boundary_regex(raw_query)
-                q_len = len(raw_query)
-                for w_token in w_idx.keys():
-                    if abs(len(w_token) - q_len) <= 2 and confusion_rx.search(w_token):
-                        lookup_tokens.add(w_token)
-
-            candidate_pages = repo.get_candidate_pages(document_id, lookup_tokens, match_any=True)
-
-        elif candidate_pages is None and not request.include_fuzzy and detected_mode == "PHRASE":
-            clean_words = [w for w in re.split(r"\s+", raw_query.strip().strip('"')) if w]
-            if clean_words:
-                tokens = {w.upper() for w in clean_words}
-                candidate_pages = repo.get_candidate_pages(document_id, tokens, match_any=False)
-
-        # Active pages to evaluate: prune if candidates were identified
+        # 2. Selectively hydrate ONLY surviving candidate pages
         if candidate_pages is not None:
-            active_regions_by_page = (
-                {p: regions_by_page[p] for p in candidate_pages if p in regions_by_page}
-                if candidate_pages
-                else {}
-            )
+            if not candidate_pages:
+                active_regions_by_page: Dict[int, List[PageTextRegion]] = {}
+            elif hasattr(repo, "get_regions_for_pages"):
+                active_regions_by_page = repo.get_regions_for_pages(document_id, candidate_pages)
+            else:
+                all_pages = repo.get_regions_by_page(document_id)
+                active_regions_by_page = {p: all_pages[p] for p in candidate_pages if p in all_pages}
         else:
-            active_regions_by_page = regions_by_page
+            active_regions_by_page = repo.get_regions_by_page(document_id)
 
+        # 3. Dispatch mode matcher
         timed_out = False
-        # Dispatch based on detected mode
-        if detected_mode == "BOOLEAN":
-            hits = cls._execute_boolean_search(
+        warning_codes: List[str] = []
+        deadline = (
+            time_budget_deadline
+            if time_budget_deadline is not None
+            else (time.perf_counter() + _SINGLE_DOC_REGEX_BUDGET_S)
+        )
+
+        if detected_mode == "SPEC_RANGE" and plan.spec_query is not None:
+            hits = cls._execute_spec_search(
                 regions_by_page=active_regions_by_page,
-                query=raw_query,
-                allowed_modes=allowed_modes,
-                case_sensitive=request.case_sensitive,
+                spec_query=plan.spec_query,
+                allowed_modes=plan.allowed_modes,
             )
-            canonical_query = raw_query
-        elif detected_mode == "WILDCARD":
+        elif detected_mode in ("BOOLEAN", "PROXIMITY") and plan.boolean_ast is not None:
+            hits, timed_out = cls._execute_boolean_ast_search(
+                regions_by_page=active_regions_by_page,
+                plan=plan,
+                deadline=deadline,
+            )
+        elif detected_mode == "WILDCARD" and plan.wildcard_regex is not None:
             hits = cls._execute_wildcard_search(
                 regions_by_page=active_regions_by_page,
-                wildcard_query=raw_query,
-                allowed_modes=allowed_modes,
-                case_sensitive=request.case_sensitive,
+                wildcard_query=plan.raw_query,
+                allowed_modes=plan.allowed_modes,
+                case_sensitive=plan.case_sensitive,
+                compiled_wildcard=plan.wildcard_regex,
             )
-            canonical_query = raw_query
-        elif detected_mode == "REGEX":
+        elif detected_mode == "REGEX" and plan.compiled_regex is not None:
             hits, timed_out = cls._execute_regex_search(
                 regions_by_page=active_regions_by_page,
-                regex_query=raw_query,
-                allowed_modes=allowed_modes,
-                case_sensitive=request.case_sensitive,
+                regex_query=plan.raw_query,
+                allowed_modes=plan.allowed_modes,
+                case_sensitive=plan.case_sensitive,
+                compiled_safe=plan.compiled_regex,
+                deadline=deadline,
             )
-            canonical_query = raw_query
+        elif detected_mode == "EXACT":
+            hits = cls._execute_exact_search(
+                regions_by_page=active_regions_by_page,
+                query=plan.raw_query,
+                allowed_modes=plan.allowed_modes,
+                case_sensitive=plan.case_sensitive,
+            )
+        elif detected_mode == "PHRASE":
+            hits = cls._execute_phrase_search(
+                regions_by_page=active_regions_by_page,
+                phrase=plan.raw_query,
+                allowed_modes=plan.allowed_modes,
+                case_sensitive=plan.case_sensitive,
+                include_fuzzy=plan.include_fuzzy,
+                fuzzy_max_distance=plan.fuzzy_max_distance,
+            )
         else:
-            # Universal Word, Phrase, Tag, Number & Symbol Search Pipeline
             hits = cls._execute_universal_search(
                 regions_by_page=active_regions_by_page,
-                query=raw_query,
-                allowed_modes=allowed_modes,
-                include_fuzzy=request.include_fuzzy,
-                case_sensitive=request.case_sensitive,
+                query=plan.raw_query,
+                allowed_modes=plan.allowed_modes,
+                include_fuzzy=plan.include_fuzzy,
+                case_sensitive=plan.case_sensitive,
+                fuzzy_max_distance=plan.fuzzy_max_distance,
             )
-            if classified_type == "TAG":
-                canonical_query = TagNormalizer.canonicalize_tag(raw_query)
-            else:
-                canonical_query = raw_query
 
-        # Audit document coverage status for fail-closed transparency
-        unindexed: List[int] = []
-        for p in repo.pages.get(document_id, []):
-            if p["status"] != PageStatus.INDEXED:
-                unindexed.append(p["page_number"])
+        # 4. Consensus & spatial NMS (strictly preserves tier confidence ceilings)
+        hits, consensus_counts = cls._fuse_and_deduplicate_hits_with_consensus(hits, query=plan.raw_query)
 
+        # 5. Apply post-NMS attribute filters
+        hits = cls._apply_attribute_filters(hits, request)
+
+        # 6. Attach provenance, compute BM25 relevance score & build real context snippets
+        doc_filename = doc.get("original_filename") or doc.get("filename") or "document.pdf"
+        hit_pages = {h.page_number for h in hits}
+        stats = (
+            repo.get_posting_df_and_stats(document_id, plan.bm25_terms, page_numbers=hit_pages)
+            if (hits and hasattr(repo, "get_posting_df_and_stats"))
+            else None
+        )
+        cls._enrich_hits(
+            hits=hits,
+            consensus_counts=consensus_counts,
+            document_id=document_id,
+            filename=doc_filename,
+            regions_by_page=active_regions_by_page,
+            bm25_terms=plan.bm25_terms,
+            stats=stats,
+            include_context=request.include_context,
+            explain=request.explain,
+        )
+
+        # 7. Audit coverage status (fail-closed transparency)
+        unindexed = [
+            p["page_number"]
+            for p in repo.get_pages(document_id)
+            if p["status"] != PageStatus.INDEXED
+        ]
         if timed_out:
             coverage_status = "TIMEOUT_WARNING"
+            warning_codes.append("REGEX_BUDGET_HIT")
+        elif unindexed:
+            coverage_status = "PARTIAL_WARNING"
+            warning_codes.append("PARTIAL_COVERAGE")
         else:
-            coverage_status = "PARTIAL_WARNING" if unindexed else "FULL_COVERAGE"
+            coverage_status = "FULL_COVERAGE"
 
-        # Multi-Method Consensus & Spatial Non-Maximum Suppression (NMS) Engine
-        # Eliminates overlapping/contained boxes across words, blocks, OCR, and table rows
-        hits = cls._fuse_and_deduplicate_hits(hits, query=raw_query)
+        # 8. Sort & compute facets over full post-NMS filtered result set
+        cls._sort_hits(hits, request.sort_by, include_filename=False)
+        total_hits = len(hits)
+        facets = cls._build_facets(hits) if request.include_facets else None
 
-        # Attach document provenance metadata to every hit
-        doc_filename = doc.get("original_filename") or doc.get("filename") or "document.pdf"
-        for h in hits:
-            h.document_id = document_id
-            h.filename = doc_filename
-
-        # Sort hits stably: by page_number ascending, then confidence descending
-        hits.sort(key=lambda h: (h.page_number, -h.confidence))
-
-        # Match tier badges (Native, OCR, Variant, Lookalike, Fuzzy) are already shown
-        # on each card; leave hits verified by default (requires_verification = False).
-        for h in hits:
-            h.requires_verification = False
+        if _apply_pagination:
+            page_hits = hits[request.offset : request.offset + request.limit]
+            has_more = (request.offset + len(page_hits)) < total_hits
+            pagination = SearchPagination(
+                limit=request.limit,
+                offset=request.offset,
+                total_items=total_hits,
+                has_more=has_more,
+            )
+            truncated = has_more
+        else:
+            page_hits = hits
+            pagination = None
+            truncated = False
 
         elapsed_ms = (time.perf_counter() - t_start) * 1000.0
-
-        # Compute diagnostic metadata for zero-result UX
         pages_scanned = len(active_regions_by_page)
         regions_scanned = sum(len(v) for v in active_regions_by_page.values())
 
         zero_result_reason: Optional[str] = None
-        if len(hits) == 0:
+        if total_hits == 0:
             if timed_out:
                 zero_result_reason = "TIMEOUT"
             elif unindexed and not active_regions_by_page:
@@ -195,13 +287,22 @@ class SearchService:
             else:
                 zero_result_reason = "NO_MATCH"
 
+        if _record_metrics:
+            metrics_registry.record_search(
+                mode=detected_mode,
+                scope="ACTIVE_DOC",
+                pruning_strategy=pruning_strategy,
+                duration_ms=elapsed_ms,
+                zero_results=(total_hits == 0),
+            )
+
         return SearchResponse(
             search_run_id=search_run_id,
-            query_normalized=canonical_query,
-            total_hits=len(hits),
+            query_normalized=plan.canonical_query,
+            total_hits=total_hits,
             coverage_status=coverage_status,
             unindexed_pages=unindexed,
-            hits=hits,
+            hits=page_hits,
             search_type_applied=detected_mode,
             execution_time_ms=round(elapsed_ms, 2),
             zero_result_reason=zero_result_reason,
@@ -209,22 +310,166 @@ class SearchService:
             regions_scanned=regions_scanned,
             documents_scanned=1,
             total_documents=1,
+            pagination=pagination,
+            facets=facets,
+            truncated=truncated,
+            pruning_strategy=pruning_strategy,
+            unindexed_pages_by_doc={str(document_id): unindexed} if unindexed else None,
+            warning_codes=warning_codes,
         )
 
     @classmethod
+    def _prune_single_doc_pages(cls, doc_id: UUID, plan: SearchPlan) -> Tuple[Optional[Set[int]], str]:
+        mode = plan.effective_mode
+
+        if mode == "SPEC_RANGE" and plan.spec_query is not None and hasattr(repo, "get_spec_candidate_pages"):
+            sq = plan.spec_query
+            res = repo.get_spec_candidate_pages(
+                [doc_id], sq.dimension.value, sq.min_value, sq.max_value, sq.inclusive_min, sq.inclusive_max
+            )
+            if res is not None:
+                return res.get(doc_id, set()), "SPEC_BTREE"
+
+        if mode == "REGEX" and plan.compiled_regex is not None and hasattr(repo, "search_fts_literal_pages"):
+            lits = list(plan.compiled_regex.required_literals)
+            if lits:
+                res = repo.search_fts_literal_pages(
+                    [doc_id], lits, match_any=plan.compiled_regex.literals_match_any
+                )
+                if res is not None:
+                    return res.get(doc_id, set()), "TRIGRAM"
+            return None, "FULL_SCAN"
+
+        if mode == "WILDCARD" and hasattr(repo, "search_fts_literal_pages"):
+            if plan.wildcard_literals:
+                res = repo.search_fts_literal_pages([doc_id], plan.wildcard_literals, match_any=False)
+                if res is not None:
+                    return res.get(doc_id, set()), "TRIGRAM"
+            return None, "FULL_SCAN"
+
+        if mode == "PHRASE":
+            if plan.has_special_symbols:
+                return None, "FULL_SCAN"
+            if not plan.include_fuzzy and plan.phrase_bigrams and hasattr(repo, "get_bigram_candidate_pages"):
+                res = repo.get_bigram_candidate_pages([doc_id], plan.phrase_bigrams)
+                if res is not None and doc_id in res:
+                    return res[doc_id], "BIGRAM"
+            if not plan.include_fuzzy and plan.lookup_tokens:
+                pages = repo.get_candidate_pages(doc_id, plan.lookup_tokens, match_any=False)
+                if pages is not None:
+                    return pages, "POSTINGS"
+            return None, "FULL_SCAN"
+
+        if mode in ("BOOLEAN", "PROXIMITY") and plan.boolean_ast is not None:
+            def _leaf_pages(leaf: LeafNode) -> Optional[Set[int]]:
+                if isinstance(leaf, SpecNode) and hasattr(repo, "get_spec_candidate_pages"):
+                    sq = leaf.spec
+                    r = repo.get_spec_candidate_pages(
+                        [doc_id], sq.dimension.value, sq.min_value, sq.max_value, sq.inclusive_min, sq.inclusive_max
+                    )
+                    return None if r is None else r.get(doc_id, set())
+                if isinstance(leaf, RegexNode) and hasattr(repo, "search_fts_literal_pages"):
+                    comp = plan.leaf_regexes.get(leaf.pattern)
+                    if comp and comp.required_literals:
+                        r = repo.search_fts_literal_pages(
+                            [doc_id], list(comp.required_literals), match_any=comp.literals_match_any
+                        )
+                        return None if r is None else r.get(doc_id, set())
+                    return None
+                if isinstance(leaf, WildcardNode) and hasattr(repo, "search_fts_literal_pages"):
+                    from pdfpack_common.search_lexicon import extract_wildcard_literals
+                    lits = extract_wildcard_literals(leaf.pattern)
+                    if lits:
+                        r = repo.search_fts_literal_pages([doc_id], lits, match_any=False)
+                        return None if r is None else r.get(doc_id, set())
+                    return None
+                if isinstance(leaf, PhraseNode):
+                    toks = {t.upper() for t in TagNormalizer.parse_phrase_tokens(leaf.text)}
+                    if not toks or plan.include_fuzzy or any(re.search(r'["#%+/&°\'±]', t) for t in toks):
+                        return None
+                    return repo.get_candidate_pages(doc_id, toks, match_any=False)
+                if isinstance(leaf, TermNode):
+                    if re.search(r'["#%+/&°\'±]', leaf.text):
+                        if len(leaf.text) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+                            r = repo.search_fts_literal_pages([doc_id], [leaf.text], match_any=True)
+                            return None if r is None else r.get(doc_id, set())
+                        return None
+                    toks = _leaf_lookup_tokens(leaf.text)
+                    pages_acc: Set[int] = set()
+                    base = repo.get_candidate_pages(doc_id, toks, match_any=True)
+                    if base is None:
+                        return None
+                    pages_acc.update(base)
+                    if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes and hasattr(repo, "get_skeleton_candidate_pages"):
+                        sk = TagNormalizer.ocr_skeleton(leaf.text)
+                        if len(sk) >= 2:
+                            sr = repo.get_skeleton_candidate_pages([doc_id], {sk})
+                            if sr is not None:
+                                pages_acc.update(sr.get(doc_id, set()))
+                    if plan.include_fuzzy and hasattr(repo, "get_symspell_candidate_pages"):
+                        compact_leaf = TagNormalizer.compact_suggest_term(leaf.text)
+                        if len(compact_leaf) >= 3:
+                            fr = repo.get_symspell_candidate_pages([doc_id], symspell_lookup_keys(compact_leaf, plan.fuzzy_max_distance))
+                            if fr is not None:
+                                pages_acc.update(fr.get(doc_id, set()))
+                            else:
+                                return None
+                    return pages_acc
+                return None
+
+            pruned = BooleanQueryEvaluator.extract_candidate_pages(plan.boolean_ast, _leaf_pages)
+            return (pruned, "AST_POSTINGS") if pruned is not None else (None, "FULL_SCAN")
+
+        # EXACT | WORD | TAG | NUMBER | SPEC / SYMBOL | FUZZY
+        if plan.has_special_symbols:
+            # Symbol tokens (3/4", +24V, #101, 100%, P&ID) may be stripped in normalized lexicon:
+            # prune only via FTS5 trigram when >= 3 chars, else scan safely to prevent false negatives.
+            if len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+                fts = repo.search_fts_literal_pages([doc_id], [plan.raw_query], match_any=True)
+                if fts is not None:
+                    return fts.get(doc_id, set()), "TRIGRAM"
+            return None, "FULL_SCAN"
+
+        pages_union: Set[int] = set()
+        strategy = "POSTINGS"
+
+        # When fuzzy is enabled on short tokens (< 3 chars), skip strict pruning
+        if plan.include_fuzzy and not plan.symspell_keys:
+            return None, "FULL_SCAN"
+
+        # Fast path: skip skeleton DB round-trip when doc_word_index is hot and exact pages exist
+        # (still run skeleton check if OCR_CONFUSION might hit additional pages)
+        has_lex = True
+        base_pages = repo.get_candidate_pages(doc_id, plan.lookup_tokens, match_any=True)
+        if base_pages is not None:
+            pages_union.update(base_pages)
+        else:
+            has_lex = hasattr(repo, "has_complete_lexicon") and repo.has_complete_lexicon([doc_id])
+            if not has_lex:
+                return None, "FULL_SCAN"
+
+        # O(log V) OCR visual confusion pruning via term_skeleton B-tree (replaces O(V) dict scan)
+        if plan.skeleton_tokens and hasattr(repo, "get_skeleton_candidate_pages"):
+            # Wait: avoid full-table skeleton join if base_pages already ran against cold/warm index AND only skip?
+            # Query directly (uses idx_st_doc_skeleton COLLATE BINARY index -> <1ms)
+            sk_res = repo.get_skeleton_candidate_pages([doc_id], plan.skeleton_tokens)
+            if sk_res is not None:
+                pages_union.update(sk_res.get(doc_id, set()))
+                strategy = "SKELETON"
+
+        # O(k) SymSpell deletion-neighborhood pruning for fuzzy search (distance 1-2 + transpositions)
+        if plan.include_fuzzy and plan.symspell_keys and hasattr(repo, "get_symspell_candidate_pages"):
+            sym_res = repo.get_symspell_candidate_pages([doc_id], plan.symspell_keys)
+            if sym_res is None:
+                return None, "FULL_SCAN"
+            pages_union.update(sym_res.get(doc_id, set()))
+            strategy = "SYMSPELL"
+
+        return pages_union, strategy
+
+    @classmethod
     def _build_lookup_tokens(cls, raw_query: str) -> Set[str]:
-        """Builds normalized lookup tokens & tag permutations for candidate page pruning."""
-        lookup_tokens: Set[str] = {raw_query, raw_query.upper()}
-        norm_q = TagNormalizer.normalize_text(raw_query)
-        if norm_q:
-            lookup_tokens.add(norm_q)
-            lookup_tokens.update(TagNormalizer.generate_tag_permutations(raw_query))
-            lookup_tokens.add(TagNormalizer.canonicalize_tag(raw_query))
-            lookup_tokens.add(TagNormalizer.disambiguate_isa_tag(raw_query))
-            for part in re.split(r"[\s\-_/.]+", norm_q):
-                if len(part) >= 2:
-                    lookup_tokens.add(part)
-        return lookup_tokens
+        return _leaf_lookup_tokens(raw_query)
 
     @classmethod
     def execute_vault_search(
@@ -233,29 +478,18 @@ class SearchService:
         request: SearchQueryRequest,
     ) -> SearchResponse:
         """
-        Executes multi-document search across all indexed drawings in the vault.
-        Uses single-query candidate page pruning on search_term_pages / term_skeleton
-        to avoid N+1 SQLite scans and unnecessary region hydration.
+        Executes multi-document vault search using single-round-trip DB pruning across
+        postings, term_skeleton, SymSpell deletes, bigrams, specs, and trigrams.
         """
         t_start = time.perf_counter()
         search_run_id = uuid4()
-        raw_query = request.query.strip()
-        canonical_query = (
-            TagNormalizer.canonicalize_tag(raw_query)
-            if TagNormalizer.classify_query_type(raw_query) == "TAG"
-            else raw_query
-        )
+        plan = QueryPlanner.plan(request)
+        detected_mode = plan.effective_mode
 
-        all_hits: List[SearchHit] = []
-        total_pages_scanned = 0
-        total_regions_scanned = 0
-        all_unindexed_pages: List[int] = []
-        has_partial_warning = False
-        docs_scanned = 0
-        detected_mode = (
-            request.search_type.value
-            if request.search_type != SearchType.AUTO
-            else TagNormalizer.classify_query_type(raw_query)
+        allowed_doc_filter = (
+            {d for d in request.filters.document_ids}
+            if (request.filters and request.filters.document_ids)
+            else None
         )
 
         eligible_doc_ids: List[UUID] = []
@@ -263,67 +497,42 @@ class SearchService:
             doc_id = doc.get("id")
             if not doc_id:
                 continue
-            if isinstance(doc_id, str):
-                try:
-                    doc_id = UUID(doc_id)
-                except ValueError:
-                    continue
-            doc_status = doc.get("status")
-            status_val = doc_status.value if hasattr(doc_status, "value") else str(doc_status)
+            try:
+                doc_uuid = doc_id if isinstance(doc_id, UUID) else UUID(str(doc_id))
+            except ValueError:
+                continue
+            if allowed_doc_filter is not None and doc_uuid not in allowed_doc_filter:
+                continue
+            status_val = doc["status"].value if hasattr(doc.get("status"), "value") else str(doc.get("status"))
             if status_val in ("CANCELLED", "ERROR"):
                 continue
-            eligible_doc_ids.append(doc_id)
+            eligible_doc_ids.append(doc_uuid)
 
-        # Single SQLite round-trip candidate pruning across all eligible vault docs
-        allowed_modes = set(request.modes)
-        if request.include_fuzzy:
-            allowed_modes.add(MatchTier.FUZZY_CANDIDATE)
+        vault_candidates, pruning_strategy = cls._prune_vault_pages(eligible_doc_ids, plan)
+        vault_deadline = time.perf_counter() + _VAULT_REGEX_BUDGET_S
 
-        vault_candidates: Optional[Dict[UUID, Set[int]]] = None
-        use_skeleton = (
-            not request.include_fuzzy
-            and MatchTier.OCR_CONFUSION in allowed_modes
-        )
-        if (
-            eligible_doc_ids
-            and not request.include_fuzzy
-            and detected_mode in ("WORD", "TAG", "SPEC / SYMBOL", "NUMBER", "PHRASE")
-            and hasattr(repo, "get_vault_candidate_pages")
-        ):
-            if detected_mode == "PHRASE":
-                clean_words = [w.upper() for w in re.split(r"\s+", raw_query.strip().strip('"')) if w]
-                if clean_words:
-                    vault_candidates = repo.get_vault_candidate_pages(
-                        eligible_doc_ids,
-                        set(clean_words),
-                        match_any=False,
-                    )
-            else:
-                lookup_tokens = cls._build_lookup_tokens(raw_query)
-                skel_tokens: Optional[Set[str]] = None
-                if use_skeleton:
-                    q_skel = TagNormalizer.ocr_skeleton(raw_query)
-                    if len(q_skel) >= 2:
-                        skel_tokens = {q_skel}
-                vault_candidates = repo.get_vault_candidate_pages(
-                    eligible_doc_ids,
-                    lookup_tokens,
-                    skeleton_tokens=skel_tokens,
-                    match_any=True,
-                )
+        all_hits: List[SearchHit] = []
+        total_pages_scanned = 0
+        total_regions_scanned = 0
+        all_unindexed_pages: List[int] = []
+        unindexed_by_doc: Dict[str, List[int]] = {}
+        warning_codes: Set[str] = set()
+        has_partial_warning = False
+        timed_out_any = False
+        docs_scanned = 0
 
         for doc_id in eligible_doc_ids:
             try:
                 if vault_candidates is not None and doc_id not in vault_candidates:
-                    # Zero matching pages for this doc — keep fail-closed coverage audit without hydrating regions
                     docs_scanned += 1
                     unindexed = [
                         p["page_number"]
-                        for p in repo.pages.get(doc_id, [])
+                        for p in repo.get_pages(doc_id)
                         if p["status"] != PageStatus.INDEXED
                     ]
                     if unindexed:
                         all_unindexed_pages.extend(unindexed)
+                        unindexed_by_doc[str(doc_id)] = unindexed
                         has_partial_warning = True
                     continue
 
@@ -333,56 +542,267 @@ class SearchService:
                     candidate_pages_override=(
                         vault_candidates.get(doc_id) if vault_candidates is not None else None
                     ),
+                    plan_override=plan,
+                    time_budget_deadline=vault_deadline,
+                    _record_metrics=False,
+                    _apply_pagination=False,
                 )
                 docs_scanned += 1
                 all_hits.extend(res.hits)
-                total_pages_scanned += (res.pages_scanned or 0)
-                total_regions_scanned += (res.regions_scanned or 0)
+                total_pages_scanned += res.pages_scanned or 0
+                total_regions_scanned += res.regions_scanned or 0
                 if res.unindexed_pages:
                     all_unindexed_pages.extend(res.unindexed_pages)
-                if res.coverage_status != "FULL_COVERAGE":
+                    unindexed_by_doc[str(doc_id)] = res.unindexed_pages
+                if res.coverage_status == "TIMEOUT_WARNING":
+                    timed_out_any = True
                     has_partial_warning = True
-                if res.search_type_applied:
-                    detected_mode = res.search_type_applied
-            except Exception as e:
-                logger.warning("vault_search_doc_failed", doc_id=str(doc_id), error=str(e))
+                elif res.coverage_status != "FULL_COVERAGE":
+                    has_partial_warning = True
+                warning_codes.update(res.warning_codes)
+            except Exception as exc:
+                logger.warning("vault_search_doc_failed", doc_id=str(doc_id), error=str(exc))
                 continue
 
-        # Sort all hits stably: grouped by filename, then page_number, then confidence desc
-        all_hits.sort(key=lambda h: (h.filename or "", h.page_number, -h.confidence))
+        cls._sort_hits(all_hits, request.sort_by, include_filename=True)
+        total_hits = len(all_hits)
+        facets = cls._build_facets(all_hits) if request.include_facets else None
+
+        page_hits = all_hits[request.offset : request.offset + request.limit]
+        has_more = (request.offset + len(page_hits)) < total_hits
+        pagination = SearchPagination(
+            limit=request.limit,
+            offset=request.offset,
+            total_items=total_hits,
+            has_more=has_more,
+        )
 
         elapsed_ms = (time.perf_counter() - t_start) * 1000.0
-
         zero_result_reason = None
-        if len(all_hits) == 0:
-            if docs_scanned == 0:
+        if total_hits == 0:
+            if timed_out_any:
+                zero_result_reason = "TIMEOUT"
+            elif docs_scanned == 0:
                 zero_result_reason = "NO_INDEXED_CONTENT"
             elif has_partial_warning:
                 zero_result_reason = "PARTIAL_COVERAGE"
             else:
                 zero_result_reason = "NO_MATCH"
 
-        coverage_status = (
-            "PARTIAL_WARNING"
-            if (has_partial_warning or all_unindexed_pages)
-            else "FULL_COVERAGE"
+        if timed_out_any:
+            coverage_status = "TIMEOUT_WARNING"
+        elif has_partial_warning or all_unindexed_pages:
+            coverage_status = "PARTIAL_WARNING"
+        else:
+            coverage_status = "FULL_COVERAGE"
+
+        metrics_registry.record_search(
+            mode=detected_mode,
+            scope="ALL_VAULT",
+            pruning_strategy=pruning_strategy,
+            duration_ms=elapsed_ms,
+            zero_results=(total_hits == 0),
         )
 
         return SearchResponse(
             search_run_id=search_run_id,
-            query_normalized=canonical_query,
-            total_hits=len(all_hits),
+            query_normalized=plan.canonical_query,
+            total_hits=total_hits,
             coverage_status=coverage_status,
             unindexed_pages=all_unindexed_pages,
-            hits=all_hits,
+            hits=page_hits,
             search_type_applied=detected_mode,
             execution_time_ms=round(elapsed_ms, 2),
             zero_result_reason=zero_result_reason,
             pages_scanned=total_pages_scanned,
             regions_scanned=total_regions_scanned,
             documents_scanned=docs_scanned,
-            total_documents=len(documents),
+            total_documents=len(eligible_doc_ids) if allowed_doc_filter is not None else len(documents),
+            pagination=pagination,
+            facets=facets,
+            truncated=has_more,
+            pruning_strategy=pruning_strategy,
+            unindexed_pages_by_doc=unindexed_by_doc or None,
+            warning_codes=sorted(warning_codes),
         )
+
+    @classmethod
+    def _prune_vault_pages(
+        cls,
+        doc_ids: List[UUID],
+        plan: SearchPlan,
+    ) -> Tuple[Optional[Dict[UUID, Set[int]]], str]:
+        if not doc_ids:
+            return {}, "POSTINGS"
+        mode = plan.effective_mode
+
+        if mode == "SPEC_RANGE" and plan.spec_query is not None and hasattr(repo, "get_spec_candidate_pages"):
+            sq = plan.spec_query
+            res = repo.get_spec_candidate_pages(
+                doc_ids, sq.dimension.value, sq.min_value, sq.max_value, sq.inclusive_min, sq.inclusive_max
+            )
+            if res is not None:
+                return res, "SPEC_BTREE"
+
+        if mode == "REGEX" and plan.compiled_regex is not None and hasattr(repo, "search_fts_literal_pages"):
+            if plan.compiled_regex.required_literals:
+                res = repo.search_fts_literal_pages(
+                    doc_ids, list(plan.compiled_regex.required_literals), match_any=plan.compiled_regex.literals_match_any
+                )
+                if res is not None:
+                    return res, "TRIGRAM"
+            return None, "FULL_SCAN"
+
+        if mode == "WILDCARD" and hasattr(repo, "search_fts_literal_pages"):
+            if plan.wildcard_literals:
+                res = repo.search_fts_literal_pages(doc_ids, plan.wildcard_literals, match_any=False)
+                if res is not None:
+                    return res, "TRIGRAM"
+            return None, "FULL_SCAN"
+
+        if mode == "PHRASE":
+            if plan.has_special_symbols:
+                return None, "FULL_SCAN"
+            if not plan.include_fuzzy and plan.phrase_bigrams and hasattr(repo, "get_bigram_candidate_pages"):
+                res = repo.get_bigram_candidate_pages(doc_ids, plan.phrase_bigrams)
+                if res is not None:
+                    return res, "BIGRAM"
+            if not plan.include_fuzzy and plan.lookup_tokens and hasattr(repo, "get_vault_candidate_pages"):
+                res = repo.get_vault_candidate_pages(doc_ids, plan.lookup_tokens, match_any=False)
+                if res is not None:
+                    return res, "POSTINGS"
+            return None, "FULL_SCAN"
+
+        if mode in ("BOOLEAN", "PROXIMITY"):
+            return None, "PER_DOC_AST"
+
+        if plan.has_special_symbols:
+            if len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+                fts = repo.search_fts_literal_pages(doc_ids, [plan.raw_query], match_any=True)
+                if fts is not None:
+                    return fts, "TRIGRAM"
+            return None, "FULL_SCAN"
+
+        if plan.include_fuzzy and not plan.symspell_keys:
+            return None, "FULL_SCAN"
+
+        if hasattr(repo, "get_vault_candidate_pages"):
+            merged: Optional[Dict[UUID, Set[int]]] = repo.get_vault_candidate_pages(
+                doc_ids,
+                plan.lookup_tokens,
+                skeleton_tokens=(plan.skeleton_tokens or None),
+                match_any=True,
+            )
+            if merged is None:
+                return None, "FULL_SCAN"
+            strategy = "SKELETON" if plan.skeleton_tokens else "POSTINGS"
+            if plan.include_fuzzy and plan.symspell_keys and hasattr(repo, "get_symspell_candidate_pages"):
+                sym = repo.get_symspell_candidate_pages(doc_ids, plan.symspell_keys)
+                if sym is None:
+                    return None, "FULL_SCAN"
+                for d_u, pages in sym.items():
+                    merged.setdefault(d_u, set()).update(pages)
+                strategy = "SYMSPELL"
+            return merged, strategy
+
+        return None, "FULL_SCAN"
+
+    # --------------------------------------------------------------------------
+    # Mode Matchers
+    # --------------------------------------------------------------------------
+
+    @classmethod
+    def _execute_exact_search(
+        cls,
+        regions_by_page: Dict[int, List[PageTextRegion]],
+        query: str,
+        allowed_modes: Set[MatchTier],
+        case_sensitive: bool = False,
+    ) -> List[SearchHit]:
+        clean_q = query.strip()
+        exact_rx = TagNormalizer.build_exact_word_regex(clean_q, case_sensitive=case_sensitive)
+        hits: List[SearchHit] = []
+        for p_num, regions in regions_by_page.items():
+            for region in regions:
+                match = exact_rx.search(region.raw_text or "")
+                if not match:
+                    continue
+                is_native = region.source_type.upper() == "NATIVE"
+                tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
+                if tier not in allowed_modes:
+                    continue
+                span = match.group(0)
+                conf = MatchTierConfidence.EXACT_NATIVE if is_native else MatchTierConfidence.EXACT_OCR
+                hits.append(
+                    SearchHit(
+                        page_number=p_num,
+                        match_tier=tier,
+                        matched_text=region.raw_text if len(region.raw_text) <= len(span) + 8 else span,
+                        confidence=conf,
+                        bbox=region.bbox,
+                        context_snippet="",
+                        source_type="NATIVE" if is_native else "OCR",
+                        region_kind=region.region_kind,
+                        edit_distance=0,
+                    )
+                )
+        return hits
+
+    @classmethod
+    def _execute_spec_search(
+        cls,
+        regions_by_page: Dict[int, List[PageTextRegion]],
+        spec_query: SpecQuery,
+        allowed_modes: Set[MatchTier],
+    ) -> List[SearchHit]:
+        hits: List[SearchHit] = []
+        for p_num, regions in regions_by_page.items():
+            reg_by_id = {str(r.id): r for r in regions}
+            records = extract_spec_records_from_page(regions, {str(r.page_id): p_num for r in regions})
+            for rec in records:
+                if rec.dimension != spec_query.dimension:
+                    continue
+                val = rec.canonical_value
+                if spec_query.min_value is not None:
+                    if spec_query.inclusive_min and val < spec_query.min_value:
+                        continue
+                    if not spec_query.inclusive_min and val <= spec_query.min_value:
+                        continue
+                if spec_query.max_value is not None:
+                    if spec_query.inclusive_max and val > spec_query.max_value:
+                        continue
+                    if not spec_query.inclusive_max and val >= spec_query.max_value:
+                        continue
+                reg = reg_by_id.get(rec.region_id)
+                if reg is None:
+                    continue
+                is_native = reg.source_type.upper() == "NATIVE"
+                tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
+                if tier not in allowed_modes:
+                    tier = MatchTier.NORMALIZED_VARIANT
+                if tier not in allowed_modes:
+                    continue
+                conf = (
+                    MatchTierConfidence.EXACT_NATIVE
+                    if tier == MatchTier.EXACT_NATIVE
+                    else (MatchTierConfidence.EXACT_OCR if tier == MatchTier.EXACT_OCR else MatchTierConfidence.NORMALIZED_VARIANT)
+                )
+                hits.append(
+                    SearchHit(
+                        page_number=p_num,
+                        match_tier=tier,
+                        matched_text=rec.raw_text,
+                        confidence=conf,
+                        bbox=reg.bbox,
+                        context_snippet="",
+                        source_type="NATIVE" if is_native else "OCR",
+                        region_kind=reg.region_kind,
+                        matched_spec=format_spec_badge(
+                            SpecDimension(rec.dimension.value), rec.canonical_value, rec.raw_unit, rec.raw_text
+                        ),
+                    )
+                )
+        return hits
 
     @classmethod
     def _execute_universal_search(
@@ -392,9 +812,11 @@ class SearchService:
         allowed_modes: Set[MatchTier],
         include_fuzzy: bool,
         case_sensitive: bool = False,
+        fuzzy_max_distance: int = 1,
     ) -> List[SearchHit]:
         clean_q = query.strip()
         tokens = clean_q.split()
+        eff_fuzzy_max = max(1, min(2, int(fuzzy_max_distance)))
 
         universal_regex = TagNormalizer.build_universal_regex(clean_q, case_sensitive=case_sensitive)
         strict_tag_regex = TagNormalizer.build_strict_boundary_regex(clean_q, case_sensitive=case_sensitive)
@@ -403,135 +825,162 @@ class SearchService:
             confusion_regex = TagNormalizer.build_confusion_boundary_regex(clean_q)
 
         hits: List[SearchHit] = []
-
         for p_num, regions in regions_by_page.items():
             page_hits: List[SearchHit] = []
 
-            # 1. Spatial Phrase matching across multiple adjacent word regions
+            # 1. Spatial Phrase matching across adjacent word regions
             if len(tokens) > 1:
-                phrase_hits = PhraseMatcher.find_phrase_hits_on_page(
+                page_hits.extend(
+                    PhraseMatcher.find_phrase_hits_on_page(
+                        page_number=p_num,
+                        regions=regions,
+                        phrase_query=clean_q,
+                        allowed_modes=allowed_modes,
+                        case_sensitive=case_sensitive,
+                        include_fuzzy=include_fuzzy,
+                        fuzzy_max_distance=eff_fuzzy_max,
+                    )
+                )
+            elif len(clean_q) >= 5:
+                # Single-word hyphenated line-break check (e.g. FEED- / WATER)
+                page_hits.extend(
+                    PhraseMatcher.find_phrase_hits_on_page(
+                        page_number=p_num,
+                        regions=regions,
+                        phrase_query=clean_q,
+                        allowed_modes=allowed_modes,
+                        case_sensitive=case_sensitive,
+                    )
+                )
+
+            # 2. Multi-part (2-4) ISA-5.1 stacked/rotated bubble tag matching
+            page_hits.extend(
+                PhraseMatcher.find_stacked_bubble_hits_on_page(
                     page_number=p_num,
                     regions=regions,
-                    phrase_query=clean_q,
+                    tag_query=clean_q,
                     allowed_modes=allowed_modes,
                     case_sensitive=case_sensitive,
                 )
-                page_hits.extend(phrase_hits)
-
-            # 2. Multi-Directional & Rotated Instrument Balloon / Bubble Tags (0°, 90°, 180°, 270°)
-            bubble_hits = PhraseMatcher.find_stacked_bubble_hits_on_page(
-                page_number=p_num,
-                regions=regions,
-                tag_query=clean_q,
-                allowed_modes=allowed_modes,
-                case_sensitive=case_sensitive,
             )
-            page_hits.extend(bubble_hits)
 
-            # 3. Single region word, tag, sign, and symbol matching
+            # 3. Single-region matching
+            q_cmp = clean_q if case_sensitive else clean_q.upper()
+            q_compact = TagNormalizer.compact_suggest_term(q_cmp)
             for region in regions:
-                target_str = region.raw_text
-                target_norm = region.normalized_text
+                target_str = region.raw_text or ""
+                target_norm = region.normalized_text or ""
+                is_native = region.source_type.upper() == "NATIVE"
+                source_label = "NATIVE" if is_native else "OCR"
 
-                # Priority 1: Universal word/symbol regex
                 match = universal_regex.search(target_str)
                 if not match and not case_sensitive and target_norm:
                     match = universal_regex.search(target_norm)
 
-                # Priority 2: Strict tag regex
                 if not match:
-                    match = strict_tag_regex.search(target_str) or (
-                        not case_sensitive and target_norm and strict_tag_regex.search(target_norm)
-                    )
+                    match = strict_tag_regex.search(target_str)
+                    if not match and not case_sensitive and target_norm:
+                        match = strict_tag_regex.search(target_norm)
 
-                # Priority 3: OCR visual confusion regex
                 is_confusion = False
                 if not match and confusion_regex:
-                    match = confusion_regex.search(target_str) or (
-                        not case_sensitive and target_norm and confusion_regex.search(target_norm)
-                    )
+                    match = confusion_regex.search(target_str)
+                    if not match and not case_sensitive and target_norm:
+                        match = confusion_regex.search(target_norm)
                     if match:
                         is_confusion = True
 
-                # Priority 4: Exact Substring Containment fallback (for signs like 3/4", #101, P&ID)
+                fallback_span: Optional[str] = None
                 if not match:
-                    q_cmp = clean_q if case_sensitive else clean_q.upper()
                     t_cmp = target_str if case_sensitive else target_str.upper()
                     if q_cmp in t_cmp:
                         idx = t_cmp.find(q_cmp)
-                        valid_before = (idx == 0 or not t_cmp[idx - 1].isalnum())
+                        valid_before = idx == 0 or not t_cmp[idx - 1].isalnum()
                         end_idx = idx + len(q_cmp)
-                        valid_after = (end_idx == len(t_cmp) or not t_cmp[end_idx].isalnum())
+                        valid_after = end_idx == len(t_cmp) or not t_cmp[end_idx].isalnum()
                         if valid_before and valid_after:
-                            match = True
-                            matched_text = target_str[idx:end_idx]
+                            fallback_span = target_str[idx:end_idx]
 
-                if match:
-                    matched_text = match.group(0) if hasattr(match, "group") else clean_q
-                    source_is_native = (region.source_type.upper() == "NATIVE")
-
+                if match is not None or fallback_span is not None:
+                    matched_text = match.group(0) if match is not None else (fallback_span or clean_q)
                     if is_confusion:
                         tier = MatchTier.OCR_CONFUSION
                         conf = MatchTierConfidence.OCR_CONFUSION
+                        edit_d = 0
                     else:
-                        classification = MatchClassifier.classify(
+                        detailed = MatchClassifier.classify_detailed(
                             query=clean_q,
                             matched_text=matched_text,
-                            source_type=region.source_type,
+                            source_type=source_label,
+                            max_fuzzy_distance=eff_fuzzy_max,
+                            case_sensitive=case_sensitive,
                         )
-                        if classification:
-                            tier, conf = classification
+                        if detailed:
+                            tier, conf, edit_d = detailed
                         else:
-                            q_cmp = clean_q if case_sensitive else clean_q.upper()
                             m_cmp = matched_text if case_sensitive else matched_text.upper()
                             if q_cmp == m_cmp:
-                                tier = MatchTier.EXACT_NATIVE if source_is_native else MatchTier.EXACT_OCR
-                                conf = 1.00 if source_is_native else 0.95
+                                tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
+                                conf = MatchTierConfidence.EXACT_NATIVE if is_native else MatchTierConfidence.EXACT_OCR
                             else:
                                 tier = MatchTier.NORMALIZED_VARIANT
-                                conf = 0.90
+                                conf = MatchTierConfidence.NORMALIZED_VARIANT
+                            edit_d = 0
 
                     if tier in allowed_modes:
-                        snippet = f"MATCH [{matched_text}] FOUND ON PAGE {p_num}"
                         page_hits.append(
                             SearchHit(
                                 page_number=p_num,
                                 match_tier=tier,
-                                matched_text=region.raw_text if len(region.raw_text) <= len(matched_text) + 12 else matched_text,
+                                matched_text=target_str if len(target_str) <= len(matched_text) + 12 else matched_text,
                                 confidence=round(conf, 2),
                                 bbox=region.bbox,
-                                context_snippet=snippet,
+                                context_snippet="",
+                                source_type=source_label,
+                                region_kind=region.region_kind,
+                                edit_distance=edit_d,
                             )
                         )
-                elif include_fuzzy:
-                    q_cmp = clean_q if case_sensitive else clean_q.upper()
+                elif include_fuzzy and MatchTier.FUZZY_CANDIDATE in allowed_modes:
+                    best_d: Optional[int] = None
                     t_cmp = target_str if case_sensitive else target_str.upper()
-                    is_fuzzy_hit = q_cmp in t_cmp
-                    if not is_fuzzy_hit and len(q_cmp) > 3:
-                        if abs(len(t_cmp) - len(q_cmp)) <= 1 and levenshtein_distance(q_cmp, t_cmp) <= 1:
-                            is_fuzzy_hit = True
-                        elif " " in t_cmp or "\t" in t_cmp:
+                    t_compact = TagNormalizer.compact_suggest_term(t_cmp)
+                    if len(q_compact) >= 3:
+                        token_max = 1 if len(q_compact) <= 4 else eff_fuzzy_max
+                        if abs(len(t_compact) - len(q_compact)) <= token_max:
+                            d = damerau_levenshtein_distance(q_compact, t_compact, max_dist=token_max)
+                            if d <= token_max:
+                                best_d = d
+                        if best_d is None and (" " in t_cmp or "\t" in t_cmp):
                             for tok in re.split(r"[\s,;()\[\]{}]+", t_cmp):
-                                if abs(len(tok) - len(q_cmp)) <= 1 and levenshtein_distance(q_cmp, tok) <= 1:
-                                    is_fuzzy_hit = True
-                                    break
-                    if is_fuzzy_hit:
-                        tier = MatchTier.FUZZY_CANDIDATE
-                        if tier in allowed_modes:
-                            page_hits.append(
-                                SearchHit(
-                                    page_number=p_num,
-                                    match_tier=tier,
-                                    matched_text=region.raw_text,
-                                    confidence=0.60,
-                                    bbox=region.bbox,
-                                    context_snippet=f"FUZZY [{region.raw_text}] FOUND ON PAGE {p_num}",
-                                )
+                                tc = TagNormalizer.compact_suggest_term(tok)
+                                if not tc or abs(len(tc) - len(q_compact)) > token_max:
+                                    continue
+                                d = damerau_levenshtein_distance(q_compact, tc, max_dist=token_max)
+                                if d <= token_max and (best_d is None or d < best_d):
+                                    best_d = d
+                    if best_d is not None:
+                        conf = (
+                            MatchTierConfidence.FUZZY_CANDIDATE
+                            if best_d <= 1
+                            else MatchTierConfidence.FUZZY_DISTANCE_2
+                        )
+                        page_hits.append(
+                            SearchHit(
+                                page_number=p_num,
+                                match_tier=MatchTier.FUZZY_CANDIDATE,
+                                matched_text=target_str,
+                                confidence=conf,
+                                bbox=region.bbox,
+                                context_snippet="",
+                                source_type=source_label,
+                                region_kind=region.region_kind,
+                                edit_distance=best_d,
                             )
+                        )
 
-            # Multi-Method Consensus & Spatial Non-Maximum Suppression (NMS) for page hits
-            deduped_page_hits = cls._fuse_and_deduplicate_hits(page_hits, query=clean_q)
-            hits.extend(deduped_page_hits)
+            deduped, _counts = cls._fuse_and_deduplicate_hits_with_consensus(page_hits, query=clean_q)
+            hits.extend(deduped)
 
         return hits
 
@@ -541,15 +990,24 @@ class SearchService:
         hits: List[SearchHit],
         query: str = "",
     ) -> List[SearchHit]:
+        """Backward-compatible wrapper returning deduplicated hits only."""
+        fused, _counts = cls._fuse_and_deduplicate_hits_with_consensus(hits, query=query)
+        return fused
+
+    @classmethod
+    def _fuse_and_deduplicate_hits_with_consensus(
+        cls,
+        hits: List[SearchHit],
+        query: str = "",
+    ) -> Tuple[List[SearchHit], Dict[int, int]]:
         """
-        Multi-Method Consensus & Spatial Non-Maximum Suppression (NMS) Engine.
-        Fuses overlapping hits across Native Words, Multi-line Blocks, CAD Glyphs, Table Rows,
-        and OCR lookalikes into unified, highly accurate single hits with tight bounding boxes.
+        Consensus & Spatial NMS Engine.
+        Fuses overlapping hits across words, blocks, table rows, bubbles, and OCR duplicates
+        while STRICTLY preserving tier confidence ceilings (guesses never become exact).
         """
         if not hits:
-            return []
+            return [], {}
 
-        # Group hits by page_number
         by_page: Dict[int, List[SearchHit]] = {}
         for h in hits:
             by_page.setdefault(h.page_number, []).append(h)
@@ -557,53 +1015,39 @@ class SearchService:
         clean_query = query.strip().upper()
         is_multi_word = len(clean_query.split()) > 1
 
-        tier_weights = {
-            MatchTier.EXACT_NATIVE: 50,
-            MatchTier.EXACT_OCR: 40,
-            MatchTier.NORMALIZED_VARIANT: 30,
-            MatchTier.OCR_CONFUSION: 20,
-            MatchTier.FUZZY_CANDIDATE: 10,
-        }
-
         fused_all: List[SearchHit] = []
+        consensus_by_id: Dict[int, int] = {}
 
-        for p_num, p_hits in by_page.items():
+        for _p_num, p_hits in by_page.items():
             if len(p_hits) <= 1:
-                fused_all.extend(p_hits)
+                for h in p_hits:
+                    fused_all.append(h)
+                    consensus_by_id[id(h)] = 1
                 continue
 
-            def hit_sort_key(h: SearchHit) -> Tuple[int, int, float, float]:
+            def hit_sort_key(h: SearchHit) -> Tuple[int, int, float, int, float]:
                 h_text = h.matched_text.strip().upper()
-                # 1. Exact match with query text gets highest rank
                 exact_score = 100 if (clean_query and h_text == clean_query) else 0
-                # 2. Tier quality
-                t_score = tier_weights.get(h.match_tier, 0)
-                # 3. Confidence
+                t_score = _TIER_WEIGHTS.get(h.match_tier, 0)
                 c_score = round(h.confidence, 2)
-                # 4. Box compactness: for single word queries, prefer smaller area (tighter box)
+                kind_score = _REGION_KIND_PRIORITY.get(h.region_kind or "", 2)
                 area = h.bbox.width * h.bbox.height
                 compactness = -area if not is_multi_word else area
-                return (exact_score, t_score, c_score, compactness)
+                return (exact_score, t_score, c_score, kind_score, compactness)
 
-            # Sort best-ranked hits first
             sorted_candidates = sorted(p_hits, key=hit_sort_key, reverse=True)
             accepted: List[SearchHit] = []
+            counts: List[int] = []
 
             for cand in sorted_candidates:
                 cand_area = cand.bbox.width * cand.bbox.height
                 cand_text = cand.matched_text.strip().upper()
-                matched_survivor_idx = -1
+                matched_idx = -1
 
                 for i, survivor in enumerate(accepted):
-                    survivor_area = survivor.bbox.width * survivor.bbox.height
                     iou = calculate_iou(cand.bbox, survivor.bbox)
                     iomin = calculate_intersection_over_min(cand.bbox, survivor.bbox)
-                    same_text = (cand_text == survivor.matched_text.strip().upper())
-
-                    # Collision / Multi-method overlap condition:
-                    # - IoU >= 0.40 (direct box collision)
-                    # - IoMin >= 0.65 (one box is >=65% contained inside the other)
-                    # - IoMin >= 0.35 when matched text is identical or substring
+                    same_text = cand_text == survivor.matched_text.strip().upper()
                     is_collision = (
                         iou >= 0.40
                         or iomin >= 0.65
@@ -615,43 +1059,55 @@ class SearchService:
                             and iomin >= 0.50
                         )
                     )
-
                     if is_collision:
-                        matched_survivor_idx = i
+                        matched_idx = i
                         break
 
-                if matched_survivor_idx >= 0:
-                    survivor = accepted[matched_survivor_idx]
+                if matched_idx >= 0:
+                    survivor = accepted[matched_idx]
+                    counts[matched_idx] += 1
                     survivor_area = survivor.bbox.width * survivor.bbox.height
 
-                    # Multi-method consensus boost & reconciliation:
-                    # 1. If candidate is EXACT_NATIVE, ensure survivor inherits EXACT_NATIVE and 1.0 confidence
-                    if cand.match_tier == MatchTier.EXACT_NATIVE and survivor.match_tier != MatchTier.EXACT_NATIVE:
-                        survivor.match_tier = MatchTier.EXACT_NATIVE
-                        survivor.confidence = 1.00
-                        survivor.requires_verification = False
+                    # Promote tier ONLY when a genuinely higher-tier exact region agrees
+                    if _TIER_WEIGHTS.get(cand.match_tier, 0) > _TIER_WEIGHTS.get(survivor.match_tier, 0):
+                        survivor.match_tier = cand.match_tier
+                        survivor.confidence = min(
+                            TIER_CONFIDENCE_CEILING.get(cand.match_tier, 1.0),
+                            cand.confidence,
+                        )
+                        survivor.source_type = cand.source_type or survivor.source_type
+                        survivor.region_kind = cand.region_kind or survivor.region_kind
+                        survivor.edit_distance = cand.edit_distance
 
-                    # 2. If single-word query and candidate has an exact tight bounding box
-                    # (smaller area than survivor which might be a line/block/table row), adopt tight bbox!
-                    if not is_multi_word and cand_text == clean_query:
-                        if cand_area < survivor_area * 0.90:
-                            survivor.bbox = cand.bbox
-                            survivor.matched_text = cand.matched_text
+                    # Preserve tightest bounding box for single-word queries
+                    if not is_multi_word and cand_text == clean_query and cand_area < survivor_area * 0.90:
+                        survivor.bbox = cand.bbox
+                        survivor.matched_text = cand.matched_text
+                        survivor.region_kind = cand.region_kind or survivor.region_kind
 
-                    # 3. Consensus confidence boost: agreement between multiple techniques reinforces result
-                    survivor.confidence = min(1.00, round(max(survivor.confidence, cand.confidence) + 0.05, 2))
-                    if survivor.confidence >= 0.95 and survivor.match_tier == MatchTier.OCR_CONFUSION:
-                        survivor.requires_verification = False
+                    # Strictly cap confidence at the surviving tier ceiling (never inflate guesses)
+                    ceiling = TIER_CONFIDENCE_CEILING.get(survivor.match_tier, 1.0)
+                    if survivor.match_tier == MatchTier.FUZZY_CANDIDATE and survivor.edit_distance == 2:
+                        ceiling = MatchTierConfidence.FUZZY_DISTANCE_2
+                    survivor.confidence = round(min(ceiling, max(survivor.confidence, 0.0)), 2)
 
-                    # 4. Context snippet enrichment (keep richer snippet if available)
                     if len(cand.context_snippet) > len(survivor.context_snippet):
                         survivor.context_snippet = cand.context_snippet
+                    if cand.matched_spec and not survivor.matched_spec:
+                        survivor.matched_spec = cand.matched_spec
                 else:
+                    ceiling = TIER_CONFIDENCE_CEILING.get(cand.match_tier, 1.0)
+                    if cand.match_tier == MatchTier.FUZZY_CANDIDATE and cand.edit_distance == 2:
+                        ceiling = MatchTierConfidence.FUZZY_DISTANCE_2
+                    cand.confidence = round(min(ceiling, cand.confidence), 2)
                     accepted.append(cand)
+                    counts.append(1)
 
-            fused_all.extend(accepted)
+            for h, cnt in zip(accepted, counts, strict=True):
+                fused_all.append(h)
+                consensus_by_id[id(h)] = cnt
 
-        return fused_all
+        return fused_all, consensus_by_id
 
     # Backwards-compatibility alias
     _execute_tag_search = _execute_universal_search
@@ -663,17 +1119,22 @@ class SearchService:
         phrase: str,
         allowed_modes: Set[MatchTier],
         case_sensitive: bool = False,
+        include_fuzzy: bool = False,
+        fuzzy_max_distance: int = 1,
     ) -> List[SearchHit]:
         hits: List[SearchHit] = []
         for p_num, regions in regions_by_page.items():
-            page_hits = PhraseMatcher.find_phrase_hits_on_page(
-                page_number=p_num,
-                regions=regions,
-                phrase_query=phrase,
-                allowed_modes=allowed_modes,
-                case_sensitive=case_sensitive,
+            hits.extend(
+                PhraseMatcher.find_phrase_hits_on_page(
+                    page_number=p_num,
+                    regions=regions,
+                    phrase_query=phrase,
+                    allowed_modes=allowed_modes,
+                    case_sensitive=case_sensitive,
+                    include_fuzzy=include_fuzzy,
+                    fuzzy_max_distance=fuzzy_max_distance,
+                )
             )
-            hits.extend(page_hits)
         return hits
 
     @classmethod
@@ -683,39 +1144,43 @@ class SearchService:
         wildcard_query: str,
         allowed_modes: Set[MatchTier],
         case_sensitive: bool = False,
+        compiled_wildcard: Optional[re.Pattern[str]] = None,
     ) -> List[SearchHit]:
-        wildcard_regex = TagNormalizer.build_wildcard_regex(wildcard_query, case_sensitive=case_sensitive)
+        wildcard_regex = compiled_wildcard or TagNormalizer.build_wildcard_regex(
+            wildcard_query, case_sensitive=case_sensitive
+        )
         hits: List[SearchHit] = []
 
         for p_num, regions in regions_by_page.items():
             for region in regions:
-                target_str = region.raw_text
+                target_str = region.raw_text or ""
                 match = wildcard_regex.search(target_str)
-                if not match and not case_sensitive:
+                if not match and not case_sensitive and region.normalized_text:
                     match = wildcard_regex.search(region.normalized_text)
-
                 if not match:
                     continue
 
-                source_is_native = (region.source_type.upper() == "NATIVE")
-                tier = MatchTier.EXACT_NATIVE if source_is_native else MatchTier.EXACT_OCR
+                is_native = region.source_type.upper() == "NATIVE"
+                tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
                 if tier not in allowed_modes:
                     tier = MatchTier.NORMALIZED_VARIANT
+                if tier not in allowed_modes:
+                    continue
 
-                if tier in allowed_modes:
-                    conf = 0.95 if source_is_native else 0.90
-                    snippet = f"WILDCARD [{region.raw_text}] RECORDED ON PAGE {p_num}"
-                    hits.append(
-                        SearchHit(
-                            page_number=p_num,
-                            match_tier=tier,
-                            matched_text=region.raw_text,
-                            confidence=round(conf, 2),
-                            bbox=region.bbox,
-                            context_snippet=snippet,
-                        )
+                span = match.group(0)
+                conf = 0.95 if is_native else 0.90
+                hits.append(
+                    SearchHit(
+                        page_number=p_num,
+                        match_tier=tier,
+                        matched_text=target_str if len(target_str) <= len(span) + 12 else span,
+                        confidence=round(conf, 2),
+                        bbox=region.bbox,
+                        context_snippet="",
+                        source_type="NATIVE" if is_native else "OCR",
+                        region_kind=region.region_kind,
                     )
-
+                )
         return hits
 
     @classmethod
@@ -725,117 +1190,295 @@ class SearchService:
         regex_query: str,
         allowed_modes: Set[MatchTier],
         case_sensitive: bool = False,
+        compiled_safe: Optional[CompiledSafeRegex] = None,
+        deadline: Optional[float] = None,
     ) -> Tuple[List[SearchHit], bool]:
-        try:
+        if compiled_safe is not None:
+            pattern = compiled_safe.pattern
+        else:
+            # Propagates RegexValidationError (never swallows invalid/ReDoS syntax)
             pattern = TagNormalizer.build_regex_pattern(regex_query, case_sensitive=case_sensitive)
-        except Exception as e:
-            logger.warning("regex_pattern_rejected", error=str(e), query=regex_query)
-            # If pattern is invalid or rejected by ReDoS protection, return empty hits gracefully
-            return [], False
 
         hits: List[SearchHit] = []
-        t0 = time.perf_counter()
+        eff_deadline = deadline if deadline is not None else (time.perf_counter() + _SINGLE_DOC_REGEX_BUDGET_S)
         timed_out = False
 
         for p_num, regions in regions_by_page.items():
-            if time.perf_counter() - t0 > 1.5:
+            if time.perf_counter() > eff_deadline:
                 timed_out = True
-                logger.warning("regex_search_budget_exceeded", budget_seconds=1.5, elapsed=time.perf_counter() - t0)
+                logger.warning("regex_search_budget_exceeded", page=p_num)
                 break
 
             for region in regions:
-                if time.perf_counter() - t0 > 1.5:
+                if time.perf_counter() > eff_deadline:
                     timed_out = True
-                    logger.warning("regex_search_budget_exceeded", budget_seconds=1.5, elapsed=time.perf_counter() - t0)
+                    logger.warning("regex_search_budget_exceeded", page=p_num)
                     break
 
-                match = pattern.search(region.raw_text)
-                if not match and not case_sensitive:
-                    match = pattern.search(region.normalized_text)
-
+                raw_slice = (region.raw_text or "")[:MAX_REGEX_REGION_CHARS]
+                match = pattern.search(raw_slice)
+                if not match and not case_sensitive and region.normalized_text:
+                    match = pattern.search(region.normalized_text[:MAX_REGEX_REGION_CHARS])
                 if not match:
                     continue
 
-                source_is_native = (region.source_type.upper() == "NATIVE")
-                tier = MatchTier.EXACT_NATIVE if source_is_native else MatchTier.EXACT_OCR
+                is_native = region.source_type.upper() == "NATIVE"
+                tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
                 if tier not in allowed_modes:
                     tier = MatchTier.NORMALIZED_VARIANT
+                if tier not in allowed_modes:
+                    continue
 
-                if tier in allowed_modes:
-                    conf = 0.95 if source_is_native else 0.90
-                    matched_span = match.group(0)
-                    snippet = f"REGEX [{matched_span}] RECORDED ON PAGE {p_num}"
-                    hits.append(
-                        SearchHit(
-                            page_number=p_num,
-                            match_tier=tier,
-                            matched_text=region.raw_text,
-                            confidence=round(conf, 2),
-                            bbox=region.bbox,
-                            context_snippet=snippet,
-                        )
+                span = match.group(0)
+                conf = 0.95 if is_native else 0.90
+                hits.append(
+                    SearchHit(
+                        page_number=p_num,
+                        match_tier=tier,
+                        matched_text=raw_slice if len(raw_slice) <= len(span) + 12 else span,
+                        confidence=round(conf, 2),
+                        bbox=region.bbox,
+                        context_snippet="",
+                        source_type="NATIVE" if is_native else "OCR",
+                        region_kind=region.region_kind,
                     )
+                )
 
         return hits, timed_out
 
     @classmethod
-    def _execute_boolean_search(
+    def _execute_boolean_ast_search(
         cls,
         regions_by_page: Dict[int, List[PageTextRegion]],
-        query: str,
-        allowed_modes: Set[MatchTier],
-        case_sensitive: bool = False,
-    ) -> List[SearchHit]:
-        tokens = BooleanQueryEvaluator.tokenize(query)
-        rpn = BooleanQueryEvaluator.to_rpn(tokens)
+        plan: SearchPlan,
+        deadline: float,
+    ) -> Tuple[List[SearchHit], bool]:
+        assert plan.boolean_ast is not None
         all_hits: List[SearchHit] = []
+        timed_out = False
 
         for p_num, regions in regions_by_page.items():
-            # Atom hit getter for a given term on page p_num
-            def term_getter(term: str, page_n: int) -> List[SearchHit]:
-                cleaned = term.strip()
-                if (cleaned.startswith('"') and cleaned.endswith('"')) or (
-                    cleaned.startswith("'") and cleaned.endswith("'")
-                ):
+            if time.perf_counter() > deadline:
+                timed_out = True
+                break
+
+            def leaf_getter(
+                leaf: LeafNode,
+                page_n: int,
+                page_regions: List[PageTextRegion] = regions,
+            ) -> List[SearchHit]:
+                nonlocal timed_out
+                if isinstance(leaf, PhraseNode):
                     return PhraseMatcher.find_phrase_hits_on_page(
                         page_number=page_n,
-                        regions=regions,
-                        phrase_query=cleaned,
-                        allowed_modes=allowed_modes,
-                        case_sensitive=case_sensitive,
+                        regions=page_regions,
+                        phrase_query=leaf.text,
+                        allowed_modes=plan.allowed_modes,
+                        case_sensitive=plan.case_sensitive,
+                        include_fuzzy=plan.include_fuzzy,
+                        fuzzy_max_distance=plan.fuzzy_max_distance,
                     )
-                elif "*" in cleaned or "?" in cleaned:
+                if isinstance(leaf, WildcardNode):
                     return cls._execute_wildcard_search(
-                        regions_by_page={page_n: regions},
-                        wildcard_query=cleaned,
-                        allowed_modes=allowed_modes,
-                        case_sensitive=case_sensitive,
+                        regions_by_page={page_n: page_regions},
+                        wildcard_query=leaf.pattern,
+                        allowed_modes=plan.allowed_modes,
+                        case_sensitive=plan.case_sensitive,
+                        compiled_wildcard=plan.leaf_wildcards.get(leaf.pattern),
                     )
-                else:
-                    # Single tag or keyword
-                    # Check both tag search and phrase search if space in term
-                    res = cls._execute_tag_search(
-                        regions_by_page={page_n: regions},
-                        query=cleaned,
-                        allowed_modes=allowed_modes,
-                        include_fuzzy=False,
-                        case_sensitive=case_sensitive,
+                if isinstance(leaf, RegexNode):
+                    r_hits, r_to = cls._execute_regex_search(
+                        regions_by_page={page_n: page_regions},
+                        regex_query=leaf.pattern,
+                        allowed_modes=plan.allowed_modes,
+                        case_sensitive=plan.case_sensitive,
+                        compiled_safe=plan.leaf_regexes.get(leaf.pattern),
+                        deadline=deadline,
                     )
-                    if not res and len(cleaned.split()) > 1:
-                        res = PhraseMatcher.find_phrase_hits_on_page(
-                            page_number=page_n,
-                            regions=regions,
-                            phrase_query=cleaned,
-                            allowed_modes=allowed_modes,
-                            case_sensitive=case_sensitive,
-                        )
-                    return res
+                    if r_to:
+                        timed_out = True
+                    return r_hits
+                if isinstance(leaf, SpecNode):
+                    return cls._execute_spec_search(
+                        regions_by_page={page_n: page_regions},
+                        spec_query=leaf.spec,
+                        allowed_modes=plan.allowed_modes,
+                    )
+                if isinstance(leaf, TermNode):
+                    return cls._execute_universal_search(
+                        regions_by_page={page_n: page_regions},
+                        query=leaf.text,
+                        allowed_modes=plan.allowed_modes,
+                        include_fuzzy=plan.include_fuzzy,
+                        case_sensitive=plan.case_sensitive,
+                        fuzzy_max_distance=plan.fuzzy_max_distance,
+                    )
+                return []
 
-            page_hits = BooleanQueryEvaluator.evaluate_page(
+            page_hits = BooleanQueryEvaluator.evaluate_ast_on_page(
                 page_number=p_num,
-                rpn_tokens=rpn,
-                term_hit_getter=term_getter,
+                node=plan.boolean_ast,
+                leaf_hit_getter=leaf_getter,
+                proximity_metric="EDGE" if plan.proximity_metric == "EDGE" else "CENTER",
             )
             all_hits.extend(page_hits)
 
-        return all_hits
+        return all_hits, timed_out
+
+    # --------------------------------------------------------------------------
+    # Enrichment, Filtering, Facets & Sorting
+    # --------------------------------------------------------------------------
+
+    @classmethod
+    def _apply_attribute_filters(cls, hits: List[SearchHit], request: SearchQueryRequest) -> List[SearchHit]:
+        flt = request.filters
+        if not flt:
+            return hits
+        src_set = {s.upper() for s in flt.source_types} if flt.source_types else None
+        kind_set = {k.upper() for k in flt.region_kinds} if flt.region_kinds else None
+        min_conf = flt.min_confidence
+
+        out: List[SearchHit] = []
+        for h in hits:
+            if src_set is not None:
+                h_src = (h.source_type or ("OCR" if h.match_tier == MatchTier.EXACT_OCR else "NATIVE")).upper()
+                if h_src not in src_set:
+                    continue
+            if kind_set is not None and (h.region_kind or "").upper() not in kind_set:
+                continue
+            if min_conf is not None and h.confidence < min_conf:
+                continue
+            out.append(h)
+        return out
+
+    @classmethod
+    def _enrich_hits(
+        cls,
+        *,
+        hits: List[SearchHit],
+        consensus_counts: Dict[int, int],
+        document_id: UUID,
+        filename: str,
+        regions_by_page: Dict[int, List[PageTextRegion]],
+        bm25_terms: Set[str],
+        stats: Optional[Dict[str, Any]],
+        include_context: bool,
+        explain: bool,
+    ) -> None:
+        total_pages = stats["total_pages"] if stats else max(1, len(regions_by_page))
+        avgdl = stats["avg_page_tokens"] if stats else 50.0
+        page_tokens = stats["page_tokens"] if stats else {}
+        doc_freqs = stats["doc_freqs"] if stats else {}
+        page_term_tf = stats["page_term_tf"] if stats else {}
+
+        for h in hits:
+            h.document_id = document_id
+            h.filename = filename
+            if h.source_type is None:
+                h.source_type = "OCR" if h.match_tier == MatchTier.EXACT_OCR else "NATIVE"
+
+            # BM25 contribution over matched/query terms on this page
+            bm25_val = 0.0
+            dl = page_tokens.get(h.page_number, len(regions_by_page.get(h.page_number, [])) or 50)
+            for term in bm25_terms:
+                tf = page_term_tf.get((term, h.page_number), 0)
+                if tf > 0:
+                    df = doc_freqs.get(term, 1)
+                    bm25_val += compute_bm25_term(tf=tf, dl=dl, avgdl=avgdl, df=df, total_pages=total_pages)
+
+            prox_bonus = float(h.relevance_score) if (h.context_snippet.startswith("PROXIMITY ") and h.relevance_score is not None) else 0.0
+            is_exact_text = h.match_tier in (MatchTier.EXACT_NATIVE, MatchTier.EXACT_OCR)
+            total_score, breakdown = score_hit(
+                tier=h.match_tier,
+                bm25=bm25_val,
+                region_kind=h.region_kind,
+                is_exact_text=is_exact_text,
+                edit_distance=h.edit_distance,
+                proximity_bonus=prox_bonus,
+                consensus_count=consensus_counts.get(id(h), 1),
+            )
+            h.relevance_score = total_score
+            if explain:
+                h.score_breakdown = breakdown
+
+            # Build real surrounding-text context snippet (keep PROXIMITY distance prefix verbatim)
+            if include_context and not h.context_snippet.startswith("PROXIMITY "):
+                page_regs = regions_by_page.get(h.page_number, [])
+                snippet, offsets = build_context_snippet(h.bbox, h.matched_text, page_regs)
+                h.context_snippet = snippet
+                h.highlight_offsets = offsets
+            elif not h.context_snippet:
+                h.context_snippet = h.matched_text
+                h.highlight_offsets = [(0, len(h.matched_text))]
+
+            # Match tier badges remain visible on every card; preserve default unflagged state
+            h.requires_verification = False
+
+    @classmethod
+    def _sort_hits(cls, hits: List[SearchHit], sort_by: SearchSortBy, include_filename: bool) -> None:
+        if sort_by == SearchSortBy.RELEVANCE:
+            hits.sort(
+                key=lambda h: (
+                    -(h.relevance_score or 0.0),
+                    -h.confidence,
+                    h.filename or "" if include_filename else "",
+                    h.page_number,
+                )
+            )
+        elif sort_by == SearchSortBy.CONFIDENCE:
+            hits.sort(
+                key=lambda h: (
+                    -h.confidence,
+                    -(h.relevance_score or 0.0),
+                    h.filename or "" if include_filename else "",
+                    h.page_number,
+                )
+            )
+        else:
+            if include_filename:
+                hits.sort(key=lambda h: (h.filename or "", h.page_number, -h.confidence, -(h.relevance_score or 0.0)))
+            else:
+                hits.sort(key=lambda h: (h.page_number, -h.confidence, -(h.relevance_score or 0.0)))
+
+    @classmethod
+    def _build_facets(cls, hits: List[SearchHit]) -> SearchFacets:
+        tier_counts: Counter[str] = Counter()
+        src_counts: Counter[str] = Counter()
+        doc_counts: Counter[Tuple[UUID, str]] = Counter()
+        page_counts: Counter[Tuple[UUID, int]] = Counter()
+
+        for h in hits:
+            tier_counts[h.match_tier.value] += 1
+            src_counts[(h.source_type or "NATIVE").upper()] += 1
+            if h.document_id is not None:
+                doc_counts[(h.document_id, h.filename or "document.pdf")] += 1
+                page_counts[(h.document_id, h.page_number)] += 1
+
+        by_doc = [
+            DocumentFacetItem(document_id=d_id, filename=fname, count=cnt)
+            for (d_id, fname), cnt in doc_counts.most_common()
+        ]
+        top_pages = [
+            PageFacetItem(document_id=d_id, page_number=p_num, count=cnt)
+            for (d_id, p_num), cnt in page_counts.most_common(20)
+        ]
+        return SearchFacets(
+            by_tier=dict(tier_counts),
+            by_source_type=dict(src_counts),
+            by_document=by_doc,
+            top_pages=top_pages,
+        )
+
+
+def _leaf_lookup_tokens(raw_query: str) -> Set[str]:
+    lookup_tokens: Set[str] = {raw_query, raw_query.upper()}
+    norm_q = TagNormalizer.normalize_text(raw_query)
+    if norm_q:
+        lookup_tokens.add(norm_q)
+        lookup_tokens.update(TagNormalizer.generate_tag_permutations(raw_query))
+        lookup_tokens.add(TagNormalizer.canonicalize_tag(raw_query))
+        lookup_tokens.add(TagNormalizer.disambiguate_isa_tag(raw_query))
+        for part in re.split(r"[\s\-_/.]+", norm_q):
+            if len(part) >= 2:
+                lookup_tokens.add(part)
+    return {t.upper().strip() for t in lookup_tokens if t and t.strip()}

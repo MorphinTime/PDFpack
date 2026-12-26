@@ -73,6 +73,12 @@ class MetricsRegistry:
         self._latency_count: Dict[Tuple[str, str], int] = defaultdict(int)
         self._latency_buckets: Dict[Tuple[str, str, float], int] = defaultdict(int)
         self._active_sse: int = 0
+        self._search_requests: Dict[Tuple[str, str, str], int] = defaultdict(int)
+        self._search_zero_results: Dict[Tuple[str, str], int] = defaultdict(int)
+        self._search_errors: Dict[str, int] = defaultdict(int)
+        self._search_duration_sum_ms: Dict[Tuple[str, str], float] = defaultdict(float)
+        self._search_duration_count: Dict[Tuple[str, str], int] = defaultdict(int)
+        self._search_duration_buckets: Dict[Tuple[str, str, float], int] = defaultdict(int)
         self._last_flush = 0.0
 
     def _shard_path(self) -> Optional[Path]:
@@ -89,6 +95,12 @@ class MetricsRegistry:
             "latency_count": [[m, r, v] for (m, r), v in self._latency_count.items()],
             "latency_buckets": [[m, r, b, v] for (m, r, b), v in self._latency_buckets.items()],
             "active_sse": self._active_sse,
+            "search_requests": [[m, s, p, v] for (m, s, p), v in self._search_requests.items()],
+            "search_zero_results": [[m, s, v] for (m, s), v in self._search_zero_results.items()],
+            "search_errors": [[c, v] for c, v in self._search_errors.items()],
+            "search_duration_sum_ms": [[m, s, v] for (m, s), v in self._search_duration_sum_ms.items()],
+            "search_duration_count": [[m, s, v] for (m, s), v in self._search_duration_count.items()],
+            "search_duration_buckets": [[m, s, b, v] for (m, s, b), v in self._search_duration_buckets.items()],
         }
 
     def _flush_locked(self, force: bool = False) -> None:
@@ -177,6 +189,34 @@ class MetricsRegistry:
             self._active_sse = max(0, self._active_sse - 1)
             self._flush_locked(force=True)
 
+    def record_search(
+        self,
+        mode: str,
+        scope: str,
+        pruning_strategy: str,
+        duration_ms: float,
+        zero_results: bool,
+    ) -> None:
+        safe_mode = (mode or "UNKNOWN").upper()[:24]
+        safe_scope = (scope or "ACTIVE_DOC").upper()[:16]
+        safe_prune = (pruning_strategy or "FULL_SCAN").upper()[:24]
+        with self._lock:
+            self._search_requests[(safe_mode, safe_scope, safe_prune)] += 1
+            self._search_duration_sum_ms[(safe_mode, safe_scope)] += duration_ms
+            self._search_duration_count[(safe_mode, safe_scope)] += 1
+            for bucket in LATENCY_BUCKETS_MS:
+                if duration_ms <= bucket:
+                    self._search_duration_buckets[(safe_mode, safe_scope, bucket)] += 1
+            if zero_results:
+                self._search_zero_results[(safe_mode, safe_scope)] += 1
+            self._flush_locked(force=False)
+
+    def record_search_error(self, code: str) -> None:
+        safe_code = (code or "UNKNOWN").upper()[:32]
+        with self._lock:
+            self._search_errors[safe_code] += 1
+            self._flush_locked(force=False)
+
     def render_prometheus(self, queue_metrics: Dict[str, int] | None = None) -> str:
         lines: List[str] = [
             "# HELP pdfpack_http_requests_total Total HTTP requests processed.",
@@ -220,6 +260,72 @@ class MetricsRegistry:
             "# TYPE pdfpack_queue_dlq_depth gauge",
             f"pdfpack_queue_dlq_depth {q_dlq}",
         ])
+
+        with self._lock:
+            s_req = dict(self._search_requests)
+            s_zero = dict(self._search_zero_results)
+            s_err = dict(self._search_errors)
+            s_sum = dict(self._search_duration_sum_ms)
+            s_cnt = dict(self._search_duration_count)
+            s_bkt = dict(self._search_duration_buckets)
+            if self._multiproc_dir is not None and self._multiproc_dir.exists():
+                s_req = defaultdict(int)
+                s_zero = defaultdict(int)
+                s_err = defaultdict(int)
+                s_sum = defaultdict(float)
+                s_cnt = defaultdict(int)
+                s_bkt = defaultdict(int)
+                for shard in sorted(self._multiproc_dir.glob(f"{_SHARD_PREFIX}*{_SHARD_SUFFIX}")):
+                    try:
+                        data = json.loads(shard.read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        continue
+                    for m, s, p, v in data.get("search_requests", []):
+                        s_req[(str(m), str(s), str(p))] += int(v)
+                    for m, s, v in data.get("search_zero_results", []):
+                        s_zero[(str(m), str(s))] += int(v)
+                    for c, v in data.get("search_errors", []):
+                        s_err[str(c)] += int(v)
+                    for m, s, v in data.get("search_duration_sum_ms", []):
+                        s_sum[(str(m), str(s))] += float(v)
+                    for m, s, v in data.get("search_duration_count", []):
+                        s_cnt[(str(m), str(s))] += int(v)
+                    for m, s, b, v in data.get("search_duration_buckets", []):
+                        s_bkt[(str(m), str(s), float(b))] += int(v)
+
+        lines.append("# HELP pdfpack_search_requests_total Total search queries executed.")
+        lines.append("# TYPE pdfpack_search_requests_total counter")
+        for (mode, scope, prune), count in sorted(s_req.items()):
+            lines.append(
+                f'pdfpack_search_requests_total{{mode="{mode}",scope="{scope}",pruning="{prune}"}} {count}'
+            )
+        lines.append("# HELP pdfpack_search_zero_results_total Total searches returning zero hits.")
+        lines.append("# TYPE pdfpack_search_zero_results_total counter")
+        for (mode, scope), count in sorted(s_zero.items()):
+            lines.append(
+                f'pdfpack_search_zero_results_total{{mode="{mode}",scope="{scope}"}} {count}'
+            )
+        lines.append("# HELP pdfpack_search_errors_total Total search validation or timeout errors.")
+        lines.append("# TYPE pdfpack_search_errors_total counter")
+        for err_code, count in sorted(s_err.items()):
+            lines.append(f'pdfpack_search_errors_total{{code="{err_code}"}} {count}')
+        lines.append("# HELP pdfpack_search_duration_ms Search execution latency histogram in ms.")
+        lines.append("# TYPE pdfpack_search_duration_ms histogram")
+        for (mode, scope), count in sorted(s_cnt.items()):
+            for bucket in LATENCY_BUCKETS_MS:
+                b_count = s_bkt.get((mode, scope, bucket), 0)
+                lines.append(
+                    f'pdfpack_search_duration_ms_bucket{{mode="{mode}",scope="{scope}",le="{int(bucket)}"}} {b_count}'
+                )
+            lines.append(
+                f'pdfpack_search_duration_ms_bucket{{mode="{mode}",scope="{scope}",le="+Inf"}} {count}'
+            )
+            lines.append(
+                f'pdfpack_search_duration_ms_sum{{mode="{mode}",scope="{scope}"}} {s_sum[(mode, scope)]:.2f}'
+            )
+            lines.append(
+                f'pdfpack_search_duration_ms_count{{mode="{mode}",scope="{scope}"}} {count}'
+            )
         return "\n".join(lines) + "\n"
 
 

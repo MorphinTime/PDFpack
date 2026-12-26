@@ -24,8 +24,8 @@ flowchart LR
 
 ## Data storage and scaling path
 
-- **Current single-node store:** SQLite in WAL mode stored on the shared `/data/vault` volume with FTS5 trigram indexing and explicit column lists across all read queries.
-- **PostgreSQL 16 scale-out path:** `docker-compose.yml` includes a `postgres:16-alpine` service, and `services/common/migrations/001_postgres_schema.sql` matches the live SQLite schema with `pg_trgm` GIN indexes and `(organization_id, workstation_id, created_at)` composite indexes. `services/common/src/pdfpack_common/repositories/protocol.py` defines the shared `RepositoryProtocol` interface for adding a `PostgresRepository` adapter when scaling to 200+ concurrent writers. `USE_POSTGRES` stays `false` until that adapter is implemented and verified against a live Postgres instance.
+- **Current single-node store:** SQLite in WAL mode stored on the shared `/data/vault` volume with FTS5 trigram indexing, SymSpell deletion keys (`search_term_deletes`), canonical engineering specs B-tree (`search_specs`), BM25 length stats (`pages.token_count`, `doc_search_stats`), and explicit column lists across all read queries.
+- **PostgreSQL 16 scale-out path:** `docker-compose.yml` includes a `postgres:16-alpine` service, and `services/common/migrations/001_postgres_schema.sql` plus `002_search_upgrade.sql` match the live SQLite schema with `pg_trgm` GIN indexes, stored `tsvector` GIN (`search_tsv`), SymSpell deletes, canonical specs B-tree, and `(organization_id, workstation_id, created_at)` composite indexes. `services/common/src/pdfpack_common/repositories/protocol.py` defines the shared `RepositoryProtocol` interface implemented by `AsyncPostgresRepository` for multi-replica scale-out. `USE_POSTGRES` stays `false` until staging cutover verification completes.
 
 ## Isolation and security model
 

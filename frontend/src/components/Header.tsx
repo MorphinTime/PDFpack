@@ -46,6 +46,11 @@ export const Header: React.FC = () => {
     exactOnly,
     includeFuzzy,
     caseSensitive,
+    searchType,
+    searchSortBy,
+    fuzzyMaxDistance,
+    sourceFilter,
+    tierFilter,
     workpackSheets,
     vaultDocuments,
     loadDocumentById,
@@ -68,6 +73,11 @@ export const Header: React.FC = () => {
     exactOnly: s.exactOnly,
     includeFuzzy: s.includeFuzzy,
     caseSensitive: s.caseSensitive,
+    searchType: s.searchType,
+    searchSortBy: s.searchSortBy,
+    fuzzyMaxDistance: s.fuzzyMaxDistance,
+    sourceFilter: s.sourceFilter,
+    tierFilter: s.tierFilter,
     workpackSheets: s.workpackSheets,
     vaultDocuments: s.vaultDocuments,
     loadDocumentById: s.loadDocumentById,
@@ -97,7 +107,15 @@ export const Header: React.FC = () => {
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const hasCustomSearchOptions = exactOnly || includeFuzzy || caseSensitive;
+  const hasCustomSearchOptions =
+    exactOnly ||
+    includeFuzzy ||
+    caseSensitive ||
+    searchType !== 'AUTO' ||
+    searchSortBy !== 'PAGE' ||
+    fuzzyMaxDistance === 2 ||
+    sourceFilter !== 'ALL' ||
+    tierFilter !== 'ALL';
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const guideTriggerRef = useRef<HTMLButtonElement>(null);

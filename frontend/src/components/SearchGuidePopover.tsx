@@ -19,17 +19,35 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
     exactOnly,
     includeFuzzy,
     caseSensitive,
+    searchType,
+    searchSortBy,
+    fuzzyMaxDistance,
+    sourceFilter,
     toggleExactOnly,
     toggleIncludeFuzzy,
     toggleCaseSensitive,
+    setSearchType,
+    setSearchSortBy,
+    setFuzzyMaxDistance,
+    setSourceFilter,
+    resetSearchOptions,
   } = useWorkstationStore(
     useShallow((s) => ({
       exactOnly: s.exactOnly,
-    includeFuzzy: s.includeFuzzy,
-    caseSensitive: s.caseSensitive,
-    toggleExactOnly: s.toggleExactOnly,
-    toggleIncludeFuzzy: s.toggleIncludeFuzzy,
-    toggleCaseSensitive: s.toggleCaseSensitive,
+      includeFuzzy: s.includeFuzzy,
+      caseSensitive: s.caseSensitive,
+      searchType: s.searchType,
+      searchSortBy: s.searchSortBy,
+      fuzzyMaxDistance: s.fuzzyMaxDistance,
+      sourceFilter: s.sourceFilter,
+      toggleExactOnly: s.toggleExactOnly,
+      toggleIncludeFuzzy: s.toggleIncludeFuzzy,
+      toggleCaseSensitive: s.toggleCaseSensitive,
+      setSearchType: s.setSearchType,
+      setSearchSortBy: s.setSearchSortBy,
+      setFuzzyMaxDistance: s.setFuzzyMaxDistance,
+      setSourceFilter: s.setSourceFilter,
+      resetSearchOptions: s.resetSearchOptions,
     }))
   );
 
@@ -128,7 +146,7 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
           aria-pressed={includeFuzzy}
           data-active={includeFuzzy ? 'true' : 'false'}
           onClick={toggleIncludeFuzzy}
-          title="Include single-letter typos and rough scan text"
+          title="Include typos and swapped letters on noisy scans"
         >
           Fuzzy matches
         </button>
@@ -142,6 +160,103 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
         >
           Case sensitive
         </button>
+      </div>
+
+      {/* Mode, sort, source & fuzzy distance controls */}
+      <div className="search-opts-section" role="group" aria-label="Search mode override">
+        <span className="search-opts-label">Mode</span>
+        <div className="search-opts-row">
+          {([
+            ['AUTO', 'Auto'],
+            ['EXACT', 'Exact'],
+            ['FUZZY', 'Fuzzy'],
+            ['SPEC_RANGE', 'Spec'],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="header-search-opt-pill"
+              aria-pressed={searchType === value}
+              data-active={searchType === value ? 'true' : 'false'}
+              onClick={() => setSearchType(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {(includeFuzzy || searchType === 'FUZZY') && (
+        <div className="search-opts-section" role="group" aria-label="Fuzzy edit distance">
+          <span className="search-opts-label">Typos</span>
+          <div className="search-opts-row">
+            {([1, 2] as const).map((dist) => (
+              <button
+                key={dist}
+                type="button"
+                className="header-search-opt-pill"
+                aria-pressed={fuzzyMaxDistance === dist}
+                data-active={fuzzyMaxDistance === dist ? 'true' : 'false'}
+                onClick={() => setFuzzyMaxDistance(dist)}
+              >
+                {dist === 1 ? '1 edit' : '2 edits'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="search-opts-section" role="group" aria-label="Source and sorting">
+        <span className="search-opts-label">Sort</span>
+        <div className="search-opts-row">
+          {([
+            ['PAGE', 'Page'],
+            ['RELEVANCE', 'Relevance'],
+            ['CONFIDENCE', 'Confidence'],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="header-search-opt-pill"
+              aria-pressed={searchSortBy === value}
+              data-active={searchSortBy === value ? 'true' : 'false'}
+              onClick={() => setSearchSortBy(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="search-opts-section search-opts-section--last" role="group" aria-label="Source filter">
+        <span className="search-opts-label">Source</span>
+        <div className="search-opts-row">
+          {([
+            ['ALL', 'All'],
+            ['NATIVE', 'Native'],
+            ['OCR', 'OCR'],
+          ] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="header-search-opt-pill"
+              aria-pressed={sourceFilter === value}
+              data-active={sourceFilter === value ? 'true' : 'false'}
+              onClick={() => setSourceFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+          {(exactOnly || includeFuzzy || caseSensitive || searchType !== 'AUTO' || searchSortBy !== 'PAGE' || sourceFilter !== 'ALL') && (
+            <button
+              type="button"
+              className="header-search-guide-link search-opts-reset"
+              onClick={resetSearchOptions}
+            >
+              Reset
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Scrollable mode list grouped into Basic / Advanced */}

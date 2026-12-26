@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Optional
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, status, Depends
 from pdfpack_common.models import (
@@ -19,7 +18,10 @@ from pdfpack_common.models import (
     HitVerificationRequest,
 )
 from pdfpack_common.normalizer import TagNormalizer
+from pdfpack_common.search_errors import DocumentNotFoundError, SearchQueryError
 from pdfpack_api.config import settings
+from pdfpack_api.errors import ValidationAppError
+from pdfpack_api.metrics import metrics_registry
 from pdfpack_api.services.search_service import SearchService
 from pdfpack_api.repository import repo
 from pdfpack_api.auth import get_current_identity, UserIdentity, assert_resource_access, has_permission
@@ -90,8 +92,11 @@ async def search_document_tags(
 
     try:
         return await asyncio.to_thread(SearchService.execute_search, document_id, request)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    except DocumentNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.") from exc
+    except SearchQueryError as exc:
+        metrics_registry.record_search_error(exc.code)
+        raise ValidationAppError(code=exc.code, message=exc.message, details=exc.details) from exc
 
 
 @router.post("/{document_id}/verify-hit")
@@ -152,4 +157,8 @@ async def search_vault_documents_alias(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vault scope requires workstation session.")
     org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
     documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
-    return await asyncio.to_thread(SearchService.execute_vault_search, documents, request)
+    try:
+        return await asyncio.to_thread(SearchService.execute_vault_search, documents, request)
+    except SearchQueryError as exc:
+        metrics_registry.record_search_error(exc.code)
+        raise ValidationAppError(code=exc.code, message=exc.message, details=exc.details) from exc

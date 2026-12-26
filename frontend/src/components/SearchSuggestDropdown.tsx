@@ -24,6 +24,7 @@ const KIND_LABELS: Record<string, string> = {
   WORD: 'Word',
   NUMBER: 'Number',
   SPEC: 'Spec',
+  SPEC_RANGE: 'Spec',
   PHRASE: 'Phrase',
 };
 
