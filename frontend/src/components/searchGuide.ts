@@ -136,9 +136,9 @@ export const SEARCH_MODES: SearchModeInfo[] = [
 ];
 
 export const SEARCH_DEFAULT_NOTES: string[] = [
-  'Case is ignored by default. Turn on Case sensitive in the ? menu when case matters.',
+  'Case is ignored by default. Turn on Case sensitive in the filter menu when case matters.',
   'OCR lookalikes (O/0, I/1/L, S/5, B/8) are checked automatically unless Exact only is on.',
-  'Pick Fuzzy (1 or 2 edits) in the ? menu to catch typos and swapped letters on scans.',
+  'Pick Fuzzy (1 or 2 edits) in the filter menu to catch typos and swapped letters on scans.',
 ];
 
 export type DetectedQueryLabel =

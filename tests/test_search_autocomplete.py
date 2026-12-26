@@ -66,6 +66,14 @@ def test_extract_suggest_tokens_all_pdf_types_and_noise_filter():
     assert unicode_word[0]["term_norm"] == "WÄRMETAUSCHER"
     assert unicode_word[0]["display_term"] == "Wärmetauscher"
 
+    # Curly typographic quotes from OCR are stripped so duplicates like "‘VALVE" are avoided
+    curly_single = TagNormalizer.extract_suggest_tokens("‘VALVE’", region_kind="WORD")
+    assert curly_single[0]["term_norm"] == "VALVE"
+    assert curly_single[0]["display_term"] == "VALVE"
+    curly_double = TagNormalizer.extract_suggest_tokens("“VALVE”", region_kind="WORD")
+    assert curly_double[0]["term_norm"] == "VALVE"
+    assert curly_double[0]["display_term"] == "VALVE"
+
     # Multi-word composite block gets split cleanly into words
     block_tokens = TagNormalizer.extract_suggest_tokens("Ball valve (suction): PT-001A", region_kind="BLOCK")
     norms = {t["term_norm"] for t in block_tokens}

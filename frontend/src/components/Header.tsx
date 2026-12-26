@@ -13,7 +13,7 @@ import {
   FolderOpen,
   Database,
   Zap,
-  HelpCircle,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { SearchScopeToggle } from './SearchScopeToggle';
 import { SearchGuidePopover } from './SearchGuidePopover';
@@ -107,15 +107,17 @@ export const Header: React.FC = () => {
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const hasCustomSearchOptions =
-    exactOnly ||
-    includeFuzzy ||
-    caseSensitive ||
-    searchType !== 'AUTO' ||
-    searchSortBy !== 'PAGE' ||
-    fuzzyMaxDistance === 2 ||
-    sourceFilter !== 'ALL' ||
-    tierFilter !== 'ALL';
+  const showFuzzyDistance = includeFuzzy || searchType === 'FUZZY';
+  const activeFilterCount =
+    (exactOnly ? 1 : 0) +
+    (includeFuzzy ? 1 : 0) +
+    (caseSensitive ? 1 : 0) +
+    (searchType !== 'AUTO' ? 1 : 0) +
+    (searchSortBy !== 'PAGE' ? 1 : 0) +
+    (showFuzzyDistance && fuzzyMaxDistance === 2 ? 1 : 0) +
+    (sourceFilter !== 'ALL' ? 1 : 0) +
+    (tierFilter !== 'ALL' ? 1 : 0);
+  const hasCustomSearchOptions = activeFilterCount > 0;
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const guideTriggerRef = useRef<HTMLButtonElement>(null);
@@ -837,7 +839,7 @@ export const Header: React.FC = () => {
               </button>
             )}
 
-            {/* Search Guide & Options Trigger */}
+            {/* Search Filters Trigger */}
             {!isSearchDisabled && (
               <button
                 ref={guideTriggerRef}
@@ -851,21 +853,21 @@ export const Header: React.FC = () => {
                   }
                 }}
                 onMouseDown={(e) => e.preventDefault()}
-                className={`header-search-guide-btn${guideOpen ? ' header-search-guide-btn--open' : ''}`}
+                className={`header-search-guide-btn${guideOpen ? ' header-search-guide-btn--open' : ''}${hasCustomSearchOptions ? ' header-search-guide-btn--active' : ''}`}
                 aria-expanded={guideOpen}
                 aria-haspopup="dialog"
                 title={
                   hasCustomSearchOptions
-                    ? 'Search guide & options (custom options active)'
-                    : 'Search guide & options'
+                    ? `Search filters (${activeFilterCount} active)`
+                    : 'Search filters'
                 }
                 aria-label={
                   hasCustomSearchOptions
-                    ? 'Search guide and options (custom options active)'
-                    : 'Search guide and options'
+                    ? `Search filters (${activeFilterCount} active)`
+                    : 'Search filters'
                 }
               >
-                <HelpCircle size={13.5} strokeWidth={2} aria-hidden="true" />
+                <SlidersHorizontal size={13.5} strokeWidth={2} aria-hidden="true" />
                 {hasCustomSearchOptions && (
                   <span className="header-search-guide-dot" aria-hidden="true" />
                 )}
@@ -898,12 +900,13 @@ export const Header: React.FC = () => {
               activeIndex={suggestActiveIndex}
               isLoading={suggestLoading}
               hasFetched={suggestHasFetched}
+              sourceFilter={sourceFilter}
               onHighlight={setSuggestActiveIndex}
               onSelect={(item) => applySuggestion(item, true)}
               onOpenGuide={() => {
                 setSuggestOpen(false);
                 setSuggestActiveIndex(-1);
-                setGuideOpen(true);
+                setTutorialModal(true, 2);
               }}
             />
           )}
@@ -914,7 +917,6 @@ export const Header: React.FC = () => {
                 setGuideOpen(false);
                 window.setTimeout(() => guideTriggerRef.current?.focus(), 0);
               }}
-              onOpenFullGuide={() => setTutorialModal(true, 2)}
             />
           )}
         </div>

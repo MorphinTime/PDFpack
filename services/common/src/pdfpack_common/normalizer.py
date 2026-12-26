@@ -432,8 +432,8 @@ class TagNormalizer:
 
     # Leading/trailing wrapper punctuation stripped during lexicon extraction.
     # Preserves meaningful engineering signs: '#', '+', '-', '"', '%', "'".
-    _WRAPPER_LEADING_RE = re.compile(r"^[\(\[\{<\"',:;!?•·—–=|\\`~^*]+")
-    _WRAPPER_TRAILING_RE = re.compile(r"[\)\]\}>',:;!?•·—–=|\\`~^*]+$")
+    _WRAPPER_LEADING_RE = re.compile(r"^[\(\[\{<\"'\u2018\u2019\u201c\u201d\u00ab\u00bb,:;!?•·—–=|\\`~^*]+")
+    _WRAPPER_TRAILING_RE = re.compile(r"[\)\]\}>'\u2018\u2019\u201c\u201d\u00ab\u00bb,:;!?•·—–=|\\`~^*]+$")
     _COMPACT_STRIP_RE = re.compile(r"[\s\-_/.]+")
     _PURE_PUNCT_RE = re.compile(r"^[^0-9A-Za-zÀ-ÖØ-öø-ÿ]+$")
     _STRAY_LEAD_SIGN_RE = re.compile(r"^[+\-](?![0-9])")
