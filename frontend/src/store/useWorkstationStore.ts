@@ -1018,7 +1018,6 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       loadMoreError: null,
       isLoadingMoreHits: false,
       lastSearchQuery: q,
-      ...(preserveActiveHit ? {} : { excludedHitIndicesForExport: [] }),
     });
 
     const { modes, includeFuzzy, caseSensitive, options: reqOptions } = buildStoreSearchRequest(
