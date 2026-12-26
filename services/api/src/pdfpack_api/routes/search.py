@@ -91,7 +91,13 @@ async def search_document_tags(
     assert_resource_access(doc, identity)
 
     try:
-        return await asyncio.to_thread(SearchService.execute_search, document_id, request)
+        cache_scope = (identity.organization_id, identity.workstation_id, f"doc:{document_id}")
+        return await asyncio.to_thread(
+            SearchService.execute_search,
+            document_id,
+            request,
+            cache_scope_key=cache_scope,
+        )
     except DocumentNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.") from exc
     except SearchQueryError as exc:
@@ -158,7 +164,13 @@ async def search_vault_documents_alias(
     org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
     documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
     try:
-        return await asyncio.to_thread(SearchService.execute_vault_search, documents, request)
+        cache_scope = (org_id, identity.workstation_id, "vault")
+        return await asyncio.to_thread(
+            SearchService.execute_vault_search,
+            documents,
+            request,
+            cache_scope_key=cache_scope,
+        )
     except SearchQueryError as exc:
         metrics_registry.record_search_error(exc.code)
         raise ValidationAppError(code=exc.code, message=exc.message, details=exc.details) from exc

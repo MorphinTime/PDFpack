@@ -22,6 +22,7 @@ from pdfpack_api.storage import storage_vault
 from pdfpack_api.repository import repo
 from pdfpack_api.events import event_bus
 from pdfpack_api.services.document_service import DocumentService
+from pdfpack_api.services.search_result_cache import search_result_cache
 from pdfpack_api.auth import get_current_identity, UserIdentity, assert_resource_access, has_permission
 from pdfpack_api.errors import InsufficientStorageError, ServiceUnavailableError
 from pdfpack_api.idempotency import check_or_claim_idempotency, complete_idempotency, release_idempotency
@@ -1049,6 +1050,7 @@ async def trigger_document_indexing(
     details = doc.get("status_details", {}) or {}
     details.pop("indexing_bypassed", None)
     await asyncio.to_thread(repo.update_document_status, document_id, DocStatus.VALIDATING, details)
+    search_result_cache.invalidate_document(document_id)
 
     page_overrides = _normalize_page_orientations(page_orientations)
     if TaskQueue.is_worker_fleet_active():
@@ -1218,6 +1220,7 @@ async def offload_document_session(
     await asyncio.to_thread(repo.cancel_document, document_id)
 
     result = await asyncio.to_thread(repo.offload_document, document_id, purge_vault)
+    search_result_cache.invalidate_document(document_id)
     return result
 
 
@@ -1241,6 +1244,7 @@ async def delete_document_from_vault(
     await asyncio.to_thread(repo.cancel_document, document_id)
 
     result = await asyncio.to_thread(repo.offload_document, document_id, True)
+    search_result_cache.invalidate_document(document_id)
     await asyncio.to_thread(
         repo.record_audit_log,
         identity.user_id,

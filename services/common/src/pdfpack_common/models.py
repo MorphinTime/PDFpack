@@ -223,6 +223,8 @@ class SearchQueryRequest(BaseModel):
     filters: Optional[SearchFilters] = None
     limit: int = Field(default=500, ge=1, le=2000)
     offset: int = Field(default=0, ge=0)
+    search_run_id: Optional[UUID] = None
+    include_all: bool = False
     include_facets: bool = True
     include_context: bool = True
     explain: bool = False

@@ -34,6 +34,7 @@ from pdfpack_api.idempotency import (
 )
 from pdfpack_api.routes.auth import _is_secure_request
 from pdfpack_api.services.document_service import DocumentService
+from pdfpack_api.services.search_result_cache import search_result_cache
 from pdfpack_api.services.search_service import SearchService
 from pdfpack_common.models import (
     SearchQueryRequest,
@@ -214,7 +215,13 @@ async def search_vault_documents(
     org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
     documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
     try:
-        return await asyncio.to_thread(SearchService.execute_vault_search, documents, request)
+        cache_scope = (org_id, identity.workstation_id, "vault")
+        return await asyncio.to_thread(
+            SearchService.execute_vault_search,
+            documents,
+            request,
+            cache_scope_key=cache_scope,
+        )
     except SearchQueryError as exc:
         metrics_registry.record_search_error(exc.code)
         raise ValidationAppError(code=exc.code, message=exc.message, details=exc.details) from exc
@@ -251,6 +258,7 @@ async def bulk_delete_documents(
                 await asyncio.to_thread(TaskQueue.cancel_document, doc_id)
                 await asyncio.to_thread(repo.cancel_document, doc_id)
                 await asyncio.to_thread(repo.offload_document, doc_id, True)
+                search_result_cache.invalidate_document(doc_id)
                 deleted_ids.append(str(doc_id))
             except Exception as e:
                 failed_ids.append(str(doc_id))
@@ -315,6 +323,7 @@ async def empty_tenant_vault(
                 await asyncio.to_thread(TaskQueue.cancel_document, doc_uuid)
                 await asyncio.to_thread(repo.cancel_document, doc_uuid)
                 await asyncio.to_thread(repo.offload_document, doc_uuid, True)
+                search_result_cache.invalidate_document(doc_uuid)
                 purged_count += 1
             except Exception as e:
                 logger.error("empty_vault_item_failed", document_id=str(doc_id), error=str(e))
@@ -390,6 +399,7 @@ async def wipe_all_data(
     # 2. Atomically delete all DB records (including audit_logs & idempotency_keys) + VACUUM
     wipe_result = await asyncio.to_thread(repo.wipe_scope_data, org_id, ws_id)
     wiped_doc_ids = wipe_result["doc_ids"]
+    search_result_cache.invalidate_scope(org_id, ws_id)
 
     # Cancel any DB-only docs that weren't in RAM cache
     for did in wiped_doc_ids:

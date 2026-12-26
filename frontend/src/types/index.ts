@@ -54,6 +54,8 @@ export interface SearchRequestOptions {
   filters?: SearchFilters;
   limit?: number;
   offset?: number;
+  searchRunId?: string;
+  includeAll?: boolean;
   includeFacets?: boolean;
   includeContext?: boolean;
   explain?: boolean;

@@ -25,6 +25,12 @@ import structlog
 from pdfpack_api.metrics import metrics_registry
 from pdfpack_api.repository import repo
 from pdfpack_api.services.query_planner import QueryPlanner, SearchPlan
+from pdfpack_api.services.search_result_cache import (
+    CachedSearchSnapshot,
+    CacheScopeKey,
+    compute_request_fingerprint,
+    search_result_cache,
+)
 from pdfpack_common.boolean_eval import (
     BooleanQueryEvaluator,
     LeafNode,
@@ -105,10 +111,28 @@ class SearchService:
         candidate_pages_override: Optional[Set[int]] = None,
         plan_override: Optional[SearchPlan] = None,
         time_budget_deadline: Optional[float] = None,
+        cache_scope_key: Optional[CacheScopeKey] = None,
         _record_metrics: bool = True,
         _apply_pagination: bool = True,
     ) -> SearchResponse:
         t_start = time.perf_counter()
+        fingerprint: Optional[str] = None
+        if _apply_pagination and cache_scope_key is not None:
+            fingerprint = compute_request_fingerprint(request)
+            if request.search_run_id is not None:
+                cached = search_result_cache.get(request.search_run_id, cache_scope_key, fingerprint)
+                if cached is not None:
+                    elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+                    if _record_metrics:
+                        metrics_registry.record_search(
+                            mode=cached.search_type_applied,
+                            scope="ACTIVE_DOC",
+                            pruning_strategy="CACHE",
+                            duration_ms=elapsed_ms,
+                            zero_results=False,
+                        )
+                    return _build_response_from_snapshot(cached, request, elapsed_ms)
+
         doc = repo.get_document(document_id)
         if not doc:
             raise DocumentNotFoundError(f"Document {document_id} not found.")
@@ -258,23 +282,40 @@ class SearchService:
         facets = cls._build_facets(hits) if request.include_facets else None
 
         if _apply_pagination:
-            page_hits = hits[request.offset : request.offset + request.limit]
-            has_more = (request.offset + len(page_hits)) < total_hits
-            pagination = SearchPagination(
-                limit=request.limit,
-                offset=request.offset,
-                total_items=total_hits,
-                has_more=has_more,
-            )
+            page_hits, pagination, has_more = _slice_hits(hits, request)
             truncated = has_more
         else:
             page_hits = hits
             pagination = None
+            has_more = False
             truncated = False
 
         elapsed_ms = (time.perf_counter() - t_start) * 1000.0
         pages_scanned = len(active_regions_by_page)
         regions_scanned = sum(len(v) for v in active_regions_by_page.values())
+
+        if _apply_pagination and cache_scope_key is not None and fingerprint is not None and has_more:
+            search_result_cache.put(
+                CachedSearchSnapshot(
+                    search_run_id=search_run_id,
+                    scope_key=cache_scope_key,
+                    fingerprint=fingerprint,
+                    query_normalized=plan.canonical_query,
+                    coverage_status=coverage_status,
+                    unindexed_pages=list(unindexed),
+                    hits=list(hits),
+                    search_type_applied=detected_mode,
+                    pages_scanned=pages_scanned,
+                    regions_scanned=regions_scanned,
+                    documents_scanned=1,
+                    total_documents=1,
+                    facets=facets,
+                    pruning_strategy=pruning_strategy,
+                    unindexed_pages_by_doc={str(document_id): list(unindexed)} if unindexed else None,
+                    warning_codes=list(warning_codes),
+                    document_ids={str(document_id)},
+                )
+            )
 
         zero_result_reason: Optional[str] = None
         if total_hits == 0:
@@ -476,12 +517,29 @@ class SearchService:
         cls,
         documents: List[dict],
         request: SearchQueryRequest,
+        cache_scope_key: Optional[CacheScopeKey] = None,
     ) -> SearchResponse:
         """
         Executes multi-document vault search using single-round-trip DB pruning across
         postings, term_skeleton, SymSpell deletes, bigrams, specs, and trigrams.
         """
         t_start = time.perf_counter()
+        fingerprint: Optional[str] = None
+        if cache_scope_key is not None:
+            fingerprint = compute_request_fingerprint(request)
+            if request.search_run_id is not None:
+                cached = search_result_cache.get(request.search_run_id, cache_scope_key, fingerprint)
+                if cached is not None:
+                    elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+                    metrics_registry.record_search(
+                        mode=cached.search_type_applied,
+                        scope="ALL_VAULT",
+                        pruning_strategy="CACHE",
+                        duration_ms=elapsed_ms,
+                        zero_results=False,
+                    )
+                    return _build_response_from_snapshot(cached, request, elapsed_ms)
+
         search_run_id = uuid4()
         plan = QueryPlanner.plan(request)
         detected_mode = plan.effective_mode
@@ -568,14 +626,7 @@ class SearchService:
         total_hits = len(all_hits)
         facets = cls._build_facets(all_hits) if request.include_facets else None
 
-        page_hits = all_hits[request.offset : request.offset + request.limit]
-        has_more = (request.offset + len(page_hits)) < total_hits
-        pagination = SearchPagination(
-            limit=request.limit,
-            offset=request.offset,
-            total_items=total_hits,
-            has_more=has_more,
-        )
+        page_hits, pagination, has_more = _slice_hits(all_hits, request)
 
         elapsed_ms = (time.perf_counter() - t_start) * 1000.0
         zero_result_reason = None
@@ -595,6 +646,30 @@ class SearchService:
             coverage_status = "PARTIAL_WARNING"
         else:
             coverage_status = "FULL_COVERAGE"
+
+        total_docs_count = len(eligible_doc_ids) if allowed_doc_filter is not None else len(documents)
+        if cache_scope_key is not None and fingerprint is not None and has_more:
+            search_result_cache.put(
+                CachedSearchSnapshot(
+                    search_run_id=search_run_id,
+                    scope_key=cache_scope_key,
+                    fingerprint=fingerprint,
+                    query_normalized=plan.canonical_query,
+                    coverage_status=coverage_status,
+                    unindexed_pages=list(all_unindexed_pages),
+                    hits=list(all_hits),
+                    search_type_applied=detected_mode,
+                    pages_scanned=total_pages_scanned,
+                    regions_scanned=total_regions_scanned,
+                    documents_scanned=docs_scanned,
+                    total_documents=total_docs_count,
+                    facets=facets,
+                    pruning_strategy=pruning_strategy,
+                    unindexed_pages_by_doc=dict(unindexed_by_doc) if unindexed_by_doc else None,
+                    warning_codes=sorted(warning_codes),
+                    document_ids={str(d) for d in eligible_doc_ids},
+                )
+            )
 
         metrics_registry.record_search(
             mode=detected_mode,
@@ -617,7 +692,7 @@ class SearchService:
             pages_scanned=total_pages_scanned,
             regions_scanned=total_regions_scanned,
             documents_scanned=docs_scanned,
-            total_documents=len(eligible_doc_ids) if allowed_doc_filter is not None else len(documents),
+            total_documents=total_docs_count,
             pagination=pagination,
             facets=facets,
             truncated=has_more,
@@ -1468,6 +1543,61 @@ class SearchService:
             by_document=by_doc,
             top_pages=top_pages,
         )
+
+
+def _slice_hits(
+    hits: List[SearchHit],
+    request: SearchQueryRequest,
+) -> Tuple[List[SearchHit], SearchPagination, bool]:
+    total_hits = len(hits)
+    if request.include_all:
+        page_hits = hits[request.offset :]
+        pagination = SearchPagination(
+            limit=max(1, total_hits - request.offset),
+            offset=request.offset,
+            total_items=total_hits,
+            has_more=False,
+        )
+        return page_hits, pagination, False
+
+    page_hits = hits[request.offset : request.offset + request.limit]
+    has_more = (request.offset + len(page_hits)) < total_hits
+    pagination = SearchPagination(
+        limit=request.limit,
+        offset=request.offset,
+        total_items=total_hits,
+        has_more=has_more,
+    )
+    return page_hits, pagination, has_more
+
+
+def _build_response_from_snapshot(
+    snapshot: CachedSearchSnapshot,
+    request: SearchQueryRequest,
+    elapsed_ms: float,
+) -> SearchResponse:
+    page_hits, pagination, has_more = _slice_hits(snapshot.hits, request)
+    return SearchResponse(
+        search_run_id=snapshot.search_run_id,
+        query_normalized=snapshot.query_normalized,
+        total_hits=len(snapshot.hits),
+        coverage_status=snapshot.coverage_status,
+        unindexed_pages=list(snapshot.unindexed_pages),
+        hits=page_hits,
+        search_type_applied=snapshot.search_type_applied,
+        execution_time_ms=round(elapsed_ms, 2),
+        zero_result_reason=None,
+        pages_scanned=snapshot.pages_scanned,
+        regions_scanned=snapshot.regions_scanned,
+        documents_scanned=snapshot.documents_scanned,
+        total_documents=snapshot.total_documents,
+        pagination=pagination,
+        facets=snapshot.facets if request.include_facets else None,
+        truncated=has_more,
+        pruning_strategy="CACHE",
+        unindexed_pages_by_doc=snapshot.unindexed_pages_by_doc,
+        warning_codes=list(snapshot.warning_codes),
+    )
 
 
 def _leaf_lookup_tokens(raw_query: str) -> Set[str]:

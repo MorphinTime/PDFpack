@@ -89,6 +89,7 @@ export interface WorkstationState {
   sourceFilter: 'ALL' | 'NATIVE' | 'OCR';
   tierFilter: MatchTier | 'ALL';
   searchError: string | null;
+  loadMoreError: string | null;
   isLoadingMoreHits: boolean;
   searchResponse: SearchResponse;
   activeHitIndex: number;
@@ -188,7 +189,8 @@ export interface WorkstationState {
   setTierFilter: (tier: MatchTier | 'ALL') => void;
   resetSearchOptions: () => void;
   enableFuzzyAndSearch: (distance?: 1 | 2) => void;
-  loadMoreHits: () => Promise<void>;
+  loadMoreHits: () => Promise<number>;
+  loadAllRemainingHits: () => Promise<boolean>;
   toggleHighlights: () => void;
   setShowHighlights: (show: boolean) => void;
   runSearch: (

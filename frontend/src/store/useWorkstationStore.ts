@@ -62,6 +62,7 @@ export type { BatchItemStatus, BatchUploadItem, BatchUploadState };
 let activeDocumentPollTimer: ReturnType<typeof setInterval> | null = null;
 let activeDocumentLoadRequestId = 0;
 let activeSearchRequestId = 0;
+const SEARCH_PAGE_SIZE = 200;
 let batchAbortRequested = false;
 let batchWorkerRunning = false;
 let batchQueue: { id: string; file: File }[] = [];
@@ -97,6 +98,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   sourceFilter: 'ALL',
   tierFilter: 'ALL',
   searchError: null,
+  loadMoreError: null,
   isLoadingMoreHits: false,
   showHighlights: true,
   searchResponse: EMPTY_SEARCH_RESPONSE,
@@ -634,6 +636,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       excludedHitIndicesForExport: [],
       isSearching: false,
       searchError: null,
+      loadMoreError: null,
       isLoadingMoreHits: false,
       lastSearchQuery: '',
     });
@@ -736,11 +739,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   loadMoreHits: async () => {
     const state = get();
     const pagination = state.searchResponse.pagination;
-    if (!pagination?.has_more || state.isLoadingMoreHits) return;
+    if (!pagination?.has_more || state.isLoadingMoreHits) return 0;
     const q = (state.lastSearchQuery || state.searchQuery).trim();
-    if (!q) return;
-    const requestId = activeSearchRequestId;
+    if (!q) return 0;
     const scope = state.searchScope;
+    if (scope === 'ACTIVE_DOC' && !state.document) return 0;
+    const requestId = activeSearchRequestId;
     const baseModes: MatchTier[] = state.exactOnly
       ? ['EXACT_NATIVE', 'EXACT_OCR']
       : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
@@ -750,15 +754,18 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       searchType: state.searchType,
       fuzzyMaxDistance: state.fuzzyMaxDistance,
       sortBy: state.searchSortBy,
-      limit: pagination.limit || 200,
+      limit: pagination.limit || SEARCH_PAGE_SIZE,
       offset: state.searchResponse.hits.length,
+      ...(state.searchResponse.search_run_id
+        ? { searchRunId: state.searchResponse.search_run_id }
+        : {}),
       includeFacets: false,
       includeContext: true,
       ...(state.sourceFilter !== 'ALL'
         ? { filters: { source_types: [state.sourceFilter] as Array<'NATIVE' | 'OCR'> } }
         : {}),
     };
-    set({ isLoadingMoreHits: true });
+    set({ isLoadingMoreHits: true, loadMoreError: null });
     try {
       const next =
         scope === 'ALL_VAULT'
@@ -771,19 +778,120 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
               state.caseSensitive,
               opts
             );
-      if (requestId !== activeSearchRequestId) return;
-      set((curr) => ({
-        isLoadingMoreHits: false,
-        searchResponse: {
-          ...curr.searchResponse,
-          hits: [...curr.searchResponse.hits, ...next.hits],
-          pagination: next.pagination ?? curr.searchResponse.pagination,
-          truncated: next.truncated,
-        },
-      }));
-    } catch {
-      if (requestId !== activeSearchRequestId) return;
-      set({ isLoadingMoreHits: false });
+      if (requestId !== activeSearchRequestId) return 0;
+      let appendedCount = 0;
+      set((curr) => {
+        const mergedHits = [...curr.searchResponse.hits, ...next.hits];
+        appendedCount = next.hits.length;
+        const nextExcluded = buildExcludedIndicesFromMarkups(
+          mergedHits,
+          curr.document?.document_id,
+          curr.exportMarkupStyle,
+          curr.attachedMarkups
+        );
+        return {
+          isLoadingMoreHits: false,
+          loadMoreError: null,
+          excludedHitIndicesForExport: nextExcluded,
+          searchResponse: {
+            ...curr.searchResponse,
+            total_hits: next.total_hits ?? curr.searchResponse.total_hits,
+            hits: mergedHits,
+            pagination: next.pagination ?? curr.searchResponse.pagination,
+            truncated: next.truncated,
+          },
+        };
+      });
+      return appendedCount;
+    } catch (err) {
+      if (requestId !== activeSearchRequestId) return 0;
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Could not load more matches. Try again.';
+      set({ isLoadingMoreHits: false, loadMoreError: message });
+      return 0;
+    }
+  },
+
+  loadAllRemainingHits: async () => {
+    const state = get();
+    const pagination = state.searchResponse.pagination;
+    if (!pagination?.has_more || state.isLoadingMoreHits) return false;
+    const q = (state.lastSearchQuery || state.searchQuery).trim();
+    if (!q) return false;
+    const scope = state.searchScope;
+    if (scope === 'ACTIVE_DOC' && !state.document) return false;
+    const requestId = activeSearchRequestId;
+    const baseModes: MatchTier[] = state.exactOnly
+      ? ['EXACT_NATIVE', 'EXACT_OCR']
+      : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
+    const modes: MatchTier[] =
+      state.tierFilter !== 'ALL' ? [state.tierFilter] : baseModes;
+    const opts = {
+      searchType: state.searchType,
+      fuzzyMaxDistance: state.fuzzyMaxDistance,
+      sortBy: state.searchSortBy,
+      offset: state.searchResponse.hits.length,
+      includeAll: true,
+      ...(state.searchResponse.search_run_id
+        ? { searchRunId: state.searchResponse.search_run_id }
+        : {}),
+      includeFacets: false,
+      includeContext: true,
+      ...(state.sourceFilter !== 'ALL'
+        ? { filters: { source_types: [state.sourceFilter] as Array<'NATIVE' | 'OCR'> } }
+        : {}),
+    };
+    set({ isLoadingMoreHits: true, loadMoreError: null });
+    try {
+      const next =
+        scope === 'ALL_VAULT'
+          ? await searchVault(q, modes, state.includeFuzzy, state.caseSensitive, opts)
+          : await searchDocument(
+              state.document!.document_id,
+              q,
+              modes,
+              state.includeFuzzy,
+              state.caseSensitive,
+              opts
+            );
+      if (requestId !== activeSearchRequestId) return false;
+      set((curr) => {
+        const mergedHits = [...curr.searchResponse.hits, ...next.hits];
+        const nextExcluded = buildExcludedIndicesFromMarkups(
+          mergedHits,
+          curr.document?.document_id,
+          curr.exportMarkupStyle,
+          curr.attachedMarkups
+        );
+        return {
+          isLoadingMoreHits: false,
+          loadMoreError: null,
+          excludedHitIndicesForExport: nextExcluded,
+          searchResponse: {
+            ...curr.searchResponse,
+            total_hits: next.total_hits ?? curr.searchResponse.total_hits,
+            hits: mergedHits,
+            pagination: next.pagination ?? {
+              limit: Math.max(1, mergedHits.length),
+              offset: curr.searchResponse.hits.length,
+              total_items: mergedHits.length,
+              has_more: false,
+            },
+            truncated: false,
+          },
+        };
+      });
+      return true;
+    } catch (err) {
+      if (requestId !== activeSearchRequestId) return false;
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Could not load remaining matches. Try again.';
+      set({ isLoadingMoreHits: false, loadMoreError: message });
+      return false;
     }
   },
 
@@ -851,6 +959,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({
       isSearching: true,
       searchError: null,
+      loadMoreError: null,
       isLoadingMoreHits: false,
       lastSearchQuery: q,
       ...(preserveActiveHit ? {} : { excludedHitIndicesForExport: [] }),
@@ -864,7 +973,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       searchType,
       fuzzyMaxDistance,
       sortBy: searchSortBy,
-      limit: 200,
+      limit: SEARCH_PAGE_SIZE,
       offset: 0,
       includeFacets: true,
       includeContext: true,
@@ -1179,6 +1288,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   jumpToNextHit: () => {
     const { activeHitIndex, searchResponse } = get();
     if (searchResponse.hits.length === 0) return;
+    if (
+      activeHitIndex === searchResponse.hits.length - 1 &&
+      searchResponse.pagination?.has_more
+    ) {
+      void get()
+        .loadMoreHits()
+        .then((added) => {
+          if (added > 0) {
+            get().setActiveHit(activeHitIndex + 1);
+          }
+        });
+      return;
+    }
     const nextIdx = (activeHitIndex + 1) % searchResponse.hits.length;
     get().setActiveHit(nextIdx);
   },

@@ -43,11 +43,13 @@ export const EvidenceMatrix: React.FC = () => {
     sourceFilter,
     tierFilter,
     searchError,
+    loadMoreError,
     isLoadingMoreHits,
     setSearchSortBy,
     setSourceFilter,
     setTierFilter,
     loadMoreHits,
+    loadAllRemainingHits,
     enableFuzzyAndSearch,
     searchResponse,
     activeHitIndex,
@@ -83,11 +85,13 @@ export const EvidenceMatrix: React.FC = () => {
     sourceFilter: s.sourceFilter,
     tierFilter: s.tierFilter,
     searchError: s.searchError,
+    loadMoreError: s.loadMoreError,
     isLoadingMoreHits: s.isLoadingMoreHits,
     setSearchSortBy: s.setSearchSortBy,
     setSourceFilter: s.setSourceFilter,
     setTierFilter: s.setTierFilter,
     loadMoreHits: s.loadMoreHits,
+    loadAllRemainingHits: s.loadAllRemainingHits,
     enableFuzzyAndSearch: s.enableFuzzyAndSearch,
     searchResponse: s.searchResponse,
     activeHitIndex: s.activeHitIndex,
@@ -114,6 +118,8 @@ export const EvidenceMatrix: React.FC = () => {
 
   const hitListContainerRef = React.useRef<HTMLDivElement>(null);
   const hitCardRefs = React.useRef<Map<number, HTMLDivElement>>(new Map());
+  const infiniteSentinelRef = React.useRef<HTMLDivElement>(null);
+  const hasMoreHits = Boolean(searchResponse.pagination?.has_more);
   const {
     shouldVirtualize: shouldVirtualizeHits,
     startIdx: hitStartIdx,
@@ -129,7 +135,42 @@ export const EvidenceMatrix: React.FC = () => {
     rowStridePx: 112,
     overscanRows: 8,
     resetKey: `${searchResponse.search_run_id ?? ''}:${isEvidenceMatrixCollapsed}`,
+    scrollResetKey: searchResponse.search_run_id ?? '',
   });
+
+  // Infinite scroll: prefetch the next batch smoothly as the user nears the bottom.
+  // Pauses while loading, collapsed, or after an error so failed calls never spin.
+  React.useEffect(() => {
+    if (isEvidenceMatrixCollapsed || !hasMoreHits || isLoadingMoreHits || loadMoreError) {
+      return;
+    }
+    const root = hitListContainerRef.current;
+    const sentinel = infiniteSentinelRef.current;
+    if (!root || !sentinel || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMoreHits();
+        }
+      },
+      {
+        root,
+        rootMargin: '0px 0px 320px 0px',
+        threshold: 0,
+      }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    isEvidenceMatrixCollapsed,
+    hasMoreHits,
+    isLoadingMoreHits,
+    loadMoreError,
+    searchResponse.hits.length,
+    loadMoreHits,
+  ]);
 
   // Auto-scroll the active match card to the vertical center of the pane
   // whenever activeHitIndex changes (click, Page Rail, PDF Viewport, WorkPack, or keyboard nav).
@@ -530,21 +571,31 @@ export const EvidenceMatrix: React.FC = () => {
           }}
         >
           {/* Left: Primary Match Count */}
-          <span
-            style={{
-              fontSize: '13px',
-              fontWeight: 600,
-              lineHeight: 1.2,
-              color: 'var(--ink)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              minWidth: 0,
-            }}
-          >
-            <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />{' '}
-            {searchResponse.total_hits === 1 ? 'match' : 'matches'}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+            <span
+              style={{
+                fontSize: '13px',
+                fontWeight: 600,
+                lineHeight: 1.2,
+                color: 'var(--ink)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                minWidth: 0,
+              }}
+            >
+              <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />{' '}
+              {searchResponse.total_hits === 1 ? 'match' : 'matches'}
+            </span>
+            {hasMoreHits && (
+              <span
+                className="search-loaded-pill"
+                title={`${searchResponse.hits.length} of ${searchResponse.total_hits} matches loaded. Scroll to load more.`}
+              >
+                <RollingNumber value={searchResponse.hits.length} ariaLive="off" /> loaded
+              </span>
+            )}
+          </div>
 
           {/* Right: Collapse Action */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
@@ -618,7 +669,15 @@ export const EvidenceMatrix: React.FC = () => {
           markupStyle={exportMarkupStyle}
           includedCount={includedHitsCount}
           totalCount={searchResponse.hits.length}
-          onSelectAll={() => includeAllHitsForExport(allHitIndices)}
+          onSelectAll={async () => {
+            if (hasMoreHits) {
+              const ok = await loadAllRemainingHits();
+              if (!ok) return;
+              includeAllHitsForExport();
+              return;
+            }
+            includeAllHitsForExport(allHitIndices);
+          }}
           onSelectNone={() => excludeAllHitsForExport(allHitIndices)}
         />
       )}
@@ -1657,17 +1716,70 @@ export const EvidenceMatrix: React.FC = () => {
           {hitBottomSpacer > 0 && (
             <div aria-hidden="true" style={{ height: `${hitBottomSpacer}px`, flexShrink: 0 }} />
           )}
-          {searchResponse.pagination?.has_more && (
-            <button
-              type="button"
-              className="search-load-more-btn"
-              onClick={loadMoreHits}
-              disabled={isLoadingMoreHits}
+          {hasMoreHits && (
+            <div
+              ref={infiniteSentinelRef}
+              className="search-infinite-footer"
+              role="status"
+              aria-live="polite"
             >
-              {isLoadingMoreHits
-                ? 'Loading more matches…'
-                : `Load more (${searchResponse.hits.length} of ${searchResponse.total_hits})`}
-            </button>
+              {loadMoreError ? (
+                <div className="search-infinite-error">
+                  <span className="search-infinite-error-text">
+                    <AlertCircle size={13} aria-hidden="true" />
+                    <span>{loadMoreError}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="search-infinite-action-btn"
+                    onClick={() => void loadMoreHits()}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : isLoadingMoreHits ? (
+                <div className="search-infinite-loading">
+                  <span className="block-hop-loader" aria-hidden="true">
+                    <span className="block-hop-dot" />
+                    <span className="block-hop-dot" />
+                    <span className="block-hop-dot" />
+                  </span>
+                  <span className="search-infinite-status">
+                    Loading more matches…{' '}
+                    <span className="search-infinite-count">
+                      {searchResponse.hits.length} / {searchResponse.total_hits}
+                    </span>
+                  </span>
+                </div>
+              ) : (
+                <div className="search-infinite-idle">
+                  <span className="search-infinite-status">
+                    Showing{' '}
+                    <span className="search-infinite-count">
+                      {searchResponse.hits.length}
+                    </span>{' '}
+                    of{' '}
+                    <span className="search-infinite-count">
+                      {searchResponse.total_hits}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="search-infinite-action-btn"
+                    onClick={() => void loadAllRemainingHits()}
+                  >
+                    Load all
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {!hasMoreHits && searchResponse.total_hits > 200 && (
+            <div className="search-infinite-end" role="status" aria-live="polite">
+              <span className="search-infinite-end-rule" aria-hidden="true" />
+              <span>All {searchResponse.total_hits.toLocaleString()} matches loaded</span>
+              <span className="search-infinite-end-rule" aria-hidden="true" />
+            </div>
           )}
           </>
         )}

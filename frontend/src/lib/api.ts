@@ -149,6 +149,8 @@ function buildSearchPayload(
     ...(options?.filters ? { filters: options.filters } : {}),
     ...(typeof options?.limit === 'number' ? { limit: options.limit } : {}),
     ...(typeof options?.offset === 'number' ? { offset: options.offset } : {}),
+    ...(options?.searchRunId ? { search_run_id: options.searchRunId } : {}),
+    ...(typeof options?.includeAll === 'boolean' ? { include_all: options.includeAll } : {}),
     ...(typeof options?.includeFacets === 'boolean' ? { include_facets: options.includeFacets } : {}),
     ...(typeof options?.includeContext === 'boolean' ? { include_context: options.includeContext } : {}),
     ...(typeof options?.explain === 'boolean' ? { explain: options.explain } : {}),

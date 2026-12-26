@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type RefObject, type UIEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject, type UIEvent } from 'react';
 
 interface UseVirtualWindowOptions {
   itemCount: number;
@@ -9,6 +9,7 @@ interface UseVirtualWindowOptions {
   rowStridePx: number;
   overscanRows?: number;
   resetKey?: string | number | boolean | null;
+  scrollResetKey?: string | number | null;
 }
 
 export interface VirtualWindowResult {
@@ -29,10 +30,23 @@ export function useVirtualWindow({
   rowStridePx,
   overscanRows = 6,
   resetKey,
+  scrollResetKey,
 }: UseVirtualWindowOptions): VirtualWindowResult {
   const shouldVirtualize = itemCount > threshold;
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(720);
+  const prevScrollResetKeyRef = useRef(scrollResetKey);
+
+  useEffect(() => {
+    if (scrollResetKey === undefined) return;
+    if (prevScrollResetKeyRef.current === scrollResetKey) return;
+    prevScrollResetKeyRef.current = scrollResetKey;
+    const el = containerRef.current;
+    if (el) {
+      el.scrollTop = 0;
+    }
+    setScrollTop(0);
+  }, [containerRef, scrollResetKey]);
 
   useEffect(() => {
     const el = containerRef.current;
