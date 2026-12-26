@@ -224,33 +224,38 @@ export function triggerDirectDownload(downloadUrl: string, filename: string): vo
   }, 1000);
 }
 
+export async function fetchWorkPackBlob(downloadUrl: string): Promise<Blob> {
+  const fullUrl = getExportDownloadUrl(downloadUrl);
+  const res = await apiFetch(fullUrl, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/pdf',
+    },
+  });
+
+  if (!res.ok) {
+    let errDetail = `Export download returned HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson.detail) errDetail = errJson.detail;
+    } catch {
+      // Not JSON
+    }
+    throw new Error(errDetail);
+  }
+
+  return await res.blob();
+}
+
 export async function downloadWorkPackBlob(
   downloadUrl: string,
   filename: string
-): Promise<void> {
+): Promise<number> {
   const fullUrl = getExportDownloadUrl(downloadUrl);
   const targetFilename = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
 
   try {
-    const res = await apiFetch(fullUrl, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/pdf',
-      },
-    });
-
-    if (!res.ok) {
-      let errDetail = `Export download returned HTTP ${res.status}`;
-      try {
-        const errJson = await res.json();
-        if (errJson.detail) errDetail = errJson.detail;
-      } catch {
-        // Not JSON
-      }
-      throw new Error(errDetail);
-    }
-
-    const blob = await res.blob();
+    const blob = await fetchWorkPackBlob(fullUrl);
     const blobUrl = window.URL.createObjectURL(blob);
 
     const link = document.createElement('a');
@@ -266,7 +271,9 @@ export async function downloadWorkPackBlob(
       }
       window.URL.revokeObjectURL(blobUrl);
     }, 2000);
-  } catch (err: any) {
+
+    return blob.size;
+  } catch (err: unknown) {
     console.warn('Programmatic blob download failed, trying direct link fallback:', err);
     triggerDirectDownload(fullUrl, targetFilename);
     throw err;
