@@ -145,9 +145,69 @@ def build_context_snippet(
     ]
 
     if len(horiz_line) >= len(vert_line) and len(horiz_line) >= 2:
-        line_regs = sorted(horiz_line, key=lambda r: (r.bbox.x, r.reading_order))
+        sorted_horiz = sorted(horiz_line, key=lambda r: (r.bbox.x, r.reading_order))
+        # Split into contiguous column runs so multi-column layouts never interleave across gaps
+        runs: List[List[PageTextRegion]] = [[sorted_horiz[0]]]
+        for reg in sorted_horiz[1:]:
+            prev = runs[-1][-1]
+            max_h = max(prev.bbox.height, reg.bbox.height, 6.0)
+            gap_x = reg.bbox.x - (prev.bbox.x + prev.bbox.width)
+            if gap_x > max_h * 3.0:
+                runs.append([reg])
+            else:
+                runs[-1].append(reg)
+        tx0, ty0, tx1, ty1 = target_bbox.to_rect()
+        best_run = runs[0]
+        best_run_dist = float("inf")
+        found_overlap = False
+        for run in runs:
+            overlaps_run = any(
+                max(0.0, min(tx1, r.bbox.x + r.bbox.width) - max(tx0, r.bbox.x)) > 0.0
+                and max(0.0, min(ty1, r.bbox.y + r.bbox.height) - max(ty0, r.bbox.y)) > 0.0
+                for r in run
+            )
+            if overlaps_run:
+                best_run = run
+                found_overlap = True
+                break
+            min_d = min(
+                math.hypot((r.bbox.x + r.bbox.width / 2.0) - t_cx, (r.bbox.y + r.bbox.height / 2.0) - t_cy)
+                for r in run
+            )
+            if min_d < best_run_dist:
+                best_run_dist = min_d
+                best_run = run
+        line_regs = best_run if (found_overlap or len(runs) > 1) else sorted_horiz
     elif len(vert_line) >= 2:
-        line_regs = sorted(vert_line, key=lambda r: (-r.bbox.y, r.reading_order))
+        sorted_vert = sorted(vert_line, key=lambda r: (-r.bbox.y, r.reading_order))
+        runs = [[sorted_vert[0]]]
+        for reg in sorted_vert[1:]:
+            prev = runs[-1][-1]
+            max_w = max(prev.bbox.width, reg.bbox.width, 6.0)
+            gap_y = prev.bbox.y - (reg.bbox.y + reg.bbox.height)
+            if gap_y > max_w * 3.0:
+                runs.append([reg])
+            else:
+                runs[-1].append(reg)
+        tx0, ty0, tx1, ty1 = target_bbox.to_rect()
+        best_run = runs[0]
+        best_run_dist = float("inf")
+        for run in runs:
+            if any(
+                max(0.0, min(tx1, r.bbox.x + r.bbox.width) - max(tx0, r.bbox.x)) > 0.0
+                and max(0.0, min(ty1, r.bbox.y + r.bbox.height) - max(ty0, r.bbox.y)) > 0.0
+                for r in run
+            ):
+                best_run = run
+                break
+            min_d = min(
+                math.hypot((r.bbox.x + r.bbox.width / 2.0) - t_cx, (r.bbox.y + r.bbox.height / 2.0) - t_cy)
+                for r in run
+            )
+            if min_d < best_run_dist:
+                best_run_dist = min_d
+                best_run = run
+        line_regs = best_run
     else:
         line_regs = sorted(atomic, key=lambda r: r.reading_order)
 
@@ -209,20 +269,28 @@ def build_context_snippet(
     if not offsets and span_start is not None and span_end is not None and span_end > span_start:
         offsets.append((span_start, span_end))
 
-    # Clamp snippet length around the highlighted span
+    # Clamp snippet length around the highlighted span while preserving fallback offsets
     if len(snippet) > max_chars and offsets:
         h0, h1 = offsets[0]
         half = max(10, (max_chars - (h1 - h0)) // 2)
         cut_start = max(0, h0 - half)
         cut_end = min(len(snippet), h1 + half)
+        raw_slice = snippet[cut_start:cut_end]
+        trimmed_left = len(raw_slice) - len(raw_slice.lstrip())
+        core = raw_slice.strip()
         lead = "…" if cut_start > 0 else ""
         tail = "…" if cut_end < len(snippet) else ""
-        snippet = f"{lead}{snippet[cut_start:cut_end].strip()}{tail}"
+        snippet = f"{lead}{core}{tail}"
         if needle:
             re_found = snippet.lower().find(needle.lower())
-            offsets = [(re_found, re_found + len(needle))] if re_found >= 0 else []
         else:
-            shift = len(lead) - cut_start
-            offsets = [(max(0, h0 + shift), min(len(snippet), h1 + shift))]
+            re_found = -1
+        if re_found >= 0:
+            offsets = [(re_found, re_found + len(needle))]
+        else:
+            shift = len(lead) - cut_start - trimmed_left
+            new_h0 = max(0, h0 + shift)
+            new_h1 = min(len(snippet), h1 + shift)
+            offsets = [(new_h0, new_h1)] if new_h1 > new_h0 else []
 
     return snippet, offsets

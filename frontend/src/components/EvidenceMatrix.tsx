@@ -10,6 +10,12 @@ import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverla
 import { ExportMarkupBar } from './ExportMarkupBar';
 import { RollingNumber } from './RollingNumber';
 import { buildZeroResultTips, SEARCH_MODES } from './searchGuide';
+import {
+  formatHitOriginLabel,
+  formatHitSourceLabel,
+  formatSearchTypeLabel,
+  getMatchTierExplanation,
+} from '../lib/searchOptions';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   Target,
@@ -461,26 +467,9 @@ export const EvidenceMatrix: React.FC = () => {
   const workpackPageSet = new Set(
     workpackSheets.map((s) => `${s.documentId}::${s.pageNumber}`)
   );
-  const formatSearchType = (value?: string) => {
-    if (!value) return 'Auto';
-    const map: Record<string, string> = {
-      AUTO: 'Auto',
-      WORD: 'Word',
-      TAG: 'Tag',
-      EXACT: 'Exact',
-      NUMBER: 'Number',
-      'SPEC / SYMBOL': 'Spec / symbol',
-      SPEC_RANGE: 'Spec range',
-      PHRASE: 'Phrase',
-      REGEX: 'Regex',
-      FUZZY: 'Fuzzy',
-      BOOLEAN: 'Boolean',
-      PROXIMITY: 'Proximity',
-      WILDCARD: 'Wildcard',
-    };
-    const key = value.toUpperCase();
-    return map[key] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replace(/_/g, ' ');
-  };
+  const appliedModeLabel = searchResponse.search_type_applied
+    ? formatSearchTypeLabel(searchResponse.search_type_applied)
+    : null;
 
   return (
     <section
@@ -647,19 +636,29 @@ export const EvidenceMatrix: React.FC = () => {
               </button>
             )}
           </div>
-          <button
-            type="button"
-            className="search-sort-cycle-btn"
-            onClick={() => {
-              const order = ['PAGE', 'RELEVANCE', 'CONFIDENCE'] as const;
-              const next = order[(order.indexOf(searchSortBy) + 1) % order.length];
-              setSearchSortBy(next);
-            }}
-            title="Cycle result sort order"
-            aria-label={`Sort order: ${searchSortBy}. Click to change.`}
-          >
-            Sort: {searchSortBy === 'PAGE' ? 'Page' : searchSortBy === 'RELEVANCE' ? 'Relevance' : 'Confidence'}
-          </button>
+          <div className="search-facet-right">
+            {searchResponse.hits.length > 0 && appliedModeLabel && (
+              <span
+                className="search-mode-label"
+                title={`Applied search mode for all results in this run: ${appliedModeLabel}`}
+              >
+                Mode: {appliedModeLabel}
+              </span>
+            )}
+            <button
+              type="button"
+              className="search-sort-cycle-btn"
+              onClick={() => {
+                const order = ['PAGE', 'RELEVANCE', 'CONFIDENCE'] as const;
+                const next = order[(order.indexOf(searchSortBy) + 1) % order.length];
+                setSearchSortBy(next);
+              }}
+              title="Cycle result sort order"
+              aria-label={`Sort order: ${searchSortBy}. Click to change.`}
+            >
+              Sort: {searchSortBy === 'PAGE' ? 'Page' : searchSortBy === 'RELEVANCE' ? 'Relevance' : 'Confidence'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -1281,7 +1280,7 @@ export const EvidenceMatrix: React.FC = () => {
                   </div>
 
                   {/* Read-only status tags on unselected cards; interactive toggles live inside the expanded drawer */}
-                  {!isTarget ? (
+                  {!isTarget && (
                     <div
                       style={{
                         display: 'inline-flex',
@@ -1308,25 +1307,7 @@ export const EvidenceMatrix: React.FC = () => {
                         </span>
                       )}
                     </div>
-                  ) : isNotableTier ? (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '10.5px',
-                        fontWeight: 500,
-                        color: badge.color,
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <span>{badge.label}</span>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
-                        <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
-                      </span>
-                    </span>
-                  ) : null}
+                  )}
                 </div>
 
                 {/* Row 2: Dedicated full-width filename + sheet number in both collapsed and selected states */}
@@ -1392,7 +1373,7 @@ export const EvidenceMatrix: React.FC = () => {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: '11px',
                               fontWeight: 500,
                               color: 'var(--faint)',
                               lineHeight: 1.2,
@@ -1401,6 +1382,7 @@ export const EvidenceMatrix: React.FC = () => {
                             Match
                           </span>
                           <span
+                            title={getMatchTierExplanation(hit.match_tier, confidencePct)}
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
@@ -1423,7 +1405,7 @@ export const EvidenceMatrix: React.FC = () => {
                               aria-hidden="true"
                             />
                             <span>{badge.label}</span>
-                            <span style={{ fontFamily: 'var(--font-mono)' }}>
+                            <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
                               <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
                             </span>
                           </span>
@@ -1432,13 +1414,13 @@ export const EvidenceMatrix: React.FC = () => {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: '11px',
                               fontWeight: 500,
                               color: 'var(--faint)',
                               lineHeight: 1.2,
                             }}
                           >
-                            Type
+                            Found in
                           </span>
                           <span
                             style={{
@@ -1451,7 +1433,7 @@ export const EvidenceMatrix: React.FC = () => {
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            {hit.is_phrase ? 'Phrase' : 'Single term'}
+                            {formatHitOriginLabel(hit)}
                           </span>
                         </div>
 
@@ -1467,20 +1449,19 @@ export const EvidenceMatrix: React.FC = () => {
                         >
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: '11px',
                               fontWeight: 500,
                               color: 'var(--faint)',
                               lineHeight: 1.2,
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            Search mode
+                            Source
                           </span>
                           <span
                             style={{
                               fontSize: '12px',
                               fontWeight: 600,
-                              fontFamily: 'var(--font-mono)',
                               color: 'var(--ink)',
                               lineHeight: 1.3,
                               whiteSpace: 'nowrap',
@@ -1488,7 +1469,7 @@ export const EvidenceMatrix: React.FC = () => {
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            {formatSearchType(searchResponse.search_type_applied)}
+                            {formatHitSourceLabel(hit)}
                           </span>
                         </div>
                       </div>

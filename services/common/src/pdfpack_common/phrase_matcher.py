@@ -151,12 +151,14 @@ class PhraseMatcher:
         case_sensitive: bool = False,
         include_fuzzy: bool = False,
         fuzzy_max_distance: int = 1,
+        single_word_hyphen_only: bool = False,
     ) -> List[SearchHit]:
         hits: List[SearchHit] = []
         tokens = TagNormalizer.parse_phrase_tokens(phrase_query)
         if not tokens:
             return hits
 
+        is_multi_token = len(tokens) > 1
         clean_phrase = " ".join(tokens)
         prefix = r"(?<![A-Za-z0-9])" if clean_phrase[0].isalnum() else ""
         suffix = r"(?![A-Za-z0-9])" if clean_phrase[-1].isalnum() else ""
@@ -166,38 +168,39 @@ class PhraseMatcher:
         )
 
         # 1. Single-region full phrase match (boundary-safe; stores exact span for composites)
-        for r in regions:
-            match = phrase_re.search(r.raw_text or "")
-            if not match and not case_sensitive and r.normalized_text:
-                match = phrase_re.search(r.normalized_text)
-            if not match:
-                continue
+        if not single_word_hyphen_only:
+            for r in regions:
+                match = phrase_re.search(r.raw_text or "")
+                if not match and not case_sensitive and r.normalized_text:
+                    match = phrase_re.search(r.normalized_text)
+                if not match:
+                    continue
 
-            source_is_native = (r.source_type.upper() == "NATIVE")
-            tier = MatchTier.EXACT_NATIVE if source_is_native else MatchTier.EXACT_OCR
-            if tier not in allowed_modes:
-                continue
+                source_is_native = (r.source_type.upper() == "NATIVE")
+                tier = MatchTier.EXACT_NATIVE if source_is_native else MatchTier.EXACT_OCR
+                if tier not in allowed_modes:
+                    continue
 
-            matched_span = match.group(0)
-            conf = (
-                MatchTierConfidence.EXACT_NATIVE
-                if tier == MatchTier.EXACT_NATIVE
-                else MatchTierConfidence.EXACT_OCR
-            )
-            hits.append(
-                SearchHit(
-                    page_number=page_number,
-                    match_tier=tier,
-                    matched_text=r.raw_text if r.region_kind not in _COMPOSITE_KINDS else matched_span,
-                    confidence=round(conf, 2),
-                    bbox=r.bbox,
-                    context_snippet=f"PHRASE [{matched_span}] FOUND ON PAGE {page_number}",
-                    matched_tokens=tokens,
-                    is_phrase=True,
-                    source_type="NATIVE" if source_is_native else "OCR",
-                    region_kind=r.region_kind,
+                matched_span = match.group(0)
+                conf = (
+                    MatchTierConfidence.EXACT_NATIVE
+                    if tier == MatchTier.EXACT_NATIVE
+                    else MatchTierConfidence.EXACT_OCR
                 )
-            )
+                hits.append(
+                    SearchHit(
+                        page_number=page_number,
+                        match_tier=tier,
+                        matched_text=r.raw_text if r.region_kind not in _COMPOSITE_KINDS else matched_span,
+                        confidence=round(conf, 2),
+                        bbox=r.bbox,
+                        context_snippet=f"PHRASE [{matched_span}] FOUND ON PAGE {page_number}",
+                        matched_tokens=tokens,
+                        is_phrase=is_multi_token,
+                        source_type="NATIVE" if source_is_native else "OCR",
+                        region_kind=r.region_kind,
+                    )
+                )
 
         # 2. Hyphenated line-break reassembly for single-word queries (e.g. 'FEED-' + 'WATER')
         atomic_sorted = sorted(
@@ -236,7 +239,7 @@ class PhraseMatcher:
                                 bbox=union_bbox,
                                 context_snippet=f"HYPHENATED [{t1}{t2}] ON PAGE {page_number}",
                                 matched_tokens=[t1, t2],
-                                is_phrase=True,
+                                is_phrase=False,
                                 source_type="NATIVE" if all_native else "OCR",
                                 region_kind=r1.region_kind,
                             )
@@ -413,6 +416,10 @@ class PhraseMatcher:
         parts = [p for p in re.split(r"[\s\-_/.]+", norm_query) if p]
         if not (2 <= len(parts) <= 4):
             return hits
+        # Require at least one numeric component so hyphenated prose (e.g. 'Fluke-root')
+        # never matches adjacent words as a stacked ISA-5.1 instrument bubble.
+        if not any(any(ch.isdigit() for ch in p) for p in parts):
+            return hits
 
         allow_confusion = (MatchTier.OCR_CONFUSION in allowed_modes) and not case_sensitive
 
@@ -421,6 +428,10 @@ class PhraseMatcher:
         skel_index: Dict[str, List[PageTextRegion]] = {}
         for r in regions:
             if r.region_kind in _COMPOSITE_KINDS:
+                continue
+            raw_tok = (r.raw_text or "").strip()
+            # Skip mixed-case or lowercase alphabetic prose words (e.g. 'Page', 'in', 'root')
+            if raw_tok.isalpha() and any(ch.islower() for ch in raw_tok):
                 continue
             r_norm = r.normalized_text if case_sensitive else (r.normalized_text or "").upper()
             r_raw = r.raw_text if case_sensitive else (r.raw_text or "").upper()
@@ -480,7 +491,7 @@ class PhraseMatcher:
                         confidence=round(conf, 2),
                         bbox=union_bbox,
                         context_snippet=f"BUBBLE TAG [{combined_text}] RECORDED ON PAGE {page_number}",
-                        is_phrase=True,
+                        is_phrase=False,
                         matched_tokens=parts,
                         source_type="NATIVE" if all_native else "OCR",
                         region_kind="BUBBLE",

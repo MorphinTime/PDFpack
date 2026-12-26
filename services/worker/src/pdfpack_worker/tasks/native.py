@@ -396,10 +396,15 @@ class NativeExtractionEngine:
         order = start_order
         seen_pairs: Set[str] = set()
 
+        def _is_bubble_tag_token(text: str) -> bool:
+            return any(ch.isdigit() for ch in text) or text.isupper()
+
         for i in range(n):
             r_top = word_regions[i]
             # Only consider concise tag identifiers (e.g. letters 'PT', 'FT', 'FIC', 'XV')
             if not re.match(r"^[A-Za-z0-9]{1,6}$", r_top.raw_text):
+                continue
+            if not _is_bubble_tag_token(r_top.raw_text):
                 continue
 
             top_cx = r_top.bbox.x + r_top.bbox.width / 2.0
@@ -410,6 +415,15 @@ class NativeExtractionEngine:
                     continue
                 r_bot = word_regions[j]
                 if not re.match(r"^[A-Za-z0-9_\-]{1,8}$", r_bot.raw_text):
+                    continue
+                if not _is_bubble_tag_token(r_bot.raw_text):
+                    continue
+                # Require at least one numeric token so adjacent prose words (e.g. 'Fluke' + 'root')
+                # are never synthesized as instrument bubble tags.
+                if not (
+                    any(ch.isdigit() for ch in r_top.raw_text)
+                    or any(ch.isdigit() for ch in r_bot.raw_text)
+                ):
                     continue
 
                 bot_cx = r_bot.bbox.x + r_bot.bbox.width / 2.0

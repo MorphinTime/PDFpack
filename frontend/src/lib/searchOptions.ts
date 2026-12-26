@@ -2,6 +2,7 @@ import type {
   MatchTier,
   ProximityMetric,
   SearchFilters,
+  SearchHit,
   SearchRequestOptions,
   SearchScope,
   SearchSortBy,
@@ -185,4 +186,71 @@ export function buildSuggestUrl(
   return scope === 'ALL_VAULT'
     ? `${apiBase}/vault/suggest?${params.toString()}`
     : `${apiBase}/documents/${docId}/suggest?${params.toString()}`;
+}
+
+export function formatSearchTypeLabel(value?: string): string {
+  if (!value) return 'Auto';
+  const map: Record<string, string> = {
+    AUTO: 'Auto',
+    WORD: 'Word',
+    TAG: 'Tag',
+    EXACT: 'Exact',
+    NUMBER: 'Number',
+    'SPEC / SYMBOL': 'Spec / symbol',
+    SPEC_RANGE: 'Spec range',
+    PHRASE: 'Phrase',
+    REGEX: 'Regex',
+    FUZZY: 'Fuzzy',
+    BOOLEAN: 'Boolean',
+    PROXIMITY: 'Proximity',
+    WILDCARD: 'Wildcard',
+  };
+  const key = value.toUpperCase();
+  return map[key] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replace(/_/g, ' ');
+}
+
+export function formatHitOriginLabel(
+  hit: Pick<SearchHit, 'is_phrase' | 'region_kind' | 'matched_spec' | 'context_snippet'>
+): string {
+  if (hit.matched_spec) return 'Spec';
+  if (hit.context_snippet?.startsWith('PROXIMITY ')) return 'Nearby';
+  switch ((hit.region_kind || '').toUpperCase()) {
+    case 'BUBBLE':
+      return 'Bubble tag';
+    case 'TAG_STITCHED':
+      return 'Split tag';
+    case 'TABLE_CELL':
+      return 'Table cell';
+    case 'TABLE_ROW':
+      return 'Table row';
+    case 'ANNOTATION':
+      return 'Annotation';
+    default:
+      break;
+  }
+  if (hit.is_phrase) return 'Phrase';
+  if ((hit.region_kind || '').toUpperCase() === 'BLOCK') return 'Text block';
+  return 'Word';
+}
+
+export function formatHitSourceLabel(hit: Pick<SearchHit, 'source_type' | 'match_tier'>): string {
+  if (hit.source_type?.toUpperCase() === 'OCR' || hit.match_tier === 'EXACT_OCR') {
+    return 'OCR';
+  }
+  return 'Native';
+}
+
+export function getMatchTierExplanation(tier: MatchTier, confidencePct: number): string {
+  switch (tier) {
+    case 'EXACT_NATIVE':
+      return `Exact match in PDF digital text (capped at ${confidencePct}%).`;
+    case 'EXACT_OCR':
+      return 'Exact match read from a scanned page by OCR (capped at 95%).';
+    case 'NORMALIZED_VARIANT':
+      return 'Matched after normalizing case, spaces, or punctuation (capped at 90%).';
+    case 'OCR_CONFUSION':
+      return 'Matched using OCR lookalikes like O/0 or I/1 (capped at 75%). Check before relying on it.';
+    case 'FUZZY_CANDIDATE':
+      return 'Near spelling match from noisy text or typos (capped at 50%). Check before relying on it.';
+  }
 }

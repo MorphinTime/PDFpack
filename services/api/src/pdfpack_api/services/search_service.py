@@ -1079,7 +1079,7 @@ class SearchService:
                     )
                 )
             elif len(clean_q) >= 5:
-                # Single-word hyphenated line-break check (e.g. FEED- / WATER)
+                # Single-word hyphenated line-break check only (e.g. FEED- / WATER)
                 page_hits.extend(
                     PhraseMatcher.find_phrase_hits_on_page(
                         page_number=p_num,
@@ -1087,6 +1087,7 @@ class SearchService:
                         phrase_query=clean_q,
                         allowed_modes=allowed_modes,
                         case_sensitive=case_sensitive,
+                        single_word_hyphen_only=True,
                     )
                 )
 
@@ -1938,8 +1939,13 @@ class SearchService:
                 h.context_snippet = h.matched_text
                 h.highlight_offsets = [(0, len(h.matched_text))]
 
-            # Match tier badges remain visible on every card; preserve default unflagged state
-            h.requires_verification = False
+            # Flag optical lookalikes and fuzzy candidates for reviewer verification
+            # unless already explicitly accepted.
+            is_accepted = (h.verification_status or "").upper() == "ACCEPTED"
+            h.requires_verification = (
+                not is_accepted
+                and h.match_tier in (MatchTier.OCR_CONFUSION, MatchTier.FUZZY_CANDIDATE)
+            )
 
     @classmethod
     def _sort_hits(cls, hits: List[SearchHit], sort_by: SearchSortBy, include_filename: bool) -> None:

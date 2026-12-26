@@ -16,6 +16,10 @@ import {
   countActiveSearchFilters,
   doesModeSupportFuzzy,
   extractExplicitNearDistance,
+  formatHitOriginLabel,
+  formatHitSourceLabel,
+  formatSearchTypeLabel,
+  getMatchTierExplanation,
   SEARCH_MODE_OPTIONS,
   transitionSearchType,
 } from '../searchOptions.ts';
@@ -345,5 +349,48 @@ describe('searchOptions helpers', () => {
       ),
       1
     );
+  });
+
+  it('formats search mode, hit origin, source, and tier explanations accurately', () => {
+    assert.equal(formatSearchTypeLabel('SPEC_RANGE'), 'Spec range');
+    assert.equal(formatSearchTypeLabel('WORD'), 'Word');
+    assert.equal(formatSearchTypeLabel(undefined), 'Auto');
+
+    assert.equal(
+      formatHitOriginLabel({ is_phrase: false, region_kind: 'WORD', context_snippet: 'VALVE' }),
+      'Word'
+    );
+    assert.equal(
+      formatHitOriginLabel({ is_phrase: true, region_kind: 'WORD', context_snippet: 'BALL VALVE' }),
+      'Phrase'
+    );
+    assert.equal(
+      formatHitOriginLabel({ is_phrase: false, region_kind: 'BUBBLE', context_snippet: 'PT-001A' }),
+      'Bubble tag'
+    );
+    assert.equal(
+      formatHitOriginLabel({ is_phrase: false, region_kind: 'TABLE_CELL', context_snippet: '150 PSI' }),
+      'Table cell'
+    );
+    assert.equal(
+      formatHitOriginLabel({
+        is_phrase: false,
+        region_kind: 'WORD',
+        matched_spec: { dimension: 'PRESSURE', canonical_value: 150, raw_unit: 'PSI', raw_text: '150 PSI' },
+        context_snippet: '150 PSI',
+      }),
+      'Spec'
+    );
+    assert.equal(
+      formatHitOriginLabel({ is_phrase: false, region_kind: 'WORD', context_snippet: 'PROXIMITY [A] NEAR/50 [B]' }),
+      'Nearby'
+    );
+
+    assert.equal(formatHitSourceLabel({ source_type: 'NATIVE', match_tier: 'EXACT_NATIVE' }), 'Native');
+    assert.equal(formatHitSourceLabel({ source_type: 'OCR', match_tier: 'NORMALIZED_VARIANT' }), 'OCR');
+    assert.equal(formatHitSourceLabel({ match_tier: 'EXACT_OCR' }), 'OCR');
+
+    assert.match(getMatchTierExplanation('OCR_CONFUSION', 75), /75%/);
+    assert.match(getMatchTierExplanation('EXACT_NATIVE', 100), /digital text/i);
   });
 });
