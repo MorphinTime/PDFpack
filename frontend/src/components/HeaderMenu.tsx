@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import packageJson from '../../package.json';
-import { Menu, HelpCircle, Info, Lock, Copy, Check } from 'lucide-react';
+import { Menu, HelpCircle, Info, Trash2, Lock, Copy, Check } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { logoutWorkstation } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
+import { WipeDataModal } from './WipeDataModal';
 import { RollingNumber } from './RollingNumber';
 
 const SESSION_ID_KEY = 'pdfpack_workstation_session_id';
@@ -42,6 +43,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
 
   const [isRendered, setIsRendered] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
+  const [wipeModalOpen, setWipeModalOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string>('');
   const [sessionStartedLabel, setSessionStartedLabel] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -336,8 +338,23 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
 
           <div className="header-menu-divider" role="separator" />
 
-          {/* Lock Action */}
+          {/* Destructive & Session Actions */}
           <div className="header-menu-list">
+            <button
+              type="button"
+              role="menuitem"
+              className="header-menu-item header-menu-item--danger"
+              onClick={() => {
+                closeMenu(false);
+                setWipeModalOpen(true);
+              }}
+            >
+              <span className="header-menu-item-main">
+                <Trash2 size={14} aria-hidden="true" />
+                <span>Wipe data</span>
+              </span>
+            </button>
+
             <button
               type="button"
               role="menuitem"
@@ -370,6 +387,16 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
           </div>
         </div>
       )}
+
+      <WipeDataModal
+        isOpen={wipeModalOpen}
+        onClose={(restoreFocus) => {
+          setWipeModalOpen(false);
+          if (restoreFocus) {
+            triggerRef.current?.focus();
+          }
+        }}
+      />
     </div>
   );
 };

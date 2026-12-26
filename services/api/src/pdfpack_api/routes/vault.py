@@ -11,7 +11,7 @@ import time
 from typing import List
 from uuid import UUID
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pathlib import Path
 
 from pdfpack_api.config import settings
@@ -22,12 +22,16 @@ from pdfpack_api.auth import (
     UserIdentity,
     assert_resource_access,
     has_permission,
+    revoke_session_token_async,
 )
+from pdfpack_api.errors import ValidationAppError
+from pdfpack_api.events import event_bus
 from pdfpack_api.idempotency import (
     check_or_claim_idempotency,
     complete_idempotency,
     release_idempotency,
 )
+from pdfpack_api.routes.auth import _is_secure_request
 from pdfpack_api.services.document_service import DocumentService
 from pdfpack_api.services.search_service import SearchService
 from pdfpack_common.models import (
@@ -51,6 +55,20 @@ class BulkDeletePayload(BaseModel):
 
 class EmptyVaultPayload(BaseModel):
     confirm: bool = False
+
+
+class WipeDataPayload(BaseModel):
+    confirm: bool = False
+    confirmation_phrase: str = Field(..., min_length=1, max_length=64)
+
+
+class WipeDataResponse(BaseModel):
+    status: str
+    purged_documents: int
+    purged_exports: int
+    purged_preview_sessions: int
+    purged_chunk_sessions: int
+    purged_files: int
 
 
 def _enforce_prod_ws(identity: UserIdentity) -> None:
@@ -309,3 +327,141 @@ async def empty_tenant_vault(
     except Exception:
         release_idempotency(idem_key)
         raise
+
+
+@router.post("/wipe", response_model=WipeDataResponse)
+async def wipe_all_data(
+    payload: WipeDataPayload,
+    request: Request,
+    response: Response,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Permanently erases all data for the authenticated session scope with zero retained evidence:
+    - Cancels active extraction pipelines & deletes queued/DLQ Redis tasks
+    - Deletes all DB rows (documents, pages, regions, FTS/lexicon indexes, jobs, exports,
+      hit verifications, idempotency keys, and audit logs) with secure_delete + VACUUM
+    - Clears in-memory caches and SSE replay history
+    - Zero-fills and unlinks master PDFs, exported PDFs, preview sessions, and chunk uploads
+    - Revokes the active session token and clears auth/workstation cookies
+    Intentionally skips audit logging and idempotency persistence (naturally idempotent).
+    """
+    _enforce_prod_ws(identity)
+    if not payload.confirm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Confirmation required. Set confirm=true to wipe all data.",
+        )
+    if payload.confirmation_phrase.strip().upper() != "WIPE":
+        raise ValidationAppError(
+            message='Type "WIPE" to confirm permanent deletion.',
+            code="CONFIRMATION_MISMATCH",
+        )
+
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    ws_id = identity.workstation_id
+    is_global_scope = org_id is None and ws_id is None
+
+    # 1. Cancel any known in-flight pipelines before erasing DB records
+    existing_docs = await asyncio.to_thread(repo.list_documents, org_id, ws_id)
+    for doc in existing_docs:
+        doc_id = doc.get("id")
+        if not doc_id:
+            continue
+        try:
+            doc_uuid = UUID(str(doc_id))
+            DocumentService.cancel_pipeline(doc_uuid)
+        except Exception:
+            pass
+
+    # 2. Atomically delete all DB records (including audit_logs & idempotency_keys) + VACUUM
+    wipe_result = await asyncio.to_thread(repo.wipe_scope_data, org_id, ws_id)
+    wiped_doc_ids = wipe_result["doc_ids"]
+
+    # Cancel any DB-only docs that weren't in RAM cache
+    for did in wiped_doc_ids:
+        try:
+            DocumentService.cancel_pipeline(UUID(did))
+        except Exception:
+            pass
+
+    # 3. Purge Redis stream/DLQ tasks and SSE replay history
+    await asyncio.to_thread(TaskQueue.purge_document_tasks, wiped_doc_ids)
+    await event_bus.purge_documents(wiped_doc_ids)
+
+    # 4. Zero-fill & unlink all unreferenced master PDFs and exported PDFs
+    purged_files = 0
+    files_to_delete = list(
+        dict.fromkeys(
+            wipe_result["unreferenced_storage_paths"] + wipe_result["export_file_paths"]
+        )
+    )
+    for fpath in files_to_delete:
+        try:
+            if await asyncio.to_thread(storage_vault.secure_unlink, Path(fpath)):
+                purged_files += 1
+        except Exception:
+            pass
+
+    # 5. Purge scoped preview sessions & chunk upload sessions
+    purged_previews = await asyncio.to_thread(
+        storage_vault.purge_preview_sessions,
+        org_id,
+        ws_id,
+        is_global_scope,
+    )
+    purged_chunks = await asyncio.to_thread(
+        storage_vault.purge_chunk_sessions,
+        org_id,
+        ws_id,
+        is_global_scope,
+    )
+
+    # 6. Sweep leftover orphaned vault artifacts when the vault DB is completely empty
+    if (
+        wipe_result["remaining_documents"] == 0
+        and wipe_result["remaining_exports"] == 0
+    ):
+        purged_files += await asyncio.to_thread(
+            storage_vault.purge_orphaned_vault_artifacts, is_global_scope
+        )
+
+    # 7. Revoke current session token and clear auth + workstation cookies
+    token = request.cookies.get("pdfpack_session")
+    if not token:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.split(" ", 1)[1].strip()
+    if token:
+        await revoke_session_token_async(token)
+
+    is_secure = _is_secure_request(request)
+    response.delete_cookie(
+        key="pdfpack_session",
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=is_secure,
+    )
+    response.delete_cookie(
+        key="pdfpack_workstation_session",
+        path="/",
+        samesite="lax",
+        secure=is_secure,
+    )
+
+    logger.info(
+        "vault.wipe_completed",
+        purged_documents=wipe_result["purged_documents"],
+        purged_exports=wipe_result["purged_exports"],
+        purged_files=purged_files,
+    )
+
+    return WipeDataResponse(
+        status="DATA_WIPED",
+        purged_documents=wipe_result["purged_documents"],
+        purged_exports=wipe_result["purged_exports"],
+        purged_preview_sessions=purged_previews,
+        purged_chunk_sessions=purged_chunks,
+        purged_files=purged_files,
+    )

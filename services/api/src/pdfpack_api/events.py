@@ -71,6 +71,16 @@ class EventBus:
                 if not self._subscribers[document_id]:
                     del self._subscribers[document_id]
 
+    async def purge_documents(self, document_ids: List[str]) -> None:
+        """Clears SSE replay history and completion metadata for wiped documents."""
+        if not document_ids:
+            return
+        async with self._lock:
+            for doc_id in document_ids:
+                self._history.pop(doc_id, None)
+                self._completed_at.pop(doc_id, None)
+                self._subscribers.pop(doc_id, None)
+
     async def publish(self, document_id: str, event_type: str, data: dict) -> None:
         """Publishes an event to active SSE subscribers and records bounded history."""
         msg = f"event: {event_type}\ndata: {json.dumps(data)}\n\n"

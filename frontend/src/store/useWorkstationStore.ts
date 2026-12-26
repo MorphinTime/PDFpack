@@ -36,6 +36,7 @@ import {
   getVaultStats,
   bulkDeleteVaultDocuments as apiBulkDeleteVaultDocuments,
   emptyVault as apiEmptyVault,
+  wipeAllData as apiWipeAllData,
   UploadProgressDetails,
   UploadOptions,
   triggerDocumentIndexing,
@@ -473,6 +474,7 @@ interface WorkstationState {
   deleteVaultDocument: (docId: string) => Promise<void>;
   bulkDeleteVaultDocuments: (docIds: string[]) => Promise<void>;
   emptyEntireVault: () => Promise<void>;
+  wipeAllWorkstationData: (confirmationPhrase: string) => Promise<void>;
   batchUploadFiles: (files: File[]) => Promise<void>;
   cancelBatchItem: (itemId: string) => void;
   cancelBatchUpload: () => void;
@@ -2077,6 +2079,42 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       console.error('Failed to empty vault:', err);
       throw err;
     }
+  },
+
+  wipeAllWorkstationData: async (confirmationPhrase: string) => {
+    abortActivePipeline();
+    clearActiveDocumentPoll();
+    get().cancelBatchUpload();
+    await apiWipeAllData(confirmationPhrase);
+    // Reset in-memory state only — do NOT write empty keys back to localStorage.
+    activeDocumentLoadRequestId++;
+    activeSearchRequestId++;
+    set({
+      document: null,
+      activePageNumber: 1,
+      selectedPages: [],
+      searchQuery: '',
+      lastSearchQuery: '',
+      searchResponse: EMPTY_SEARCH_RESPONSE,
+      activeHitIndex: -1,
+      excludedHitIndicesForExport: [],
+      exportResult: null,
+      uploadError: null,
+      isUploading: false,
+      isBackgroundIndexing: false,
+      uploadProgress: 0,
+      uploadStage: '',
+      uploadDetails: null,
+      indexingModalOpen: false,
+      vaultModalOpen: false,
+      batchModalOpen: false,
+      coverPageModalOpen: false,
+      workpackSheets: [],
+      attachedMarkups: [],
+      vaultDocuments: [],
+      vaultStats: null,
+      batchUploadState: null,
+    });
   },
 
   cancelBatchItem: (itemId: string) => {

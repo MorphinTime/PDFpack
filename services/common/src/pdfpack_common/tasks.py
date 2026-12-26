@@ -299,3 +299,53 @@ class TaskQueue:
             return True
         except Exception:
             return False
+
+    @classmethod
+    def purge_document_tasks(
+        cls,
+        document_ids: list[str],
+        redis_client: Optional[redis.Redis] = None,
+    ) -> int:
+        """
+        Deletes queued/DLQ Redis Stream entries for wiped documents and cleans up
+        cancellation keys (using a short 30s TTL only when an active worker fleet is live).
+        """
+        if not document_ids:
+            return 0
+        client = redis_client or get_sync_redis(socket_timeout=1.5)
+        if not client:
+            return 0
+
+        target_ids = {str(did) for did in document_ids}
+        removed = 0
+        try:
+            for stream in (STREAM_NAME, DLQ_STREAM_NAME):
+                try:
+                    entries = client.xrange(stream, min="-", max="+", count=2000)
+                except Exception:
+                    continue
+                to_delete: list[str] = []
+                for msg_id, fields in entries or []:
+                    raw = fields.get("payload", "{}") if isinstance(fields, dict) else "{}"
+                    try:
+                        data = json.loads(raw)
+                    except Exception:
+                        continue
+                    if str(data.get("document_id", "")) in target_ids:
+                        to_delete.append(msg_id)
+                if to_delete:
+                    removed += int(client.xdel(stream, *to_delete) or 0)
+
+            worker_live = cls.is_worker_fleet_active(client)
+            for did in target_ids:
+                key = f"pdfpack:cancelled:{did}"
+                try:
+                    if worker_live:
+                        client.set(key, "1", ex=30)
+                    else:
+                        client.delete(key)
+                except Exception:
+                    pass
+        except Exception as e:
+            logger.debug("redis_purge_document_tasks_failed", error=str(e))
+        return removed

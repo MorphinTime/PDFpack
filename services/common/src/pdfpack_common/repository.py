@@ -2391,5 +2391,225 @@ class DurableRepository:
             "deleted_records": deleted_records,
         }
 
+    def wipe_scope_data(
+        self,
+        org_id: Optional[str] = None,
+        workstation_id: Optional[str] = None,
+    ) -> dict:
+        """
+        Permanently erases all persisted records for the given (org_id, workstation_id) scope,
+        including documents, pages, regions, FTS/lexicon indexes, hit verifications, jobs,
+        exports, idempotency keys, and audit logs.
+        Uses PRAGMA secure_delete=ON, WAL truncation, and VACUUM so deleted bytes are not
+        left recoverable in SQLite pages or WAL frames.
+        """
+        doc_ids: List[str] = []
+        candidate_storage_paths: Set[str] = set()
+        export_ids: List[str] = []
+        export_file_paths: Set[str] = set()
+        unreferenced_storage_paths: List[str] = []
+        remaining_documents = 0
+        remaining_exports = 0
+
+        # Build parameterized WHERE clauses matching list_documents isolation semantics
+        scope_clauses: List[str] = []
+        scope_params: List[Any] = []
+        if org_id is not None:
+            scope_clauses.append("organization_id = ?")
+            scope_params.append(org_id)
+        if workstation_id is not None:
+            scope_clauses.append("workstation_id = ?")
+            scope_params.append(workstation_id)
+        scope_where = " AND ".join(scope_clauses) if scope_clauses else "1=1"
+
+        with self._cas_lock:
+            try:
+                with self._get_connection() as conn:
+                    conn.isolation_level = None
+                    conn.execute("PRAGMA secure_delete = ON;")
+                    cursor = conn.cursor()
+                    cursor.execute("BEGIN IMMEDIATE")
+                    try:
+                        # 1. Collect all matching documents (authoritative from SQLite)
+                        cursor.execute(
+                            f"SELECT id, storage_path FROM documents WHERE {scope_where}",
+                            tuple(scope_params),
+                        )
+                        for row in cursor.fetchall():
+                            doc_ids.append(str(row["id"]))
+                            if row["storage_path"]:
+                                candidate_storage_paths.add(str(row["storage_path"]))
+
+                        # 2. Collect all matching exports (by scope or linked document_id)
+                        export_clauses = [f"({scope_where})"]
+                        export_params = list(scope_params)
+                        if doc_ids:
+                            placeholders = ",".join("?" for _ in doc_ids)
+                            export_clauses.append(f"document_id IN ({placeholders})")
+                            export_params.extend(doc_ids)
+                        cursor.execute(
+                            f"SELECT export_id, file_path FROM exports WHERE {' OR '.join(export_clauses)}",
+                            tuple(export_params),
+                        )
+                        for row in cursor.fetchall():
+                            export_ids.append(str(row["export_id"]))
+                            if row["file_path"]:
+                                export_file_paths.add(str(row["file_path"]))
+
+                        # 3. Delete all document-linked data across every table
+                        if doc_ids:
+                            for i in range(0, len(doc_ids), 500):
+                                batch = doc_ids[i : i + 500]
+                                ph = ",".join("?" for _ in batch)
+                                t_params = tuple(batch)
+                                for tbl in (
+                                    "text_regions",
+                                    "text_regions_fts",
+                                    "search_term_pages",
+                                    "search_terms",
+                                    "search_bigram_pages",
+                                    "search_bigrams",
+                                    "pages",
+                                    "hit_verifications",
+                                    "jobs",
+                                ):
+                                    try:
+                                        cursor.execute(f"DELETE FROM {tbl} WHERE document_id IN ({ph})", t_params)
+                                    except Exception:
+                                        pass
+                                cursor.execute(f"DELETE FROM documents WHERE id IN ({ph})", t_params)
+
+                        # 4. Delete matching exports
+                        if export_ids:
+                            for i in range(0, len(export_ids), 500):
+                                batch = export_ids[i : i + 500]
+                                ph = ",".join("?" for _ in batch)
+                                cursor.execute(f"DELETE FROM exports WHERE export_id IN ({ph})", tuple(batch))
+
+                        # 5. Purge idempotency keys for this scope (zero request history)
+                        if org_id is None and workstation_id is None:
+                            cursor.execute("DELETE FROM idempotency_keys")
+                        elif org_id is not None and workstation_id is not None:
+                            cursor.execute(
+                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ?",
+                                (f"{org_id}:{workstation_id}:%",),
+                            )
+                        elif org_id is not None:
+                            cursor.execute(
+                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ?",
+                                (f"{org_id}:%",),
+                            )
+                        else:
+                            cursor.execute(
+                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ?",
+                                (f"%:{workstation_id}:%",),
+                            )
+
+                        # 6. Purge audit logs for this scope (zero evidence)
+                        cursor.execute(
+                            f"DELETE FROM audit_logs WHERE {scope_where}",
+                            tuple(scope_params),
+                        )
+
+                        # 7. Check which storage paths are now completely unreferenced
+                        for sp in candidate_storage_paths:
+                            cursor.execute(
+                                "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ?",
+                                (sp,),
+                            )
+                            cnt_row = cursor.fetchone()
+                            if not cnt_row or cnt_row["cnt"] == 0:
+                                unreferenced_storage_paths.append(sp)
+
+                        # 8. Capture remaining global counts to know if orphaned artifacts can be swept
+                        cursor.execute("SELECT COUNT(*) AS cnt FROM documents")
+                        remaining_documents = int(cursor.fetchone()["cnt"])
+                        cursor.execute("SELECT COUNT(*) AS cnt FROM exports")
+                        remaining_exports = int(cursor.fetchone()["cnt"])
+
+                        cursor.execute("COMMIT")
+                    except Exception:
+                        cursor.execute("ROLLBACK")
+                        raise
+
+                # 9. Physically reclaim & zero freed pages and truncate WAL (must run outside tx)
+                with self._get_connection() as vac_conn:
+                    vac_conn.isolation_level = None
+                    vac_conn.execute("PRAGMA secure_delete = ON;")
+                    try:
+                        vac_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                    except Exception:
+                        pass
+                    try:
+                        vac_conn.execute("VACUUM;")
+                    except Exception:
+                        pass
+            except Exception as e:
+                logger.error("wipe_scope_data_failed", error=str(e))
+                raise
+
+            # 10. Evict wiped records from all in-memory caches and cancel racing workers
+            wiped_doc_set: Set[Any] = set()
+            for did in doc_ids:
+                wiped_doc_set.add(did)
+                try:
+                    u = UUID(did)
+                    wiped_doc_set.add(u)
+                    self.cancelled_documents.add(u)
+                    self.deleted_documents.add(u)
+                    self.deleted_documents.add(did)
+                    self.pages.pop(u, None)
+                    self.regions.pop(u, None)
+                    self.regions_by_page_cache.pop(u, None)
+                    self.doc_word_index.pop(u, None)
+                    self.verifications.pop(u, None)
+                except ValueError:
+                    pass
+                self.documents.pop(did, None)
+                try:
+                    self.documents.pop(UUID(did), None)
+                except ValueError:
+                    pass
+
+            # Also evict any stale cached-only docs matching scope
+            for k, doc in list(self.documents.items()):
+                match_org = org_id is None or doc.get("organization_id") == org_id
+                match_ws = workstation_id is None or doc.get("workstation_id") == workstation_id
+                if match_org and match_ws:
+                    self.documents.pop(k, None)
+                    try:
+                        u = UUID(str(k))
+                        self.pages.pop(u, None)
+                        self.regions.pop(u, None)
+                        self.regions_by_page_cache.pop(u, None)
+                        self.doc_word_index.pop(u, None)
+                        self.verifications.pop(u, None)
+                    except ValueError:
+                        pass
+
+            for eid in export_ids:
+                self.exports.pop(eid, None)
+                try:
+                    self.exports.pop(UUID(eid), None)
+                except ValueError:
+                    pass
+            for k, exp in list(self.exports.items()):
+                match_org = org_id is None or exp.get("organization_id") == org_id
+                match_ws = workstation_id is None or exp.get("workstation_id") == workstation_id
+                if match_org and match_ws:
+                    self.exports.pop(k, None)
+
+            self._bound_tombstones()
+
+        return {
+            "doc_ids": doc_ids,
+            "unreferenced_storage_paths": unreferenced_storage_paths,
+            "export_file_paths": list(export_file_paths),
+            "purged_documents": len(doc_ids),
+            "purged_exports": len(export_ids),
+            "remaining_documents": remaining_documents,
+            "remaining_exports": remaining_exports,
+        }
+
 
 repo = DurableRepository()

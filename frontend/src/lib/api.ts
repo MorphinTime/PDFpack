@@ -398,6 +398,119 @@ export async function emptyVault(): Promise<{ status: string; purged_count: numb
   return await res.json();
 }
 
+export interface WipeDataResponse {
+  status: string;
+  purged_documents: number;
+  purged_exports: number;
+  purged_preview_sessions: number;
+  purged_chunk_sessions: number;
+  purged_files: number;
+}
+
+async function purgeBrowserEvidence(): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  try {
+    window.localStorage.clear();
+  } catch {
+    // Ignore storage restrictions
+  }
+
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // Ignore storage restrictions
+  }
+
+  // Expire workstation and any accessible pdfpack_* cookies
+  try {
+    const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
+    const cookies = document.cookie ? document.cookie.split(';') : [];
+    const names = new Set(['pdfpack_workstation_session', 'pdfpack_session']);
+    for (const part of cookies) {
+      const name = part.split('=')[0]?.trim();
+      if (name && name.startsWith('pdfpack_')) {
+        names.add(name);
+      }
+    }
+    for (const name of names) {
+      document.cookie = `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax${secureFlag}`;
+    }
+  } catch {
+    // Ignore cookie restrictions
+  }
+
+  // Clear Cache Storage entries if supported
+  try {
+    if ('caches' in window && typeof window.caches?.keys === 'function') {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((key) => window.caches.delete(key)));
+    }
+  } catch {
+    // Ignore cache API errors
+  }
+
+  // Clear IndexedDB databases if supported
+  try {
+    if (
+      'indexedDB' in window &&
+      typeof window.indexedDB?.databases === 'function'
+    ) {
+      const dbs = await window.indexedDB.databases();
+      await Promise.all(
+        dbs
+          .map((db) => db.name)
+          .filter((name): name is string => Boolean(name))
+          .map(
+            (name) =>
+              new Promise<void>((resolve) => {
+                const req = window.indexedDB.deleteDatabase(name);
+                req.onsuccess = () => resolve();
+                req.onerror = () => resolve();
+                req.onblocked = () => resolve();
+              })
+          )
+      );
+    }
+  } catch {
+    // Ignore IndexedDB restrictions
+  }
+
+  // Strip documentId or other query parameters from the current history entry
+  try {
+    window.history.replaceState({}, '', '/');
+  } catch {
+    // Ignore history errors
+  }
+}
+
+export async function wipeAllData(confirmationPhrase: string): Promise<WipeDataResponse> {
+  // Instantly terminate all client-side SSE/polling pipelines
+  abortActivePipeline();
+
+  const res = await apiFetch(`${API_BASE}/vault/wipe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      confirm: true,
+      confirmation_phrase: confirmationPhrase,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    const message =
+      err?.error?.message ||
+      (typeof err?.detail === 'string' ? err.detail : null) ||
+      'Could not wipe data. Please try again.';
+    throw new Error(message);
+  }
+
+  const data: WipeDataResponse = await res.json();
+  await purgeBrowserEvidence();
+  return data;
+}
+
 export async function exportMultiDocumentWorkPack(
   payload: MultiDocumentExportPayload
 ): Promise<ExportResponse> {
