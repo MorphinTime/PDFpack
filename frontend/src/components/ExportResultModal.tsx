@@ -9,7 +9,6 @@ import {
   AlertCircle,
   Copy,
   Check,
-  ExternalLink,
   ShieldAlert,
   ShieldCheck,
   Pencil,
@@ -21,7 +20,6 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import {
-  getExportDownloadUrl,
   downloadWorkPackBlob,
   fetchWorkPackBlob,
   renameExportWorkPack,
@@ -316,7 +314,6 @@ export const ExportResultModal: React.FC = () => {
 
   const finalFilename = `${customStem}.pdf`;
   const downloadPath = `/api/v1/exports/${exportResult.export_id}/download/${encodeURIComponent(finalFilename)}`;
-  const finalDownloadUrl = getExportDownloadUrl(downloadPath);
   const totalPages = exportResult.output_pages;
   const expiry = formatExpiry(exportResult.expires_at);
   const hasMarkups = Boolean(
@@ -453,7 +450,7 @@ export const ExportResultModal: React.FC = () => {
       const message =
         err instanceof Error
           ? err.message
-          : 'Could not download the file. Try the direct link instead.';
+          : 'Could not download the file. Try again or preview the PDF.';
       setActionError(message);
     } finally {
       setIsDownloading(false);
@@ -464,7 +461,7 @@ export const ExportResultModal: React.FC = () => {
     setActionError(null);
     const popup = window.open('', '_blank');
     if (!popup) {
-      setActionError('Pop-up blocked. Allow pop-ups for this site or use Direct link.');
+      setActionError('Pop-up blocked. Allow pop-ups for this site or download the PDF instead.');
       return;
     }
     popup.opener = null;
@@ -986,18 +983,6 @@ export const ExportResultModal: React.FC = () => {
 
         {/* Footer */}
         <div className="erm-footer">
-          <a
-            href={finalDownloadUrl}
-            download={finalFilename}
-            target="_self"
-            rel="noopener noreferrer"
-            className="erm-direct-link"
-            title="Download directly using your browser"
-          >
-            <span>Direct link</span>
-            <ExternalLink size={12} strokeWidth={1.5} aria-hidden="true" />
-          </a>
-
           <div className="erm-footer-actions">
             <button
               type="button"
