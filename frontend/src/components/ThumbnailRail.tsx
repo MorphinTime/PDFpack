@@ -10,6 +10,7 @@ import {
   subscribeSheetReturned,
 } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
+import { MOTION_EASE, prefersReducedMotion } from '../lib/motion';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   AlertTriangle,
@@ -105,9 +106,7 @@ export const ThumbnailRail: React.FC = () => {
       const container = scrollContainerRef.current;
       if (!container) return;
       const card = pageCardRefs.current.get(activePageNumber);
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const prefersReduced = prefersReducedMotion();
       let targetScrollTop: number;
       if (card) {
         // Use layout offsetTop rather than getBoundingClientRect so active enter/pop
@@ -486,7 +485,7 @@ export const ThumbnailRail: React.FC = () => {
                       maxHeight: isSideways ? '190px' : '100%',
                       objectFit: 'contain',
                       transform: effectiveRotation !== 0 ? `rotate(${effectiveRotation}deg)` : undefined,
-                      transition: 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      transition: `transform 240ms ${MOTION_EASE.standard}`,
                     }}
                   />
                   {effectiveRotation !== 0 && (

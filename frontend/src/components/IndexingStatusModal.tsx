@@ -796,19 +796,28 @@ export const IndexingStatusModal: React.FC = () => {
                     ) : (
                       <>
                         <div
-                          className="idx-bar-seg idx-bar-seg--native"
-                          style={{ width: `${nativePct}%` }}
-                          title={`Text layer: ${bucketCounts.native}`}
+                          className="idx-bar-seg idx-bar-seg--warning"
+                          style={{
+                            zIndex: 1,
+                            transform: `scaleX(${Math.max(0, Math.min(1, (nativePct + ocrPct + warningPct) / 100))})`,
+                          }}
+                          title={`Warnings: ${bucketCounts.warning}`}
                         />
                         <div
                           className="idx-bar-seg idx-bar-seg--ocr"
-                          style={{ width: `${ocrPct}%` }}
+                          style={{
+                            zIndex: 2,
+                            transform: `scaleX(${Math.max(0, Math.min(1, (nativePct + ocrPct) / 100))})`,
+                          }}
                           title={`OCR: ${bucketCounts.ocr}`}
                         />
                         <div
-                          className="idx-bar-seg idx-bar-seg--warning"
-                          style={{ width: `${warningPct}%` }}
-                          title={`Warnings: ${bucketCounts.warning}`}
+                          className="idx-bar-seg idx-bar-seg--native"
+                          style={{
+                            zIndex: 3,
+                            transform: `scaleX(${Math.max(0, Math.min(1, nativePct / 100))})`,
+                          }}
+                          title={`Text layer: ${bucketCounts.native}`}
                         />
                       </>
                     )}

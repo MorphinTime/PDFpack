@@ -130,12 +130,13 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   const [stripFilter, setStripFilter] = useState<'all' | 'mixed'>('all');
   const [visibleThumbPages, setVisibleThumbPages] = useState<Record<number, boolean>>({});
   const thumbTrackRef = useRef<HTMLDivElement | null>(null);
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const panLatestRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const sessionIdRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
 
   // Continuous visual angle prevents awkward 270° -> 0° reverse spinning
   const [visualAngle, setVisualAngle] = useState<number>(0);
-  const [prevSegmentIdx, setPrevSegmentIdx] = useState<number>(0);
   const [isEngineeringDrawing, setIsEngineeringDrawing] = useState(false);
   const [toggleAnim, setToggleAnim] = useState<'none' | 'on' | 'off'>('none');
 
@@ -335,7 +336,6 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
       setZoom(1);
       setZoomMode('instant');
       setVisualAngle(targetAngle);
-      setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(targetAngle as (typeof ANGLE_OPTIONS)[number]));
 
       if (previewSessionId) {
         setPreviewUrl(getQuickPreviewSessionPageUrl(previewSessionId, clamped));
@@ -367,7 +367,6 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
               return d;
             })();
 
-      setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(current as (typeof ANGLE_OPTIONS)[number]));
       setZoomMode('rotate');
       setVisualAngle((prev) => prev + delta);
       setPan({ x: 0, y: 0 });
@@ -424,7 +423,6 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
       if (pageNum === currentPage) {
         setZoomMode('rotate');
         setVisualAngle(defaultAngle);
-        setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(defaultAngle as (typeof ANGLE_OPTIONS)[number]));
       }
     },
     [currentPage, defaultAngle]
@@ -567,17 +565,13 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
       : 'Square'
     : null;
 
-  // Tap Pill Glide dual-edge transition (leading edge moves faster than trailing edge)
+  // GPU-composited sliding pill (translateX instead of left/right layout transitions)
   const pillIndex = activeSegmentIdx >= 0 ? activeSegmentIdx : 0;
-  const movingRight = pillIndex >= prevSegmentIdx;
-  const pillLeftPct = pillIndex * 25;
-  const pillRightPct = (3 - pillIndex) * 25;
   const pillStyle: React.CSSProperties = {
-    left: `calc(${pillLeftPct}% + 3px)`,
-    right: `calc(${pillRightPct}% + 3px)`,
-    transition: movingRight
-      ? 'right 190ms cubic-bezier(0.22, 1, 0.36, 1), left 310ms cubic-bezier(0.22, 1, 0.36, 1) 45ms'
-      : 'left 190ms cubic-bezier(0.22, 1, 0.36, 1), right 310ms cubic-bezier(0.22, 1, 0.36, 1) 45ms',
+    left: '3px',
+    width: 'calc(25% - 1.5px)',
+    transform: `translate3d(${pillIndex * 100}%, 0, 0)`,
+    transition: 'transform var(--dur-normal) var(--ease-standard)',
   };
 
   // Drag-to-pan handlers (Photo Viewer: follow 1:1, spring back on reset)
@@ -600,16 +594,21 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
     if (!movedDuringDragRef.current) return;
     const maxPanX = Math.max(80, (availW * (zoom - 1)) / 2 + 120);
     const maxPanY = Math.max(80, (availH * (zoom - 1)) / 2 + 120);
-    setPan({
-      x: Math.max(-maxPanX, Math.min(maxPanX, dragStartRef.current.panX + dx)),
-      y: Math.max(-maxPanY, Math.min(maxPanY, dragStartRef.current.panY + dy)),
-    });
+    const nextX = Math.max(-maxPanX, Math.min(maxPanX, dragStartRef.current.panX + dx));
+    const nextY = Math.max(-maxPanY, Math.min(maxPanY, dragStartRef.current.panY + dy));
+    panLatestRef.current = { x: nextX, y: nextY };
+    if (frameRef.current) {
+      frameRef.current.style.transform = `translate3d(${nextX}px, ${nextY}px, 0) rotate(${visualAngle}deg) scale(${effectiveScale})`;
+    }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (dragStartRef.current) {
       if (e.currentTarget.hasPointerCapture(e.pointerId)) {
         e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      if (movedDuringDragRef.current) {
+        setPan(panLatestRef.current);
       }
       dragStartRef.current = null;
       setIsDragging(false);
@@ -785,6 +784,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
               </div>
             ) : previewUrl ? (
               <div
+                ref={frameRef}
                 className={`orient-sheet-frame${
                   isDragging
                     ? ' orient-sheet-frame--dragging'
@@ -1099,12 +1099,10 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   <span
                     className="orient-segment-pill"
                     style={{
-                      left: rotationScope === 'all' ? '3px' : 'calc(50% + 1px)',
-                      right: rotationScope === 'all' ? 'calc(50% + 1px)' : '3px',
-                      transition:
-                        rotationScope === 'page'
-                          ? 'right 190ms cubic-bezier(0.22, 1, 0.36, 1), left 310ms cubic-bezier(0.22, 1, 0.36, 1) 45ms'
-                          : 'left 190ms cubic-bezier(0.22, 1, 0.36, 1), right 310ms cubic-bezier(0.22, 1, 0.36, 1) 45ms',
+                      left: '3px',
+                      width: 'calc(50% - 3px)',
+                      transform: `translate3d(${rotationScope === 'all' ? 0 : 100}%, 0, 0)`,
+                      transition: 'transform var(--dur-normal) var(--ease-standard)',
                     }}
                     aria-hidden="true"
                   />
@@ -1117,7 +1115,6 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                       setRotationScope('all');
                       setZoomMode('rotate');
                       setVisualAngle(defaultAngle);
-                      setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(defaultAngle as (typeof ANGLE_OPTIONS)[number]));
                     }}
                   >
                     All pages
@@ -1134,7 +1131,6 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                         : defaultAngle;
                       setZoomMode('rotate');
                       setVisualAngle(target);
-                      setPrevSegmentIdx(ANGLE_OPTIONS.indexOf(target as (typeof ANGLE_OPTIONS)[number]));
                     }}
                   >
                     Page {currentPage} only

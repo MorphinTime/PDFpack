@@ -9,6 +9,7 @@ import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay
 import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverlay';
 import { ExportMarkupBar } from './ExportMarkupBar';
 import { RollingNumber } from './RollingNumber';
+import { prefersReducedMotion } from '../lib/motion';
 import { buildZeroResultTips, SEARCH_MODES } from './searchGuide';
 import {
   formatHitOriginLabel,
@@ -195,9 +196,7 @@ export const EvidenceMatrix: React.FC = () => {
       return;
     }
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const prefersReduced = prefersReducedMotion();
 
     const getCardOffsetTop = (el: HTMLElement): number => {
       if (el.offsetParent === container) return el.offsetTop;

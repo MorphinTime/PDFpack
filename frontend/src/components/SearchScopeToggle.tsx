@@ -81,9 +81,6 @@ export const SearchScopeToggle: React.FC<SearchScopeToggleProps> = ({
     const changed = prevValueRef.current !== value;
     prevValueRef.current = value;
     measure(changed);
-    if (changed) {
-      setSwitchSeq((seq) => seq + 1);
-    }
   }, [value, measure]);
 
   // Enable transitions after the first painted geometry so mount never flies in from (0, 0)
@@ -105,6 +102,7 @@ export const SearchScopeToggle: React.FC<SearchScopeToggleProps> = ({
   const handleSelect = (next: SearchScope) => {
     if (next === value) return;
     setHasInteracted(true);
+    setSwitchSeq((seq) => seq + 1);
     onChange(next);
   };
 

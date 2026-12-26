@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getPagePreviewUrl } from '../lib/api';
+import { prefersReducedMotion } from '../lib/motion';
 import {
   ZoomIn,
   ZoomOut,
@@ -210,6 +211,12 @@ export const PdfViewport: React.FC = () => {
       const deltaTop = clampedTop - startTop;
 
       if (Math.abs(deltaLeft) < 2 && Math.abs(deltaTop) < 2) return;
+
+      if (prefersReducedMotion()) {
+        container.scrollLeft = clampedLeft;
+        container.scrollTop = clampedTop;
+        return;
+      }
 
       const startTime = performance.now();
       const easeOutQuart = (t: number) => 1 - Math.pow(1 - t, 4);

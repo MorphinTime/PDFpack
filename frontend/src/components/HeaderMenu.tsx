@@ -9,6 +9,7 @@ import { logoutWorkstation } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { WipeDataModal } from './WipeDataModal';
 import { RollingNumber } from './RollingNumber';
+import { prefersReducedMotion } from '../lib/motion';
 
 const SESSION_ID_KEY = 'pdfpack_workstation_session_id';
 const SESSION_STARTED_AT_KEY = 'pdfpack_session_started_at';
@@ -102,11 +103,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
       if (!isRendered) return;
       clearExitTimer();
 
-      const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-
-      if (prefersReducedMotion) {
+      if (prefersReducedMotion()) {
         setIsRendered(false);
         setIsClosing(false);
       } else {

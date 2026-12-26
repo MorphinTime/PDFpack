@@ -6,6 +6,8 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
+import { HoldToConfirmButton } from './HoldToConfirmButton';
+import { prefersReducedMotion } from '../lib/motion';
 
 interface WipeDataModalProps {
   isOpen: boolean;
@@ -91,8 +93,7 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
   const vaultCount = vaultDocuments.length;
   const packCount = workpackSheets.length;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeWipe = async () => {
     if (isBusy) return;
 
     if (!isPhraseValid) {
@@ -109,10 +110,7 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
       await wipeAllWorkstationData(phrase.trim());
       setPhase('done');
 
-      const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      const delay = prefersReducedMotion ? 0 : SUCCESS_REDIRECT_DELAY_MS;
+      const delay = prefersReducedMotion() ? 0 : SUCCESS_REDIRECT_DELAY_MS;
 
       redirectTimerRef.current = window.setTimeout(() => {
         window.location.replace('/login');
@@ -123,6 +121,16 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
       setErrorMessage(msg);
       setPhase('error');
       setShakeCount((c) => c + 1);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isBusy) return;
+    if (!isPhraseValid) {
+      setErrorMessage('Type WIPE to confirm.');
+      setShakeCount((c) => c + 1);
+      inputRef.current?.focus();
     }
   };
 
@@ -252,10 +260,13 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
               >
                 Cancel
               </button>
-              <button
-                type="submit"
+              <HoldToConfirmButton
+                onConfirm={executeWipe}
                 disabled={!isPhraseValid || isBusy}
-                aria-busy={phase === 'wiping'}
+                holdMs={1500}
+                ariaBusy={phase === 'wiping'}
+                ariaLabel="Hold to wipe all session data"
+                title={isPhraseValid ? 'Hold to confirm wipe' : 'Type WIPE first'}
                 className="btn-primary wipe-modal-submit"
               >
                 {phase === 'wiping' ? (
@@ -266,10 +277,10 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
                 ) : (
                   <>
                     <Trash2 size={14} aria-hidden="true" />
-                    <span>Wipe data</span>
+                    <span>Hold to wipe</span>
                   </>
                 )}
-              </button>
+              </HoldToConfirmButton>
             </div>
           )}
         </form>

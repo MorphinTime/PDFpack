@@ -7,6 +7,7 @@ import { getPageThumbnailUrl } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
+import { prefersReducedMotion } from '../lib/motion';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   Download,
@@ -137,9 +138,7 @@ export const WorkPackManifest: React.FC = () => {
     );
 
     if (Math.abs(clampedTop - container.scrollTop) > 4) {
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const prefersReduced = prefersReducedMotion();
       container.scrollTo({ top: clampedTop, behavior: prefersReduced ? 'auto' : 'smooth' });
     }
   }, [document?.document_id, activePageNumber, workpackSheets, shouldVirtualizeSheets, scrollToSheetIndex]);

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { confirmDialog } from './ConfirmModal';
+import { HoldToConfirmButton } from './HoldToConfirmButton';
 import {
   X,
   FileText,
@@ -1035,24 +1035,17 @@ export const CoverPageStudioModal: React.FC = () => {
               {/* Smoothly Collapsible Reset Defaults Button */}
               <div className="cp-hdr-reset-slot" data-visible={isModified ? 'true' : 'false'}>
                 <div className="cp-hdr-reset-clip">
-                  <button
-                    type="button"
+                  <HoldToConfirmButton
                     className="cp-hdr-reset-btn"
-                    tabIndex={isModified ? 0 : -1}
-                    aria-hidden={!isModified}
-                    onClick={async () => {
-                      const confirmed = await confirmDialog({
-                        title: 'Reset cover page?',
-                        message: 'All cover page settings, titles, and fields will return to defaults.',
-                        confirmLabel: 'Reset',
-                        variant: 'warning',
-                      });
-                      if (confirmed) {
-                        setResetSpinSeq((s) => s + 1);
-                        resetCoverPageConfig();
-                      }
+                    holdMs={1200}
+                    disabled={!isModified}
+                    onConfirm={() => {
+                      setResetSpinSeq((s) => s + 1);
+                      resetCoverPageConfig();
                     }}
-                    title="Reset all settings to defaults"
+                    title="Hold to reset all settings to defaults"
+                    ariaLabel="Hold to reset cover page settings to defaults"
+                    style={!isModified ? { visibility: 'hidden' } : undefined}
                   >
                     <RotateCcw
                       key={resetSpinSeq}
@@ -1060,8 +1053,8 @@ export const CoverPageStudioModal: React.FC = () => {
                       aria-hidden="true"
                       className={resetSpinSeq > 0 ? 'cp-hdr-reset-icon--spin' : undefined}
                     />
-                    <span>Reset</span>
-                  </button>
+                    <span>Hold to reset</span>
+                  </HoldToConfirmButton>
                 </div>
               </div>
             </div>

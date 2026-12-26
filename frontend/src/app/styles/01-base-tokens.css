@@ -158,13 +158,14 @@
   --left-rail-width: 240px;
   --right-panel-width: 340px;
 
-  /* Motion (Single unified curve per DESIGN.md — no bouncy overshoots) */
+  /* Motion — calm unified drafting curve + dedicated exit & rare-celebration spring */
   --pane-empty-top: clamp(72px, 17vh, 180px);
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-press: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-exit: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-celebrate: cubic-bezier(0.34, 1.56, 0.64, 1);
 
   --dur-instant: 120ms;
   --dur-fast: 150ms;
@@ -480,12 +481,20 @@ body {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  animation: fadeIn var(--dur-normal) var(--ease-standard) both;
+  opacity: 1;
+  transition: opacity var(--dur-normal) var(--ease-standard);
+}
+
+@starting-style {
+  .modal-backdrop {
+    opacity: 0;
+  }
 }
 
 .modal-backdrop--exiting {
   pointer-events: none;
-  animation: fadeOut 180ms var(--ease-exit) both;
+  opacity: 0;
+  transition: opacity 180ms var(--ease-exit);
 }
 
 .modal-surface {
@@ -496,12 +505,27 @@ body {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  animation: popIn 300ms var(--ease-spring-soft) both;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--dur-emphasis) var(--ease-standard),
+    transform var(--dur-emphasis) var(--ease-standard);
+}
+
+@starting-style {
+  .modal-surface {
+    opacity: 0;
+    transform: translateY(12px) scale(0.95);
+  }
 }
 
 .modal-surface--exiting {
   pointer-events: none;
-  animation: popOut 180ms var(--ease-exit) both;
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+  transition:
+    opacity 180ms var(--ease-exit),
+    transform 180ms var(--ease-exit);
 }
 
 /* Animations */
@@ -553,20 +577,22 @@ body {
 
 @keyframes hit-focus-halo {
   0% {
-    stroke-width: 22px;
-    stroke-opacity: 0.78;
+    transform: scale(1.16);
+    opacity: 0.78;
   }
   55% {
-    stroke-width: 10px;
-    stroke-opacity: 0.36;
+    transform: scale(1.04);
+    opacity: 0.36;
   }
   100% {
-    stroke-width: 5px;
-    stroke-opacity: 0.22;
+    transform: scale(1);
+    opacity: 0.22;
   }
 }
 
 .hit-focus-halo {
+  transform-box: fill-box;
+  transform-origin: center;
   animation: hit-focus-halo 560ms var(--ease-standard) both;
 }
 
@@ -737,43 +763,153 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.36);
 }
 
-@keyframes pdf-page-switch-next {
+@keyframes pdf-page-switch-fade {
   0% {
-    opacity: 0.35;
-    translate: 0 28px;
-    scale: 0.965;
+    opacity: 0.72;
   }
   100% {
     opacity: 1;
-    translate: 0 0;
-    scale: 1;
   }
 }
 
-@keyframes pdf-page-switch-prev {
-  0% {
-    opacity: 0.35;
-    translate: 0 -28px;
-    scale: 0.965;
-  }
-  100% {
-    opacity: 1;
-    translate: 0 0;
-    scale: 1;
-  }
-}
-
-.pdf-page-switch-next {
-  transform-origin: center center;
-  animation: pdf-page-switch-next 360ms var(--ease-spring-soft) both;
-}
-
+.pdf-page-switch-next,
 .pdf-page-switch-prev {
-  transform-origin: center center;
-  animation: pdf-page-switch-prev 360ms var(--ease-spring-soft) both;
+  animation: pdf-page-switch-fade var(--dur-instant) var(--ease-standard) both;
 }
 
 .live-beacon {
   opacity: 1;
+}
+
+/* ==========================================================================
+   HOLD TO CONFIRM — Asymmetric deliberate linear fill + fast ease-out reset
+   ========================================================================== */
+
+.hold-confirm-btn {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+}
+
+.hold-confirm-fill {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(22, 22, 22, 0.22);
+  clip-path: inset(0 100% 0 0);
+  pointer-events: none;
+  transition: clip-path var(--dur-normal) var(--ease-standard);
+}
+
+.hold-confirm-btn[data-holding='true'] .hold-confirm-fill {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path var(--hold-duration, 1600ms) linear;
+}
+
+.cp-hdr-reset-btn .hold-confirm-fill {
+  background-color: rgba(200, 40, 35, 0.16);
+}
+
+.hold-confirm-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+}
+
+/* ==========================================================================
+   ACCESSIBILITY — Global Reduced Motion & High Contrast Guards
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 120ms !important;
+    transition-delay: 0ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .hold-confirm-btn[data-holding='true'] .hold-confirm-fill {
+    transition-duration: var(--hold-duration, 1600ms) !important;
+  }
+
+  .modal-surface,
+  .modal-surface--exiting,
+  .header-menu-popover,
+  .header-menu-popover--closing,
+  .vault-action-menu,
+  .footer-indexing-bubble,
+  .footer-indexing-bubble--exiting,
+  .cp-tmpl-menu,
+  .cp-tmpl-menu--exiting {
+    transform: none !important;
+    translate: none !important;
+    scale: none !important;
+  }
+
+  .pdf-page-switch-next,
+  .pdf-page-switch-prev,
+  .hit-focus-halo,
+  .hit-focus-box,
+  .hit-focus-badge,
+  .hit-focus-badge-dot,
+  .hit-focus-badge-text,
+  .hit-focus-badge-meta,
+  .hit-focus-badge-tier,
+  .hit-focus-badge-chip,
+  .pane-card-slot,
+  .pane-card-item--active,
+  .motion-rotate-90,
+  .motion-eye-blink,
+  .motion-chip-swap,
+  .motion-icon-pop,
+  .motion-shake,
+  .motion-spin-once,
+  .spin-slow,
+  .header-search-suggest-spinner,
+  .header-search-suggest-skeleton-bar,
+  .cp-hdr-icon-pip--pop,
+  .cp-hdr-mini-thumb--squash,
+  .idx-status-dot--pulse,
+  .idx-bar-track--live::after,
+  .batch-rail--live::after,
+  .wipe-progress-bar,
+  .erm-btn-progress,
+  .orient-skeleton-line::after,
+  .orient-skeleton-block::after {
+    animation: none !important;
+    transform: none !important;
+    translate: none !important;
+  }
+
+  .block-hop-dot {
+    animation: block-hop-fade 900ms var(--ease-standard) infinite !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border-hairline: #8E8E9E;
+    --border-subtle: #8E8E9E;
+    --border-hover: #47474F;
+    --focus-ring-primary: 0 0 0 2px var(--primary);
+    --focus-ring-ink: 0 0 0 2px var(--ink);
+  }
+
+  .modal-surface,
+  .header-menu-popover,
+  .vault-action-menu,
+  .footer-indexing-bubble,
+  .cp-tmpl-menu {
+    border-width: 2px;
+  }
 }
 

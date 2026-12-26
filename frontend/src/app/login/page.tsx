@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { loginWithPassword } from '../../lib/api';
+import { prefersReducedMotion } from '../../lib/motion';
 import packageJson from '../../../package.json';
 import { BrandMark } from './BrandMark';
 import { WorkstationTheatre } from './WorkstationTheatre';
@@ -47,8 +48,7 @@ export default function LoginPage() {
       if (!shouldClose) return;
       window.sessionStorage.removeItem('pdfpack_curtain_close');
 
-      const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (prefersReducedMotion) return;
+      if (prefersReducedMotion()) return;
 
       const backdrop = backdropRef.current;
       const visualPane = visualPaneRef.current;
@@ -107,8 +107,7 @@ export default function LoginPage() {
       const returnUrl = sanitizeReturnUrl(params.get('from'));
       setCurtainState('open');
       // Wait for curtain split animation before navigating into workspace
-      const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      const delayMs = prefersReducedMotion ? 0 : 620;
+      const delayMs = prefersReducedMotion() ? 0 : 620;
       curtainTimerRef.current = window.setTimeout(() => {
         window.location.href = returnUrl;
       }, delayMs);

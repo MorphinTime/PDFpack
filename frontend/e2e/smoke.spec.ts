@@ -30,4 +30,20 @@ test.describe('PDFpack browser smoke tests', () => {
     );
     expect(overflow).toBeFalsy();
   });
+
+  test('/login honors prefers-reduced-motion with visible form and no hidden stuck states', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/login');
+    const passwordInput = page.locator('input[type="password"]');
+    const submitBtn = page.getByRole('button', { name: /open pdfpack/i });
+    await expect(passwordInput).toBeVisible();
+    await expect(submitBtn).toBeVisible();
+    const opacity = await submitBtn.evaluate((el) => Number(getComputedStyle(el).opacity));
+    expect(opacity).toBeGreaterThan(0.95);
+    const hasTranslate = await submitBtn.evaluate((el) => {
+      const parent = el.closest('[class*="stagger"]');
+      return parent ? getComputedStyle(parent).translate : 'none';
+    });
+    expect(hasTranslate).toBe('none');
+  });
 });

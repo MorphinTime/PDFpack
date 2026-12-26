@@ -89,9 +89,10 @@
     box-shadow var(--dur-fast) var(--ease-standard);
 }
 
-.side-pane:not(.side-pane--collapsed) .pane-card-item:hover {
-  translate: 0 -1px;
-  box-shadow: var(--shadow-hover);
+@media (hover: hover) and (pointer: fine) {
+  .side-pane:not(.side-pane--collapsed) .pane-card-item:hover {
+    box-shadow: var(--shadow-hover);
+  }
 }
 
 .side-pane:not(.side-pane--collapsed) .pane-card-item:active {
@@ -259,7 +260,6 @@
   transition:
     width 280ms var(--ease-spring-soft),
     height 280ms var(--ease-spring-soft);
-  will-change: width, height;
 }
 
 .pdf-zoom-inner {
@@ -271,7 +271,7 @@
     width 280ms var(--ease-spring-soft),
     height 280ms var(--ease-spring-soft),
     transform 280ms var(--ease-spring-soft);
-  will-change: width, height, transform;
+  will-change: transform;
 }
 
 /* PdfViewport header action-specific button micro-interactions */
@@ -489,41 +489,33 @@
   transition: transform var(--dur-normal) var(--ease-spring);
 }
 
-.btn-zoom-out:hover:not(:disabled) svg {
-  transform: scale(0.86);
+@media (hover: hover) and (pointer: fine) {
+  .btn-zoom-out:hover:not(:disabled) svg {
+    transform: scale(0.9);
+  }
 }
 
 .btn-zoom-out:active:not(:disabled) svg {
-  transform: scale(0.72);
+  transform: scale(0.78);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
 
-.btn-zoom-in:hover:not(:disabled) svg {
-  transform: scale(1.18);
+@media (hover: hover) and (pointer: fine) {
+  .btn-zoom-in:hover:not(:disabled) svg {
+    transform: scale(1.1);
+  }
 }
 
 .btn-zoom-in:active:not(:disabled) svg {
-  transform: scale(1.32);
+  transform: scale(1.2);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
 
-.btn-zoom-reset:hover:not(:disabled) span {
-  transform: scale(1.06);
-}
-
 .btn-zoom-reset:active:not(:disabled) span {
-  transform: scale(0.88);
+  transform: scale(0.9);
   transition-duration: var(--dur-instant);
-}
-
-.btn-fit-window:hover:not(:disabled) svg {
-  transform: scale(1.18);
-}
-
-.btn-rotate-cw:hover:not(:disabled) svg {
-  transform: rotate(28deg);
 }
 
 @keyframes icon-spin-90 {
@@ -579,18 +571,6 @@
   animation: chip-swap-pop 240ms var(--ease-spring) both;
 }
 
-.btn-export-cycle:hover:not(:disabled) svg {
-  transform: rotate(-8deg) scale(1.12);
-}
-
-.btn-focus-toggle--expand:hover:not(:disabled) svg {
-  transform: scale(1.2);
-}
-
-.btn-focus-toggle--collapse:hover:not(:disabled) svg {
-  transform: scale(0.82);
-}
-
 @keyframes icon-pop-in {
   0% {
     scale: 0.65;
@@ -619,7 +599,6 @@
 
 .spring-width--ready {
   transition: width 360ms var(--ease-spring-soft);
-  will-change: width;
 }
 
 .spring-width-inner {
@@ -646,17 +625,7 @@
   animation: spring-width-swap 240ms var(--ease-spring-soft) both;
 }
 
-/* Accessibility: honor reduced motion preference globally */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
+/* Global reduced-motion guard lives in 01-base-tokens.css */
 
 /* EvidenceMatrix export checkbox: Button Press ("Sink, then spring") + Success Tick ("Draw the win", 470ms total) */
 .export-check-btn {
@@ -1481,7 +1450,7 @@
   border: 1.5px solid var(--primary);
   background-color: rgba(229, 50, 45, 0.04);
   pointer-events: none;
-  animation: workpack-sheet-land-ring 520ms var(--ease-spring-soft) both;
+  animation: workpack-sheet-land-ring 520ms var(--ease-celebrate) both;
 }
 
 @keyframes workpack-count-bump {
@@ -1793,7 +1762,7 @@
   opacity: 0;
   scale: 0.9;
   transform-origin: center center;
-  will-change: left, right, opacity, scale, background-color;
+  will-change: opacity, scale, background-color;
   transition:
     opacity var(--dur-fast) var(--ease-standard),
     scale 220ms var(--ease-spring-soft),

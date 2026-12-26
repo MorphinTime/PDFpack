@@ -328,7 +328,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
               <span className="header-search-suggest-bar" aria-hidden="true">
                 <span
                   className="header-search-suggest-bar-fill"
-                  style={{ width: `${hitRatio}%` }}
+                  style={{ transform: `scaleX(${Math.max(0, Math.min(1, hitRatio / 100))})` }}
                 />
               </span>
             )}

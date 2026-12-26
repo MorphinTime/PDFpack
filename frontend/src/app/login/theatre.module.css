@@ -1134,8 +1134,7 @@
   pointer-events: none;
   transition:
     opacity 130ms var(--ease-standard),
-    left 200ms var(--ease-standard),
-    top 200ms var(--ease-standard);
+    transform 200ms var(--ease-standard);
 }
 
 .hitBadgeOn { opacity: 1; }

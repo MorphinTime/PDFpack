@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { MOTION_EASE, prefersReducedMotion } from '../lib/motion';
 
 export interface CadStampFlightPayload {
   style: 'CALLOUT_BOX' | 'HIGHLIGHT';
@@ -28,7 +29,7 @@ const HIGHLIGHT_SWEEP_MS = 220;
  */
 export function launchCadStampFlight(payload: CadStampFlightPayload): void {
   if (typeof window === 'undefined') return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (prefersReducedMotion()) return;
   window.dispatchEvent(
     new CustomEvent<CadStampFlightPayload>(CAD_STAMP_EVENT, { detail: payload })
   );
@@ -48,7 +49,7 @@ export function triggerMarkupButtonPulse(
   style: 'CALLOUT_BOX' | 'HIGHLIGHT' | 'WORKPACK' = 'CALLOUT_BOX'
 ): void {
   if (typeof window === 'undefined') return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (prefersReducedMotion()) return;
 
   activeButtonPulseMap.get(btn)?.cancel();
 
@@ -64,7 +65,7 @@ export function triggerMarkupButtonPulse(
       ],
       {
         duration: 400,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        easing: MOTION_EASE.standard,
       }
     );
   } else {
@@ -76,7 +77,7 @@ export function triggerMarkupButtonPulse(
       ],
       {
         duration: 240,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        easing: MOTION_EASE.standard,
       }
     );
   }
@@ -202,7 +203,7 @@ function playButtonRipple(layer: HTMLDivElement, rect: DOMRect, color: string) {
       ],
       {
         duration: 380,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        easing: MOTION_EASE.standard,
         fill: 'forwards',
       }
     )
@@ -346,7 +347,7 @@ export const CadStampOverlay: React.FC = () => {
                 ],
                 {
                   duration: 440,
-                  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  easing: MOTION_EASE.standard,
                   fill: 'forwards',
                 }
               );
@@ -377,7 +378,7 @@ export const CadStampOverlay: React.FC = () => {
                 ],
                 {
                   duration: STAMP_LAND_MS,
-                  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  easing: MOTION_EASE.standard,
                   fill: 'forwards',
                 }
               );
@@ -454,7 +455,7 @@ export const CadStampOverlay: React.FC = () => {
                 ],
                 {
                   duration: HIGHLIGHT_SWEEP_MS + 90,
-                  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  easing: MOTION_EASE.standard,
                   fill: 'forwards',
                 }
               );
@@ -467,7 +468,7 @@ export const CadStampOverlay: React.FC = () => {
                 ],
                 {
                   duration: HIGHLIGHT_SWEEP_MS + 160,
-                  easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                  easing: MOTION_EASE.standard,
                   fill: 'forwards',
                 }
               );
@@ -531,7 +532,7 @@ export const CadStampOverlay: React.FC = () => {
               ],
               {
                 duration: 240,
-                easing: 'cubic-bezier(0.4, 0, 1, 1)',
+                easing: MOTION_EASE.exit,
                 fill: 'forwards',
               }
             )

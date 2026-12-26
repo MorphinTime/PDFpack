@@ -446,7 +446,7 @@ export const FooterStatusBar: React.FC = () => {
                   : ''
             }`}
             style={{
-              width: `${footerRailPercent}%`,
+              transform: `scaleX(${Math.max(0, Math.min(1, footerRailPercent / 100))})`,
             }}
           />
         </div>

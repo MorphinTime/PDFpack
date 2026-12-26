@@ -76,8 +76,14 @@ Fonts are bundled locally in `frontend/public/fonts/` (`woff2`, zero outbound CD
 
 ## Motion
 
-One unified curve across the entire app: `cubic-bezier(0.22, 1, 0.36, 1)`.
+Three semantic curves live in `01-base-tokens.css` and `src/lib/motion.ts`:
+
+- **Standard / UI:** `cubic-bezier(0.22, 1, 0.36, 1)` (`--ease-standard`) for entrances, state transitions, and snaps.
+- **Exit:** `cubic-bezier(0.4, 0, 1, 1)` (`--ease-exit`) for closing modals, menus, and popovers.
+- **Celebrate (rare only):** `cubic-bezier(0.34, 1.56, 0.64, 1)` (`--ease-celebrate`) reserved strictly for rare moments (export success, sheet landing).
 
 - **Durations:** `120ms` press, `150ms` hover/toggles, `200ms` menus/popovers, `280ms` panel/modal transitions.
-- **Rules:** No bouncy overshoots, no hover lifts/rotations on buttons or icons, animate only `transform` and `opacity` (progress bars use `scaleX`). Global `prefers-reduced-motion: reduce` guard at the end of `globals.css`.
-- **Keyboard focus:** Visible focus rings (`:focus-visible`) on every interactive control; all modals support `Escape`.
+- **Rules:** No decorative hover lifts/rotations on buttons or icons, animate only `transform` and `opacity` (progress bars use `scaleX`, holds use `clip-path`). Single consolidated `prefers-reduced-motion: reduce` guard (keeps short opacity fades, removes movement) and `prefers-contrast: more` guard live in `01-base-tokens.css`. Wrap hover-only motion in `@media (hover: hover) and (pointer: fine)`.
+- **Destructive actions:** Use `HoldToConfirmButton` (`clip-path` linear fill, fast ease-out reset) on Wipe Data and Reset Cover Page.
+- **Interruptibility:** Modals and menus use CSS transitions with `@starting-style` so closing mid-open reverses smoothly.
+- **Keyboard focus:** Visible focus rings (`:focus-visible`) on every interactive control; all modals support `Escape` and trap focus.

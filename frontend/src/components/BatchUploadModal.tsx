@@ -8,6 +8,7 @@ import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import { SlidingPill } from './SlidingIndicator';
 import { SpringWidth } from './SpringWidth';
+import { prefersReducedMotion } from '../lib/motion';
 import {
   X,
   Loader2,
@@ -268,9 +269,7 @@ export const BatchUploadModal: React.FC = () => {
     const rowEl = container.querySelector<HTMLElement>(`[data-batch-item-id="${CSS.escape(activeItemId)}"]`);
     if (!rowEl) return;
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const prefersReduced = prefersReducedMotion();
     rowEl.scrollIntoView({ block: 'nearest', behavior: prefersReduced ? 'auto' : 'smooth' });
   }, [batchModalOpen, activeItemId, activeFilter]);
 

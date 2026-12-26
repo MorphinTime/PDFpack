@@ -687,7 +687,23 @@
    STAGGERED ENTRANCE (ui-effect-skill: 50ms directional cascade)
    ========================================================================== */
 
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 @keyframes fadeRise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes fadeRiseSupport {
   from {
     opacity: 0;
     translate: 0 6px;
@@ -699,19 +715,19 @@
 }
 
 .stagger1 {
-  animation: fadeRise 240ms var(--ease-standard) 0ms both;
+  animation: fadeRise 260ms var(--ease-standard) 0ms both;
 }
 
 .stagger2 {
-  animation: fadeRise 260ms var(--ease-standard) 50ms both;
+  animation: fadeRiseSupport 240ms var(--ease-standard) 45ms both;
 }
 
 .stagger3 {
-  animation: fadeRise 260ms var(--ease-standard) 100ms both;
+  animation: fadeRiseSupport 220ms var(--ease-standard) 80ms both;
 }
 
 .stagger4 {
-  animation: fadeRise 240ms var(--ease-standard) 150ms both;
+  animation: fadeIn 200ms var(--ease-standard) 110ms both;
 }
 
 /* ==========================================================================
@@ -725,7 +741,7 @@
   .stagger4,
   .errorBanner,
   .capsHint {
-    animation: fadeIn 150ms ease-out both;
+    animation: fadeIn 140ms var(--ease-standard) both;
     translate: none;
   }
 

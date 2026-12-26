@@ -1,7 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { BookmarkPlus, X } from 'lucide-react';
+import { useModalPresence } from '../useModalPresence';
+import { useModalFocusTrap } from '../useModalFocusTrap';
 
 interface QuickSaveTemplateModalProps {
   open: boolean;
@@ -22,29 +24,42 @@ export const QuickSaveTemplateModal: React.FC<QuickSaveTemplateModalProps> = ({
   onClose,
   onSubmit,
 }) => {
-  if (!open) return null;
+  const { shouldRender, isExiting } = useModalPresence(open);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useModalFocusTrap(open, dialogRef, { autoFocus: false });
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [open, onClose]);
+
+  if (!shouldRender) return null;
+
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(22, 22, 22, 0.56)',
-        zIndex: 130,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '16px',
-      }}
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
+      style={{ zIndex: 'var(--z-confirm)', padding: '16px' }}
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: '440px',
           maxWidth: '92vw',
-          backgroundColor: 'var(--surface)',
-          borderRadius: 'var(--radius-md)',
-          border: '1px solid var(--neutral-1)',
-          boxShadow: 'var(--shadow-popover)',
           padding: '24px',
           color: 'var(--ink)',
         }}
@@ -52,8 +67,8 @@ export const QuickSaveTemplateModal: React.FC<QuickSaveTemplateModalProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <BookmarkPlus size={16} strokeWidth={1.5} color="var(--muted)" />
-            <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--ink)' }}>
+            <BookmarkPlus size={16} strokeWidth={1.5} color="var(--muted)" aria-hidden="true" />
+            <h4 id={titleId} style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--ink)' }}>
               Save cover page template
             </h4>
           </div>
@@ -61,18 +76,23 @@ export const QuickSaveTemplateModal: React.FC<QuickSaveTemplateModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close save dialog"
-            style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer' }}
+            className="btn-muted"
+            style={{ width: '28px', height: '28px', padding: 0 }}
           >
-            <X size={16} />
+            <X size={16} strokeWidth={1.5} aria-hidden="true" />
           </button>
         </div>
 
         <form onSubmit={onSubmit}>
           <div style={{ marginBottom: '12px' }}>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginBottom: '4px' }}>
+            <label
+              htmlFor={`${titleId}-name`}
+              style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginBottom: '4px' }}
+            >
               Template name
             </label>
             <input
+              id={`${titleId}-name`}
               type="text"
               required
               autoFocus
@@ -90,10 +110,14 @@ export const QuickSaveTemplateModal: React.FC<QuickSaveTemplateModalProps> = ({
           </div>
 
           <div style={{ marginBottom: '16px' }}>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginBottom: '4px' }}>
+            <label
+              htmlFor={`${titleId}-tag`}
+              style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginBottom: '4px' }}
+            >
               Tag
             </label>
             <input
+              id={`${titleId}-tag`}
               type="text"
               placeholder="Example: Safety, QA, Offshore"
               value={badge}
@@ -112,23 +136,15 @@ export const QuickSaveTemplateModal: React.FC<QuickSaveTemplateModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              style={{
-                padding: '6px 12px',
-                fontSize: '12px',
-                fontWeight: 600,
-                borderRadius: '4px',
-                backgroundColor: 'transparent',
-                border: '1px solid var(--neutral-1)',
-                color: 'var(--muted)',
-                cursor: 'pointer',
-              }}
+              className="btn-ghost"
+              style={{ height: '32px', padding: '0 12px', fontSize: '12px', fontWeight: 600 }}
             >
               Cancel
             </button>
             <button
               type="submit"
               className="btn-primary"
-              style={{ padding: '6px 16px', fontSize: '12px', fontWeight: 600, borderRadius: '4px' }}
+              style={{ height: '32px', padding: '0 16px', fontSize: '12px', fontWeight: 600 }}
             >
               Save template
             </button>

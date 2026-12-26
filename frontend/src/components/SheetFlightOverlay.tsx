@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { getPageThumbnailUrl } from '../lib/api';
+import { MOTION_EASE, prefersReducedMotion } from '../lib/motion';
 
 export interface SheetFlightPayload {
   documentId: string;
@@ -24,7 +25,7 @@ const DETACH_DURATION_MS = 400; // Matches UI-Effect "Delete — Fly into the bi
  */
 export function launchSheetFlight(payload: SheetFlightPayload): void {
   if (typeof window === 'undefined') return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (prefersReducedMotion()) {
     window.dispatchEvent(
       new CustomEvent(LANDED_EVENT, {
         detail: { itemId: `${payload.documentId}_p${payload.pageNumber}` },
@@ -45,7 +46,7 @@ export function launchSheetFlight(payload: SheetFlightPayload): void {
  */
 export function launchSheetReturnFlight(payload: SheetFlightPayload): void {
   if (typeof window === 'undefined') return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (prefersReducedMotion()) {
     window.dispatchEvent(
       new CustomEvent(RETURNED_EVENT, {
         detail: { itemId: `${payload.documentId}_p${payload.pageNumber}` },
@@ -377,7 +378,7 @@ export const SheetFlightOverlay: React.FC = () => {
           ],
           {
             duration: durationMs + 120,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            easing: MOTION_EASE.standard,
             fill: 'forwards',
           }
         );
@@ -493,7 +494,7 @@ export const SheetFlightOverlay: React.FC = () => {
             ],
             {
               duration: 360,
-              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              easing: MOTION_EASE.standard,
               fill: 'forwards',
             }
           );
@@ -517,7 +518,7 @@ export const SheetFlightOverlay: React.FC = () => {
             ],
             {
               duration: 440,
-              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              easing: MOTION_EASE.standard,
               fill: 'forwards',
             }
           );

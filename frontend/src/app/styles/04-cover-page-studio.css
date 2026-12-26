@@ -774,10 +774,6 @@
   border-color: var(--border-hover);
 }
 
-.cp-tmpl-save-btn:hover svg {
-  rotate: 90deg;
-}
-
 .cp-tmpl-save-btn:active {
   scale: 0.965;
   transition-duration: var(--dur-instant);
@@ -1277,7 +1273,7 @@
   background-color: var(--surface);
   border: 1px solid rgba(22, 22, 22, 0.08);
   box-shadow: 0 1px 3px rgba(22, 22, 22, 0.09), 0 1px 1px rgba(22, 22, 22, 0.04);
-  will-change: left, right, scale;
+  will-change: scale;
   transition: scale var(--dur-normal) var(--ease-spring);
 }
 

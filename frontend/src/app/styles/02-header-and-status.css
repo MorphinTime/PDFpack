@@ -416,10 +416,12 @@
 
 .header-search-suggest-bar-fill {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: var(--radius-full);
   background-color: var(--muted);
-  transition: width var(--dur-normal) var(--ease-standard);
+  transform-origin: left center;
+  transition: transform var(--dur-normal) var(--ease-standard);
 }
 
 .header-search-suggest-item[data-highlighted='true'] .header-search-suggest-bar-fill,
@@ -2322,7 +2324,7 @@
   border-radius: var(--radius-xs);
   overflow: hidden;
   transform-origin: center center;
-  will-change: left, right, background-color, box-shadow, scale;
+  will-change: background-color, scale;
   transition:
     background-color var(--dur-normal) var(--ease-standard),
     box-shadow var(--dur-normal) var(--ease-standard),
@@ -2843,10 +2845,12 @@
 }
 
 .footer-progress-rail-fill {
+  width: 100%;
   height: 100%;
   background-color: var(--primary);
+  transform-origin: left center;
   transition:
-    width 240ms var(--ease-standard),
+    transform 240ms var(--ease-standard),
     background-color 200ms var(--ease-standard);
 }
 
@@ -3511,12 +3515,27 @@
   z-index: 120;
   overflow: hidden;
   transform-origin: top right;
-  animation: dropdownOriginIn var(--dur-normal) var(--ease-spring-soft) both;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity var(--dur-normal) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard);
+}
+
+@starting-style {
+  .header-menu-popover {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
 }
 
 .header-menu-popover--closing {
   pointer-events: none;
-  animation: headerMenuOut 140ms var(--ease-exit) both;
+  opacity: 0;
+  transform: scale(0.96) translateY(-4px);
+  transition:
+    opacity 140ms var(--ease-exit),
+    transform 140ms var(--ease-exit);
 }
 
 .header-menu-session {
@@ -3568,7 +3587,6 @@
   font-weight: 500;
   cursor: pointer;
   transition:
-    padding var(--dur-normal) var(--ease-spring-soft),
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
@@ -3592,7 +3610,6 @@
 }
 
 .header-menu-copy-btn--copied {
-  padding: 0 8px;
   border-color: var(--success-border);
   background-color: var(--success-surface);
   color: var(--success-text);
@@ -3644,7 +3661,6 @@
   gap: 10px;
   text-align: left;
   cursor: pointer;
-  animation: menuItemIn var(--dur-normal) var(--ease-standard) both;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
@@ -4181,18 +4197,11 @@
   color: var(--ink);
   text-align: left;
   cursor: pointer;
-  animation: menuItemIn var(--dur-normal) var(--ease-standard) both;
   transition:
     background-color var(--dur-instant) var(--ease-standard),
     color var(--dur-instant) var(--ease-standard),
     transform var(--dur-normal) var(--ease-spring);
 }
-
-.vault-action-item:nth-of-type(1) { animation-delay: 15ms; }
-.vault-action-item:nth-of-type(2) { animation-delay: 35ms; }
-.vault-action-item:nth-of-type(3) { animation-delay: 55ms; }
-.vault-action-item:nth-of-type(4) { animation-delay: 75ms; }
-.vault-action-item:nth-of-type(5) { animation-delay: 95ms; }
 
 .vault-action-item svg {
   transition: transform var(--dur-normal) var(--ease-spring);
@@ -4425,11 +4434,11 @@
 }
 
 .switch-thumb {
-  transition: transform var(--dur-emphasis) var(--ease-spring), width var(--dur-fast) var(--ease-standard);
+  transition: transform var(--dur-emphasis) var(--ease-spring);
 }
 
 button:active:not(:disabled) .switch-thumb {
-  width: 14px;
+  transform: scaleX(1.12);
 }
 
 /* Sliding segmented-control active pill (Origin Awareness + Follow-through + Interruptible) */
@@ -4442,7 +4451,7 @@ button:active:not(:disabled) .switch-thumb {
   background-color: var(--surface-alt);
   border: 1px solid var(--neutral-1);
   box-shadow: var(--shadow-sm);
-  will-change: transform, width, height;
+  will-change: transform;
 }
 
 .sliding-pill--ready {
