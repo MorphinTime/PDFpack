@@ -1809,7 +1809,7 @@
 @keyframes footer-bubble-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.94);
+    transform: translateY(6px) scale(0.96);
   }
   to {
     opacity: 1;
@@ -1855,17 +1855,23 @@
   background-color: var(--status-success);
 }
 
+/* Light Drafting-Table Status Popover — uses exact app tokens (--canvas shell + --surface readout)
+   and crisp --border-hover edge + neutral elevation so it separates cleanly from white PDF sheets & footer. */
 .footer-indexing-bubble {
   position: fixed;
   width: 360px;
   max-width: calc(100vw - 24px);
-  background-color: var(--surface-alt);
-  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  color: var(--ink);
+  border: 1px solid var(--border-hover);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-popover);
+  box-shadow:
+    0 14px 34px rgba(22, 22, 22, 0.16),
+    0 4px 10px rgba(22, 22, 22, 0.08),
+    0 0 0 1px rgba(22, 22, 22, 0.03);
   transform-origin: bottom left;
-  z-index: 1250;
-  animation: footer-bubble-in 240ms var(--ease-spring-soft) both;
+  z-index: var(--z-popover);
+  animation: footer-bubble-in 200ms var(--ease-spring-soft) both;
 }
 
 .footer-indexing-bubble--exiting {
@@ -1875,38 +1881,20 @@
 
 .footer-indexing-bubble-caret {
   position: absolute;
-  bottom: -6px;
+  bottom: -5.5px;
   left: 22px;
   width: 10px;
   height: 10px;
-  background-color: var(--surface-alt);
-  border-right: 1px solid var(--neutral-1);
-  border-bottom: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  border-right: 1px solid var(--border-hover);
+  border-bottom: 1px solid var(--border-hover);
+  box-shadow: 3px 3px 6px rgba(22, 22, 22, 0.12);
   transform: rotate(45deg);
   pointer-events: none;
 }
 
-.footer-bubble-rail {
-  height: 4px;
-  width: 100%;
-  background-color: var(--canvas);
-  border-top-left-radius: var(--radius-md);
-  border-top-right-radius: var(--radius-md);
-  overflow: hidden;
-}
-
-.footer-bubble-rail-fill {
-  height: 100%;
-  background-color: var(--primary);
-  transition: width 240ms var(--ease-standard);
-}
-
-.footer-bubble-rail-fill--paused {
-  background-color: var(--status-warning);
-}
-
 .footer-bubble-body {
-  padding: 14px 16px;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1915,33 +1903,36 @@
 
 .footer-bubble-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
 }
 
 .footer-bubble-icon {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   border: 1px solid var(--neutral-1);
-  background-color: var(--canvas);
+  background-color: var(--surface-alt);
   color: var(--muted);
+  box-shadow: var(--shadow-sm);
 }
 
 .footer-bubble-icon--success {
   background-color: var(--success-surface);
-  border-color: #A7F3D0;
+  border-color: var(--success-border);
   color: var(--success-text);
+  box-shadow: none;
 }
 
 .footer-bubble-icon--warning {
-  background-color: #FEF9E7;
-  border-color: #FCD34D;
-  color: #B45309;
+  background-color: var(--warning-surface);
+  border-color: var(--warning-border);
+  color: var(--status-warning);
+  box-shadow: none;
 }
 
 .footer-bubble-heading {
@@ -1957,6 +1948,7 @@
 }
 
 .footer-bubble-filename {
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--muted);
   margin-top: 2px;
@@ -1966,10 +1958,10 @@
 }
 
 .footer-bubble-close {
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-xs);
-  border: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
   display: inline-flex;
@@ -1979,47 +1971,103 @@
   flex-shrink: 0;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
-    color var(--dur-fast) var(--ease-standard);
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-instant) var(--ease-press);
 }
 
 .footer-bubble-close:hover {
-  background-color: var(--canvas);
+  background-color: var(--bg-surface-active);
   color: var(--ink);
 }
 
-.footer-bubble-close:focus-visible {
-  outline: 2px solid var(--danger-border-strong);
-  outline-offset: 1px;
+.footer-bubble-close:active {
+  transform: scale(0.95);
 }
 
-.footer-bubble-desc {
-  font-size: 12px;
-  color: var(--body);
-  line-height: 1.45;
-  margin: 0;
+.footer-bubble-close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+/* Elevated white sheet card inside the --canvas shell for crisp figure-ground hierarchy */
+.footer-bubble-well {
+  background-color: var(--surface-alt);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .footer-bubble-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--muted);
+  gap: 10px;
+  font-size: 12px;
+  color: var(--body);
 }
 
 .footer-bubble-stage {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .footer-bubble-pct {
   font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+}
+
+.footer-bubble-progress {
+  height: 6px;
+  width: 100%;
+  background-color: var(--bg-surface-active);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+
+.footer-bubble-progress-fill {
+  width: 100%;
+  height: 100%;
+  background-color: var(--status-warning);
+  border-radius: var(--radius-full);
+  transform-origin: left center;
+  will-change: transform;
+  transition:
+    transform 240ms var(--ease-standard),
+    background-color 200ms var(--ease-standard);
+}
+
+.footer-bubble-progress-fill--paused {
+  background-color: var(--warning-border);
+}
+
+.footer-bubble-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.footer-bubble-summary--spaced {
+  padding-top: 2px;
+}
+
+.footer-bubble-desc {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+  margin: 0;
 }
 
 .footer-bubble-counts {
@@ -2032,6 +2080,7 @@
 .footer-bubble-chip {
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.2;
   padding: 2px 7px;
   border-radius: var(--radius-xs);
   font-family: var(--font-mono);
@@ -2040,7 +2089,7 @@
 
 .footer-bubble-chip--success {
   background-color: var(--success-surface);
-  border: 1px solid #A7F3D0;
+  border: 1px solid var(--success-border);
   color: var(--success-text);
 }
 
@@ -2051,9 +2100,9 @@
 }
 
 .footer-bubble-chip--warning {
-  background-color: #FEF9E7;
-  border: 1px solid #FCD34D;
-  color: #B45309;
+  background-color: var(--warning-surface);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
 }
 
 .footer-bubble-actions {
@@ -2061,8 +2110,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--neutral-1);
 }
 
 .footer-bubble-actions-left {
@@ -2071,25 +2118,39 @@
   gap: 6px;
 }
 
+/* Compact size modifier layered on shared .btn-primary / .btn-secondary / .btn-ghost */
 .footer-bubble-btn {
-  height: 28px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 11px;
   font-size: 12px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
+  gap: 6px;
   white-space: nowrap;
 }
 
 .footer-bubble-btn--details {
   margin-left: auto;
+  border-color: transparent;
+  background-color: transparent;
   color: var(--body);
+  padding: 0 8px;
+  box-shadow: none;
+}
+
+.footer-bubble-btn--details:hover:not(:disabled) {
+  background-color: var(--bg-surface-active);
+  border-color: transparent;
+  color: var(--ink);
+  box-shadow: none;
 }
 
 .footer-bubble-queue {
-  max-height: 170px;
+  max-height: 176px;
   overflow-y: auto;
   border: 1px solid var(--neutral-1);
   border-radius: var(--radius-sm);
-  background-color: var(--canvas);
+  background-color: var(--surface-alt);
+  box-shadow: var(--shadow-sm);
 }
 
 .footer-bubble-queue-item {
@@ -2097,9 +2158,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 7px 9px;
   font-size: 11px;
-  border-bottom: 1px solid rgba(22, 22, 22, 0.05);
+  border-bottom: 1px solid var(--border-disabled);
 }
 
 .footer-bubble-queue-item:last-child {
@@ -2107,7 +2168,7 @@
 }
 
 .footer-bubble-queue-item--active {
-  background-color: rgba(229, 50, 45, 0.05);
+  background-color: var(--warning-surface);
 }
 
 .footer-bubble-queue-icon {
@@ -2116,6 +2177,23 @@
   justify-content: center;
   flex-shrink: 0;
   width: 14px;
+  color: var(--faint);
+}
+
+.footer-bubble-queue-icon--completed {
+  color: var(--status-success);
+}
+
+.footer-bubble-queue-icon--uploading {
+  color: var(--primary);
+}
+
+.footer-bubble-queue-icon--processing {
+  color: var(--status-warning);
+}
+
+.footer-bubble-queue-icon--error {
+  color: var(--danger-text);
 }
 
 .footer-bubble-queue-main {
@@ -2141,7 +2219,7 @@
 
 .footer-bubble-queue-size {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   flex-shrink: 0;
 }
@@ -2154,32 +2232,46 @@
 }
 
 .footer-bubble-queue-tag--error {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--danger-text);
   background-color: var(--danger-surface);
+  border: 1px solid var(--danger-border);
   padding: 1px 6px;
   border-radius: var(--radius-xs);
 }
 
 .footer-bubble-queue-open {
-  height: 20px;
-  padding: 0 6px;
-  font-size: 10.5px;
+  height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--success-text);
   background-color: var(--success-surface);
-  border: 1px solid #A7F3D0;
+  border: 1px solid var(--success-border);
   border-radius: var(--radius-xs);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    transform var(--dur-instant) var(--ease-press);
 }
 
 .footer-bubble-queue-open:hover {
-  background-color: #D1FAE5;
-  border-color: #6EE7B7;
+  background-color: var(--surface-alt);
+  border-color: var(--status-success);
+}
+
+.footer-bubble-queue-open:active {
+  transform: scale(0.96);
+}
+
+.footer-bubble-queue-open:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
 }
 
 .footer-bubble-doc-row {
@@ -2207,14 +2299,20 @@
   padding: 0;
   font-size: 11px;
   font-weight: 600;
-  color: var(--body);
+  color: var(--primary);
   cursor: pointer;
   flex-shrink: 0;
 }
 
 .footer-bubble-doc-link:hover {
-  color: var(--ink);
+  color: var(--primary-hover);
   text-decoration: underline;
+}
+
+.footer-bubble-doc-link:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+  border-radius: var(--radius-xs);
 }
 
 .footer-bubble-batch-divider {
@@ -2231,10 +2329,41 @@
   gap: 6px;
 }
 
+.footer-bubble-batch-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.footer-bubble-batch-icon--warning {
+  color: var(--status-warning);
+}
+
+.footer-bubble-batch-icon--success {
+  color: var(--status-success);
+}
+
 .footer-bubble-batch-title {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .footer-indexing-bubble,
+  .footer-indexing-bubble--exiting {
+    animation-name: fadeIn;
+    animation-duration: var(--dur-instant);
+  }
+
+  .footer-indexing-bubble--exiting {
+    animation-name: fadeOut;
+  }
+
+  .footer-bubble-progress-fill {
+    transition: none;
+  }
 }
 
 /* Success Tick — "Draw the win" (470ms total: circle 0-270ms, check 210-470ms) */
