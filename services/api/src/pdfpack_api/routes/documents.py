@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 from pydantic import BaseModel
-from fastapi import APIRouter, UploadFile, File, Form, BackgroundTasks, HTTPException, status, Response, Query, Depends
+from fastapi import APIRouter, UploadFile, File, Form, BackgroundTasks, HTTPException, Request, status, Response, Query, Depends
 from fastapi.responses import StreamingResponse
 import pymupdf
 
@@ -22,7 +22,8 @@ from pdfpack_api.storage import storage_vault
 from pdfpack_api.repository import repo
 from pdfpack_api.events import event_bus
 from pdfpack_api.services.document_service import DocumentService
-from pdfpack_api.auth import get_current_identity, UserIdentity
+from pdfpack_api.auth import get_current_identity, UserIdentity, assert_resource_access, has_permission
+from pdfpack_api.idempotency import check_or_claim_idempotency, complete_idempotency, release_idempotency
 
 
 import structlog
@@ -31,31 +32,21 @@ logger = structlog.get_logger("pdfpack_api.routes.documents")
 
 MAX_PREVIEW_BYTES = 25 * 1024 * 1024  # 25 MB cap for quick-preview
 MAX_PREVIEW_DIM_PX = 2048  # Max width or height in pixels for preview pixmap
+MAX_CONCURRENT_PREVIEW_SESSIONS = 5
+
+
+def _clamp_render_scale(width_pt: float, height_pt: float, requested_scale: float) -> float:
+    """Clamps rasterization scale so rendered bitmap never exceeds MAX_PREVIEW_PIXELS."""
+    max_pixels = int(getattr(settings, "MAX_PREVIEW_PIXELS", 16_777_216))
+    area = max(width_pt * requested_scale, 1.0) * max(height_pt * requested_scale, 1.0)
+    if area > max_pixels:
+        return requested_scale * ((max_pixels / area) ** 0.5)
+    return requested_scale
 
 
 def check_document_access(doc: dict, identity: UserIdentity) -> None:
     """Enforces Multi-Tenant Isolation & Workstation Boundaries (SEC-04)."""
-    doc_org = doc.get("organization_id", "org_default")
-    if identity.role != "admin" and doc_org != identity.organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
-        )
-    # Option B (strict): in production, require a workstation_id for document access
-    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
-    if is_prod and not identity.workstation_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
-        )
-    # Enforce Workstation Session Isolation
-    if identity.workstation_id:
-        doc_ws = doc.get("workstation_id")
-        if doc_ws != identity.workstation_id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Document not found.",
-            )
+    assert_resource_access(doc, identity, require_workstation_in_prod=True, not_found_detail="Document not found.")
 
 
 from pdfpack_common.tasks import TaskQueue
@@ -103,16 +94,21 @@ class ChunkedUploadComplete(BaseModel):
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
-_PREVIEW_SESSION_ROOT = Path("/tmp/pdfpack_quick_preview")
 _PREVIEW_SESSION_TTL_SEC = 15 * 60  # 15 minutes
 _THUMB_MAX_DIM_PX = 220
+_PREVIEW_META_FILE = ".session.json"
+
+
+def _preview_session_root() -> Path:
+    return settings.preview_dir
 
 
 def _sweep_stale_preview_sessions() -> None:
-    if not _PREVIEW_SESSION_ROOT.exists():
+    root = _preview_session_root()
+    if not root.exists():
         return
     cutoff = time.time() - _PREVIEW_SESSION_TTL_SEC
-    for entry in _PREVIEW_SESSION_ROOT.iterdir():
+    for entry in root.iterdir():
         try:
             if entry.is_dir() and entry.stat().st_mtime < cutoff:
                 shutil.rmtree(entry, ignore_errors=True)
@@ -120,22 +116,52 @@ def _sweep_stale_preview_sessions() -> None:
             continue
 
 
-def _get_preview_session_dir(session_id: str) -> Path:
+def _count_preview_sessions(identity: UserIdentity) -> int:
+    root = _preview_session_root()
+    if not root.exists():
+        return 0
+    count = 0
+    for entry in root.iterdir():
+        meta_file = entry / _PREVIEW_META_FILE
+        if not entry.is_dir() or not meta_file.exists():
+            continue
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            if (
+                meta.get("organization_id") == identity.organization_id
+                and meta.get("workstation_id") == identity.workstation_id
+            ):
+                count += 1
+        except Exception:
+            continue
+    return count
+
+
+def _get_preview_session_dir(session_id: str, identity: UserIdentity) -> Path:
     try:
         safe_id = str(UUID(session_id))
     except (ValueError, AttributeError):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid preview session ID.")
-    session_dir = _PREVIEW_SESSION_ROOT / safe_id
-    if not session_dir.exists() or not (session_dir / "source.pdf").exists():
+    session_dir = _preview_session_root() / safe_id
+    meta_file = session_dir / _PREVIEW_META_FILE
+    if not session_dir.exists() or not (session_dir / "source.pdf").exists() or not meta_file.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preview session expired or not found.")
+    try:
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Preview session expired or not found.")
+    assert_resource_access(meta, identity, require_workstation_in_prod=True, not_found_detail="Preview session expired or not found.")
     return session_dir
 
 
 @router.post("/quick-preview-session")
-async def create_quick_preview_session(file: UploadFile = File(...)):
+async def create_quick_preview_session(
+    file: UploadFile = File(...),
+    identity: UserIdentity = Depends(get_current_identity),
+):
     """
-    Uploads the PDF ONCE into a short-lived temp session, returning page count,
-    per-page layout geometry, and a session_id for instant GET page/thumbnail fetches.
+    Streams the PDF ONCE into an identity-bound short-lived preview session on the vault volume,
+    returning page count, layout geometry, and a session_id for GET page/thumbnail fetches.
     """
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -143,58 +169,72 @@ async def create_quick_preview_session(file: UploadFile = File(...)):
             detail="Invalid file format. Only PDF documents are supported.",
         )
 
-    _sweep_stale_preview_sessions()
-
-    chunks: list[bytes] = []
-    total_bytes = 0
-    while chunk := await file.read(1024 * 1024):
-        if total_bytes == 0 and not chunk.startswith(b"%PDF-"):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PDF file.")
-        total_bytes += len(chunk)
-        if total_bytes > MAX_PREVIEW_BYTES:
-            raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"Preview file exceeds maximum limit of {MAX_PREVIEW_BYTES // (1024 * 1024)} MB.",
-            )
-        chunks.append(chunk)
-
-    if total_bytes == 0:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PDF file.")
+    await asyncio.to_thread(_sweep_stale_preview_sessions)
+    active = await asyncio.to_thread(_count_preview_sessions, identity)
+    if active >= MAX_CONCURRENT_PREVIEW_SESSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many active preview sessions (limit: {MAX_CONCURRENT_PREVIEW_SESSIONS}).",
+        )
 
     session_id = str(uuid4())
-    session_dir = _PREVIEW_SESSION_ROOT / session_id
+    session_dir = _preview_session_root() / session_id
     source_path = session_dir / "source.pdf"
-    content = b"".join(chunks)
 
-    doc = None
     try:
         session_dir.mkdir(parents=True, exist_ok=True)
-        source_path.write_bytes(content)
+        total_bytes = 0
+        with open(source_path, "wb") as out_f:
+            while chunk := await file.read(1024 * 1024):
+                if total_bytes == 0 and not chunk.startswith(b"%PDF-"):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PDF file.")
+                total_bytes += len(chunk)
+                if total_bytes > MAX_PREVIEW_BYTES:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"Preview file exceeds maximum limit of {MAX_PREVIEW_BYTES // (1024 * 1024)} MB.",
+                    )
+                out_f.write(chunk)
 
-        doc = pymupdf.open(str(source_path))
-        if doc.page_count < 1:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PDF has no pages.")
+        if total_bytes == 0:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid PDF file.")
 
-        pages: list[dict[str, Any]] = []
-        for idx in range(doc.page_count):
-            page = doc[idx]
-            rect = page.rect
-            w = round(float(rect.width), 1)
-            h = round(float(rect.height), 1)
-            layout = "landscape" if w > h else "portrait" if h > w else "square"
-            pages.append({
-                "page": idx + 1,
-                "width": w,
-                "height": h,
-                "pdf_rotation": int(page.rotation or 0) % 360,
-                "layout": layout,
-            })
-
-        return {
+        meta = {
             "session_id": session_id,
-            "page_count": doc.page_count,
-            "pages": pages,
+            "organization_id": identity.organization_id,
+            "workstation_id": identity.workstation_id,
+            "created_at": time.time(),
         }
+        (session_dir / _PREVIEW_META_FILE).write_text(json.dumps(meta), encoding="utf-8")
+
+        def _inspect() -> dict[str, Any]:
+            doc = pymupdf.open(str(source_path))
+            try:
+                if doc.page_count < 1:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PDF has no pages.")
+                pages: list[dict[str, Any]] = []
+                for idx in range(doc.page_count):
+                    page = doc[idx]
+                    rect = page.rect
+                    w = round(float(rect.width), 1)
+                    h = round(float(rect.height), 1)
+                    layout = "landscape" if w > h else "portrait" if h > w else "square"
+                    pages.append({
+                        "page": idx + 1,
+                        "width": w,
+                        "height": h,
+                        "pdf_rotation": int(page.rotation or 0) % 360,
+                        "layout": layout,
+                    })
+                return {
+                    "session_id": session_id,
+                    "page_count": doc.page_count,
+                    "pages": pages,
+                }
+            finally:
+                doc.close()
+
+        return await asyncio.to_thread(_inspect)
     except HTTPException:
         shutil.rmtree(session_dir, ignore_errors=True)
         raise
@@ -202,9 +242,6 @@ async def create_quick_preview_session(file: UploadFile = File(...)):
         shutil.rmtree(session_dir, ignore_errors=True)
         logger.warning("quick_preview_session_failed", error=str(e))
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unable to inspect PDF pages.")
-    finally:
-        if doc is not None:
-            doc.close()
 
 
 @router.get("/quick-preview-session/{session_id}/page/{page_number}")
@@ -212,21 +249,22 @@ async def get_quick_preview_session_page(
     session_id: str,
     page_number: int,
     thumb: bool = Query(False),
+    identity: UserIdentity = Depends(get_current_identity),
 ):
     """
-    Renders (and caches) a single page or tiny filmstrip thumbnail directly from
-    the uploaded preview session. Zero re-upload per page.
+    Renders (and caches) a single page or thumbnail from the caller's preview session.
     """
     if page_number < 1:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid page number.")
 
-    session_dir = _get_preview_session_dir(session_id)
+    session_dir = await asyncio.to_thread(_get_preview_session_dir, session_id, identity)
     mode = "thumb" if thumb else "full"
     cache_path = session_dir / f"p_{page_number}_{mode}.jpg"
 
     headers = {"Cache-Control": "private, max-age=600, immutable"}
     if cache_path.exists():
-        return Response(content=cache_path.read_bytes(), media_type="image/jpeg", headers=headers)
+        img_cached = await asyncio.to_thread(cache_path.read_bytes)
+        return Response(content=img_cached, media_type="image/jpeg", headers=headers)
 
     source_path = session_dir / "source.pdf"
 
@@ -244,6 +282,7 @@ async def get_quick_preview_session_page(
             else:
                 scale = min(1.0, MAX_PREVIEW_DIM_PX / max_pt)
                 jpg_quality = 82
+            scale = _clamp_render_scale(rect.width, rect.height, scale)
             mat = pymupdf.Matrix(scale, scale)
             pix = pdf_page.get_pixmap(matrix=mat, alpha=False)
             data = pix.tobytes("jpeg", jpg_quality=jpg_quality)
@@ -266,17 +305,28 @@ async def get_quick_preview_session_page(
 
 
 @router.delete("/quick-preview-session/{session_id}")
-async def delete_quick_preview_session(session_id: str):
-    """Best-effort cleanup when the orientation modal closes."""
+async def delete_quick_preview_session(
+    session_id: str,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Best-effort cleanup enforcing session ownership."""
     try:
         safe_id = str(UUID(session_id))
     except (ValueError, AttributeError):
         return {"deleted": False}
-    session_dir = _PREVIEW_SESSION_ROOT / safe_id
-    if session_dir.exists():
-        shutil.rmtree(session_dir, ignore_errors=True)
-        return {"deleted": True}
-    return {"deleted": False}
+    session_dir = _preview_session_root() / safe_id
+    meta_file = session_dir / _PREVIEW_META_FILE
+    if not session_dir.exists() or not meta_file.exists():
+        return {"deleted": False}
+    try:
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        assert_resource_access(meta, identity, require_workstation_in_prod=True, not_found_detail="Preview session expired or not found.")
+    except HTTPException:
+        return {"deleted": False}
+    except Exception:
+        return {"deleted": False}
+    shutil.rmtree(session_dir, ignore_errors=True)
+    return {"deleted": True}
 
 
 @router.post("/quick-preview-meta")
@@ -562,6 +612,7 @@ async def upload_chunk(
 @router.post("/upload/complete", status_code=status.HTTP_202_ACCEPTED)
 async def complete_chunked_upload(
     payload: ChunkedUploadComplete,
+    request: Request,
     background_tasks: BackgroundTasks,
     identity: UserIdentity = Depends(get_current_identity),
 ):
@@ -569,6 +620,11 @@ async def complete_chunked_upload(
     Assembles stored chunks, verifies SHA-256 and PDF structure,
     commits file to vault, and triggers worker fleet or background processing.
     """
+    if not payload.filename or not payload.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid file format. Only PDF documents are supported.",
+        )
     try:
         UUID(payload.upload_id)
     except ValueError:
@@ -577,16 +633,26 @@ async def complete_chunked_upload(
             detail="Invalid upload_id format (must be a valid UUID4).",
         )
 
-    session_meta = storage_vault.get_chunk_session(payload.upload_id)
+    idem_key, replay = check_or_claim_idempotency(request, identity, payload.model_dump(mode="json"))
+    if replay is not None:
+        return replay
+
+    session_meta = await asyncio.to_thread(storage_vault.get_chunk_session, payload.upload_id)
     if not session_meta:
+        release_idempotency(idem_key)
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Upload session not found or expired.",
         )
-    _check_chunk_session_access(session_meta, identity)
+    try:
+        _check_chunk_session_access(session_meta, identity)
+    except HTTPException:
+        release_idempotency(idem_key)
+        raise
 
     expected_chunks = int(session_meta.get("total_chunks", 0))
     if payload.total_chunks != expected_chunks:
+        release_idempotency(idem_key)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="total_chunks does not match upload session initialization.",
@@ -594,25 +660,26 @@ async def complete_chunked_upload(
 
     declared_total = min(int(session_meta.get("total_size", settings.MAX_FILE_SIZE_BYTES)), settings.MAX_FILE_SIZE_BYTES)
     try:
-        sha256_hash, vault_path, file_size = storage_vault.assemble_chunks(
-            upload_id=payload.upload_id,
-            total_chunks=expected_chunks,
-            max_bytes=declared_total,
+        sha256_hash, vault_path, file_size = await asyncio.to_thread(
+            storage_vault.assemble_chunks,
+            payload.upload_id,
+            expected_chunks,
+            declared_total,
         )
         doc_id = uuid4()
 
-        repo.create_document(
-            doc_id=doc_id,
-            filename=payload.filename,
-            storage_path=str(vault_path),
-            sha256=sha256_hash,
-            file_size=file_size,
-            organization_id=identity.organization_id,
-            uploaded_by=identity.user_id,
-            workstation_id=identity.workstation_id,
+        await asyncio.to_thread(
+            repo.create_document,
+            doc_id,
+            payload.filename,
+            str(vault_path),
+            sha256_hash,
+            file_size,
+            identity.organization_id,
+            identity.user_id,
+            identity.workstation_id,
         )
 
-        # Dispatch to Worker Fleet if available and indexing requested, otherwise execute pipeline
         page_overrides = _normalize_page_orientations(payload.page_orientations)
         if not payload.skip_indexing and TaskQueue.is_worker_fleet_active():
             TaskQueue.publish_task(
@@ -633,13 +700,16 @@ async def complete_chunked_upload(
                 page_orientations=page_overrides,
             )
 
-        return {
+        body = {
             "document_id": str(doc_id),
             "status": "VALIDATING",
             "sha256": sha256_hash,
             "sse_stream_url": f"/api/v1/documents/{doc_id}/events",
         }
+        complete_idempotency(idem_key, status.HTTP_202_ACCEPTED, body)
+        return body
     except Exception as e:
+        release_idempotency(idem_key)
         storage_vault.cleanup_chunks(payload.upload_id)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -776,13 +846,24 @@ async def stream_document_events(
 @router.get("", status_code=status.HTTP_200_OK)
 @router.get("/", status_code=status.HTTP_200_OK)
 async def list_vault_documents(
+    response: Response,
+    page: int = Query(1, ge=1),
+    pageSize: int = Query(100, ge=1, le=500),
+    envelope: bool = Query(False, description="When true, returns {data, pagination} envelope"),
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """Lists all accessible documents currently registered in the storage vault."""
-    org_id = None if identity.role == "admin" else identity.organization_id
-    raw_docs = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
+    """Lists accessible documents with strict production workstation isolation and pagination."""
+    if getattr(settings, "ENVIRONMENT", "development") == "production" and not identity.workstation_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workstation session required.")
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    raw_docs = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
+    total_items = len(raw_docs)
+    total_pages = max(1, (total_items + pageSize - 1) // pageSize) if total_items else 0
+    start = (page - 1) * pageSize
+    slice_docs = raw_docs[start : start + pageSize]
+
     result = []
-    for d in raw_docs:
+    for d in slice_docs:
         s_val = d.get("status")
         if hasattr(s_val, "value"):
             s_val = s_val.value
@@ -795,6 +876,22 @@ async def list_vault_documents(
             "file_size_bytes": d["file_size_bytes"],
             "unindexed_pages": d.get("unindexed_pages", []),
         })
+
+    response.headers["X-Total-Count"] = str(total_items)
+    response.headers["X-Page"] = str(page)
+    response.headers["X-Page-Size"] = str(pageSize)
+    response.headers["X-Total-Pages"] = str(total_pages)
+
+    if envelope:
+        return {
+            "data": result,
+            "pagination": {
+                "page": page,
+                "pageSize": pageSize,
+                "totalItems": total_items,
+                "totalPages": total_pages,
+            },
+        }
     return result
 
 
@@ -851,10 +948,17 @@ async def trigger_document_indexing(
             detail="Source PDF missing from vault storage.",
         )
 
-    # Clear indexing_bypassed flag
+    # Atomic claim prevents duplicate concurrent pipelines on the same document (P1-5)
+    won = await asyncio.to_thread(repo.claim_indexing_lock, document_id)
+    if not won:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Document indexing is already in progress.",
+        )
+
     details = doc.get("status_details", {}) or {}
     details.pop("indexing_bypassed", None)
-    repo.update_document_status(document_id, DocStatus.VALIDATING, details=details)
+    await asyncio.to_thread(repo.update_document_status, document_id, DocStatus.VALIDATING, details)
 
     page_overrides = _normalize_page_orientations(page_orientations)
     if TaskQueue.is_worker_fleet_active():
@@ -906,35 +1010,39 @@ async def get_page_preview(
             detail="Source PDF file not found in vault storage.",
         )
 
-    try:
+    def _render_preview() -> bytes:
         pdf = pymupdf.open(str(pdf_path))
-        if page_number < 1 or page_number > len(pdf):
+        try:
+            if page_number < 1 or page_number > len(pdf):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Page {page_number} is out of bounds (1-{len(pdf)}).",
+                )
+            page = pdf[page_number - 1]
+            scale = _clamp_render_scale(page.rect.width, page.rect.height, dpi / 72.0)
+            mat = pymupdf.Matrix(scale, scale)
+            pix = page.get_pixmap(matrix=mat, alpha=False)
+            return pix.tobytes("png")
+        finally:
             pdf.close()
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Page {page_number} is out of bounds (1-{len(pdf)}).",
-            )
 
-        page = pdf[page_number - 1]
-        mat = pymupdf.Matrix(dpi / 72.0, dpi / 72.0)
-        pix = page.get_pixmap(matrix=mat, alpha=False)
-        img_bytes = pix.tobytes("png")
-        pdf.close()
-
+    try:
+        img_bytes = await asyncio.to_thread(_render_preview)
         return Response(
             content=img_bytes,
             media_type="image/png",
             headers={
-                "Cache-Control": "public, max-age=86400",
+                "Cache-Control": "private, max-age=86400",
                 "Content-Disposition": f"inline; filename=page_{page_number}.png",
             },
         )
     except HTTPException:
         raise
     except Exception as e:
+        logger.warning("page_preview_render_failed", document_id=str(document_id), page=page_number, error=str(e))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to render page preview: {str(e)}",
+            detail="Failed to render page preview.",
         )
 
 
@@ -945,9 +1053,9 @@ async def get_page_thumbnail(
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """
-    Renders a lightweight thumbnail preview (~40 DPI) of the requested PDF page for rail listing.
+    Renders a lightweight thumbnail preview (~38 DPI) of the requested PDF page for rail listing.
     """
-    doc = repo.get_document(document_id)
+    doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     check_document_access(doc, identity)
@@ -959,35 +1067,39 @@ async def get_page_thumbnail(
             detail="Source PDF file not found in vault storage.",
         )
 
-    try:
+    def _render_thumb() -> bytes:
         pdf = pymupdf.open(str(pdf_path))
-        if page_number < 1 or page_number > len(pdf):
+        try:
+            if page_number < 1 or page_number > len(pdf):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Page {page_number} is out of bounds.",
+                )
+            page = pdf[page_number - 1]
+            scale = _clamp_render_scale(page.rect.width, page.rect.height, 38.0 / 72.0)
+            mat = pymupdf.Matrix(scale, scale)
+            pix = page.get_pixmap(matrix=mat, alpha=False)
+            return pix.tobytes("png")
+        finally:
             pdf.close()
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Page {page_number} is out of bounds.",
-            )
 
-        page = pdf[page_number - 1]
-        mat = pymupdf.Matrix(38.0 / 72.0, 38.0 / 72.0)
-        pix = page.get_pixmap(matrix=mat, alpha=False)
-        img_bytes = pix.tobytes("png")
-        pdf.close()
-
+    try:
+        img_bytes = await asyncio.to_thread(_render_thumb)
         return Response(
             content=img_bytes,
             media_type="image/png",
             headers={
-                "Cache-Control": "public, max-age=86400",
+                "Cache-Control": "private, max-age=86400",
                 "Content-Disposition": f"inline; filename=thumb_{page_number}.png",
             },
         )
     except HTTPException:
         raise
     except Exception as e:
+        logger.warning("page_thumbnail_render_failed", document_id=str(document_id), page=page_number, error=str(e))
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to render thumbnail: {str(e)}",
+            detail="Failed to render thumbnail.",
         )
 
 
@@ -1041,7 +1153,18 @@ async def delete_document_from_vault(
     TaskQueue.cancel_document(document_id)
     repo.cancel_document(document_id)
 
-    result = repo.offload_document(document_id, purge_vault=True)
+    result = await asyncio.to_thread(repo.offload_document, document_id, True)
+    await asyncio.to_thread(
+        repo.record_audit_log,
+        identity.user_id,
+        identity.role,
+        identity.organization_id,
+        "document.deleted",
+        "document",
+        str(document_id),
+        identity.workstation_id,
+        {"purged_file": result.get("purged_file", False)},
+    )
     return result
 
 

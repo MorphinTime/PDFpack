@@ -76,7 +76,7 @@ Thumbs.db
 !.env.example
 
 # Local SQLite databases & Vault runtime storage
-data/vault/*.db
+data/vault/*.db*
 data/vault/*.sqlite*
 data/vault/*.pdf
 data/vault/documents/

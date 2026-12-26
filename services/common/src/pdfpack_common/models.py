@@ -115,6 +115,7 @@ class PageTextRegion(BaseModel):
     bbox: BoundingBox
     confidence: Optional[float] = None
     reading_order: int = 0
+    region_kind: Optional[str] = None  # WORD | TAG_STITCHED | BUBBLE | TABLE_CELL | TABLE_ROW | BLOCK | ANNOTATION | OCR_WORD
 
 
 class PageInventoryRecord(BaseModel):
@@ -182,6 +183,26 @@ class SearchResponse(BaseModel):
     regions_scanned: Optional[int] = None     # total text regions evaluated during search
     documents_scanned: Optional[int] = None   # total documents evaluated during vault search
     total_documents: Optional[int] = None     # total documents available in vault scope
+
+
+class SuggestItem(BaseModel):
+    term: str
+    display_term: str
+    term_kind: str  # TAG | WORD | NUMBER | SPEC
+    match_type: str  # EXACT | PREFIX | COMPACT_PREFIX | CONTAINS
+    hit_count: int
+    page_count: int
+    doc_count: int = 1
+    source_types: List[str] = Field(default_factory=list)
+
+
+class SearchSuggestResponse(BaseModel):
+    query: str
+    effective_token: str
+    scope: str  # ACTIVE_DOC | ALL_VAULT
+    suggestions: List[SuggestItem] = Field(default_factory=list)
+    total_candidates: int = 0
+    execution_time_ms: float = 0.0
 
 
 # ------------------------------------------------------------------------------

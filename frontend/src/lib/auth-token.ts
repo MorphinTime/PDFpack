@@ -4,17 +4,6 @@
  * Verifies standard HS256 JWT tokens created by the FastAPI backend or gatekeeper.
  */
 
-function toBase64Url(uint8Array: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < uint8Array.byteLength; i++) {
-    binary += String.fromCharCode(uint8Array[i]);
-  }
-  return btoa(binary)
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-}
-
 function fromBase64Url(base64url: string): Uint8Array {
   let base64 = base64url.replace(/-/g, '+').replace(/_/g, '/');
   while (base64.length % 4) {

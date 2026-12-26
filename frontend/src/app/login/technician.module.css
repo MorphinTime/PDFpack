@@ -1,0 +1,1487 @@
+/* ==========================================================================
+   TechnicianComedy — 24.0s Synchronized Slapstick Story Loop
+   All motion GPU-composited (transform & opacity) · Zero React re-renders
+   Key Timeline (24s total):
+     0%–13.5%: Peek right edge + "Kitna time lagega?" bubble
+     13.6%–18.4%: Slip & visibly tumble onto floor inside frame + fall burst!
+     18.4%–26%:   Scramble up, dust off, stretch arms/legs
+     26%–31%:     Look upward waiting for WorkPacks
+     31%–38%:     Crouch -> Takeoff burst -> Jump grab (35%) -> Heavy land burst
+     38%–48%:     Stand reading WorkPack seriously
+     48%–59%:     Frustrated sarcastic look + "Yeh kaam bhi main hi karu?"
+     59%–68%:     Exact 8-step synced walk left (0 -> -340px, 42.5px/step, ±24°)
+     68%–73%:     Pulls out glowing phone + "Salary Credited!" bubble above head
+     73%–78%:     Exaggerated evil mischievous smile + gold/emerald glints
+     78%–81%:     Wind-up & throw ALL 10 documents sky-high!
+     81%–90%:     Exact 8-stride linear sprint off LEFT (-340 -> -1020px, ±40°)
+     79%–99%:     Papers keep fluttering, spinning & falling under gravity!
+   ========================================================================== */
+
+.comedyStage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 16;
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   1. RIGHT-EDGE HEAD + PALM PEEK (smooth 60fps sequence -> slip -> fall!)
+   - 0.0–2.4%:  Head + palm glide smoothly out from right edge (no body/legs!)
+   - 3.4–11.2%: "Aur kitna time lagega?" bubble pops cleanly & holds steady
+   - 11.2–13.2%: Palm slips downward, head pulls sharply behind edge
+   - 13.4–16.6%: Full technician body tumbles smoothly out & slams flat!
+   ========================================================================== */
+
+.peekActor {
+  position: absolute;
+  right: -2px;
+  bottom: 60px;
+  width: 84px;
+  height: 96px;
+  z-index: 25;
+  opacity: 0;
+  transform-origin: right center;
+  will-change: transform, opacity;
+  animation: peekSequence 24s linear infinite;
+}
+
+@keyframes peekSequence {
+  0% {
+    opacity: 0;
+    transform: translate3d(68px, 0px, 0) rotate(0deg);
+  }
+  0.4% {
+    opacity: 1;
+    transform: translate3d(64px, 0px, 0) rotate(0deg);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  2.4%, 11.2% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0) rotate(0deg);
+    animation-timing-function: ease-in;
+  }
+  /* Palm loses grip — ducks startled back behind the edge cleanly before full-body tumble */
+  12.0% {
+    opacity: 1;
+    transform: translate3d(6px, 8px, 0) rotate(6deg);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  13.2% {
+    opacity: 1;
+    transform: translate3d(72px, 16px, 0) rotate(12deg);
+  }
+  13.4%, 100% {
+    opacity: 0;
+    transform: translate3d(72px, 16px, 0) rotate(12deg);
+  }
+}
+
+.peekSvg {
+  width: 84px;
+  height: 96px;
+  display: block;
+  overflow: visible;
+}
+
+.peekHeadGroup {
+  transform-box: view-box;
+  transform-origin: 67px 60px;
+  animation: peekHeadCalm 24s ease-in-out infinite;
+}
+
+@keyframes peekHeadCalm {
+  0%, 3.2% { transform: rotate(0deg); }
+  5.6% { transform: rotate(-4deg); }
+  8.4% { transform: rotate(1.5deg); }
+  11.0%, 100% { transform: rotate(0deg); }
+}
+
+.peekPalm {
+  transform-box: view-box;
+  transform-origin: 76px 64px;
+  animation: peekPalmSlip 24s ease-in infinite;
+}
+
+@keyframes peekPalmSlip {
+  0%, 11.1% { transform: translateY(0px); }
+  12.1%, 100% { transform: translateY(10px); }
+}
+
+/* Speech Bubble 1: "Aur kitna time lagega?" */
+.bubblePeek {
+  position: absolute;
+  right: 26px;
+  top: -18px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #161616;
+  box-shadow: 0 6px 16px rgba(22, 22, 22, 0.14);
+  white-space: nowrap;
+  opacity: 0;
+  transform-origin: right bottom;
+  animation: bubblePeekPop 24s linear infinite;
+}
+
+.bubblePeek::after {
+  content: '';
+  position: absolute;
+  right: 16px;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background-color: #FFFFFF;
+  border-right: 1.5px solid #161616;
+  border-bottom: 1.5px solid #161616;
+  transform: rotate(45deg);
+}
+
+.bubblePeek span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #161616;
+}
+
+@keyframes bubblePeekPop {
+  0%, 3.2% { opacity: 0; transform: scale(0.55) translateY(6px); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  4.4% { opacity: 1; transform: scale(1.04) translateY(0); }
+  5.2%, 10.6% { opacity: 1; transform: scale(1) translateY(0); }
+  11.6%, 100% { opacity: 0; transform: scale(0.8) translateY(-4px); }
+}
+
+/* ==========================================================================
+   2. CRISP PARTICLE EFFECTS: FALL IMPACT, JUMP TAKEOFF, HEAVY LAND & SPRINT
+   High-contrast cartoon puffs, pebbles, impact rings & motion streaks
+   ========================================================================== */
+
+.fallFx,
+.jumpTakeoffFx,
+.landFx {
+  position: absolute;
+  right: 24px;
+  bottom: 0;
+  width: 112px;
+  height: 76px;
+  pointer-events: none;
+  z-index: 27;
+}
+
+/* Center fall impact burst right beneath his horizontal full-body slam */
+.fallFx {
+  right: 84px;
+}
+
+.cloudPuff {
+  position: absolute;
+  bottom: 2px;
+  border-radius: 50%;
+  background-color: #E8E8EE;
+  border: 1.5px solid #47474F;
+  box-shadow: 0 2px 5px rgba(22, 22, 22, 0.14);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.pebble {
+  position: absolute;
+  bottom: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 1.5px;
+  background-color: #47474F;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+/* --- 2A. FALL IMPACT BURST (16.5%–20.8%) --- */
+.fallRing {
+  position: absolute;
+  left: 16px;
+  bottom: -2px;
+  width: 80px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #47474F;
+  opacity: 0;
+  animation: fallRingAnim 24s ease-out infinite;
+}
+
+@keyframes fallRingAnim {
+  0%, 16.4% { opacity: 0; transform: scale(0.35); }
+  16.8% { opacity: 0.85; transform: scale(0.75); }
+  19.8%, 100% { opacity: 0; transform: scale(1.65); }
+}
+
+.fallCloud1 { left: 42px; width: 20px; height: 20px; --fx: -44px; --fy: -12px; animation: fallCloudAnim 24s ease-out infinite; }
+.fallCloud2 { left: 46px; width: 24px; height: 24px; --fx: -24px; --fy: -28px; animation: fallCloudAnim 24s ease-out infinite; }
+.fallCloud3 { left: 48px; width: 22px; height: 22px; --fx: 4px;   --fy: -32px; animation: fallCloudAnim 24s ease-out infinite; }
+.fallCloud4 { left: 52px; width: 22px; height: 22px; --fx: 28px;  --fy: -22px; animation: fallCloudAnim 24s ease-out infinite; }
+.fallCloud5 { left: 56px; width: 18px; height: 18px; --fx: 46px;  --fy: -10px; animation: fallCloudAnim 24s ease-out infinite; }
+
+@keyframes fallCloudAnim {
+  0%, 16.4% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.35); }
+  17.0% { opacity: 0.95; transform: translate3d(calc(var(--fx) * 0.45), calc(var(--fy) * 0.5), 0) scale(1); }
+  19.2% { opacity: 0.72; transform: translate3d(var(--fx), var(--fy), 0) scale(1.22); }
+  20.8%, 100% { opacity: 0; transform: translate3d(calc(var(--fx) * 1.18), calc(var(--fy) * 1.15), 0) scale(1.4); }
+}
+
+.fallPeb1 { left: 48px; --px: -48px; --py: -34px; animation: fallPebAnim 24s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.fallPeb2 { left: 52px; --px: -22px; --py: -46px; animation: fallPebAnim 24s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.fallPeb3 { left: 56px; --px: 26px;  --py: -42px; animation: fallPebAnim 24s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.fallPeb4 { left: 60px; --px: 44px;  --py: -28px; animation: fallPebAnim 24s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+
+@keyframes fallPebAnim {
+  0%, 16.4% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0deg); }
+  17.4% { opacity: 1; transform: translate3d(calc(var(--px) * 0.55), var(--py), 0) rotate(120deg); }
+  19.6% { opacity: 0.9; transform: translate3d(var(--px), 2px, 0) rotate(260deg); }
+  20.4%, 100% { opacity: 0; transform: translate3d(var(--px), 4px, 0) rotate(300deg); }
+}
+
+.bonkRay {
+  position: absolute;
+  bottom: 24px;
+  width: 3px;
+  height: 16px;
+  border-radius: 99px;
+  background-color: #C82823;
+  opacity: 0;
+  transform-origin: bottom center;
+}
+
+.bonkRayL { left: 26px; --ra: -38deg; animation: bonkRayAnim 24s ease-out infinite; }
+.bonkRayR { right: 26px; --ra: 38deg; animation: bonkRayAnim 24s ease-out infinite; }
+
+@keyframes bonkRayAnim {
+  0%, 16.4% { opacity: 0; transform: rotate(var(--ra)) translateY(6px) scaleY(0.3); }
+  17.0% { opacity: 1; transform: rotate(var(--ra)) translateY(-6px) scaleY(1.1); }
+  18.8%, 100% { opacity: 0; transform: rotate(var(--ra)) translateY(-18px) scaleY(0.4); }
+}
+
+/* --- 2B. JUMP TAKEOFF BURST (31.5%–34.8%) --- */
+.takeoffCloud1 { left: 38px; width: 16px; height: 16px; --tx: -34px; --ty: -12px; animation: takeoffCloudAnim 24s ease-out infinite; }
+.takeoffCloud2 { left: 46px; width: 18px; height: 18px; --tx: -14px; --ty: -20px; animation: takeoffCloudAnim 24s ease-out infinite; }
+.takeoffCloud3 { left: 52px; width: 18px; height: 18px; --tx: 16px;  --ty: -18px; animation: takeoffCloudAnim 24s ease-out infinite; }
+.takeoffCloud4 { left: 60px; width: 16px; height: 16px; --tx: 34px;  --ty: -10px; animation: takeoffCloudAnim 24s ease-out infinite; }
+
+@keyframes takeoffCloudAnim {
+  0%, 31.4% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.35); }
+  32.1% { opacity: 0.92; transform: translate3d(calc(var(--tx) * 0.5), calc(var(--ty) * 0.5), 0) scale(1); }
+  34.4%, 100% { opacity: 0; transform: translate3d(var(--tx), var(--ty), 0) scale(1.25); }
+}
+
+.speedLine {
+  position: absolute;
+  bottom: 16px;
+  width: 2.5px;
+  height: 26px;
+  border-radius: 99px;
+  background-color: #47474F;
+  opacity: 0;
+  animation: speedLineAnim 24s ease-out infinite;
+}
+
+.speedLine1 { left: 30px; animation-delay: 0s; }
+.speedLine2 { left: 56px; height: 34px; background-color: #C82823; animation-delay: 0.05s; }
+.speedLine3 { left: 82px; animation-delay: 0.02s; }
+
+@keyframes speedLineAnim {
+  0%, 31.6% { opacity: 0; transform: translateY(10px) scaleY(0.4); }
+  32.4% { opacity: 0.85; transform: translateY(-14px) scaleY(1.1); }
+  34.4%, 100% { opacity: 0; transform: translateY(-48px) scaleY(0.5); }
+}
+
+/* --- 2C. JUMP LANDING BURST (37.0%–40.6%) --- */
+.landRing {
+  position: absolute;
+  left: 14px;
+  bottom: -2px;
+  width: 84px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid #47474F;
+  opacity: 0;
+  animation: landRingAnim 24s ease-out infinite;
+}
+
+@keyframes landRingAnim {
+  0%, 36.9% { opacity: 0; transform: scale(0.3); }
+  37.3% { opacity: 0.9; transform: scale(0.8); }
+  40.2%, 100% { opacity: 0; transform: scale(1.7); }
+}
+
+.landCloud1 { left: 38px; width: 20px; height: 20px; --lx: -46px; --ly: -12px; animation: landCloudAnim 24s ease-out infinite; }
+.landCloud2 { left: 46px; width: 22px; height: 22px; --lx: -26px; --ly: -24px; animation: landCloudAnim 24s ease-out infinite; }
+.landCloud3 { left: 50px; width: 18px; height: 18px; --lx: 2px;   --ly: -28px; animation: landCloudAnim 24s ease-out infinite; }
+.landCloud4 { left: 54px; width: 22px; height: 22px; --lx: 28px;  --ly: -22px; animation: landCloudAnim 24s ease-out infinite; }
+.landCloud5 { left: 60px; width: 18px; height: 18px; --lx: 48px;  --ly: -10px; animation: landCloudAnim 24s ease-out infinite; }
+
+@keyframes landCloudAnim {
+  0%, 36.9% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.35); }
+  37.4% { opacity: 0.95; transform: translate3d(calc(var(--lx) * 0.45), calc(var(--ly) * 0.5), 0) scale(1); }
+  39.6% { opacity: 0.72; transform: translate3d(var(--lx), var(--ly), 0) scale(1.22); }
+  40.8%, 100% { opacity: 0; transform: translate3d(calc(var(--lx) * 1.15), calc(var(--ly) * 1.12), 0) scale(1.38); }
+}
+
+.landPeb1 { left: 44px; --lpx: -42px; --lpy: -28px; animation: landPebAnim 24s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.landPeb2 { left: 50px; --lpx: -18px; --lpy: -38px; animation: landPebAnim 24s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.landPeb3 { left: 58px; --lpx: 20px;  --lpy: -36px; animation: landPebAnim 24s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.landPeb4 { left: 64px; --lpx: 42px;  --lpy: -24px; animation: landPebAnim 24s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+
+@keyframes landPebAnim {
+  0%, 36.9% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0deg); }
+  37.8% { opacity: 1; transform: translate3d(calc(var(--lpx) * 0.55), var(--lpy), 0) rotate(110deg); }
+  39.9% { opacity: 0.9; transform: translate3d(var(--lpx), 2px, 0) rotate(240deg); }
+  40.7%, 100% { opacity: 0; transform: translate3d(var(--lpx), 4px, 0) rotate(280deg); }
+}
+
+/* --- 2D. SPRINT TRAILING BOOT DUST (81.5%–89.8%) --- */
+.sprintDust {
+  position: absolute;
+  right: 12px;
+  bottom: 2px;
+  width: 30px;
+  height: 24px;
+  pointer-events: none;
+}
+
+.sprintPuff {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background-color: #E8E8EE;
+  border: 1.3px solid #707078;
+  opacity: 0;
+}
+
+.sprintPuff1 { animation: sprintDustAnim 24s ease-out infinite; }
+.sprintPuff2 { width: 11px; height: 11px; bottom: 5px; animation: sprintDustAnim 24s ease-out 0.16s infinite; }
+.sprintPuff3 { width: 13px; height: 13px; animation: sprintDustAnim 24s ease-out 0.32s infinite; }
+
+@keyframes sprintDustAnim {
+  0%, 81.2% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.4); }
+  82.0% { opacity: 0.85; transform: translate3d(14px, -6px, 0) scale(0.95); }
+  83.5% { opacity: 0; transform: translate3d(34px, -16px, 0) scale(1.25); }
+  84.2% { opacity: 0.85; transform: translate3d(14px, -6px, 0) scale(0.95); }
+  85.8% { opacity: 0; transform: translate3d(34px, -16px, 0) scale(1.25); }
+  86.6% { opacity: 0.85; transform: translate3d(14px, -6px, 0) scale(0.95); }
+  88.2% { opacity: 0; transform: translate3d(34px, -16px, 0) scale(1.25); }
+  89.0%, 100% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.4); }
+}
+
+/* ==========================================================================
+   3. MAIN ARTICULATED TECHNICIAN (Centered directly under WorkPack shelf!)
+   ========================================================================== */
+
+.techTrack {
+  position: absolute;
+  right: 24px;
+  bottom: 0;
+  width: 112px;
+  height: 136px;
+  z-index: 20;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: techHorizontal 24s linear infinite;
+}
+
+@keyframes techHorizontal {
+  /* Hidden behind right edge while head + palm cameo plays cleanly */
+  0%, 13.2% {
+    opacity: 0;
+    transform: translate3d(114px, 0px, 0);
+  }
+  /* SINGLE continuous smooth tumble straight out from the right edge to floor (zero curve snap!) */
+  13.4% {
+    opacity: 1;
+    transform: translate3d(112px, -20px, 0);
+    animation-timing-function: cubic-bezier(0.38, 0.05, 0.72, 0.25);
+  }
+  16.6% {
+    opacity: 1;
+    transform: translate3d(4px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  17.3% {
+    opacity: 1;
+    transform: translate3d(1px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  18.0%, 19.6% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0);
+    animation-timing-function: ease-in-out;
+  }
+  /* Shifts forward over planted palms & kneeling knee so limbs stay anchored on ground */
+  21.0% {
+    opacity: 1;
+    transform: translate3d(-6px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  22.8%, 24.4% {
+    opacity: 1;
+    transform: translate3d(-18px, 0px, 0);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Steps back upright beneath WorkPack shelf */
+  26.2%, 59.0% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0);
+    animation-timing-function: linear;
+  }
+  /* EXACT linear 8-step walk left (340px / 8 steps = 42.5px/step, matches ±24° leg reach 43.1px!) */
+  68.0% {
+    opacity: 1;
+    transform: translate3d(-340px, 0px, 0);
+  }
+  /* Pauses at center: checks phone -> "Salary Credited!" bubble -> evil smile -> paper throw! */
+  81.0% {
+    opacity: 1;
+    transform: translate3d(-340px, 0px, 0);
+    animation-timing-function: linear;
+  }
+  /* EXACT linear 8-stride joyful sprint off LEFT (680px / 8 steps = 85px/step!) */
+  90.0% {
+    opacity: 1;
+    transform: translate3d(-1020px, 0px, 0);
+  }
+  92.0%, 100% {
+    opacity: 0;
+    transform: translate3d(-1120px, 0px, 0);
+  }
+}
+
+.techBody {
+  position: relative;
+  width: 112px;
+  height: 136px;
+  transform-origin: center bottom;
+  will-change: transform;
+  animation: techVerticalBody 24s linear infinite;
+}
+
+/* Gait-synced body bob:
+   - Walk (59%–68%): contact (±24°) = +3px low, passing (0°) = -1.5px high (4.5px diff = exact leg drop!)
+   - Sprint (81%–90%): contact (±40°) = +2px push, mid-flight (0°) = -15px airborne hop! */
+@keyframes techVerticalBody {
+  /* Single smooth continuous rotation from right edge straight to flat floor slam! */
+  0%, 13.4% {
+    transform: translate3d(0, -10px, 0) rotate(-22deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.38, 0.05, 0.72, 0.25);
+  }
+  16.6% {
+    transform: translate3d(0, -14px, 0) rotate(-90deg) scale(1.04, 0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  17.3% {
+    transform: translate3d(0, -28px, 0) rotate(-82deg) scale(0.98, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  /* Dazed flat on floor (18.0–19.6%): brief pause so viewer clearly reads the fall! */
+  18.0%, 19.6% {
+    transform: translate3d(0, -14px, 0) rotate(-90deg) scale(1, 1);
+    animation-timing-function: ease-out;
+  }
+  /* Phase 1 (19.6–21.0%): Head lifts, bent elbows plant palms flat on floor */
+  21.0% {
+    transform: translate3d(0, -14px, 0) rotate(-80deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  /* Phase 2 (21.0–22.8%): Push-up press — elbows straighten, chest rises off floor */
+  22.8% {
+    transform: translate3d(0, -11px, 0) rotate(-50deg) scale(1, 1);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Phase 3 (22.8–24.4%): Half-kneel / 90° lunge — lead knee plants flat boot, back knee kneels! */
+  24.4% {
+    transform: translate3d(0, 9px, 0) rotate(-24deg) scale(1.03, 0.96);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  /* Phase 4 (24.4–26.2%): Push off knee -> squat-to-stand extension & balance lock */
+  25.4% {
+    transform: translate3d(0, -2px, 0) rotate(-6deg) scale(0.98, 1.03);
+    animation-timing-function: ease-out;
+  }
+  25.9% {
+    transform: translate3d(0, 0px, 0) rotate(2deg) scale(1.01, 0.99);
+    animation-timing-function: ease-out;
+  }
+  26.2% {
+    transform: translate3d(0, 0px, 0) rotate(0deg) scale(1, 1);
+  }
+  /* Quick dust-off shake & humorous stretch after standing */
+  26.9% { transform: translate3d(-3px, -2px, 0) rotate(-2deg) scale(0.99, 1.02); }
+  27.6% { transform: translate3d(3px, 0px, 0) rotate(2deg) scale(1, 1); }
+  28.4% { transform: translate3d(0, -5px, 0) rotate(0deg) scale(0.96, 1.07); }
+  29.2%, 30.2% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1); }
+
+  /* Anticipation crouch -> parabolic jump UP to grab WorkPacks -> heavy landing squash */
+  31.5% {
+    transform: translate3d(0, 6px, 0) scale(1.13, 0.82);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  34.8% {
+    transform: translate3d(0, -108px, 0) scale(0.93, 1.09);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  37.2% {
+    transform: translate3d(0, 4px, 0) scale(1.14, 0.84);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  38.6%, 59.0% { transform: translate3d(0, 0px, 0) rotate(0deg) scale(1, 1); }
+
+  /* 8-step synced walk bob (step period = 1.125%, peak contact = .5625, passing high = 0) */
+  59.56% { transform: translate3d(0, 3px, 0) rotate(-3deg); }
+  60.13% { transform: translate3d(0, -1.5px, 0) rotate(-3deg); }
+  60.69% { transform: translate3d(0, 3px, 0) rotate(-3deg); }
+  61.25% { transform: translate3d(0, -1.5px, 0) rotate(-3deg); }
+  61.81% { transform: translate3d(0, 3px, 0) rotate(-3deg); }
+  62.38% { transform: translate3d(0, -1.5px, 0) rotate(-3deg); }
+  62.94% { transform: translate3d(0, 3px, 0) rotate(-3deg); }
+  63.50% { transform: translate3d(0, -1.5px, 0) rotate(-3deg); }
+  64.06% { transform: translate3d(0, 3px, 0) rotate(-3deg); }
+  64.63% { transform: translate3d(0, -1.5px, 0) rotate(-3deg); }
+  65.19% { transform: translate3d(0, 3px, 0) rotate(-3deg); }
+  65.75% { transform: translate3d(0, -1.5px, 0) rotate(-3deg); }
+  66.31% { transform: translate3d(0, 3px, 0) rotate(-3deg); }
+  66.88% { transform: translate3d(0, -1.5px, 0) rotate(-3deg); }
+  67.44% { transform: translate3d(0, 3px, 0) rotate(-3deg); }
+  68.00%, 77.5% { transform: translate3d(0, 0px, 0) rotate(0deg) scale(1, 1); }
+
+  /* Big wind-up & throw burst at 79%! */
+  78.5% { transform: translate3d(0, 6px, 0) scale(1.1, 0.85); }
+  79.8% { transform: translate3d(0, -18px, 0) scale(0.94, 1.1); }
+  81.0% { transform: translate3d(0, 2px, 0) scale(1.06, 0.94) rotate(-8deg); }
+
+  /* 8-stride joyful bounding sprint LEFT (contact low +2px / mid-flight high -15px) */
+  81.56% { transform: translate3d(0, -15px, 0) rotate(-11deg); }
+  82.13% { transform: translate3d(0, 2px, 0) rotate(-9deg); }
+  82.69% { transform: translate3d(0, -15px, 0) rotate(-11deg); }
+  83.25% { transform: translate3d(0, 2px, 0) rotate(-9deg); }
+  83.81% { transform: translate3d(0, -15px, 0) rotate(-11deg); }
+  84.38% { transform: translate3d(0, 2px, 0) rotate(-9deg); }
+  84.94% { transform: translate3d(0, -15px, 0) rotate(-11deg); }
+  85.50% { transform: translate3d(0, 2px, 0) rotate(-9deg); }
+  86.06% { transform: translate3d(0, -15px, 0) rotate(-11deg); }
+  86.63% { transform: translate3d(0, 2px, 0) rotate(-9deg); }
+  87.19% { transform: translate3d(0, -15px, 0) rotate(-11deg); }
+  87.75% { transform: translate3d(0, 2px, 0) rotate(-9deg); }
+  88.31% { transform: translate3d(0, -15px, 0) rotate(-11deg); }
+  88.88% { transform: translate3d(0, 2px, 0) rotate(-9deg); }
+  89.44% { transform: translate3d(0, -15px, 0) rotate(-11deg); }
+  90.00%, 100% { transform: translate3d(0, 0px, 0) rotate(0deg); }
+}
+
+.techShadow {
+  position: absolute;
+  left: 22px;
+  bottom: 0;
+  width: 68px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.25) 0%, rgba(22, 22, 22, 0) 75%);
+  animation: techShadowCycle 24s linear infinite;
+}
+
+@keyframes techShadowCycle {
+  0%, 13.3% { opacity: 0; transform: translateX(28px) scale(0.4); }
+  14.6% { opacity: 0.34; transform: translateX(-18px) scale(0.7); }
+  16.6% { opacity: 0.92; transform: translateX(-62px) scale(1.65); }
+  17.3% { opacity: 0.52; transform: translateX(-60px) scale(1.25); }
+  18.0%, 19.6% { opacity: 0.88; transform: translateX(-62px) scale(1.55); }
+  21.0% { opacity: 0.88; transform: translateX(-56px) scale(1.48); }
+  22.8% { opacity: 0.88; transform: translateX(-36px) scale(1.32); }
+  24.4% { opacity: 0.94; transform: translateX(-16px) scale(1.22); }
+  26.2%, 31% { opacity: 0.9; transform: translateX(0) scale(1); }
+  34.8% { opacity: 0.24; transform: scale(0.42); }
+  37.2% { opacity: 0.96; transform: scale(1.18); }
+  39%, 79% { opacity: 0.88; transform: scale(1); }
+  79.8% { opacity: 0.45; transform: scale(0.66); }
+  81.0% { opacity: 0.95; transform: scale(1.05); }
+  81.56% { opacity: 0.48; transform: scale(0.62); }
+  82.13% { opacity: 0.95; transform: scale(1.05); }
+  82.69% { opacity: 0.48; transform: scale(0.62); }
+  83.25% { opacity: 0.95; transform: scale(1.05); }
+  83.81% { opacity: 0.48; transform: scale(0.62); }
+  84.38% { opacity: 0.95; transform: scale(1.05); }
+  84.94% { opacity: 0.48; transform: scale(0.62); }
+  85.50% { opacity: 0.95; transform: scale(1.05); }
+  86.06% { opacity: 0.48; transform: scale(0.62); }
+  86.63% { opacity: 0.95; transform: scale(1.05); }
+  87.19% { opacity: 0.48; transform: scale(0.62); }
+  87.75% { opacity: 0.95; transform: scale(1.05); }
+  88.31% { opacity: 0.48; transform: scale(0.62); }
+  88.88% { opacity: 0.95; transform: scale(1.05); }
+  89.44% { opacity: 0.48; transform: scale(0.62); }
+  90%, 100% { opacity: 0.85; transform: scale(0.95); }
+}
+
+.techSvg {
+  width: 112px;
+  height: 136px;
+  display: block;
+  overflow: visible;
+}
+
+/* Speech Bubble 2: "Yeh kaam bhi main hi karu?" */
+.bubbleSarcastic {
+  position: absolute;
+  left: -96px;
+  top: -36px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #161616;
+  box-shadow: 0 6px 16px rgba(22, 22, 22, 0.14);
+  white-space: nowrap;
+  opacity: 0;
+  transform-origin: right bottom;
+  animation: bubbleSarcasticPop 24s linear infinite;
+}
+
+.bubbleSarcastic::after {
+  content: '';
+  position: absolute;
+  right: 22px;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background-color: #FFFFFF;
+  border-right: 1.5px solid #161616;
+  border-bottom: 1.5px solid #161616;
+  transform: rotate(45deg);
+}
+
+.bubbleSarcastic span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #161616;
+}
+
+@keyframes bubbleSarcasticPop {
+  0%, 48% { opacity: 0; transform: scale(0.45) translateY(8px); }
+  50% { opacity: 1; transform: scale(1.06) translateY(0); }
+  51%, 58% { opacity: 1; transform: scale(1) translateY(0); }
+  59.5%, 100% { opacity: 0; transform: scale(0.75) translateY(-6px); }
+}
+
+/* Speech/Alert Bubble 3: "Salary Credited!" RIGHT ABOVE technician while checking phone */
+.bankNotif {
+  position: absolute;
+  left: 50%;
+  top: -54px;
+  transform: translate3d(-50%, 10px, 0) scale(0.6);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 12px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #059669;
+  box-shadow: 0 10px 26px rgba(5, 150, 105, 0.18), 0 3px 10px rgba(15, 23, 42, 0.1);
+  white-space: nowrap;
+  opacity: 0;
+  transform-origin: center bottom;
+  z-index: 30;
+  will-change: transform, opacity;
+  animation: bankPop 24s linear infinite;
+}
+
+.bankNotif::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background-color: #FFFFFF;
+  border-right: 1.5px solid #059669;
+  border-bottom: 1.5px solid #059669;
+  transform: rotate(45deg);
+}
+
+@keyframes bankPop {
+  0%, 67.8% {
+    opacity: 0;
+    transform: translate3d(-50%, 10px, 0) scale(0.48);
+    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  69.6% {
+    opacity: 1;
+    transform: translate3d(-50%, -2px, 0) scale(1.04);
+    animation-timing-function: ease-out;
+  }
+  70.5%, 78.2% {
+    opacity: 1;
+    transform: translate3d(-50%, 0px, 0) scale(1);
+    animation-timing-function: ease-in;
+  }
+  79.8%, 100% {
+    opacity: 0;
+    transform: translate3d(-50%, -10px, 0) scale(0.75);
+  }
+}
+
+.bankIconWrap {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background-color: #ECFDF5;
+  border: 1px solid rgba(5, 150, 105, 0.35);
+  color: #047857;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bankText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bankText strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: #161616;
+  line-height: 1.15;
+}
+
+.bankText span {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #047857;
+  line-height: 1.15;
+}
+
+.bankPing {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: #059669;
+  border: 2px solid #FFFFFF;
+}
+
+/* Smartphone prop held in front hand during salary check (67.5%–78.2%) */
+.phoneProp {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: 20px 58px;
+  animation: phoneCheckAnim 24s linear infinite;
+}
+
+@keyframes phoneCheckAnim {
+  0%, 67.4% { opacity: 0; transform: scale(0.4) rotate(12deg); }
+  68.2%, 77.6% { opacity: 1; transform: scale(1) rotate(-6deg); }
+  78.5%, 100% { opacity: 0; transform: scale(0.4) rotate(12deg); }
+}
+
+/* Subtle gold/emerald glint sparks on evil smile */
+.evilSparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.spark1, .spark2, .spark3 {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background-color: #FFC233;
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+  opacity: 0;
+  animation: sparkTwinkle 24s ease-out infinite;
+}
+
+.spark1 { left: 16px; top: -6px; }
+.spark2 { right: 16px; top: -12px; animation-delay: 0.12s; }
+.spark3 { left: 6px; top: 20px; background-color: #059669; animation-delay: 0.24s; }
+
+@keyframes sparkTwinkle {
+  0%, 73% { opacity: 0; transform: scale(0.2) rotate(0deg); }
+  75% { opacity: 1; transform: scale(1.25) rotate(20deg); }
+  78.5%, 100% { opacity: 0; transform: scale(0.3) rotate(60deg); }
+}
+
+/* 3 Facial Expressions */
+.faceNormal {
+  opacity: 1;
+  animation: faceNormalVis 24s linear infinite;
+}
+
+.faceSarcastic {
+  opacity: 0;
+  animation: faceSarcasticVis 24s linear infinite;
+}
+
+.faceEvil {
+  opacity: 0;
+  animation: faceEvilVis 24s linear infinite;
+}
+
+@keyframes faceNormalVis {
+  0%, 47.5% { opacity: 1; }
+  48%, 59% { opacity: 0; }
+  59.5%, 72.8% { opacity: 1; }
+  73%, 100% { opacity: 0; }
+}
+
+@keyframes faceSarcasticVis {
+  0%, 47.5% { opacity: 0; }
+  48%, 59% { opacity: 1; }
+  59.5%, 100% { opacity: 0; }
+}
+
+@keyframes faceEvilVis {
+  0%, 72.8% { opacity: 0; }
+  73%, 93% { opacity: 1; }
+  94%, 100% { opacity: 0; }
+}
+
+/* Head Animation — exact neck pivot (54px, 40px) */
+.techHead {
+  transform-box: view-box;
+  transform-origin: 54px 40px;
+  animation: headComedy 24s ease-in-out infinite;
+}
+
+@keyframes headComedy {
+  0%, 18.0% { transform: rotate(0deg); }
+  18.6% { transform: rotate(10deg); }         /* Tiny dazed groan shake on floor */
+  19.4% { transform: rotate(4deg); }
+  21.0%, 22.8% { transform: rotate(26deg); } /* Phase 1–2: lifts head off ground looking ahead while pushing up */
+  24.4% { transform: rotate(18deg); }        /* Phase 3: eyes forward in half-kneel lunge */
+  26.2%, 27.6% { transform: rotate(0deg); }  /* Phase 4: vertical head alignment */
+  28.4%, 34% { transform: rotate(16deg); }   /* Watching documents drop */
+  38% { transform: rotate(-18deg); }     /* Serious reading pose */
+  41% { transform: rotate(-12deg); }
+  44% { transform: rotate(-20deg); }
+  47% { transform: rotate(-14deg); }
+  49%, 58% { transform: rotate(3deg); }  /* Looks straight at screen sarcastically */
+  60%, 67.5% { transform: rotate(-8deg); }/* Walks left glancing at papers */
+  68.5%, 72.6% { transform: rotate(-22deg); } /* Reads "Salary Credited!" on phone */
+  73.4%, 78.2% { transform: rotate(4deg) scale(1.06); } /* Snaps up to stare right at screen with evil smile! */
+  79.0%, 80.8% { transform: rotate(3deg) scale(1.04); } /* Tosses papers while STILL staring at screen */
+  81.0%, 91.5% { transform: rotate(11deg) scale(1.03); } /* Counter-rotates body's -11deg lean so head stays locked on screen while sprinting! */
+  100% { transform: rotate(0deg); }
+}
+
+/* Legs — exact hip pivots in SVG viewBox coordinates!
+   Facing LEFT: +deg swings leg FORWARD (left), -deg swings leg BACK (right)! */
+.legL, .legR {
+  transform-box: view-box;
+}
+
+.legL {
+  transform-origin: 52px 76px;
+  animation: legComedyL 24s linear infinite;
+}
+
+.legR {
+  transform-origin: 55px 76px;
+  animation: legComedyR 24s linear infinite;
+}
+
+/* Real articulated knee pivots (anatomical backward bend = negative deg!) */
+.shinL, .shinR {
+  transform-box: view-box;
+}
+
+.shinL {
+  transform-origin: 46px 103px;
+  animation: shinComedyL 24s ease-in-out infinite;
+}
+
+.shinR {
+  transform-origin: 62px 102px;
+  animation: shinComedyR 24s ease-in-out infinite;
+}
+
+@keyframes shinComedyL {
+  0%, 19.6% { transform: rotate(0deg); }
+  21.0% { transform: rotate(-10deg); }
+  22.8% { transform: rotate(-20deg); } /* Slight knee flex pressing up */
+  24.4% { transform: rotate(-44deg); } /* REAL 90° lunge: vertical shin, flat boot on floor! */
+  25.6%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes shinComedyR {
+  0%, 19.6% { transform: rotate(0deg); }
+  21.0% { transform: rotate(-12deg); }
+  22.8% { transform: rotate(-22deg); }
+  24.4% { transform: rotate(-78deg); } /* REAL half-kneel: back shin flat along floor! */
+  25.6%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes legComedyL {
+  /* Flailing legs during full-body fall! */
+  0%, 13.4% { transform: rotate(0deg); }
+  14.1% { transform: rotate(34deg); }
+  15.0% { transform: rotate(-28deg); }
+  15.9% { transform: rotate(28deg); }
+  16.8% { transform: rotate(12deg); }
+  18.0%, 22.8% { transform: rotate(0deg); }
+  /* Phase 3–4: Lead thigh swings forward into REAL half-kneel lunge, then extends straight! */
+  24.4% { transform: rotate(68deg); }
+  26.2% { transform: rotate(0deg); }
+  27.0% { transform: rotate(16deg); }  /* Quick shake/stretch */
+  28.0% { transform: rotate(-12deg); }
+  29.0%, 31% { transform: rotate(0deg); }
+  34.8% { transform: rotate(-18deg); }
+  38%, 59.0% { transform: rotate(0deg); }
+
+  /* 8 exact synced walk steps (period = 1.125%, ±24° = 43.1px matching 42.5px travel!) */
+  59.56% { transform: rotate(24deg); }
+  60.13% { transform: rotate(0deg); }
+  60.69% { transform: rotate(-24deg); }
+  61.25% { transform: rotate(0deg); }
+  61.81% { transform: rotate(24deg); }
+  62.38% { transform: rotate(0deg); }
+  62.94% { transform: rotate(-24deg); }
+  63.50% { transform: rotate(0deg); }
+  64.06% { transform: rotate(24deg); }
+  64.63% { transform: rotate(0deg); }
+  65.19% { transform: rotate(-24deg); }
+  65.75% { transform: rotate(0deg); }
+  66.31% { transform: rotate(24deg); }
+  66.88% { transform: rotate(0deg); }
+  67.44% { transform: rotate(-24deg); }
+  68.00%, 80.6% { transform: rotate(0deg); }
+
+  /* 8 exact synced bounding sprint strides (±40°, period = 1.125%!) */
+  81.00% { transform: rotate(40deg); }
+  81.56% { transform: rotate(0deg); }
+  82.13% { transform: rotate(-40deg); }
+  82.69% { transform: rotate(0deg); }
+  83.25% { transform: rotate(40deg); }
+  83.81% { transform: rotate(0deg); }
+  84.38% { transform: rotate(-40deg); }
+  84.94% { transform: rotate(0deg); }
+  85.50% { transform: rotate(40deg); }
+  86.06% { transform: rotate(0deg); }
+  86.63% { transform: rotate(-40deg); }
+  87.19% { transform: rotate(0deg); }
+  87.75% { transform: rotate(40deg); }
+  88.31% { transform: rotate(0deg); }
+  88.88% { transform: rotate(-40deg); }
+  89.44% { transform: rotate(0deg); }
+  90.00%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes legComedyR {
+  /* Flailing legs during full-body fall! */
+  0%, 13.4% { transform: rotate(0deg); }
+  14.1% { transform: rotate(-32deg); }
+  15.0% { transform: rotate(26deg); }
+  15.9% { transform: rotate(-26deg); }
+  16.8% { transform: rotate(-10deg); }
+  18.0%, 22.8% { transform: rotate(0deg); }
+  /* Phase 3–4: Back thigh stays vertical under hip kneeling on floor, then extends straight! */
+  24.4% { transform: rotate(12deg); }
+  26.2% { transform: rotate(0deg); }
+  27.0% { transform: rotate(-14deg); }
+  28.0% { transform: rotate(10deg); }
+  29.0%, 31% { transform: rotate(0deg); }
+  34.8% { transform: rotate(18deg); }
+  38%, 59.0% { transform: rotate(0deg); }
+
+  /* Exact opposite phase to legL! */
+  59.56% { transform: rotate(-24deg); }
+  60.13% { transform: rotate(0deg); }
+  60.69% { transform: rotate(24deg); }
+  61.25% { transform: rotate(0deg); }
+  61.81% { transform: rotate(-24deg); }
+  62.38% { transform: rotate(0deg); }
+  62.94% { transform: rotate(24deg); }
+  63.50% { transform: rotate(0deg); }
+  64.06% { transform: rotate(-24deg); }
+  64.63% { transform: rotate(0deg); }
+  65.19% { transform: rotate(24deg); }
+  65.75% { transform: rotate(0deg); }
+  66.31% { transform: rotate(-24deg); }
+  66.88% { transform: rotate(0deg); }
+  67.44% { transform: rotate(24deg); }
+  68.00%, 80.6% { transform: rotate(0deg); }
+
+  /* Sprint opposite phase to legL! */
+  81.00% { transform: rotate(-40deg); }
+  81.56% { transform: rotate(0deg); }
+  82.13% { transform: rotate(40deg); }
+  82.69% { transform: rotate(0deg); }
+  83.25% { transform: rotate(-40deg); }
+  83.81% { transform: rotate(0deg); }
+  84.38% { transform: rotate(40deg); }
+  84.94% { transform: rotate(0deg); }
+  85.50% { transform: rotate(-40deg); }
+  86.06% { transform: rotate(0deg); }
+  86.63% { transform: rotate(40deg); }
+  87.19% { transform: rotate(0deg); }
+  87.75% { transform: rotate(-40deg); }
+  88.31% { transform: rotate(0deg); }
+  88.88% { transform: rotate(40deg); }
+  89.44% { transform: rotate(0deg); }
+  90.00%, 100% { transform: rotate(0deg); }
+}
+
+/* Arms — exact shoulder pivots in SVG viewBox coordinates! */
+.armL, .armR {
+  transform-box: view-box;
+}
+
+.armL {
+  transform-origin: 52px 51px;
+  animation: armComedyL 24s ease-out infinite;
+}
+
+.armR {
+  transform-origin: 54px 53px;
+  animation: armComedyR 24s ease-out infinite;
+}
+
+/* Real articulated elbow pivots for push-up bend & knee push-off! */
+.forearmL, .forearmR {
+  transform-box: view-box;
+}
+
+.forearmL {
+  transform-origin: 45.5px 59px;
+  animation: forearmComedyL 24s ease-in-out infinite;
+}
+
+.forearmR {
+  transform-origin: 43px 60px;
+  animation: forearmComedyR 24s ease-in-out infinite;
+}
+
+@keyframes forearmComedyL {
+  0%, 19.5% { transform: rotate(0deg); }
+  21.0% { transform: rotate(42deg); }  /* Bent elbow planting palm under chest */
+  22.8% { transform: rotate(4deg); }   /* Straightens elbow pressing torso up! */
+  24.4% { transform: rotate(20deg); }  /* Presses down off front knee */
+  26.2%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes forearmComedyR {
+  0%, 19.5% { transform: rotate(0deg); }
+  21.0% { transform: rotate(38deg); }
+  22.8% { transform: rotate(4deg); }
+  24.4% { transform: rotate(12deg); }
+  26.2%, 100% { transform: rotate(0deg); }
+}
+
+@keyframes armComedyL {
+  /* Panicked flailing arms during full-body fall! */
+  0%, 13.4% { transform: rotate(26deg); }
+  14.0% { transform: rotate(118deg); }
+  15.0% { transform: rotate(48deg); }
+  16.0% { transform: rotate(112deg); }
+  16.9% { transform: rotate(84deg); }
+  /* Phase 1–3: Palms plant under chest -> push-up straight -> push off front knee! */
+  18.0%, 19.6% { transform: rotate(10deg); }
+  21.0% { transform: rotate(-18deg); }
+  22.8% { transform: rotate(-24deg); }
+  24.4% { transform: rotate(8deg); }
+  26.2% { transform: rotate(20deg); }
+  27.0% { transform: rotate(-30deg); } /* Dusting off! */
+  27.8% { transform: rotate(12deg); }
+  28.6% { transform: rotate(88deg); }  /* Stretch sky-high */
+  29.8%, 31% { transform: rotate(24deg); }
+  33.5%, 36% { transform: rotate(106deg); } /* Jump grab! */
+  38%, 67% { transform: rotate(-4deg); }    /* Holding WorkPack to read */
+  68.2%, 77.6% { transform: rotate(18deg); }/* Raises phone up to check salary! */
+  79.2%, 90% { transform: rotate(116deg); } /* Throw & run cheering! */
+  100% { transform: rotate(26deg); }
+}
+
+@keyframes armComedyR {
+  /* Panicked flailing arms during full-body fall! */
+  0%, 13.4% { transform: rotate(22deg); }
+  14.0% { transform: rotate(102deg); }
+  15.0% { transform: rotate(32deg); }
+  16.0% { transform: rotate(98deg); }
+  16.9% { transform: rotate(74deg); }
+  /* Phase 1–3: Opposite hand pushes off ground -> lifts out of half-kneel! */
+  18.0%, 19.6% { transform: rotate(8deg); }
+  21.0% { transform: rotate(-14deg); }
+  22.8% { transform: rotate(-20deg); }
+  24.4% { transform: rotate(-4deg); }
+  26.2% { transform: rotate(16deg); }
+  27.0% { transform: rotate(62deg); }
+  27.8% { transform: rotate(-16deg); }
+  28.6% { transform: rotate(82deg); }
+  29.8%, 31% { transform: rotate(20deg); }
+  33.5%, 36% { transform: rotate(102deg); }
+  38%, 77.5% { transform: rotate(-8deg); }
+  79.2%, 90% { transform: rotate(108deg); }
+  100% { transform: rotate(22deg); }
+}
+
+/* Carried WorkPack stack: snaps in at grab (35%), tucked during phone check, vanishes on throw! */
+.carriedStack {
+  position: absolute;
+  left: -26px;
+  top: 34px;
+  width: 52px;
+  height: 62px;
+  opacity: 0;
+  transform-origin: center center;
+  animation: carriedComedy 24s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes carriedComedy {
+  0%, 34.5% {
+    opacity: 0;
+    transform: translate3d(52px, -74px, 0) rotate(0deg) scale(0.85);
+  }
+  35% {
+    opacity: 1;
+    transform: translate3d(52px, -74px, 0) rotate(0deg) scale(1.05);
+  }
+  38%, 67% {
+    opacity: 1;
+    transform: translate3d(0px, 0px, 0) rotate(-14deg) scale(1);
+  }
+  68%, 78.2% {
+    opacity: 1;
+    transform: translate3d(14px, 12px, 0) rotate(-22deg) scale(0.92);
+  }
+  79%, 100% {
+    opacity: 0;
+    transform: translate3d(0px, -40px, 0) scale(0.75);
+  }
+}
+
+.carriedBack {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  transform: translate(4px, -3px) rotate(4deg);
+  box-shadow: var(--shadow-sm);
+}
+
+.carriedFront {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #1E293B;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.18);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.carriedNavy { display: block; height: 12px; border-radius: 1.5px; background-color: #0F172A; }
+.carriedGreen { display: block; height: 7px; border-radius: 1.5px; background-color: #ECFDF5; border: 1px solid #22C55E; }
+.carriedLines {
+  display: block;
+  flex: 1 1 auto;
+  border-radius: 1.5px;
+  background: repeating-linear-gradient(to bottom, #CBD5E1 0px, #CBD5E1 2px, transparent 2px, transparent 5px);
+}
+
+/* ==========================================================================
+   4. THROWN PAPERS — Real Flutter & Tumble Physics (Wang / Belmonte model)
+   - Ballistic gravity launch deceleration (v = v0 - gt) to apex
+   - 6 fluttering sheets: ±54–65° rocking, zigzag Vx, 2x-freq butterfly Vy stall/dive
+   - 4 tumbling sheets: continuous end-over-end rotation + steady side drift
+   - 3D perspective foreshortening + soft air-cushion landing (no rubber bounce)
+   Origin aligned to technician center stop position (right: 414px)
+   ========================================================================== */
+
+.papersLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 26;
+}
+
+.tossPaper {
+  position: absolute;
+  right: 414px;
+  bottom: 92px;
+  width: 28px;
+  height: 36px;
+  border-radius: 2px;
+  background-color: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  opacity: 0;
+  backface-visibility: visible;
+  will-change: transform, opacity;
+}
+
+.tossPaper i {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background-color: #D6D6DF;
+}
+
+.paperCover { border: 1.2px solid #1E293B; }
+.paperMarked { border-color: #C82823; }
+.pNavy { display: block; height: 7px; background-color: #0F172A; border-radius: 1px; }
+.pGreen { display: block; height: 4px; background-color: #ECFDF5; border: 1px solid #22C55E; }
+.pRedBox { display: block; height: 8px; border: 1px solid #C82823; background-color: rgba(200, 40, 35, 0.14); border-radius: 1px; }
+
+.paper1 { animation: pf_paper1 24s linear 0.00s infinite; }
+
+@keyframes pf_paper1 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  79.02% { opacity: 1.00; transform: perspective(380px) translate3d(-16.3px, -66.3px, 0) rotateZ(-17.1deg) rotateX(11.7deg) scale(1); }
+  79.89% { opacity: 1.00; transform: perspective(380px) translate3d(-47.1px, -161.5px, 0) rotateZ(-52.3deg) rotateX(35.8deg) scale(1); }
+  80.94% { opacity: 1.00; transform: perspective(380px) translate3d(-79.8px, -202.5px, 0) rotateZ(-95.0deg) rotateX(65.0deg) scale(1); }
+  81.82% { opacity: 1; transform: perspective(380px) translate3d(-98.4px, -181.7px, 0) rotateZ(-137.2deg) rotateX(33.8deg) scale(1); }
+  82.71% { opacity: 1; transform: perspective(380px) translate3d(-106.8px, -148.5px, 0) rotateZ(-179.4deg) rotateX(8.0deg) scale(1); }
+  83.59% { opacity: 1; transform: perspective(380px) translate3d(-108.9px, -135.6px, 0) rotateZ(-221.6deg) rotateX(-31.8deg) scale(1); }
+  84.47% { opacity: 1; transform: perspective(380px) translate3d(-117.6px, -102.0px, 0) rotateZ(-263.7deg) rotateX(-15.6deg) scale(1); }
+  85.35% { opacity: 1; transform: perspective(380px) translate3d(-136.3px, -81.8px, 0) rotateZ(-305.9deg) rotateX(28.1deg) scale(1); }
+  86.23% { opacity: 1; transform: perspective(380px) translate3d(-154.7px, -60.4px, 0) rotateZ(-348.1deg) rotateX(22.3deg) scale(1); }
+  87.11% { opacity: 1; transform: perspective(380px) translate3d(-162.8px, -27.5px, 0) rotateZ(-390.3deg) rotateX(-22.8deg) scale(1); }
+  87.99% { opacity: 1; transform: perspective(380px) translate3d(-165.0px, -14.6px, 0) rotateZ(-432.5deg) rotateX(-27.7deg) scale(1); }
+  88.87% { opacity: 1; transform: perspective(380px) translate3d(-173.9px, 19.3px, 0) rotateZ(-474.7deg) rotateX(16.2deg) scale(1); }
+  89.75% { opacity: 1; transform: perspective(380px) translate3d(-192.7px, 38.9px, 0) rotateZ(-516.9deg) rotateX(31.6deg) scale(1); }
+  90.64% { opacity: 1; transform: perspective(380px) translate3d(-211.0px, 60.9px, 0) rotateZ(-559.0deg) rotateX(-8.7deg) scale(1); }
+  91.52% { opacity: 1; transform: perspective(380px) translate3d(-218.9px, 88.0px, 0) rotateZ(-548.0deg) rotateX(0.0deg) scale(1); }
+  92.56% { opacity: 0.9; transform: perspective(380px) translate3d(-218.9px, 88.0px, 0) rotateZ(-548.0deg) rotateX(0deg) scale(0.96); }
+  94.56%, 100% { opacity: 0; transform: perspective(380px) translate3d(-218.9px, 90.0px, 0) rotateZ(-548.0deg) rotateX(0deg) scale(0.94); }
+}
+
+.paper2 { animation: pf_paper2 24s linear 0.06s infinite; }
+
+@keyframes pf_paper2 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  79.06% { opacity: 1.00; transform: perspective(380px) translate3d(-7.5px, -82.2px, 0) rotateZ(-9.9deg) rotateX(5.0deg) scale(1); }
+  80.00% { opacity: 1.00; transform: perspective(380px) translate3d(-21.7px, -200.1px, 0) rotateZ(-30.3deg) rotateX(15.4deg) scale(1); }
+  81.15% { opacity: 1.00; transform: perspective(380px) translate3d(-36.8px, -250.9px, 0) rotateZ(-55.0deg) rotateX(28.0deg) scale(1); }
+  82.17% { opacity: 1; transform: perspective(380px) translate3d(-106.9px, -225.6px, 0) rotateZ(-61.3deg) rotateX(3.4deg) scale(1); }
+  83.19% { opacity: 1; transform: perspective(380px) translate3d(-63.5px, -188.7px, 0) rotateZ(-19.0deg) rotateX(-20.9deg) scale(1); }
+  84.21% { opacity: 1; transform: perspective(380px) translate3d(15.1px, -174.0px, 0) rotateZ(55.4deg) rotateX(-9.9deg) scale(1); }
+  85.23% { opacity: 1; transform: perspective(380px) translate3d(-8.9px, -128.7px, 0) rotateZ(36.1deg) rotateX(17.9deg) scale(1); }
+  86.25% { opacity: 1; transform: perspective(380px) translate3d(-99.9px, -119.5px, 0) rotateZ(-44.2deg) rotateX(15.4deg) scale(1); }
+  87.27% { opacity: 1; transform: perspective(380px) translate3d(-109.0px, -72.1px, 0) rotateZ(-49.8deg) rotateX(-13.1deg) scale(1); }
+  88.29% { opacity: 1; transform: perspective(380px) translate3d(-25.7px, -61.2px, 0) rotateZ(28.8deg) rotateX(-19.5deg) scale(1); }
+  89.31% { opacity: 1; transform: perspective(380px) translate3d(4.2px, -19.0px, 0) rotateZ(58.7deg) rotateX(7.1deg) scale(1); }
+  90.33% { opacity: 1; transform: perspective(380px) translate3d(-74.7px, -0.0px, 0) rotateZ(-10.6deg) rotateX(21.7deg) scale(1); }
+  91.35% { opacity: 1; transform: perspective(380px) translate3d(-134.0px, 31.8px, 0) rotateZ(-62.0deg) rotateX(-0.3deg) scale(1); }
+  92.37% { opacity: 1; transform: perspective(380px) translate3d(-78.4px, 62.5px, 0) rotateZ(-8.6deg) rotateX(-21.8deg) scale(1); }
+  93.39% { opacity: 1; transform: perspective(380px) translate3d(-6.8px, 88.0px, 0) rotateZ(5.0deg) rotateX(0.0deg) scale(1); }
+  94.43% { opacity: 0.9; transform: perspective(380px) translate3d(-6.8px, 88.0px, 0) rotateZ(5.0deg) rotateX(0deg) scale(0.96); }
+  96.43%, 100% { opacity: 0; transform: perspective(380px) translate3d(-6.8px, 90.0px, 0) rotateZ(5.0deg) rotateX(0deg) scale(0.94); }
+}
+
+.paper3 { animation: pf_paper3 24s linear 0.11s infinite; }
+
+@keyframes pf_paper3 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  79.04% { opacity: 1.00; transform: perspective(380px) translate3d(6.7px, -72.8px, 0) rotateZ(9.9deg) rotateX(5.0deg) scale(1); }
+  79.94% { opacity: 1.00; transform: perspective(380px) translate3d(19.3px, -177.2px, 0) rotateZ(30.3deg) rotateX(15.4deg) scale(1); }
+  81.04% { opacity: 1.00; transform: perspective(380px) translate3d(32.7px, -222.2px, 0) rotateZ(55.0deg) rotateX(28.0deg) scale(1); }
+  82.01% { opacity: 1; transform: perspective(380px) translate3d(96.8px, -196.7px, 0) rotateZ(58.0deg) rotateX(0.5deg) scale(1); }
+  82.99% { opacity: 1; transform: perspective(380px) translate3d(43.8px, -169.8px, 0) rotateZ(2.7deg) rotateX(-20.0deg) scale(1); }
+  83.97% { opacity: 1; transform: perspective(380px) translate3d(-14.7px, -145.7px, 0) rotateZ(-57.9deg) rotateX(-1.4deg) scale(1); }
+  84.95% { opacity: 1; transform: perspective(380px) translate3d(43.8px, -117.4px, 0) rotateZ(-5.3deg) rotateX(19.9deg) scale(1); }
+  85.92% { opacity: 1; transform: perspective(380px) translate3d(113.1px, -94.7px, 0) rotateZ(57.6deg) rotateX(2.3deg) scale(1); }
+  86.90% { opacity: 1; transform: perspective(380px) translate3d(65.9px, -65.0px, 0) rotateZ(8.0deg) rotateX(-19.8deg) scale(1); }
+  87.88% { opacity: 1; transform: perspective(380px) translate3d(2.6px, -43.7px, 0) rotateZ(-57.3deg) rotateX(-3.2deg) scale(1); }
+  88.86% { opacity: 1; transform: perspective(380px) translate3d(55.1px, -12.6px, 0) rotateZ(-10.6deg) rotateX(19.7deg) scale(1); }
+  89.83% { opacity: 1; transform: perspective(380px) translate3d(128.9px, 7.4px, 0) rotateZ(56.8deg) rotateX(4.1deg) scale(1); }
+  90.81% { opacity: 1; transform: perspective(380px) translate3d(88.0px, 39.7px, 0) rotateZ(13.2deg) rotateX(-19.5deg) scale(1); }
+  91.79% { opacity: 1; transform: perspective(380px) translate3d(20.4px, 58.4px, 0) rotateZ(-56.2deg) rotateX(-5.0deg) scale(1); }
+  92.77% { opacity: 1; transform: perspective(380px) translate3d(66.4px, 88.0px, 0) rotateZ(-4.0deg) rotateX(0.0deg) scale(1); }
+  93.81% { opacity: 0.9; transform: perspective(380px) translate3d(66.4px, 88.0px, 0) rotateZ(-4.0deg) rotateX(0deg) scale(0.96); }
+  95.81%, 100% { opacity: 0; transform: perspective(380px) translate3d(66.4px, 90.0px, 0) rotateZ(-4.0deg) rotateX(0deg) scale(0.94); }
+}
+
+.paper4 { animation: pf_paper4 24s linear 0.04s infinite; }
+
+@keyframes pf_paper4 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  79.01% { opacity: 1.00; transform: perspective(380px) translate3d(15.9px, -61.9px, 0) rotateZ(9.9deg) rotateX(5.0deg) scale(1); }
+  79.85% { opacity: 1.00; transform: perspective(380px) translate3d(45.9px, -150.7px, 0) rotateZ(30.3deg) rotateX(15.4deg) scale(1); }
+  80.88% { opacity: 1.00; transform: perspective(380px) translate3d(77.7px, -188.9px, 0) rotateZ(55.0deg) rotateX(28.0deg) scale(1); }
+  81.82% { opacity: 1; transform: perspective(380px) translate3d(155.1px, -171.7px, 0) rotateZ(61.6deg) rotateX(7.7deg) scale(1); }
+  82.76% { opacity: 1; transform: perspective(380px) translate3d(139.7px, -133.5px, 0) rotateZ(39.4deg) rotateX(-19.1deg) scale(1); }
+  83.70% { opacity: 1; transform: perspective(380px) translate3d(64.9px, -128.6px, 0) rotateZ(-36.4deg) rotateX(-19.9deg) scale(1); }
+  84.64% { opacity: 1; transform: perspective(380px) translate3d(44.9px, -91.7px, 0) rotateZ(-62.7deg) rotateX(6.4deg) scale(1); }
+  85.57% { opacity: 1; transform: perspective(380px) translate3d(119.4px, -72.4px, 0) rotateZ(-3.7deg) rotateX(24.0deg) scale(1); }
+  86.51% { opacity: 1; transform: perspective(380px) translate3d(199.5px, -57.1px, 0) rotateZ(60.3deg) rotateX(9.0deg) scale(1); }
+  87.45% { opacity: 1; transform: perspective(380px) translate3d(188.7px, -17.9px, 0) rotateZ(42.3deg) rotateX(-18.2deg) scale(1); }
+  88.39% { opacity: 1; transform: perspective(380px) translate3d(114.2px, -12.8px, 0) rotateZ(-33.2deg) rotateX(-20.6deg) scale(1); }
+  89.33% { opacity: 1; transform: perspective(380px) translate3d(89.8px, 22.7px, 0) rotateZ(-63.6deg) rotateX(5.0deg) scale(1); }
+  90.27% { opacity: 1; transform: perspective(380px) translate3d(161.1px, 44.0px, 0) rotateZ(-7.4deg) rotateX(23.8deg) scale(1); }
+  91.20% { opacity: 1; transform: perspective(380px) translate3d(243.7px, 57.5px, 0) rotateZ(58.8deg) rotateX(10.2deg) scale(1); }
+  92.14% { opacity: 1; transform: perspective(380px) translate3d(237.6px, 88.0px, 0) rotateZ(7.0deg) rotateX(0.0deg) scale(1); }
+  93.18% { opacity: 0.9; transform: perspective(380px) translate3d(237.6px, 88.0px, 0) rotateZ(7.0deg) rotateX(0deg) scale(0.96); }
+  95.18%, 100% { opacity: 0; transform: perspective(380px) translate3d(237.6px, 90.0px, 0) rotateZ(7.0deg) rotateX(0deg) scale(0.94); }
+}
+
+.paper5 { animation: pf_paper5 24s linear 0.14s infinite; }
+
+@keyframes pf_paper5 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  79.00% { opacity: 1.00; transform: perspective(380px) translate3d(-22.7px, -57.1px, 0) rotateZ(-17.1deg) rotateX(11.7deg) scale(1); }
+  79.81% { opacity: 1.00; transform: perspective(380px) translate3d(-65.7px, -139.0px, 0) rotateZ(-52.3deg) rotateX(35.8deg) scale(1); }
+  80.80% { opacity: 1.00; transform: perspective(380px) translate3d(-111.2px, -174.2px, 0) rotateZ(-95.0deg) rotateX(65.0deg) scale(1); }
+  81.68% { opacity: 1; transform: perspective(380px) translate3d(-134.0px, -153.7px, 0) rotateZ(-142.7deg) rotateX(37.9deg) scale(1); }
+  82.55% { opacity: 1; transform: perspective(380px) translate3d(-141.3px, -128.1px, 0) rotateZ(-190.3deg) rotateX(-5.2deg) scale(1); }
+  83.43% { opacity: 1; transform: perspective(380px) translate3d(-144.2px, -112.1px, 0) rotateZ(-238.0deg) rotateX(-37.2deg) scale(1); }
+  84.30% { opacity: 1; transform: perspective(380px) translate3d(-161.3px, -82.8px, 0) rotateZ(-285.7deg) rotateX(10.4deg) scale(1); }
+  85.18% { opacity: 1; transform: perspective(380px) translate3d(-186.8px, -69.4px, 0) rotateZ(-333.3deg) rotateX(35.7deg) scale(1); }
+  86.05% { opacity: 1; transform: perspective(380px) translate3d(-200.7px, -38.7px, 0) rotateZ(-381.0deg) rotateX(-15.3deg) scale(1); }
+  86.93% { opacity: 1; transform: perspective(380px) translate3d(-202.7px, -25.3px, 0) rotateZ(-428.7deg) rotateX(-33.6deg) scale(1); }
+  87.81% { opacity: 1; transform: perspective(380px) translate3d(-212.9px, 3.9px, 0) rotateZ(-476.3deg) rotateX(20.0deg) scale(1); }
+  88.68% { opacity: 1; transform: perspective(380px) translate3d(-237.4px, 20.2px, 0) rotateZ(-524.0deg) rotateX(30.8deg) scale(1); }
+  89.56% { opacity: 1; transform: perspective(380px) translate3d(-257.8px, 45.4px, 0) rotateZ(-571.7deg) rotateX(-24.3deg) scale(1); }
+  90.43% { opacity: 1; transform: perspective(380px) translate3d(-262.7px, 66.3px, 0) rotateZ(-619.3deg) rotateX(-27.5deg) scale(1); }
+  91.31% { opacity: 1; transform: perspective(380px) translate3d(-267.3px, 88.0px, 0) rotateZ(-708.0deg) rotateX(0.0deg) scale(1); }
+  92.35% { opacity: 0.9; transform: perspective(380px) translate3d(-267.3px, 88.0px, 0) rotateZ(-708.0deg) rotateX(0deg) scale(0.96); }
+  94.35%, 100% { opacity: 0; transform: perspective(380px) translate3d(-267.3px, 90.0px, 0) rotateZ(-708.0deg) rotateX(0deg) scale(0.94); }
+}
+
+.paper6 { animation: pf_paper6 24s linear 0.09s infinite; }
+
+@keyframes pf_paper6 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  78.99% { opacity: 1.00; transform: perspective(380px) translate3d(19.9px, -54.1px, 0) rotateZ(17.1deg) rotateX(11.7deg) scale(1); }
+  79.78% { opacity: 1.00; transform: perspective(380px) translate3d(57.6px, -131.7px, 0) rotateZ(52.3deg) rotateX(35.8deg) scale(1); }
+  80.75% { opacity: 1.00; transform: perspective(380px) translate3d(97.7px, -165.2px, 0) rotateZ(95.0deg) rotateX(65.0deg) scale(1); }
+  81.61% { opacity: 1; transform: perspective(380px) translate3d(118.3px, -146.3px, 0) rotateZ(139.3deg) rotateX(36.0deg) scale(1); }
+  82.48% { opacity: 1; transform: perspective(380px) translate3d(126.6px, -119.0px, 0) rotateZ(183.7deg) rotateX(3.3deg) scale(1); }
+  83.34% { opacity: 1; transform: perspective(380px) translate3d(128.9px, -106.6px, 0) rotateZ(228.0deg) rotateX(-35.7deg) scale(1); }
+  84.20% { opacity: 1; transform: perspective(380px) translate3d(140.7px, -76.3px, 0) rotateZ(272.3deg) rotateX(-6.5deg) scale(1); }
+  85.06% { opacity: 1; transform: perspective(380px) translate3d(163.0px, -62.7px, 0) rotateZ(316.7deg) rotateX(35.1deg) scale(1); }
+  85.93% { opacity: 1; transform: perspective(380px) translate3d(181.0px, -37.6px, 0) rotateZ(361.0deg) rotateX(9.7deg) scale(1); }
+  86.79% { opacity: 1; transform: perspective(380px) translate3d(186.3px, -16.2px, 0) rotateZ(405.4deg) rotateX(-34.2deg) scale(1); }
+  87.65% { opacity: 1; transform: perspective(380px) translate3d(189.9px, 0.3px, 0) rotateZ(449.7deg) rotateX(-12.7deg) scale(1); }
+  88.51% { opacity: 1; transform: perspective(380px) translate3d(205.2px, 29.2px, 0) rotateZ(494.0deg) rotateX(33.1deg) scale(1); }
+  89.38% { opacity: 1; transform: perspective(380px) translate3d(228.1px, 41.1px, 0) rotateZ(538.4deg) rotateX(15.7deg) scale(1); }
+  90.24% { opacity: 1; transform: perspective(380px) translate3d(242.7px, 70.7px, 0) rotateZ(582.7deg) rotateX(-31.6deg) scale(1); }
+  91.10% { opacity: 1; transform: perspective(380px) translate3d(245.9px, 88.0px, 0) rotateZ(534.0deg) rotateX(0.0deg) scale(1); }
+  92.14% { opacity: 0.9; transform: perspective(380px) translate3d(245.9px, 88.0px, 0) rotateZ(534.0deg) rotateX(0deg) scale(0.96); }
+  94.14%, 100% { opacity: 0; transform: perspective(380px) translate3d(245.9px, 90.0px, 0) rotateZ(534.0deg) rotateX(0deg) scale(0.94); }
+}
+
+.paper7 { animation: pf_paper7 24s linear 0.17s infinite; }
+
+@keyframes pf_paper7 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  79.05% { opacity: 1.00; transform: perspective(380px) translate3d(-12.1px, -77.4px, 0) rotateZ(-9.9deg) rotateX(5.0deg) scale(1); }
+  79.97% { opacity: 1.00; transform: perspective(380px) translate3d(-34.9px, -188.5px, 0) rotateZ(-30.3deg) rotateX(15.4deg) scale(1); }
+  81.09% { opacity: 1.00; transform: perspective(380px) translate3d(-59.2px, -236.4px, 0) rotateZ(-55.0deg) rotateX(28.0deg) scale(1); }
+  82.15% { opacity: 1; transform: perspective(380px) translate3d(-138.1px, -213.7px, 0) rotateZ(-62.6deg) rotateX(5.3deg) scale(1); }
+  83.21% { opacity: 1; transform: perspective(380px) translate3d(-99.7px, -174.4px, 0) rotateZ(-26.4deg) rotateX(-22.8deg) scale(1); }
+  84.27% { opacity: 1; transform: perspective(380px) translate3d(-11.9px, -165.4px, 0) rotateZ(51.4deg) rotateX(-14.9deg) scale(1); }
+  85.33% { opacity: 1; transform: perspective(380px) translate3d(-20.4px, -117.8px, 0) rotateZ(48.1deg) rotateX(16.5deg) scale(1); }
+  86.39% { opacity: 1; transform: perspective(380px) translate3d(-119.0px, -110.2px, 0) rotateZ(-31.1deg) rotateX(21.9deg) scale(1); }
+  87.45% { opacity: 1; transform: perspective(380px) translate3d(-159.4px, -68.3px, 0) rotateZ(-61.2deg) rotateX(-7.3deg) scale(1); }
+  88.51% { opacity: 1; transform: perspective(380px) translate3d(-85.1px, -48.9px, 0) rotateZ(5.2deg) rotateX(-24.9deg) scale(1); }
+  89.57% { opacity: 1; transform: perspective(380px) translate3d(-20.5px, -22.9px, 0) rotateZ(63.5deg) rotateX(-3.3deg) scale(1); }
+  90.63% { opacity: 1; transform: perspective(380px) translate3d(-74.8px, 13.6px, 0) rotateZ(21.6deg) rotateX(23.5deg) scale(1); }
+  91.69% { opacity: 1; transform: perspective(380px) translate3d(-169.6px, 24.5px, 0) rotateZ(-54.4deg) rotateX(13.2deg) scale(1); }
+  92.75% { opacity: 1; transform: perspective(380px) translate3d(-162.4px, 71.5px, 0) rotateZ(-44.5deg) rotateX(-18.0deg) scale(1); }
+  93.81% { opacity: 1; transform: perspective(380px) translate3d(-72.0px, 88.0px, 0) rotateZ(3.0deg) rotateX(0.0deg) scale(1); }
+  94.85% { opacity: 0.9; transform: perspective(380px) translate3d(-72.0px, 88.0px, 0) rotateZ(3.0deg) rotateX(0deg) scale(0.96); }
+  96.85%, 100% { opacity: 0; transform: perspective(380px) translate3d(-72.0px, 90.0px, 0) rotateZ(3.0deg) rotateX(0deg) scale(0.94); }
+}
+
+.paper8 { animation: pf_paper8 24s linear 0.13s infinite; }
+
+@keyframes pf_paper8 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  79.02% { opacity: 1.00; transform: perspective(380px) translate3d(1.8px, -64.5px, 0) rotateZ(9.9deg) rotateX(5.0deg) scale(1); }
+  79.87% { opacity: 1.00; transform: perspective(380px) translate3d(5.1px, -157.0px, 0) rotateZ(30.3deg) rotateX(15.4deg) scale(1); }
+  80.91% { opacity: 1.00; transform: perspective(380px) translate3d(8.6px, -196.9px, 0) rotateZ(55.0deg) rotateX(28.0deg) scale(1); }
+  81.92% { opacity: 1; transform: perspective(380px) translate3d(65.8px, -171.6px, 0) rotateZ(53.6deg) rotateX(-2.3deg) scale(1); }
+  82.92% { opacity: 1; transform: perspective(380px) translate3d(-2.2px, -152.5px, 0) rotateZ(-13.6deg) rotateX(-17.4deg) scale(1); }
+  83.93% { opacity: 1; transform: perspective(380px) translate3d(-38.4px, -121.3px, 0) rotateZ(-50.1deg) rotateX(6.7deg) scale(1); }
+  84.93% { opacity: 1; transform: perspective(380px) translate3d(42.5px, -107.3px, 0) rotateZ(26.3deg) rotateX(15.7deg) scale(1); }
+  85.94% { opacity: 1; transform: perspective(380px) translate3d(62.0px, -72.2px, 0) rotateZ(43.5deg) rotateX(-10.7deg) scale(1); }
+  86.94% { opacity: 1; transform: perspective(380px) translate3d(-20.1px, -60.7px, 0) rotateZ(-37.3deg) rotateX(-13.0deg) scale(1); }
+  87.95% { opacity: 1; transform: perspective(380px) translate3d(-15.0px, -24.6px, 0) rotateZ(-34.0deg) rotateX(14.0deg) scale(1); }
+  88.95% { opacity: 1; transform: perspective(380px) translate3d(69.5px, -12.6px, 0) rotateZ(45.9deg) rotateX(9.5deg) scale(1); }
+  89.96% { opacity: 1; transform: perspective(380px) translate3d(46.8px, 21.5px, 0) rotateZ(22.4deg) rotateX(-16.4deg) scale(1); }
+  90.96% { opacity: 1; transform: perspective(380px) translate3d(-28.2px, 37.0px, 0) rotateZ(-51.6deg) rotateX(-5.3deg) scale(1); }
+  91.97% { opacity: 1; transform: perspective(380px) translate3d(17.3px, 66.4px, 0) rotateZ(-9.3deg) rotateX(17.7deg) scale(1); }
+  92.97% { opacity: 1; transform: perspective(380px) translate3d(84.5px, 88.0px, 0) rotateZ(-5.0deg) rotateX(0.0deg) scale(1); }
+  94.02% { opacity: 0.9; transform: perspective(380px) translate3d(84.5px, 88.0px, 0) rotateZ(-5.0deg) rotateX(0deg) scale(0.96); }
+  96.02%, 100% { opacity: 0; transform: perspective(380px) translate3d(84.5px, 90.0px, 0) rotateZ(-5.0deg) rotateX(0deg) scale(0.94); }
+}
+
+.paper9 { animation: pf_paper9 24s linear 0.19s infinite; }
+
+@keyframes pf_paper9 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  79.05% { opacity: 1.00; transform: perspective(380px) translate3d(13.3px, -79.4px, 0) rotateZ(17.1deg) rotateX(11.7deg) scale(1); }
+  79.99% { opacity: 1.00; transform: perspective(380px) translate3d(38.5px, -193.3px, 0) rotateZ(52.3deg) rotateX(35.8deg) scale(1); }
+  81.13% { opacity: 1.00; transform: perspective(380px) translate3d(65.2px, -242.4px, 0) rotateZ(95.0deg) rotateX(65.0deg) scale(1); }
+  82.02% { opacity: 1; transform: perspective(380px) translate3d(81.4px, -219.3px, 0) rotateZ(136.4deg) rotateX(31.7deg) scale(1); }
+  82.91% { opacity: 1; transform: perspective(380px) translate3d(88.6px, -180.4px, 0) rotateZ(177.9deg) rotateX(9.1deg) scale(1); }
+  83.81% { opacity: 1; transform: perspective(380px) translate3d(90.1px, -166.4px, 0) rotateZ(219.3deg) rotateX(-29.0deg) scale(1); }
+  84.70% { opacity: 1; transform: perspective(380px) translate3d(96.7px, -128.9px, 0) rotateZ(260.8deg) rotateX(-17.5deg) scale(1); }
+  85.59% { opacity: 1; transform: perspective(380px) translate3d(112.5px, -103.5px, 0) rotateZ(302.2deg) rotateX(24.0deg) scale(1); }
+  86.49% { opacity: 1; transform: perspective(380px) translate3d(129.1px, -82.5px, 0) rotateZ(343.6deg) rotateX(24.4deg) scale(1); }
+  87.38% { opacity: 1; transform: perspective(380px) translate3d(137.0px, -42.5px, 0) rotateZ(385.1deg) rotateX(-16.9deg) scale(1); }
+  88.28% { opacity: 1; transform: perspective(380px) translate3d(138.5px, -28.2px, 0) rotateZ(426.5deg) rotateX(-29.3deg) scale(1); }
+  89.17% { opacity: 1; transform: perspective(380px) translate3d(144.5px, 7.7px, 0) rotateZ(468.0deg) rotateX(8.4deg) scale(1); }
+  90.06% { opacity: 1; transform: perspective(380px) translate3d(159.8px, 35.3px, 0) rotateZ(509.4deg) rotateX(31.8deg) scale(1); }
+  90.96% { opacity: 1; transform: perspective(380px) translate3d(176.7px, 54.4px, 0) rotateZ(550.8deg) rotateX(0.7deg) scale(1); }
+  91.85% { opacity: 1; transform: perspective(380px) translate3d(185.3px, 88.0px, 0) rotateZ(549.0deg) rotateX(0.0deg) scale(1); }
+  92.89% { opacity: 0.9; transform: perspective(380px) translate3d(185.3px, 88.0px, 0) rotateZ(549.0deg) rotateX(0deg) scale(0.96); }
+  94.89%, 100% { opacity: 0; transform: perspective(380px) translate3d(185.3px, 90.0px, 0) rotateZ(549.0deg) rotateX(0deg) scale(0.94); }
+}
+
+.paper10 { animation: pf_paper10 24s linear 0.15s infinite; }
+
+@keyframes pf_paper10 {
+  0%, 78.60% { opacity: 0; transform: perspective(380px) translate3d(0px, 0px, 0) rotateZ(0deg) rotateX(0deg) scale(0.76); }
+  79.04% { opacity: 1.00; transform: perspective(380px) translate3d(-20.1px, -74.1px, 0) rotateZ(-9.9deg) rotateX(5.0deg) scale(1); }
+  79.95% { opacity: 1.00; transform: perspective(380px) translate3d(-58.2px, -180.5px, 0) rotateZ(-30.3deg) rotateX(15.4deg) scale(1); }
+  81.05% { opacity: 1.00; transform: perspective(380px) translate3d(-98.6px, -226.3px, 0) rotateZ(-55.0deg) rotateX(28.0deg) scale(1); }
+  82.06% { opacity: 1; transform: perspective(380px) translate3d(-171.3px, -201.9px, 0) rotateZ(-59.7deg) rotateX(2.2deg) scale(1); }
+  83.07% { opacity: 1; transform: perspective(380px) translate3d(-126.7px, -170.4px, 0) rotateZ(-12.7deg) rotateX(-20.5deg) scale(1); }
+  84.08% { opacity: 1; transform: perspective(380px) translate3d(-57.2px, -152.9px, 0) rotateZ(56.9deg) rotateX(-6.6deg) scale(1); }
+  85.09% { opacity: 1; transform: perspective(380px) translate3d(-99.5px, -115.0px, 0) rotateZ(24.9deg) rotateX(19.1deg) scale(1); }
+  86.11% { opacity: 1; transform: perspective(380px) translate3d(-190.8px, -102.9px, 0) rotateZ(-51.6deg) rotateX(10.7deg) scale(1); }
+  87.12% { opacity: 1; transform: perspective(380px) translate3d(-180.6px, -60.9px, 0) rotateZ(-35.9deg) rotateX(-16.8deg) scale(1); }
+  88.13% { opacity: 1; transform: perspective(380px) translate3d(-99.8px, -51.5px, 0) rotateZ(44.0deg) rotateX(-14.3deg) scale(1); }
+  89.14% { opacity: 1; transform: perspective(380px) translate3d(-105.4px, -8.3px, 0) rotateZ(45.3deg) rotateX(13.8deg) scale(1); }
+  90.15% { opacity: 1; transform: perspective(380px) translate3d(-200.0px, 1.4px, 0) rotateZ(-34.3deg) rotateX(17.2deg) scale(1); }
+  91.16% { opacity: 1; transform: perspective(380px) translate3d(-227.3px, 42.9px, 0) rotateZ(-52.6deg) rotateX(-10.1deg) scale(1); }
+  92.17% { opacity: 1; transform: perspective(380px) translate3d(-151.1px, 55.7px, 0) rotateZ(23.0deg) rotateX(-19.4deg) scale(1); }
+  93.18% { opacity: 1; transform: perspective(380px) translate3d(-120.3px, 88.0px, 0) rotateZ(-3.0deg) rotateX(0.0deg) scale(1); }
+  94.22% { opacity: 0.9; transform: perspective(380px) translate3d(-120.3px, 88.0px, 0) rotateZ(-3.0deg) rotateX(0deg) scale(0.96); }
+  96.22%, 100% { opacity: 0; transform: perspective(380px) translate3d(-120.3px, 90.0px, 0) rotateZ(-3.0deg) rotateX(0deg) scale(0.94); }
+}
+
+/* ==========================================================================
+   REDUCED MOTION & RESPONSIVE
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .comedyStage {
+    display: none;
+  }
+}
+
+@media (max-width: 1220px) {
+  .comedyStage {
+    display: none;
+  }
+}

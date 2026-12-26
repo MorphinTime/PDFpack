@@ -1,0 +1,1656 @@
+/* ==========================================================================
+   WorkstationTheatre — Original 4-Pane PDFpack Layout + Continuous Loops
+   - Left: Multi-PDFs continuously fly in from 3 directions -> Pages rail
+   - Center: Real 4-pane app (Pages | PdfViewport + tool rail | Matches | WorkPack)
+   - Right: Compiled navy-header WorkPack Cover Sheets continuously glide straight out
+   ========================================================================== */
+
+.stage {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20px;
+  padding: 20px 24px 128px;
+  background-color: var(--canvas);
+  background-image: radial-gradient(rgba(22, 22, 22, 0.085) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: 12px 12px;
+  overflow: hidden;
+}
+
+.header {
+  max-width: 820px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+  z-index: 4;
+}
+
+.headline {
+  margin: 0;
+  font-size: clamp(24px, 2.15vw, 32px);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.028em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.focusWord {
+  position: relative;
+  display: inline-block;
+  padding: 0 6px;
+  color: var(--primary);
+}
+
+.fc {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-color: var(--primary);
+  border-style: solid;
+  border-width: 0;
+  opacity: 0;
+  animation: cornerSnap 240ms var(--ease-standard) 80ms forwards;
+}
+
+@keyframes cornerSnap {
+  from { opacity: 0; transform: scale(1.3); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.fcTL { top: 2px; left: -1px; border-top-width: 2px; border-left-width: 2px; }
+.fcTR { top: 2px; right: -1px; border-top-width: 2px; border-right-width: 2px; }
+.fcBL { bottom: 2px; left: -1px; border-bottom-width: 2px; border-left-width: 2px; }
+.fcBR { bottom: 2px; right: -1px; border-bottom-width: 2px; border-right-width: 2px; }
+
+.subline {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   PIPELINE TRACK & CONTINUOUS IN / OUT FLOW RAILS
+   ========================================================================== */
+
+.pipelineTrack {
+  position: relative;
+  width: 100%;
+  max-width: 810px;
+  margin: 0 auto;
+  padding-right: 112px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.flowLineLeft {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  margin-right: 4px;
+  height: 1px;
+  width: 104px;
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(200, 40, 35, 0.34) 0px,
+    rgba(200, 40, 35, 0.34) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.rig {
+  position: relative;
+  width: 100%;
+  z-index: 2;
+  transform: perspective(1200px) rotateX(0deg) rotateY(0deg);
+  transition: transform 200ms var(--ease-standard);
+  will-change: transform;
+}
+
+/* ==========================================================================
+   1A + 2: BUSY UNORGANIZED PDF RUSH IN FRONT → SHATTER INTO PAGES RAIL
+   Smooth ease-out travel (zero overshoot jitter) + crisp impact burst shards
+   ========================================================================== */
+
+.incomingLayer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 96px;
+  pointer-events: none;
+  z-index: 22;
+}
+
+.bunchSlot {
+  position: absolute;
+  left: 48px;
+  width: 0;
+  height: 0;
+}
+
+.routeTop {
+  top: 96px;
+  --sx: -155px;
+  --sy: -92px;
+  --sr: -19deg;
+  --dur: 2.6s;
+  --delay: 0s;
+}
+
+.routeUpperMid {
+  top: 158px;
+  --sx: -175px;
+  --sy: -28px;
+  --sr: 15deg;
+  --dur: 2.35s;
+  --delay: 0.65s;
+}
+
+.routeLowerMid {
+  top: 222px;
+  --sx: -168px;
+  --sy: 32px;
+  --sr: -13deg;
+  --dur: 2.55s;
+  --delay: 1.25s;
+}
+
+.routeBot {
+  top: 290px;
+  --sx: -148px;
+  --sy: 88px;
+  --sr: 17deg;
+  --dur: 2.75s;
+  --delay: 1.85s;
+}
+
+.pdfBunch {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin-left: -25px;
+  margin-top: -32px;
+  will-change: transform, opacity;
+}
+
+.bunchLarge { width: 54px; height: 68px; margin-left: -27px; margin-top: -34px; }
+.bunchMed { width: 46px; height: 58px; margin-left: -23px; margin-top: -29px; }
+.bunchSmall { width: 40px; height: 50px; margin-left: -20px; margin-top: -25px; }
+
+.bunchBack2,
+.bunchBack1 {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-sm);
+}
+
+.bunchBack2 { transform: translate(-7px, -5px) rotate(-9deg); opacity: 0.72; }
+.bunchBack1 { transform: translate(-3.5px, -2.5px) rotate(-4.5deg); opacity: 0.92; }
+
+.bunchFront {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--border-hover);
+  box-shadow: 0 8px 18px rgba(22, 22, 22, 0.14);
+  padding: 5px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+}
+
+.bunchFold {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 9px;
+  height: 9px;
+  background: linear-gradient(225deg, var(--canvas) 50%, var(--neutral-1) 50%);
+}
+
+.bunchBadge {
+  align-self: flex-start;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background-color: var(--primary);
+  color: #FFFFFF;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.05;
+  transform: scale(0.72);
+  transform-origin: left top;
+}
+
+.bunchBadgeBlue { background-color: var(--tier-2-ocr); }
+.bunchBadgeAmber { background-color: var(--tier-3-norm); }
+.bunchBadgeGreen { background-color: var(--tier-1-native); }
+
+.bunchLines {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+}
+
+.bunchLines i {
+  display: block;
+  height: 2px;
+  border-radius: 2px;
+  background-color: var(--neutral-1);
+}
+
+.bunchLines i:nth-child(2) { width: 76%; }
+.bunchLines i:nth-child(3) { width: 52%; }
+
+.bunchLabel {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1;
+  transform: scale(0.72);
+  transform-origin: left bottom;
+  white-space: nowrap;
+}
+
+.redIcon {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+/* Smooth glide in front of app -> impact shrink-pop inside Pages rail */
+.bunchFly {
+  animation: bunchRushIn var(--dur) cubic-bezier(0.22, 1, 0.36, 1) var(--delay) infinite;
+}
+
+@keyframes bunchRushIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--sx), var(--sy), 0) rotate(var(--sr)) scale(0.86);
+  }
+  14% {
+    opacity: 1;
+    transform: translate3d(calc(var(--sx) * 0.72), calc(var(--sy) * 0.72), 0) rotate(calc(var(--sr) * 0.75)) scale(1.04);
+  }
+  50% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.92);
+  }
+  56% {
+    opacity: 0.9;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.55);
+  }
+  60%, 100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.35);
+  }
+}
+
+/* Impact shatter burst right inside the Pages rail */
+.burstOrigin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.burstRing {
+  position: absolute;
+  left: -18px;
+  top: -18px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px solid var(--primary);
+  opacity: 0;
+  animation: burstRingPop var(--dur) ease-out var(--delay) infinite;
+}
+
+@keyframes burstRingPop {
+  0%, 49% { opacity: 0; transform: scale(0.25); }
+  53% { opacity: 0.65; transform: scale(0.5); }
+  72%, 100% { opacity: 0; transform: scale(1.45); }
+}
+
+.shard {
+  position: absolute;
+  left: -7px;
+  top: -9px;
+  width: 14px;
+  height: 18px;
+  border-radius: 2px;
+  background-color: var(--surface);
+  border: 1px solid var(--border-hover);
+  box-shadow: 0 3px 8px rgba(22, 22, 22, 0.14);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: shardScatter var(--dur) ease-out var(--delay) infinite;
+}
+
+.shard1 { --tx: -20px; --ty: -22px; --tr: -32deg; }
+.shard2 { --tx: 22px; --ty: -18px; --tr: 28deg; }
+.shard3 { --tx: -18px; --ty: 24px; --tr: -22deg; }
+.shard4 { --tx: 20px; --ty: 22px; --tr: 26deg; }
+
+@keyframes shardScatter {
+  0%, 49% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.5);
+  }
+  53% {
+    opacity: 1;
+    transform: translate3d(calc(var(--tx) * 0.25), calc(var(--ty) * 0.25), 0) rotate(calc(var(--tr) * 0.25)) scale(1);
+  }
+  74% {
+    opacity: 0;
+    transform: translate3d(var(--tx), var(--ty), 0) rotate(var(--tr)) scale(0.62);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx), var(--ty), 0) rotate(var(--tr)) scale(0.5);
+  }
+}
+
+/* ==========================================================================
+   2A: GRAVITY DROP → STACK → CARTOON ENGINEER JUMP, GRAB & CARRY LEFT
+   Synchronized 8.6s cycle:
+   0–56%:  3 WorkPacks drop under gravity and stack on right shelf
+   56–62%: Engineer crouches in anticipation right below the stack
+   62–68%: Parabolic jump UP (ease-out) — hands grab stack cleanly at apex
+   68–74%: Gravity fall DOWN (ease-in) + landing squash while holding stack
+   74–96%: Energetic jog LEFT across under the app carrying the stack!
+   ========================================================================== */
+
+.outgoingLayer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Crisp desk shelf line positioned cleanly inside the ruler seam */
+.dropShelf {
+  position: absolute;
+  left: 6px;
+  bottom: 0;
+  width: 104px;
+  height: 1.5px;
+  background-color: var(--neutral-1);
+  border-radius: 99px;
+}
+
+/* Soft grounded contact shadow beneath the growing stack (synced to 24s comedy loop) */
+.dropShadow {
+  position: absolute;
+  left: 12px;
+  bottom: -4px;
+  width: 92px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(22, 22, 22, 0.22) 0%, rgba(22, 22, 22, 0) 72%);
+  opacity: 0;
+  animation: stackShadowCycle 24s ease-out infinite;
+}
+
+@keyframes stackShadowCycle {
+  0%, 17% { opacity: 0; transform: scaleX(0.4); }
+  21.5% { opacity: 0.72; transform: scaleX(0.95); }
+  33% { opacity: 0.88; transform: scaleX(1.06); }
+  35.5%, 100% { opacity: 0; transform: scaleX(0.5); }
+}
+
+.exportPack {
+  position: absolute;
+  top: 148px;
+  left: 8px;
+  width: 92px;
+  height: 112px;
+  transform-origin: center bottom;
+  will-change: transform, opacity;
+}
+
+/* Layered paper backing sheet behind each WorkPack cover card */
+.exportBackSheet {
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-sm);
+  transform: translate(3px, -3px) rotate(2deg);
+}
+
+/* Crisp miniature WorkPack Cover Sheet card (exact 112px height budget) */
+.realCoverCard {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  background-color: #FFFFFF;
+  border: 1.5px solid #1E293B;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14), 0 2px 5px rgba(15, 23, 42, 0.08);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow: hidden;
+}
+
+.coverNavy {
+  background-color: #0F172A;
+  color: #FFFFFF;
+  border-radius: 2.5px;
+  padding: 3.5px 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.coverNavy strong {
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  color: #FFFFFF;
+  white-space: nowrap;
+}
+
+.coverNavy span {
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  font-weight: 500;
+  line-height: 1;
+  color: #94A3B8;
+  white-space: nowrap;
+}
+
+.coverVerified {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 13px;
+  padding: 0 4px;
+  border-radius: 2.5px;
+  background-color: #ECFDF5;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  color: #047857;
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.coverTable {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 1px;
+}
+
+.coverTable > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 1.5px 3px;
+  border-radius: 2px;
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  line-height: 1.1;
+}
+
+.coverTable span {
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  font-weight: 600;
+  color: #64748B;
+  white-space: nowrap;
+}
+
+.coverTable strong {
+  font-family: var(--font-mono);
+  font-size: 7px;
+  font-weight: 700;
+  color: #0F172A;
+  white-space: nowrap;
+}
+
+.coverSigs {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding-top: 3px;
+}
+
+.coverSigs i {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background-color: #CBD5E1;
+}
+
+.dropPack1 {
+  z-index: 1;
+  animation: dropStack1 24s linear infinite;
+}
+
+.dropPack2 {
+  z-index: 2;
+  animation: dropStack2 24s linear infinite;
+}
+
+.dropPack3 {
+  z-index: 3;
+  animation: dropStack3 24s linear infinite;
+}
+
+/* Pack #1 slides out from behind app & lands flush at y = 143px; grabbed seamlessly at 35% */
+@keyframes dropStack1 {
+  0%, 16% {
+    opacity: 0;
+    transform: translate3d(-44px, 0px, 0) rotate(0deg) scale(0.92);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  18.5% {
+    opacity: 1;
+    transform: translate3d(2px, 0px, 0) rotate(0deg) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  21.5% {
+    opacity: 1;
+    transform: translate3d(4px, 143px, 0) rotate(1.5deg) scale(1.03, 0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  23.5% {
+    opacity: 1;
+    transform: translate3d(4px, 133px, 0) rotate(0deg) scale(0.99, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  25%, 34.5% {
+    opacity: 1;
+    transform: translate3d(4px, 143px, 0) rotate(0deg) scale(1, 1);
+  }
+  35%, 100% {
+    opacity: 0;
+    transform: translate3d(4px, 143px, 0) scale(0.95);
+  }
+}
+
+/* Pack #2 lands on top of Pack #1 (y = 130px) */
+@keyframes dropStack2 {
+  0%, 21% {
+    opacity: 0;
+    transform: translate3d(-44px, 0px, 0) rotate(0deg) scale(0.92);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  23.5% {
+    opacity: 1;
+    transform: translate3d(4px, 0px, 0) rotate(0deg) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  26.5% {
+    opacity: 1;
+    transform: translate3d(6px, 130px, 0) rotate(-1.4deg) scale(1.03, 0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  28.5% {
+    opacity: 1;
+    transform: translate3d(6px, 121px, 0) rotate(0deg) scale(0.99, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  30%, 34.5% {
+    opacity: 1;
+    transform: translate3d(6px, 130px, 0) rotate(0deg) scale(1, 1);
+  }
+  35%, 100% {
+    opacity: 0;
+    transform: translate3d(6px, 130px, 0) scale(0.95);
+  }
+}
+
+/* Pack #3 lands on top of Pack #2 (y = 117px) */
+@keyframes dropStack3 {
+  0%, 26% {
+    opacity: 0;
+    transform: translate3d(-44px, 0px, 0) rotate(0deg) scale(0.92);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  28.5% {
+    opacity: 1;
+    transform: translate3d(6px, 0px, 0) rotate(0deg) scale(1);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  31.2% {
+    opacity: 1;
+    transform: translate3d(8px, 117px, 0) rotate(1.2deg) scale(1.03, 0.94);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  32.8% {
+    opacity: 1;
+    transform: translate3d(8px, 109px, 0) rotate(0deg) scale(0.99, 1.02);
+    animation-timing-function: cubic-bezier(0.55, 0.06, 0.68, 0.19);
+  }
+  33.8%, 34.5% {
+    opacity: 1;
+    transform: translate3d(8px, 117px, 0) rotate(0deg) scale(1, 1);
+  }
+  35%, 100% {
+    opacity: 0;
+    transform: translate3d(8px, 117px, 0) scale(0.95);
+  }
+}
+
+/* ==========================================================================
+   CENTERED REAL 4-PANE APP WINDOW (z-index: 2 above in/out edges!)
+   ========================================================================== */
+
+.windowShell {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-md);
+  box-shadow: 0 18px 42px rgba(22, 22, 22, 0.1), 0 2px 8px rgba(22, 22, 22, 0.05);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.cursorSpotlight {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 260px;
+  height: 260px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(200, 40, 35, 0.075) 0%, rgba(200, 40, 35, 0) 68%);
+  pointer-events: none;
+  z-index: 12;
+  opacity: 0;
+  transition: opacity 180ms var(--ease-standard);
+  will-change: transform, opacity;
+}
+
+/* Header */
+.appHeader {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 10px;
+  background-color: var(--bg-header);
+  border-bottom: 1px solid var(--neutral-1);
+}
+
+.appBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.appLogo {
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  background-color: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.appBrandName {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.appDocChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background-color: var(--danger-surface-tint);
+  border: 1px solid var(--danger-border);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.appSearchBox {
+  flex: 1 1 auto;
+  min-width: 72px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.mutedIcon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.appQueryText {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 11px;
+  margin-left: 1px;
+  background-color: var(--primary);
+  animation: blink 460ms steps(2) infinite;
+}
+
+@keyframes blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.scopeToggle {
+  display: inline-flex;
+  align-items: center;
+  height: 25px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  flex-shrink: 0;
+}
+
+.scopeOff {
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.scopeOn {
+  height: 100%;
+  padding: 0 6px;
+  border-radius: 4px;
+  background-color: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.searchBtn {
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background-color: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  transition: transform 140ms var(--ease-standard), background-color 140ms var(--ease-standard);
+}
+
+.searchBtnPulse {
+  background-color: var(--primary-hover);
+  transform: scale(0.95);
+}
+
+/* 4-Pane Proportions — zero clipping on Pages, Matches, or WorkPack even with right stack gutter */
+.fourPanes {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 136px 116px;
+  height: 332px;
+  background-color: var(--canvas);
+}
+
+.paneHead {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--neutral-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.paneCount {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* PANE 1: Pages Rail */
+.pagesPane {
+  background-color: var(--surface);
+  border-right: 1px solid var(--neutral-1);
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.pagesStack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pageThumb {
+  border: 1px solid var(--neutral-1);
+  border-radius: 5px;
+  padding: 5px;
+  background-color: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 180ms var(--ease-standard), background-color 180ms var(--ease-standard);
+}
+
+.pageThumbHit {
+  border-color: var(--primary);
+  background-color: var(--danger-surface-tint);
+}
+
+.thumbTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.thumbTop i {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  transform: scale(0.84);
+  transform-origin: right center;
+}
+
+.thumbBody {
+  position: relative;
+  height: 44px;
+  border-radius: 3px;
+  background-color: var(--canvas);
+  border: 1px solid var(--border-disabled);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.thumbBody span {
+  display: block;
+  height: 3px;
+  width: 78%;
+  background-color: var(--neutral-1);
+  border-radius: 2px;
+}
+
+.thumbBody span:nth-child(2) {
+  width: 54%;
+}
+
+.thumbBody em {
+  position: absolute;
+  right: 6px;
+  bottom: 7px;
+  width: 12px;
+  height: 7px;
+  border-radius: 1.5px;
+  border: 1.5px solid var(--primary);
+  background-color: rgba(200, 40, 35, 0.14);
+}
+
+.thumbFoot {
+  font-size: 11px;
+  color: var(--faint);
+  line-height: 1;
+}
+
+/* PANE 2: PdfViewport + Vertical Markup Tool Rail */
+.viewportPane {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.vpTopBar {
+  height: 28px;
+  padding: 0 6px;
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--neutral-1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.vpChip,
+.vpTagOn {
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.vpTagOn {
+  border-color: var(--danger-border);
+  background-color: var(--danger-surface-tint);
+  color: var(--primary);
+}
+
+.vpMainRow {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px;
+  min-height: 0;
+}
+
+.vpStage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  position: relative;
+  min-width: 0;
+}
+
+.pidSheet {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 420 / 248;
+  max-height: 274px;
+  background-color: #FFFFFF;
+  border: 1px solid var(--neutral-1);
+  border-radius: 4px;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.pidSvg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pidHotspot { cursor: pointer; }
+
+.toolRail {
+  background-color: var(--surface);
+  border-left: 1px solid var(--neutral-1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0;
+  color: var(--muted);
+}
+
+.toolDiv {
+  width: 13px;
+  height: 1px;
+  background-color: var(--neutral-1);
+}
+
+.colorDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.colorDotActive {
+  box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 3px var(--primary);
+}
+
+.scanBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background-color: var(--primary);
+  box-shadow: 0 6px 16px rgba(200, 40, 35, 0.25);
+  animation: fastScan 640ms var(--ease-standard) 1 both;
+}
+
+@keyframes fastScan {
+  0% { opacity: 0; transform: translateY(10px); }
+  12% { opacity: 0.9; }
+  85% { opacity: 0.9; transform: translateY(236px); }
+  100% { opacity: 0; transform: translateY(236px); }
+}
+
+.calloutGroup {
+  opacity: 0;
+  transition: transform 200ms var(--ease-standard), opacity 140ms var(--ease-standard);
+}
+
+.calloutHint { opacity: 0.6; }
+.calloutOn { opacity: 1; }
+
+.cadRect {
+  fill: rgba(200, 40, 35, 0.09);
+  stroke: var(--primary);
+  stroke-width: 1.9px;
+}
+
+.bracket {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 1.9px;
+}
+
+.stampHalo {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2px;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: haloPop 300ms var(--ease-standard) forwards;
+}
+
+@keyframes haloPop {
+  0% { opacity: 0.72; transform: scale(0.94); }
+  100% { opacity: 0; transform: scale(1.16); }
+}
+
+.hitBadge {
+  position: absolute;
+  transform: translate(-50%, 0);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 3px 10px rgba(22, 22, 22, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.9);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 130ms var(--ease-standard),
+    left 200ms var(--ease-standard),
+    top 200ms var(--ease-standard);
+}
+
+.hitBadgeOn { opacity: 1; }
+
+.hitBadgeDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+}
+
+.hitBadgeText { font-family: var(--font-mono); }
+
+.hitBadgeDiv {
+  width: 1px;
+  height: 9px;
+  background-color: rgba(255, 255, 255, 0.34);
+}
+
+/* PANE 3: Evidence Matrix */
+.matchesPane {
+  position: relative;
+  background-color: var(--surface);
+  border-right: 1px solid var(--neutral-1);
+  padding: 8px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow: hidden;
+}
+
+.matchList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.matchCard {
+  border: 1px solid var(--neutral-1);
+  border-radius: 6px;
+  padding: 6px;
+  background-color: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: opacity 200ms var(--ease-standard), transform 240ms var(--ease-standard);
+}
+
+.matchWait {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.matchIn {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.matchCardActive {
+  border: 1.5px solid var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.matchTop {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.matchTop strong {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.matchTop i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.matchTop em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tier-4-conf);
+}
+
+.matchCard > span {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.miniActRow {
+  display: flex;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.miniAdd,
+.miniCad {
+  height: 21px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.miniAdd { flex: 0 0 auto; }
+.miniCad { flex: 1 1 auto; }
+
+.miniCadOn {
+  border-color: var(--primary);
+  background-color: var(--danger-surface-tint);
+  color: var(--primary);
+}
+
+.virtualCursor {
+  position: absolute;
+  left: 106px;
+  top: 150px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(22, 22, 22, 0.25));
+  animation: clickCad 760ms var(--ease-standard) both;
+}
+
+@keyframes clickCad {
+  0% { opacity: 0; transform: translate(-70px, -28px) scale(1); }
+  25% { opacity: 1; }
+  62% { opacity: 1; transform: translate(0, 0) scale(1); }
+  74% { opacity: 1; transform: translate(0, 0) scale(0.84); }
+  90% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(0, 0) scale(1); }
+}
+
+/* PANE 4: WorkPack Compiler */
+.workpackPane {
+  background-color: var(--surface);
+  padding: 8px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow: hidden;
+}
+
+.wpTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wpSlotList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 auto;
+}
+
+.wpSlot {
+  padding: 6px;
+  border-radius: 5px;
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  transition:
+    border-color 180ms var(--ease-standard),
+    background-color 180ms var(--ease-standard),
+    transform 220ms var(--ease-standard);
+}
+
+.wpSlotResting {
+  opacity: 0.78;
+}
+
+.wpSlotFilled {
+  opacity: 1;
+  border-color: var(--success-border);
+  background-color: var(--success-surface);
+  transform: scale(1.01);
+}
+
+.wpNum {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.wpSlotText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wpSlotText strong {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.wpSlotText span {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wpCoverToggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.greenSwitch {
+  display: inline-block;
+  position: relative;
+  width: 22px;
+  height: 12px;
+  border-radius: 99px;
+  background-color: var(--tier-1-native);
+  flex-shrink: 0;
+}
+
+.greenSwitch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #FFFFFF;
+}
+
+.wpExportBtn {
+  height: 27px;
+  border-radius: 6px;
+  background-color: var(--primary);
+  color: var(--on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+/* Status Bar */
+.statusBar {
+  height: 27px;
+  padding: 0 10px;
+  background-color: var(--surface);
+  border-top: 1px solid var(--neutral-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.statusLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.indexedPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: var(--radius-full);
+  background-color: var(--success-surface);
+  border: 1px solid var(--success-border);
+  color: var(--success-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.statusMeta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.statusKeys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.kbd {
+  height: 17px;
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.keyLabel {
+  color: var(--faint);
+  font-size: 11px;
+  margin-right: 4px;
+}
+
+/* ==========================================================================
+   CURVED SHEET FLIGHT → WORKPACK COMPILER PANE
+   ========================================================================== */
+
+.sheetFlightLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+}
+
+.flyingSheet {
+  position: absolute;
+  left: 36%;
+  top: 45%;
+  width: 56px;
+  height: 42px;
+  border-radius: 5px;
+  background-color: var(--surface);
+  border: 1.5px solid var(--primary);
+  box-shadow: 0 12px 24px rgba(22, 22, 22, 0.2);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  animation: sheetArcBounce 760ms cubic-bezier(0.34, 1.56, 0.64, 1) 0ms both;
+  will-change: transform, opacity;
+}
+
+.flyingSheet2 {
+  width: 48px;
+  height: 36px;
+  border-color: var(--border-hover);
+  animation-delay: 110ms;
+}
+
+.flyingSheet3 {
+  width: 44px;
+  height: 32px;
+  border-color: var(--border-hover);
+  animation-delay: 220ms;
+}
+
+.flyingSheetHead {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  transform: scale(0.76);
+  transform-origin: left top;
+  white-space: nowrap;
+}
+
+.flyingSheetBox {
+  width: 14px;
+  height: 9px;
+  border: 1.5px solid var(--primary);
+  background-color: rgba(200, 40, 35, 0.14);
+  border-radius: 1.5px;
+  align-self: flex-end;
+}
+
+@keyframes sheetArcBounce {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-6deg) scale(0.6); }
+  22% { opacity: 1; transform: translate3d(62px, -46px, 0) rotate(6deg) scale(1.12); }
+  58% { opacity: 1; transform: translate3d(220px, -52px, 0) rotate(5deg) scale(0.96); }
+  88% { opacity: 1; transform: translate3d(338px, -18px, 0) rotate(-1deg) scale(0.84); }
+  100% { opacity: 0; transform: translate3d(350px, -14px, 0) rotate(0deg) scale(0.62); }
+}
+
+/* ==========================================================================
+   REDUCED MOTION
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .fc {
+    opacity: 1;
+    animation: none;
+    transform: none;
+  }
+
+  .scanBar,
+  .stampHalo,
+  .caret,
+  .virtualCursor,
+  .cursorSpotlight,
+  .incomingLayer,
+  .outgoingLayer,
+  .sheetFlightLayer {
+    display: none;
+  }
+
+  .rig {
+    transform: none !important;
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+   RESPONSIVE
+   ========================================================================== */
+
+/* Keep outer left/right animation lanes visible even on slightly tighter desktops */
+@media (max-width: 1220px) {
+  .pipelineTrack {
+    padding-right: 0;
+  }
+
+  .fourPanes {
+    grid-template-columns: 88px minmax(0, 1fr) 144px;
+  }
+
+  .workpackPane {
+    display: none;
+  }
+
+  .scopeToggle,
+  .flowLineLeft,
+  .incomingLayer,
+  .outgoingLayer {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .fourPanes {
+    grid-template-columns: minmax(0, 1fr);
+    height: 278px;
+  }
+
+  .pagesPane,
+  .matchesPane,
+  .appDocChip {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .stage {
+    height: auto;
+    padding: 28px 20px;
+  }
+}
+
+@media (max-width: 560px) {
+  .stage {
+    display: none;
+  }
+}

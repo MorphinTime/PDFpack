@@ -21,17 +21,23 @@ import {
   Zap,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { SpringWidth } from './SpringWidth';
 import { RollingNumber } from './RollingNumber';
 import {
   MATCH_TIERS,
-  SEARCH_EXAMPLES,
   SHORTCUT_ITEMS,
   TUTORIAL_STEPS,
   TUTORIAL_STORAGE_KEY,
   type TutorialStepId,
 } from './tutorialContent';
+import {
+  SEARCH_DEFAULT_NOTES,
+  SEARCH_MODES,
+  SEARCH_MODE_GROUPS,
+  type SearchModeGroup,
+} from './searchGuide';
 
 const STEP_ICONS: Record<TutorialStepId, React.ReactNode> = {
   overview: <BookOpen size={14} aria-hidden="true" />,
@@ -68,7 +74,14 @@ export const TutorialModal: React.FC = () => {
     tutorialInitialStep,
     setTutorialModal,
     setVaultModal,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      tutorialModalOpen: s.tutorialModalOpen,
+    tutorialInitialStep: s.tutorialInitialStep,
+    setTutorialModal: s.setTutorialModal,
+    setVaultModal: s.setVaultModal,
+    }))
+  );
   const { shouldRender, isExiting } = useModalPresence(tutorialModalOpen);
 
   if (!shouldRender) return null;
@@ -108,6 +121,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
     typeof window !== 'undefined' && localStorage.getItem(TUTORIAL_STORAGE_KEY) === 'true'
   );
   const [copiedQuery, setCopiedQuery] = useState<string | null>(null);
+  const [searchGroupFilter, setSearchGroupFilter] = useState<'all' | SearchModeGroup>('all');
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
@@ -623,120 +637,214 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
             )}
 
             {currentStep.id === 'search' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {/* Scope & group filter row */}
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
+                    justifyContent: 'space-between',
                     gap: '10px',
-                    padding: '9px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    backgroundColor: 'var(--canvas)',
-                    border: '1px solid var(--neutral-1)',
-                    fontSize: '12.5px',
-                    color: 'var(--body)',
+                    flexWrap: 'wrap',
                   }}
                 >
-                  <span
+                  <div
                     style={{
-                      padding: '2px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'var(--accent-1)',
-                      border: '1px solid var(--accent-1)',
-                      fontWeight: 600,
-                      color: 'var(--on-primary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '5px 9px',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: 'var(--canvas)',
+                      border: '1px solid var(--neutral-1)',
                       fontSize: '11.5px',
+                      color: 'var(--muted)',
                     }}
                   >
-                    Active PDF
-                  </span>
-                  <span style={{ color: 'var(--faint)' }}>/</span>
-                  <span
-                    style={{
-                      padding: '2px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'var(--danger-text)',
-                      border: '1px solid var(--danger-text-strong)',
-                      fontWeight: 600,
-                      color: 'var(--on-primary)',
-                      fontSize: '11.5px',
-                    }}
+                    <span
+                      style={{
+                        padding: '1px 7px',
+                        borderRadius: 'var(--radius-xs)',
+                        backgroundColor: 'var(--accent-1)',
+                        fontWeight: 600,
+                        color: 'var(--on-primary)',
+                        fontSize: '11px',
+                      }}
+                    >
+                      Active PDF
+                    </span>
+                    <span style={{ color: 'var(--faint)' }}>/</span>
+                    <span
+                      style={{
+                        padding: '1px 7px',
+                        borderRadius: 'var(--radius-xs)',
+                        backgroundColor: 'var(--danger-text)',
+                        fontWeight: 600,
+                        color: 'var(--on-primary)',
+                        fontSize: '11px',
+                      }}
+                    >
+                      All vault
+                    </span>
+                    <span>toggle scope in header</span>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Filter search modes"
+                    style={{ display: 'inline-flex', gap: '4px' }}
                   >
-                    All vault
-                  </span>
-                  <span style={{ color: 'var(--muted)' }}>
-                    Toggle scope inside the top search bar.
-                  </span>
+                    {(
+                      [
+                        { id: 'all', label: `All (${SEARCH_MODES.length})` },
+                        { id: 'basic', label: 'Basic (3)' },
+                        { id: 'advanced', label: 'Advanced (4)' },
+                      ] as const
+                    ).map((tab) => {
+                      const active = searchGroupFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setSearchGroupFilter(tab.id)}
+                          className="header-search-opt-pill"
+                          data-active={active ? 'true' : 'false'}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  {SEARCH_EXAMPLES.map((ex) => {
-                    const isCopied = copiedQuery === ex.query;
+                {/* Grouped mode cards */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {SEARCH_MODE_GROUPS.filter(
+                    (g) => searchGroupFilter === 'all' || searchGroupFilter === g.id
+                  ).map((group) => {
+                    const modes = SEARCH_MODES.filter((m) => m.group === group.id);
                     return (
-                      <div
-                        key={ex.mode}
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: '86px 1fr auto',
-                          alignItems: 'center',
-                          gap: '12px',
-                          padding: '9px 12px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--neutral-1)',
-                          backgroundColor: 'var(--surface-subtle)',
-                        }}
-                      >
-                        <span
+                      <div key={group.id} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <div
                           style={{
-                            fontSize: '10.5px',
-                            fontWeight: 700,
-                            fontFamily: 'var(--font-mono)',
+                            fontSize: '11px',
+                            fontWeight: 600,
                             color: 'var(--muted)',
+                            paddingLeft: '2px',
                           }}
                         >
-                          {ex.mode}
-                        </span>
-                        <div style={{ minWidth: 0 }}>
-                          <code
-                            style={{
-                              fontFamily: 'var(--font-mono)',
-                              fontSize: '12.5px',
-                              fontWeight: 600,
-                              color: 'var(--ink)',
-                            }}
-                          >
-                            {ex.query}
-                          </code>
-                          <div style={{ fontSize: '11.5px', color: 'var(--muted)', marginTop: '2px' }}>
-                            {ex.description}
-                          </div>
+                          {group.label}
                         </div>
-                        <SpringWidth>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyQuery(ex.query)}
-                            className="btn-ghost"
-                            aria-label={`Copy ${ex.mode} example`}
-                            style={{
-                              height: '28px',
-                              padding: '0 10px',
-                              fontSize: '11.5px',
-                              color: isCopied ? 'var(--success-text)' : 'var(--ink)',
-                              borderColor: isCopied ? 'var(--success-border)' : 'var(--neutral-1)',
-                              backgroundColor: isCopied ? 'var(--success-surface)' : 'var(--surface-alt)',
-                            }}
-                          >
-                            {isCopied ? (
-                              <Check size={12} color="var(--success-text)" aria-hidden="true" />
-                            ) : (
-                              <Copy size={12} aria-hidden="true" />
-                            )}
-                            <span>{isCopied ? 'Copied' : 'Copy'}</span>
-                          </button>
-                        </SpringWidth>
+                        {modes.map((mode) => {
+                          const isCopied = copiedQuery === mode.example;
+                          return (
+                            <div
+                              key={mode.id}
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: '1fr auto',
+                                alignItems: 'start',
+                                gap: '12px',
+                                padding: '10px 12px',
+                                borderRadius: 'var(--radius-sm)',
+                                border: '1px solid var(--neutral-1)',
+                                backgroundColor: 'var(--surface-subtle)',
+                              }}
+                            >
+                              <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
+                                    {mode.title}
+                                  </span>
+                                  <span className="header-search-suggest-kind">{mode.syntax}</span>
+                                </div>
+                                <div style={{ fontSize: '12px', color: 'var(--body)', lineHeight: 1.4 }}>
+                                  {mode.whenToUse}
+                                </div>
+                                <div style={{ fontSize: '11.5px', color: 'var(--muted)', lineHeight: 1.4 }}>
+                                  {mode.howItWorks}
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', marginTop: '2px' }}>
+                                  {mode.extraExamples.map((ex) => {
+                                    const exCopied = copiedQuery === ex;
+                                    return (
+                                      <button
+                                        key={ex}
+                                        type="button"
+                                        onClick={() => handleCopyQuery(ex)}
+                                        className="tutorial-example-chip"
+                                        data-copied={exCopied ? 'true' : 'false'}
+                                        aria-label={exCopied ? `Copied ${ex}` : `Copy example ${ex}`}
+                                        title={`Copy ${ex}`}
+                                      >
+                                        {exCopied && (
+                                          <Check size={10} className="motion-pop-check" aria-hidden="true" />
+                                        )}
+                                        <span>{ex}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                              <SpringWidth>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyQuery(mode.example)}
+                                  className="btn-ghost"
+                                  aria-label={
+                                    isCopied
+                                      ? `Copied ${mode.example}`
+                                      : `Copy ${mode.title} example`
+                                  }
+                                  style={{
+                                    height: '28px',
+                                    padding: '0 10px',
+                                    fontSize: '11.5px',
+                                    color: isCopied ? 'var(--success-text)' : 'var(--ink)',
+                                    borderColor: isCopied ? 'var(--success-border)' : 'var(--neutral-1)',
+                                    backgroundColor: isCopied ? 'var(--success-surface)' : 'var(--surface-alt)',
+                                  }}
+                                >
+                                  {isCopied ? (
+                                    <Check
+                                      size={12}
+                                      className="motion-pop-check"
+                                      color="var(--success-text)"
+                                      aria-hidden="true"
+                                    />
+                                  ) : (
+                                    <Copy size={12} aria-hidden="true" />
+                                  )}
+                                  <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                                </button>
+                              </SpringWidth>
+                            </div>
+                          );
+                        })}
                       </div>
                     );
                   })}
+                </div>
+
+                {/* Defaults & options note */}
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    backgroundColor: 'var(--canvas)',
+                    border: '1px solid var(--neutral-1)',
+                    fontSize: '11.5px',
+                    color: 'var(--muted)',
+                    lineHeight: 1.5,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '3px',
+                  }}
+                >
+                  {SEARCH_DEFAULT_NOTES.map((note) => (
+                    <div key={note}>• {note}</div>
+                  ))}
                 </div>
               </div>
             )}

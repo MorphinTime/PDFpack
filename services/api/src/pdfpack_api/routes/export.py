@@ -5,25 +5,27 @@ Strictly implements Docs/Architecture.md Section 6.1 (Endpoint 4).
 
 from __future__ import annotations
 
+import asyncio
 import re
 import tempfile
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 from uuid import UUID, uuid4
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from pdfpack_common.models import ExportRequest, ExportResponse, MultiDocumentExportRequest
 from pdfpack_common.exporter import LosslessExportEngine
 from pdfpack_api.repository import repo
 from pdfpack_api.config import settings
+from pdfpack_api.idempotency import check_or_claim_idempotency, complete_idempotency, release_idempotency
 
 
 import datetime
 import structlog
-from pdfpack_api.auth import get_current_identity, UserIdentity
+from pdfpack_api.auth import get_current_identity, UserIdentity, assert_resource_access, has_permission
 from fastapi import Depends
 
 logger = structlog.get_logger("pdfpack_api.export")
@@ -33,45 +35,65 @@ router = APIRouter(tags=["Exports"])
 
 def _check_export_access(record: dict, identity: UserIdentity) -> None:
     """Enforces tenant and workstation ownership on export records (L2-4)."""
-    rec_org = record.get("organization_id", "org_default")
-    if identity.role != "admin" and rec_org != identity.organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Work pack export record not found.",
-        )
-    # Option B (strict): in production, require a workstation_id
-    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
-    if is_prod and not identity.workstation_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Work pack export record not found.",
-        )
-    if identity.workstation_id and record.get("workstation_id") != identity.workstation_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Work pack export record not found.",
-        )
+    assert_resource_access(
+        record,
+        identity,
+        require_workstation_in_prod=True,
+        not_found_detail="Work pack export record not found.",
+    )
 
 
 def _check_source_doc_access(doc: dict, identity: UserIdentity) -> None:
     """Enforces tenant and workstation ownership on source documents for exports."""
-    doc_org = doc.get("organization_id", "org_default")
-    if identity.role != "admin" and doc_org != identity.organization_id:
+    assert_resource_access(
+        doc,
+        identity,
+        require_workstation_in_prod=True,
+        not_found_detail="Document not found.",
+    )
+
+
+def _validate_override_authorization(
+    identity: UserIdentity,
+    override_reason: Optional[str],
+    resource_id: str,
+) -> str:
+    """Single source of truth for SEC-01 safety override RBAC & audit attribution."""
+    if not has_permission(identity.role, "override_safety"):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error_code": "SAFETY_OVERRIDE_UNAUTHORIZED",
+                "message": (
+                    f"Access Denied: Role '{identity.role}' is not authorized to bypass safety coverage gates. "
+                    "An authenticated 'safety_officer' or 'admin' signature is legally required."
+                ),
+            },
         )
-    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
-    if is_prod and not identity.workstation_id:
+    if not override_reason or len(override_reason.strip()) < 10:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A substantive override_reason (minimum 10 characters) is required to bypass unindexed coverage warnings.",
         )
-    if identity.workstation_id and doc.get("workstation_id") != identity.workstation_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
-        )
+    verified_authorizer = f"{identity.user_id} ({identity.role})" if identity.role else (identity.email or identity.user_id)
+    logger.warning(
+        "safety_override_applied",
+        resource_id=resource_id,
+        user_id=identity.user_id,
+        role=identity.role,
+        reason=override_reason.strip(),
+    )
+    repo.record_audit_log(
+        actor_id=identity.user_id,
+        role=identity.role,
+        organization_id=identity.organization_id,
+        action="export.safety_override",
+        resource_type="export",
+        resource_id=resource_id,
+        workstation_id=identity.workstation_id,
+        metadata={"reason": override_reason.strip()},
+    )
+    return verified_authorizer
 
 
 @router.post(
@@ -81,18 +103,23 @@ def _check_source_doc_access(doc: dict, identity: UserIdentity) -> None:
 )
 async def export_multi_document_work_pack(
     request: MultiDocumentExportRequest,
+    http_request: Request,
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """
     Slices requested pages directly from multiple source master PDFs in vault storage,
     preserves exact byte-level vector streams, enforces strict Fail-Closed Coverage Gates,
-    Safety Override Authorization, and Output Integrity Verification.
+    server-verified Safety Override Authorization, Idempotency-Key, and non-blocking execution.
     """
     if not request.items:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="At least one sheet item must be provided for export.",
         )
+
+    idem_key, replay = check_or_claim_idempotency(http_request, identity, request.model_dump(mode="json"))
+    if replay is not None:
+        return replay
 
     # 1. Fetch and authenticate all constituent documents
     unique_doc_ids = list(dict.fromkeys(item.document_id for item in request.items))
@@ -141,6 +168,7 @@ async def export_multi_document_work_pack(
 
     has_coverage_warning = bool(unindexed_hazards)
     if has_coverage_warning and not request.override_unindexed_warning:
+        release_idempotency(idem_key)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -151,29 +179,17 @@ async def export_multi_document_work_pack(
             },
         )
 
+    verified_authorizer = identity.email or identity.user_id
     if has_coverage_warning and request.override_unindexed_warning:
-        # Enforce strict RBAC: only safety_officer or admin can authorize an unindexed export (SEC-01)
-        if identity.role not in ("safety_officer", "admin"):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "error_code": "SAFETY_OVERRIDE_UNAUTHORIZED",
-                    "message": (
-                        f"Access Denied: Role '{identity.role}' is not authorized to bypass safety coverage gates. "
-                        "An authenticated 'safety_officer' or 'admin' signature is legally required."
-                    ),
-                },
+        try:
+            verified_authorizer = _validate_override_authorization(
+                identity,
+                request.override_reason,
+                str(unique_doc_ids[0]),
             )
-        if not request.authorized_by or not request.authorized_by.strip():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Safety override requires 'authorized_by' signature identifier.",
-            )
-        if not request.override_reason or len(request.override_reason.strip()) < 10:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Safety override requires a substantive 'override_reason' (minimum 10 characters).",
-            )
+        except HTTPException:
+            release_idempotency(idem_key)
+            raise
 
     # 3. Prepare Engine Items
     engine_items = []
@@ -199,15 +215,15 @@ async def export_multi_document_work_pack(
     warning_watermark = None
     if has_coverage_warning and request.override_unindexed_warning:
         warning_watermark = (
-            f"SAFETY EXEMPTION OVERRIDE: AUTHORIZED BY {request.authorized_by.upper()} "
-            f"— {request.override_reason}"
+            f"SAFETY EXEMPTION OVERRIDE: AUTHORIZED BY {verified_authorizer.upper()} "
+            f"— {request.override_reason.strip()}"
         )
 
     markup_style_str = request.markup_style.value if hasattr(request.markup_style, "value") else str(request.markup_style)
 
     manifest_metadata = {
         "export_id": str(export_id),
-        "authorized_by": request.authorized_by or identity.user_id,
+        "authorized_by": verified_authorizer,
         "override_reason": request.override_reason,
         "role": identity.role,
         "org_id": identity.organization_id,
@@ -215,16 +231,17 @@ async def export_multi_document_work_pack(
     }
 
     try:
-        result = LosslessExportEngine.slice_and_validate_multi_document(
-            items=engine_items,
-            output_pdf_path=out_pdf_path,
-            workpack_title=request.title or "PDFpack Industrial Work Pack",
-            insert_manifest_cover=request.insert_manifest_cover,
-            manifest_metadata=manifest_metadata,
-            warning_watermark=warning_watermark,
-            allow_duplicates=request.allow_duplicates,
-            markup_style=markup_style_str,
-            cover_page_config=request.cover_page_config,
+        result = await asyncio.to_thread(
+            LosslessExportEngine.slice_and_validate_multi_document,
+            engine_items,
+            out_pdf_path,
+            request.title or "PDFpack Industrial Work Pack",
+            request.insert_manifest_cover,
+            manifest_metadata,
+            warning_watermark,
+            request.allow_duplicates,
+            markup_style_str,
+            request.cover_page_config,
         )
 
         expires_at = (
@@ -255,7 +272,7 @@ async def export_multi_document_work_pack(
         }
         repo.save_export(export_record)
 
-        return ExportResponse(
+        resp = ExportResponse(
             export_id=export_id,
             status="VALIDATED_AND_READY",
             output_pages=result["output_pages"],
@@ -271,9 +288,13 @@ async def export_multi_document_work_pack(
             source_documents_count=result.get("source_documents_count", len(unique_doc_ids)),
             source_manifest_details=result.get("source_manifest_details"),
         )
+        complete_idempotency(idem_key, status.HTTP_201_CREATED, resp.model_dump(mode="json"))
+        return resp
     except HTTPException:
+        release_idempotency(idem_key)
         raise
     except Exception as e:
+        release_idempotency(idem_key)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
@@ -285,18 +306,28 @@ async def export_multi_document_work_pack(
 async def export_work_pack(
     document_id: UUID,
     request: ExportRequest,
+    http_request: Request,
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """
     Slices requested pages directly from original master PDF with byte-level stream preservation.
-    Enforces Strict Fail-Closed Coverage Gate, Optional Provenance Cover Sheet,
-    Safety Override Authorization, and Output Integrity Verification.
+    Enforces Strict Fail-Closed Coverage Gate, server-verified Safety Override Authorization,
+    Idempotency-Key, and non-blocking execution.
     """
-    doc = repo.get_document(document_id)
+    idem_key, replay = check_or_claim_idempotency(http_request, identity, request.model_dump(mode="json"))
+    if replay is not None:
+        return replay
+
+    doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
+        release_idempotency(idem_key)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
-    _check_source_doc_access(doc, identity)
+    try:
+        _check_source_doc_access(doc, identity)
+    except HTTPException:
+        release_idempotency(idem_key)
+        raise
 
     src_pdf_path = Path(doc["storage_path"])
     if not src_pdf_path.exists():
@@ -321,6 +352,7 @@ async def export_work_pack(
     has_coverage_warning = (not is_bypassed) and ((doc_status == "COMPLETED_WITH_WARNINGS") or bool(unindexed_intersection))
 
     if has_coverage_warning and not request.override_unindexed_warning:
+        release_idempotency(idem_key)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -332,30 +364,11 @@ async def export_work_pack(
         )
 
     if has_coverage_warning and request.override_unindexed_warning:
-        # Enforce strict RBAC: only safety_officer or admin can authorize an unindexed export (SEC-01)
-        if identity.role not in ("safety_officer", "admin"):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "error_code": "SAFETY_OVERRIDE_UNAUTHORIZED",
-                    "message": (
-                        f"Access Denied: Role '{identity.role}' is not authorized to bypass safety coverage gates. "
-                        "An authenticated 'safety_officer' or 'admin' signature is legally required."
-                    ),
-                },
-            )
-        if not request.override_reason or len(request.override_reason.strip()) < 8:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="A detailed override_reason (minimum 8 characters) is required to bypass unindexed coverage warnings.",
-            )
-        logger.warning(
-            "safety_override_applied",
-            document_id=str(document_id),
-            user_id=identity.user_id,
-            role=identity.role,
-            reason=request.override_reason,
-        )
+        try:
+            _validate_override_authorization(identity, request.override_reason, str(document_id))
+        except HTTPException:
+            release_idempotency(idem_key)
+            raise
 
     export_id = uuid4()
     export_dir = settings.VAULT_DIR / "exports"
@@ -387,18 +400,19 @@ async def export_work_pack(
     hits_raw = [h.model_dump() for h in request.highlight_hits] if request.highlight_hits else None
 
     try:
-        result = LosslessExportEngine.slice_and_validate(
-            source_pdf_path=src_pdf_path,
-            expected_source_sha256=doc["sha256_hash"],
-            selected_pages=pages,
-            output_pdf_path=out_pdf_path,
-            insert_manifest_cover=request.insert_manifest_cover,
-            manifest_metadata=manifest_meta,
-            warning_watermark=warning_watermark,
-            allow_duplicates=request.allow_duplicates,
-            markup_style=markup_str,
-            highlight_hits=hits_raw,
-            cover_page_config=request.cover_page_config,
+        result = await asyncio.to_thread(
+            LosslessExportEngine.slice_and_validate,
+            src_pdf_path,
+            doc["sha256_hash"],
+            pages,
+            out_pdf_path,
+            request.insert_manifest_cover,
+            manifest_meta,
+            warning_watermark,
+            request.allow_duplicates,
+            markup_str,
+            hits_raw,
+            request.cover_page_config,
         )
 
         # Derive clean, human-readable production filename
@@ -432,7 +446,7 @@ async def export_work_pack(
         }
         repo.save_export(export_record)
 
-        return ExportResponse(
+        resp = ExportResponse(
             export_id=export_id,
             status="VALIDATED_AND_READY",
             output_pages=result["output_pages"],
@@ -446,10 +460,14 @@ async def export_work_pack(
             markup_style_applied=result.get("markup_style_applied"),
             annotations_count=result.get("annotations_count", 0),
         )
+        complete_idempotency(idem_key, status.HTTP_201_CREATED, resp.model_dump(mode="json"))
+        return resp
 
     except HTTPException:
+        release_idempotency(idem_key)
         raise
     except Exception as e:
+        release_idempotency(idem_key)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
@@ -520,7 +538,7 @@ async def download_work_pack(
 
 
 class RenameExportRequest(BaseModel):
-    filename: str
+    filename: str = Field(..., min_length=1, max_length=200)
 
 
 @router.patch("/exports/{export_id}/filename")

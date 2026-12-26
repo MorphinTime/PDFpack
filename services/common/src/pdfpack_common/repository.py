@@ -7,14 +7,15 @@ Shared across API and Worker fleet for unified persistence.
 
 from __future__ import annotations
 
-import gc
 import json
 import os
 import re
 import sqlite3
+import threading
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Any, Set
+from typing import Dict, List, Optional, Any, Set, Tuple
 from uuid import UUID, uuid4
 import structlog
 
@@ -27,8 +28,23 @@ from pdfpack_common.models import (
     BoundingBox,
     ExportResponse,
 )
+from pdfpack_common.normalizer import TagNormalizer
+
+LEXICON_SCHEMA_VERSION = "3"
+MAX_CACHED_DOCS = int(os.getenv("REPO_MAX_CACHED_DOCS", "12"))
+MAX_TOMBSTONES = 1000
 
 logger = structlog.get_logger("pdfpack_common.repository")
+
+
+class _ClosingConnection(sqlite3.Connection):
+    """SQLite connection that ALWAYS closes its FD on context-manager exit."""
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            return super().__exit__(exc_type, exc_val, exc_tb)
+        finally:
+            self.close()
 
 
 class DurableRepository:
@@ -42,9 +58,10 @@ class DurableRepository:
     """
 
     def __init__(self, db_path: Optional[Path] = None) -> None:
+        self._cas_lock = threading.Lock()
         self.documents: Dict[UUID, dict] = {}
         self.pages: Dict[UUID, List[dict]] = {}
-        self.regions: Dict[UUID, List[PageTextRegion]] = {}
+        self.regions: "OrderedDict[UUID, List[PageTextRegion]]" = OrderedDict()
         self.doc_word_index: Dict[UUID, Dict[str, Set[int]]] = {}
         self.regions_by_page_cache: Dict[UUID, Dict[int, List[PageTextRegion]]] = {}
         self.exports: Dict[UUID, dict] = {}
@@ -68,9 +85,24 @@ class DurableRepository:
         self._init_db()
         self._hydrate_cache()
 
+    def _evict_region_cache_if_needed(self) -> None:
+        while len(self.regions) > MAX_CACHED_DOCS:
+            oldest_id, _ = self.regions.popitem(last=False)
+            self.regions_by_page_cache.pop(oldest_id, None)
+            self.doc_word_index.pop(oldest_id, None)
+
+    def _bound_tombstones(self) -> None:
+        if len(self.cancelled_documents) > MAX_TOMBSTONES:
+            for item in list(self.cancelled_documents)[: len(self.cancelled_documents) - MAX_TOMBSTONES]:
+                self.cancelled_documents.discard(item)
+        if len(self.deleted_documents) > MAX_TOMBSTONES:
+            for item in list(self.deleted_documents)[: len(self.deleted_documents) - MAX_TOMBSTONES]:
+                self.deleted_documents.discard(item)
+
     def cancel_document(self, doc_id: UUID) -> None:
         """Marks a document as cancelled to halt active and pending background pipelines."""
         self.cancelled_documents.add(doc_id)
+        self._bound_tombstones()
         logger.info("repository_document_cancelled", document_id=str(doc_id))
 
     def uncancel_document(self, doc_id: UUID) -> None:
@@ -83,9 +115,10 @@ class DurableRepository:
 
     def _get_connection(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0, factory=_ClosingConnection)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout = 30000;")
+        conn.execute("PRAGMA foreign_keys = ON;")
         return conn
 
     def _init_db(self) -> None:
@@ -148,7 +181,49 @@ class DurableRepository:
                     bbox_width REAL NOT NULL,
                     bbox_height REAL NOT NULL,
                     confidence REAL NOT NULL,
-                    reading_order INTEGER NOT NULL DEFAULT 0
+                    reading_order INTEGER NOT NULL DEFAULT 0,
+                    region_kind TEXT
+                );
+                """)
+                cursor.execute("PRAGMA table_info(text_regions);")
+                tr_cols = {col["name"] if isinstance(col, sqlite3.Row) else col[1] for col in cursor.fetchall()}
+                if "region_kind" not in tr_cols:
+                    cursor.execute("ALTER TABLE text_regions ADD COLUMN region_kind TEXT;")
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS idempotency_keys (
+                    scope_key TEXT PRIMARY KEY,
+                    request_hash TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    response_status INTEGER,
+                    response_body TEXT,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id TEXT PRIMARY KEY,
+                    actor_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    organization_id TEXT NOT NULL,
+                    workstation_id TEXT,
+                    action TEXT NOT NULL,
+                    resource_type TEXT NOT NULL,
+                    resource_id TEXT,
+                    metadata TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS jobs (
+                    id TEXT PRIMARY KEY,
+                    document_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    attempt INTEGER NOT NULL DEFAULT 1,
+                    last_error TEXT,
+                    started_at TEXT,
+                    completed_at TEXT,
+                    created_at TEXT NOT NULL
                 );
                 """)
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc ON text_regions(document_id);")
@@ -205,6 +280,89 @@ class DurableRepository:
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 );
                 """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS schema_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS search_term_pages (
+                    document_id TEXT    NOT NULL,
+                    term_norm   TEXT    NOT NULL,
+                    page_number INTEGER NOT NULL,
+                    hit_count   INTEGER NOT NULL DEFAULT 1,
+                    source_mask INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (document_id, term_norm, page_number)
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_stp_doc_page ON search_term_pages(document_id, page_number);")
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS search_terms (
+                    document_id   TEXT    NOT NULL,
+                    term_norm     TEXT    NOT NULL,
+                    term_compact  TEXT    NOT NULL,
+                    term_skeleton TEXT    NOT NULL DEFAULT '',
+                    display_term  TEXT    NOT NULL,
+                    term_kind     TEXT    NOT NULL,
+                    hit_count     INTEGER NOT NULL DEFAULT 1,
+                    page_count    INTEGER NOT NULL DEFAULT 1,
+                    source_mask   INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (document_id, term_norm)
+                );
+                """)
+                # Safe column migration for existing DBs created before v3
+                cursor.execute("PRAGMA table_info(search_terms);")
+                st_cols = {col["name"] if isinstance(col, sqlite3.Row) else col[1] for col in cursor.fetchall()}
+                if "term_skeleton" not in st_cols:
+                    cursor.execute("ALTER TABLE search_terms ADD COLUMN term_skeleton TEXT NOT NULL DEFAULT '';")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_doc_prefix ON search_terms(document_id, term_norm COLLATE BINARY);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_global_prefix ON search_terms(term_norm COLLATE BINARY, document_id);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_doc_compact ON search_terms(document_id, term_compact COLLATE BINARY);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_global_compact ON search_terms(term_compact COLLATE BINARY, document_id);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_doc_skeleton ON search_terms(document_id, term_skeleton COLLATE BINARY);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_st_global_skeleton ON search_terms(term_skeleton COLLATE BINARY, document_id);")
+
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS search_bigram_pages (
+                    document_id TEXT    NOT NULL,
+                    phrase_norm TEXT    NOT NULL,
+                    page_number INTEGER NOT NULL,
+                    hit_count   INTEGER NOT NULL DEFAULT 1,
+                    source_mask INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (document_id, phrase_norm, page_number)
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_sbp_doc_page ON search_bigram_pages(document_id, page_number);")
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS search_bigrams (
+                    document_id    TEXT    NOT NULL,
+                    phrase_norm    TEXT    NOT NULL,
+                    phrase_compact TEXT    NOT NULL,
+                    display_phrase TEXT    NOT NULL,
+                    first_term     TEXT    NOT NULL,
+                    second_term    TEXT    NOT NULL,
+                    hit_count      INTEGER NOT NULL DEFAULT 1,
+                    page_count     INTEGER NOT NULL DEFAULT 1,
+                    source_mask    INTEGER NOT NULL DEFAULT 1,
+                    PRIMARY KEY (document_id, phrase_norm)
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_sb_doc_prefix ON search_bigrams(document_id, phrase_norm COLLATE BINARY);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_sb_global_prefix ON search_bigrams(phrase_norm COLLATE BINARY, document_id);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_sb_doc_first ON search_bigrams(document_id, first_term COLLATE BINARY, second_term COLLATE BINARY);")
+
+                # Re-backfill documents when lexicon_version changes (new tokenizer rules)
+                cursor.execute("SELECT value FROM schema_meta WHERE key = 'lexicon_version'")
+                meta_row = cursor.fetchone()
+                current_lex_ver = meta_row["value"] if meta_row else None
+                if current_lex_ver != LEXICON_SCHEMA_VERSION:
+                    self._backfill_missing_search_terms_with_conn(conn, force_all=True)
+                    cursor.execute(
+                        "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('lexicon_version', ?)",
+                        (LEXICON_SCHEMA_VERSION,),
+                    )
+
                 conn.commit()
         except Exception as e:
             logger.error("durable_db_init_failed", error=str(e))
@@ -331,6 +489,14 @@ class DurableRepository:
                         "native_char_count": p_row["native_char_count"],
                         "warning_details": p_row["warning_details"],
                     })
+                prev_pages = self.pages.get(doc_id, [])
+                prev_indexed_count = sum(1 for p in prev_pages if (p.get("status").value if hasattr(p.get("status"), "value") else str(p.get("status"))) == "INDEXED")
+                new_indexed_count = sum(1 for p in pages if (p.get("status").value if hasattr(p.get("status"), "value") else str(p.get("status"))) == "INDEXED")
+                if new_indexed_count != prev_indexed_count or len(pages) != len(prev_pages):
+                    # Invalidate stale per-process region/word caches when worker finishes indexing new pages
+                    self.regions.pop(doc_id, None)
+                    self.regions_by_page_cache.pop(doc_id, None)
+                    self.doc_word_index.pop(doc_id, None)
                 self.pages[doc_id] = pages
                 return doc_record
         except Exception as e:
@@ -643,14 +809,15 @@ class DurableRepository:
                         r.bbox.height,
                         r.confidence if r.confidence is not None else 1.0,
                         r.reading_order,
+                        r.region_kind,
                     )
                     for r in new_regions
                 ]
                 conn.executemany(
                     """
                     INSERT OR REPLACE INTO text_regions
-                    (id, document_id, page_id, source_type, raw_text, normalized_text, bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (id, document_id, page_id, source_type, raw_text, normalized_text, bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order, region_kind)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     data,
                 )
@@ -665,33 +832,1006 @@ class DurableRepository:
                             str(r.id),
                         )
                         for r in new_regions
+                        if (r.raw_text and r.raw_text.strip()) or (r.normalized_text and r.normalized_text.strip())
                     ]
-                    conn.executemany(
-                        """
-                        INSERT INTO text_regions_fts (raw_text, normalized_text, document_id, page_number, region_id)
-                        VALUES (?, ?, ?, ?, ?)
-                        """,
-                        fts_data,
-                    )
+                    if fts_data:
+                        conn.executemany(
+                            """
+                            INSERT INTO text_regions_fts (raw_text, normalized_text, document_id, page_number, region_id)
+                            VALUES (?, ?, ?, ?, ?)
+                            """,
+                            fts_data,
+                        )
                 except Exception as fts_insert_err:
                     logger.debug("fts_insert_skipped", info=str(fts_insert_err))
+
+                # Resolve missing page_id -> page_number mappings from SQLite if cache was cold
+                missing_pids = {str(r.page_id) for r in new_regions if r.page_id not in page_meta_map}
+                resolved_page_map: Dict[str, int] = {str(k): int(v) for k, v in page_meta_map.items()}
+                if missing_pids:
+                    placeholders = ",".join("?" for _ in missing_pids)
+                    cur = conn.cursor()
+                    cur.execute(
+                        f"SELECT id, page_number FROM pages WHERE document_id = ? AND id IN ({placeholders})",
+                        (str(doc_id), *missing_pids),
+                    )
+                    for row in cur.fetchall():
+                        resolved_page_map[str(row["id"])] = int(row["page_number"])
+
+                self._upsert_search_terms_with_conn(conn, str(doc_id), new_regions, resolved_page_map)
 
                 conn.commit()
         except Exception as e:
             logger.error("durable_add_regions_failed", error=str(e))
 
+    @staticmethod
+    def _prefix_upper_bound(prefix: str) -> str:
+        """Computes the exclusive upper bound string for a binary B-tree prefix range scan."""
+        if not prefix:
+            return "\uffff"
+        last_code = ord(prefix[-1])
+        return prefix[:-1] + chr(last_code + 1)
+
+    @classmethod
+    def _aggregate_lexicon_from_regions(
+        cls,
+        regions: List[PageTextRegion],
+        page_map: Dict[str, int],
+    ) -> Tuple[Dict[Tuple[str, int], Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+        """
+        Extracts deduplicated per-page and per-term lexicon statistics from regions.
+        Avoids double-counting words emitted by both atomic WORD and composite BLOCK/TABLE_ROW regions.
+        """
+        per_term_page: Dict[Tuple[str, int], Dict[str, Any]] = {}
+        term_meta: Dict[str, Dict[str, Any]] = {}
+        atomic_terms_on_page: Dict[int, Set[str]] = {}
+
+        # Process atomic regions first so composite BLOCK/TABLE_ROW only fill in missing tokens
+        def _kind_priority(r: PageTextRegion) -> int:
+            if r.region_kind in ("WORD", "OCR_WORD", "BUBBLE", None):
+                return 0
+            if r.region_kind in ("TAG_STITCHED", "TABLE_CELL"):
+                return 1
+            return 2  # BLOCK, TABLE_ROW, ANNOTATION
+
+        for r in sorted(regions, key=_kind_priority):
+            p_num = page_map.get(str(r.page_id), 1)
+            src_bit = 2 if str(r.source_type).upper() == "OCR" or r.region_kind == "OCR_WORD" else 1
+            tokens = TagNormalizer.extract_suggest_tokens(
+                raw_text=r.raw_text,
+                normalized_text=r.normalized_text,
+                region_kind=r.region_kind,
+            )
+            if not tokens:
+                continue
+
+            is_composite = r.region_kind in ("BLOCK", "TABLE_ROW", "ANNOTATION")
+            page_atomic = atomic_terms_on_page.setdefault(p_num, set())
+
+            for tok in tokens:
+                t_norm = tok["term_norm"]
+                if is_composite and t_norm in page_atomic:
+                    continue
+                if not is_composite:
+                    page_atomic.add(t_norm)
+
+                key = (t_norm, p_num)
+                entry = per_term_page.get(key)
+                if entry is None:
+                    per_term_page[key] = {"hit_count": 1, "source_mask": src_bit}
+                else:
+                    entry["hit_count"] += 1
+                    entry["source_mask"] |= src_bit
+
+                meta = term_meta.get(t_norm)
+                if meta is None:
+                    term_meta[t_norm] = {
+                        "term_compact": tok["term_compact"],
+                        "term_skeleton": TagNormalizer.ocr_skeleton(t_norm),
+                        "display_term": tok["display_term"],
+                        "term_kind": tok["term_kind"],
+                    }
+
+        return per_term_page, term_meta
+
+    @classmethod
+    def _aggregate_bigrams_from_regions(
+        cls,
+        regions: List[PageTextRegion],
+        page_map: Dict[str, int],
+    ) -> Tuple[Dict[Tuple[str, int], Dict[str, Any]], Dict[str, Dict[str, Any]]]:
+        """
+        Extracts adjacent two-word phrase pairs (bigrams) per page for real phrase autocomplete.
+        Uses spatial/reading-order adjacency on atomic regions and whitespace adjacency on composites.
+        """
+        per_phrase_page: Dict[Tuple[str, int], Dict[str, Any]] = {}
+        phrase_meta: Dict[str, Dict[str, Any]] = {}
+        atomic_phrases_on_page: Dict[int, Set[str]] = {}
+
+        def _record_pair(p_num: int, t1: dict, t2: dict, src_bit: int, is_composite: bool) -> None:
+            p_norm = f"{t1['term_norm']} {t2['term_norm']}"
+            if len(p_norm) > 64:
+                return
+            if t1["term_norm"] == t2["term_norm"]:
+                return
+            p_set = atomic_phrases_on_page.setdefault(p_num, set())
+            if is_composite and p_norm in p_set:
+                return
+            if not is_composite:
+                p_set.add(p_norm)
+
+            key = (p_norm, p_num)
+            entry = per_phrase_page.get(key)
+            if entry is None:
+                per_phrase_page[key] = {"hit_count": 1, "source_mask": src_bit}
+            else:
+                entry["hit_count"] += 1
+                entry["source_mask"] |= src_bit
+
+            if p_norm not in phrase_meta:
+                phrase_meta[p_norm] = {
+                    "phrase_compact": f"{t1['term_compact']}{t2['term_compact']}",
+                    "display_phrase": f"{t1['display_term']} {t2['display_term']}",
+                    "first_term": t1["term_norm"],
+                    "second_term": t2["term_norm"],
+                }
+
+        # Group atomic word regions by page for spatial/reading-order pairing
+        atomic_by_page: Dict[int, List[PageTextRegion]] = {}
+        composites: List[PageTextRegion] = []
+        for r in regions:
+            if r.region_kind in ("TAG_STITCHED", "BUBBLE"):
+                continue
+            if r.region_kind in ("BLOCK", "TABLE_ROW", "ANNOTATION") or (r.raw_text and any(c.isspace() for c in r.raw_text.strip())):
+                composites.append(r)
+            else:
+                p_num = page_map.get(str(r.page_id), 1)
+                atomic_by_page.setdefault(p_num, []).append(r)
+
+        for p_num, p_regs in atomic_by_page.items():
+            if len(p_regs) < 2:
+                continue
+            ordered = sorted(p_regs, key=lambda reg: (reg.reading_order, -reg.bbox.y, reg.bbox.x))
+            extracted = []
+            for r in ordered:
+                toks = TagNormalizer.extract_suggest_tokens(r.raw_text, r.normalized_text, r.region_kind)
+                if len(toks) == 1:
+                    src_bit = 2 if str(r.source_type).upper() == "OCR" or r.region_kind == "OCR_WORD" else 1
+                    extracted.append((r, toks[0], src_bit))
+
+            for i in range(len(extracted) - 1):
+                r1, t1, s1 = extracted[i]
+                r2, t2, s2 = extracted[i + 1]
+                has_real_bbox = (r1.bbox.width > 1.5 or r1.bbox.height > 1.5) and (r2.bbox.width > 1.5 or r2.bbox.height > 1.5)
+                if has_real_bbox:
+                    max_h = max(r1.bbox.height, r2.bbox.height, 4.0)
+                    max_w = max(r1.bbox.width, r2.bbox.width, 4.0)
+                    gap_x = r2.bbox.x - (r1.bbox.x + r1.bbox.width)
+                    gap_y = r1.bbox.y - (r2.bbox.y + r2.bbox.height)
+                    same_horiz = abs(r1.bbox.y - r2.bbox.y) <= max_h * 0.9 and (-max_h <= gap_x <= max_h * 4.5)
+                    same_vert = abs(r1.bbox.x - r2.bbox.x) <= max_w * 0.9 and (-max_w <= gap_y <= max_w * 4.5)
+                    if not (same_horiz or same_vert):
+                        continue
+                elif r2.reading_order - r1.reading_order > 1:
+                    continue
+                _record_pair(p_num, t1, t2, s1 | s2, is_composite=False)
+
+        for r in composites:
+            p_num = page_map.get(str(r.page_id), 1)
+            src_bit = 2 if str(r.source_type).upper() == "OCR" or r.region_kind == "OCR_WORD" else 1
+            toks = TagNormalizer.extract_suggest_tokens(r.raw_text, r.normalized_text, r.region_kind)
+            for i in range(len(toks) - 1):
+                _record_pair(p_num, toks[i], toks[i + 1], src_bit, is_composite=True)
+
+        return per_phrase_page, phrase_meta
+
+    @classmethod
+    def _upsert_search_terms_with_conn(
+        cls,
+        conn: sqlite3.Connection,
+        doc_id_str: str,
+        regions: List[PageTextRegion],
+        page_map: Dict[str, int],
+    ) -> int:
+        """Atomically upserts search_term_pages and refreshes exact counts in search_terms."""
+        per_term_page, term_meta = cls._aggregate_lexicon_from_regions(regions, page_map)
+        if not per_term_page:
+            return 0
+
+        stp_rows = [
+            (doc_id_str, t_norm, p_num, stats["hit_count"], stats["source_mask"])
+            for (t_norm, p_num), stats in per_term_page.items()
+        ]
+        conn.executemany(
+            """
+            INSERT INTO search_term_pages (document_id, term_norm, page_number, hit_count, source_mask)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(document_id, term_norm, page_number) DO UPDATE SET
+                hit_count = search_term_pages.hit_count + excluded.hit_count,
+                source_mask = search_term_pages.source_mask | excluded.source_mask
+            """,
+            stp_rows,
+        )
+
+        # Refresh exact aggregated counts for touched terms in this document
+        touched_terms = list(term_meta.keys())
+        cur = conn.cursor()
+        agg_rows: List[Tuple[str, str, str, str, str, int, int, int]] = []
+        chunk_size = 400
+        for i in range(0, len(touched_terms), chunk_size):
+            chunk = touched_terms[i : i + chunk_size]
+            placeholders = ",".join("?" for _ in chunk)
+            cur.execute(
+                f"""
+                SELECT term_norm, hit_count, source_mask
+                FROM search_term_pages
+                WHERE document_id = ? AND term_norm IN ({placeholders})
+                """,
+                (doc_id_str, *chunk),
+            )
+            totals: Dict[str, List[int]] = {}
+            for row in cur.fetchall():
+                t = row["term_norm"]
+                acc = totals.get(t)
+                if acc is None:
+                    totals[t] = [int(row["hit_count"]), 1, int(row["source_mask"])]
+                else:
+                    acc[0] += int(row["hit_count"])
+                    acc[1] += 1
+                    acc[2] |= int(row["source_mask"])
+
+            for t, (total_hits, total_pages, combined_mask) in totals.items():
+                meta = term_meta[t]
+                agg_rows.append((
+                    doc_id_str,
+                    t,
+                    meta["term_compact"],
+                    meta["term_skeleton"],
+                    meta["display_term"],
+                    meta["term_kind"],
+                    total_hits,
+                    total_pages,
+                    combined_mask,
+                ))
+
+        if agg_rows:
+            conn.executemany(
+                """
+                INSERT INTO search_terms
+                    (document_id, term_norm, term_compact, term_skeleton, display_term, term_kind, hit_count, page_count, source_mask)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(document_id, term_norm) DO UPDATE SET
+                    term_skeleton = excluded.term_skeleton,
+                    hit_count = excluded.hit_count,
+                    page_count = excluded.page_count,
+                    source_mask = search_terms.source_mask | excluded.source_mask
+                """,
+                agg_rows,
+            )
+
+        # Upsert real phrase / bigram index atomically in the same transaction
+        per_phrase_page, phrase_meta = cls._aggregate_bigrams_from_regions(regions, page_map)
+        if per_phrase_page:
+            sbp_rows = [
+                (doc_id_str, p_norm, p_num, stats["hit_count"], stats["source_mask"])
+                for (p_norm, p_num), stats in per_phrase_page.items()
+            ]
+            conn.executemany(
+                """
+                INSERT INTO search_bigram_pages (document_id, phrase_norm, page_number, hit_count, source_mask)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(document_id, phrase_norm, page_number) DO UPDATE SET
+                    hit_count = search_bigram_pages.hit_count + excluded.hit_count,
+                    source_mask = search_bigram_pages.source_mask | excluded.source_mask
+                """,
+                sbp_rows,
+            )
+            touched_phrases = list(phrase_meta.keys())
+            bg_rows: List[Tuple[str, str, str, str, str, str, int, int, int]] = []
+            for i in range(0, len(touched_phrases), chunk_size):
+                chunk = touched_phrases[i : i + chunk_size]
+                placeholders = ",".join("?" for _ in chunk)
+                cur.execute(
+                    f"""
+                    SELECT phrase_norm, hit_count, source_mask
+                    FROM search_bigram_pages
+                    WHERE document_id = ? AND phrase_norm IN ({placeholders})
+                    """,
+                    (doc_id_str, *chunk),
+                )
+                p_totals: Dict[str, List[int]] = {}
+                for row in cur.fetchall():
+                    pn = row["phrase_norm"]
+                    acc = p_totals.get(pn)
+                    if acc is None:
+                        p_totals[pn] = [int(row["hit_count"]), 1, int(row["source_mask"])]
+                    else:
+                        acc[0] += int(row["hit_count"])
+                        acc[1] += 1
+                        acc[2] |= int(row["source_mask"])
+                for pn, (th, tp, mask) in p_totals.items():
+                    pm = phrase_meta[pn]
+                    bg_rows.append((
+                        doc_id_str,
+                        pn,
+                        pm["phrase_compact"],
+                        pm["display_phrase"],
+                        pm["first_term"],
+                        pm["second_term"],
+                        th,
+                        tp,
+                        mask,
+                    ))
+            if bg_rows:
+                conn.executemany(
+                    """
+                    INSERT INTO search_bigrams
+                        (document_id, phrase_norm, phrase_compact, display_phrase, first_term, second_term, hit_count, page_count, source_mask)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(document_id, phrase_norm) DO UPDATE SET
+                        hit_count = excluded.hit_count,
+                        page_count = excluded.page_count,
+                        source_mask = search_bigrams.source_mask | excluded.source_mask
+                    """,
+                    bg_rows,
+                )
+
+        return len(agg_rows)
+
+    def _backfill_missing_search_terms_with_conn(
+        self,
+        conn: sqlite3.Connection,
+        doc_id_str: Optional[str] = None,
+        force_all: bool = False,
+    ) -> int:
+        """Backfills search_terms & search_term_pages from existing text_regions rows."""
+        cur = conn.cursor()
+        if doc_id_str:
+            target_docs = [doc_id_str]
+        elif force_all:
+            cur.execute("SELECT DISTINCT document_id FROM text_regions")
+            target_docs = [str(row["document_id"]) for row in cur.fetchall()]
+        else:
+            cur.execute(
+                """
+                SELECT d.id AS document_id
+                FROM documents d
+                WHERE EXISTS (
+                    SELECT 1 FROM text_regions tr WHERE tr.document_id = d.id LIMIT 1
+                )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM search_terms st WHERE st.document_id = d.id LIMIT 1
+                )
+                """
+            )
+            target_docs = [str(row["document_id"]) for row in cur.fetchall()]
+
+        total_terms = 0
+        for d_id in target_docs:
+            cur.execute("DELETE FROM search_term_pages WHERE document_id = ?", (d_id,))
+            cur.execute("DELETE FROM search_terms WHERE document_id = ?", (d_id,))
+            cur.execute("DELETE FROM search_bigram_pages WHERE document_id = ?", (d_id,))
+            cur.execute("DELETE FROM search_bigrams WHERE document_id = ?", (d_id,))
+            cur.execute(
+                """
+                SELECT tr.id, tr.page_id, tr.source_type, tr.raw_text, tr.normalized_text,
+                       tr.bbox_x, tr.bbox_y, tr.bbox_width, tr.bbox_height, tr.reading_order,
+                       COALESCE(p.page_number, 1) AS page_number
+                FROM text_regions tr
+                LEFT JOIN pages p ON p.id = tr.page_id
+                WHERE tr.document_id = ?
+                """,
+                (d_id,),
+            )
+            rows = cur.fetchall()
+            if not rows:
+                continue
+
+            page_map: Dict[str, int] = {}
+            regions_batch: List[PageTextRegion] = []
+            for row in rows:
+                p_id_str = str(row["page_id"])
+                page_map[p_id_str] = int(row["page_number"])
+                try:
+                    p_uuid = UUID(p_id_str)
+                    r_uuid = UUID(str(row["id"]))
+                    d_uuid = UUID(d_id)
+                except ValueError:
+                    continue
+                bw = float(row["bbox_width"]) if row["bbox_width"] and float(row["bbox_width"]) > 0 else 1.0
+                bh = float(row["bbox_height"]) if row["bbox_height"] and float(row["bbox_height"]) > 0 else 1.0
+                regions_batch.append(
+                    PageTextRegion(
+                        id=r_uuid,
+                        page_id=p_uuid,
+                        document_id=d_uuid,
+                        source_type="OCR" if str(row["source_type"]).upper() == "OCR" else "NATIVE",
+                        raw_text=row["raw_text"] or "",
+                        normalized_text=row["normalized_text"] or "",
+                        bbox=BoundingBox(x=float(row["bbox_x"]), y=float(row["bbox_y"]), width=bw, height=bh),
+                        reading_order=int(row["reading_order"] or 0),
+                    )
+                )
+
+            if regions_batch:
+                total_terms += self._upsert_search_terms_with_conn(conn, d_id, regions_batch, page_map)
+        return total_terms
+
+    def backfill_search_terms(self, doc_id: Optional[UUID] = None) -> int:
+        """Public helper to rebuild persistent lexicon tables for one or all un-indexed documents."""
+        try:
+            with self._get_connection() as conn:
+                count = self._backfill_missing_search_terms_with_conn(
+                    conn,
+                    str(doc_id) if doc_id else None,
+                )
+                conn.commit()
+                return count
+        except Exception as e:
+            logger.error("backfill_search_terms_failed", error=str(e), doc_id=str(doc_id) if doc_id else None)
+            return 0
+
+    def ensure_search_terms_indexed(self, doc_id: UUID) -> None:
+        """Lazily backfills a document if it has text_regions but no search_terms yet."""
+        doc_str = str(doc_id)
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT 1 FROM search_terms WHERE document_id = ? LIMIT 1", (doc_str,))
+                if cur.fetchone():
+                    return
+                cur.execute("SELECT 1 FROM text_regions WHERE document_id = ? LIMIT 1", (doc_str,))
+                if not cur.fetchone():
+                    return
+                self._backfill_missing_search_terms_with_conn(conn, doc_str)
+                conn.commit()
+        except Exception as e:
+            logger.debug("ensure_search_terms_failed", error=str(e), doc_id=doc_str)
+
+    def suggest_terms(
+        self,
+        document_ids: List[UUID],
+        query: str,
+        limit: Optional[int] = None,
+    ) -> Tuple[List[dict], int]:
+        """
+        Ranked autocomplete across one document (ACTIVE_DOC) or many (ALL_VAULT),
+        unifying all PDFpack search algorithms:
+        1. Exact & binary B-tree prefix scan (term_norm)
+        2. Compact delimiter-agnostic prefix scan (term_compact: PT001 / PT 001 -> PT-001A)
+        3. Wildcard (* and ?) matching
+        4. Safe ReDoS-guarded Regex (/pattern/ or regex:pattern) matching
+        5. Substring / component containment (CONTAINS, >=3 chars: 001A -> PT-001A)
+        6. OCR visual confusion & ISA-5.1 disambiguation (O<->0, I<->1, etc.)
+        7. Fuzzy Levenshtein distance <= 1 (for >=3 chars)
+
+        When limit is None (or <= 0), returns ALL matched terms found.
+        """
+        import time as _time
+        from pdfpack_common.matching import levenshtein_distance, is_confusion_match
+
+        if not document_ids:
+            return ([], 0)
+
+        raw_q = (query or "").strip()
+        if not raw_q:
+            return ([], 0)
+
+        is_regex_q = (
+            raw_q.lower().startswith("regex:")
+            or (raw_q.startswith("/") and raw_q.endswith("/") and len(raw_q) >= 3)
+        )
+        is_wildcard_q = (not is_regex_q) and ("*" in raw_q or "?" in raw_q)
+
+        safe_limit: Optional[int] = None
+        if limit is not None and int(limit) > 0:
+            safe_limit = int(limit)
+
+        doc_strs = [str(d) for d in document_ids]
+        placeholders = ",".join("?" for _ in doc_strs)
+
+        # Aggregated candidates keyed by term_norm
+        candidates: Dict[str, Dict[str, Any]] = {}
+
+        def _merge_rows(
+            rows: List[sqlite3.Row],
+            match_type: str,
+            match_rank: int,
+            exact_norm: str = "",
+            exact_compact: str = "",
+        ) -> None:
+            for row in rows:
+                t_norm = row["term_norm"]
+                is_exact = bool(
+                    exact_norm and (t_norm == exact_norm or row["term_compact"] == exact_compact)
+                )
+                m_type = "EXACT" if is_exact else match_type
+                m_rank = 6 if is_exact else match_rank
+                hits = int(row["hit_count"])
+                pages = int(row["page_count"])
+                mask = int(row["source_mask"])
+                existing = candidates.get(t_norm)
+                if existing is None:
+                    candidates[t_norm] = {
+                        "term": t_norm,
+                        "display_term": row["display_term"],
+                        "term_kind": row["term_kind"],
+                        "match_type": m_type,
+                        "match_rank": m_rank,
+                        "hit_count": hits,
+                        "page_count": pages,
+                        "doc_ids": {row["document_id"]},
+                        "source_mask": mask,
+                    }
+                else:
+                    if m_rank > existing["match_rank"]:
+                        existing["match_rank"] = m_rank
+                        existing["match_type"] = m_type
+                    doc_id_val = row["document_id"]
+                    if doc_id_val not in existing["doc_ids"]:
+                        existing["doc_ids"].add(doc_id_val)
+                        existing["hit_count"] += hits
+                        existing["page_count"] += pages
+                        existing["source_mask"] |= mask
+
+        is_tag_like = False
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+
+                # Mode A: Regex (/pattern/ or regex:pattern)
+                if is_regex_q:
+                    try:
+                        pattern = TagNormalizer.build_regex_pattern(raw_q)
+                    except Exception:
+                        return ([], 0)
+                    t_budget = _time.perf_counter()
+                    cur.execute(
+                        f"""
+                        SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                               hit_count, page_count, source_mask
+                        FROM search_terms
+                        WHERE document_id IN ({placeholders})
+                        """,
+                        (*doc_strs,),
+                    )
+                    matched_rows = []
+                    for row in cur.fetchall():
+                        if _time.perf_counter() - t_budget > 0.35:
+                            break
+                        if pattern.search(row["term_norm"]) or pattern.search(row["display_term"]):
+                            matched_rows.append(row)
+                    _merge_rows(matched_rows, "REGEX", 5)
+
+                # Mode B: Wildcard (* and ?)
+                elif is_wildcard_q:
+                    wildcard_like = (
+                        raw_q.upper()
+                        .replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_")
+                        .replace("*", "%")
+                        .replace("?", "_")
+                    )
+                    wildcard_rx = TagNormalizer.build_wildcard_regex(raw_q)
+                    # Convert * -> % and ? -> _ for fast SQL pre-filter, then verify with boundary regex
+                    cur.execute(
+                        f"""
+                        SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                               hit_count, page_count, source_mask
+                        FROM search_terms
+                        WHERE document_id IN ({placeholders})
+                          AND term_norm LIKE ? ESCAPE '\\'
+                        """,
+                        (*doc_strs, wildcard_like),
+                    )
+                    matched_rows = [
+                        row for row in cur.fetchall()
+                        if wildcard_rx.search(row["term_norm"]) or wildcard_like.strip("%_") == ""
+                    ]
+                    # Also match separator-agnostic compact form if user typed wildcard across separators
+                    if not matched_rows:
+                        compact_like = TagNormalizer.compact_suggest_term(raw_q.replace("*", "\x01").replace("?", "\x02"))
+                        compact_like = (
+                            compact_like
+                            .replace("\\", "\\\\")
+                            .replace("%", "\\%")
+                            .replace("_", "\\_")
+                            .replace("\x01", "%")
+                            .replace("\x02", "_")
+                        )
+                        cur.execute(
+                            f"""
+                            SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                   hit_count, page_count, source_mask
+                            FROM search_terms
+                            WHERE document_id IN ({placeholders})
+                              AND term_compact LIKE ? ESCAPE '\\'
+                            """,
+                            (*doc_strs, compact_like),
+                        )
+                        matched_rows = cur.fetchall()
+                    _merge_rows(matched_rows, "WILDCARD", 5)
+
+                # Mode C: Unified Standard + Tag + Substring + OCR Confusion + Fuzzy
+                else:
+                    q_clean = TagNormalizer.normalize_suggest_term(raw_q)
+                    if not q_clean:
+                        raw_upper = raw_q.upper()
+                        if len(raw_upper) < 2:
+                            return ([], 0)
+                        q_clean = raw_upper
+
+                    q_compact = TagNormalizer.compact_suggest_term(q_clean)
+                    if len(q_clean) < 2 and len(q_compact) < 2:
+                        return ([], 0)
+
+                    is_tag_like = any(ch.isdigit() for ch in q_clean) or any(ch in q_clean for ch in "-_/.#")
+                    prefix_upper = self._prefix_upper_bound(q_clean)
+                    compact_upper = self._prefix_upper_bound(q_compact) if q_compact else "\uffff"
+
+                    # 1. Exact / Binary B-tree prefix scan on term_norm
+                    cur.execute(
+                        f"""
+                        SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                               hit_count, page_count, source_mask
+                        FROM search_terms
+                        WHERE document_id IN ({placeholders})
+                          AND term_norm COLLATE BINARY >= ?
+                          AND term_norm COLLATE BINARY < ?
+                        ORDER BY hit_count DESC, page_count DESC
+                        """,
+                        (*doc_strs, q_clean, prefix_upper),
+                    )
+                    _merge_rows(cur.fetchall(), "PREFIX", 5, exact_norm=q_clean, exact_compact=q_compact)
+
+                    # 2. Separator-agnostic compact prefix scan (e.g. 'PT001' or 'PT 001' -> 'PT-001A')
+                    if q_compact and len(q_compact) >= 2:
+                        cur.execute(
+                            f"""
+                            SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                   hit_count, page_count, source_mask
+                            FROM search_terms
+                            WHERE document_id IN ({placeholders})
+                              AND term_compact COLLATE BINARY >= ?
+                              AND term_compact COLLATE BINARY < ?
+                            ORDER BY hit_count DESC, page_count DESC
+                            """,
+                            (*doc_strs, q_compact, compact_upper),
+                        )
+                        _merge_rows(cur.fetchall(), "COMPACT_PREFIX", 4, exact_norm=q_clean, exact_compact=q_compact)
+
+                    # 3. Substring / component containment (>=3 chars: e.g. '001A' -> 'PT-001A')
+                    if len(q_compact) >= 3:
+                        escaped_like = (
+                            q_compact
+                            .replace("\\", "\\\\")
+                            .replace("%", "\\%")
+                            .replace("_", "\\_")
+                        )
+                        cur.execute(
+                            f"""
+                            SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                   hit_count, page_count, source_mask
+                            FROM search_terms
+                            WHERE document_id IN ({placeholders})
+                              AND term_compact LIKE ? ESCAPE '\\'
+                            ORDER BY hit_count DESC, page_count DESC
+                            """,
+                            (*doc_strs, f"%{escaped_like}%"),
+                        )
+                        _merge_rows(cur.fetchall(), "CONTAINS", 3, exact_norm=q_clean, exact_compact=q_compact)
+
+                    # 4. O(log V) OCR visual confusion lookup via term_skeleton index
+                    if len(q_compact) >= 3:
+                        q_skel = TagNormalizer.ocr_skeleton(q_clean)
+                        confusion_rx = TagNormalizer.build_confusion_boundary_regex(q_clean)
+                        if q_skel:
+                            cur.execute(
+                                f"""
+                                SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                       hit_count, page_count, source_mask
+                                FROM search_terms
+                                WHERE document_id IN ({placeholders})
+                                  AND term_skeleton COLLATE BINARY = ?
+                                """,
+                                (*doc_strs, q_skel),
+                            )
+                            ocr_rows = [
+                                row for row in cur.fetchall()
+                                if row["term_norm"] not in candidates
+                                and (
+                                    confusion_rx.search(row["term_norm"])
+                                    or is_confusion_match(q_clean, row["term_norm"])
+                                )
+                            ]
+                            if ocr_rows:
+                                _merge_rows(ocr_rows, "OCR_CONFUSION", 2, exact_norm=q_clean, exact_compact=q_compact)
+
+                        # 5. Fuzzy (Levenshtein <= 1) over length-bounded bucket with 0.25s guard
+                        q_len = len(q_compact)
+                        t_budget = _time.perf_counter()
+                        cur.execute(
+                            f"""
+                            SELECT document_id, term_norm, term_compact, display_term, term_kind,
+                                   hit_count, page_count, source_mask
+                            FROM search_terms
+                            WHERE document_id IN ({placeholders})
+                              AND LENGTH(term_compact) BETWEEN ? AND ?
+                            """,
+                            (*doc_strs, max(2, q_len - 1), q_len + 1),
+                        )
+                        fuzzy_rows = []
+                        for row in cur.fetchall():
+                            if _time.perf_counter() - t_budget > 0.25:
+                                break
+                            t_norm = row["term_norm"]
+                            if t_norm in candidates:
+                                continue
+                            if levenshtein_distance(q_compact, row["term_compact"]) <= 1:
+                                fuzzy_rows.append(row)
+                        if fuzzy_rows:
+                            _merge_rows(fuzzy_rows, "FUZZY", 1, exact_norm=q_clean, exact_compact=q_compact)
+        except Exception as e:
+            logger.error("suggest_terms_failed", error=str(e))
+            return ([], 0)
+
+        ranked = sorted(
+            candidates.values(),
+            key=lambda item: (
+                -item["match_rank"],
+                -(1 if (is_tag_like and item["term_kind"] == "TAG") else 0),
+                -len(item["doc_ids"]),
+                -item["page_count"],
+                -item["hit_count"],
+                len(item["term"]),
+                item["term"],
+            ),
+        )
+
+        total_candidates = len(ranked)
+        sliced = ranked if safe_limit is None else ranked[:safe_limit]
+        items: List[dict] = []
+        for entry in sliced:
+            mask = entry["source_mask"]
+            sources: List[str] = []
+            if mask & 1:
+                sources.append("NATIVE")
+            if mask & 2:
+                sources.append("OCR")
+            items.append({
+                "term": entry["term"],
+                "display_term": entry["display_term"],
+                "term_kind": entry["term_kind"],
+                "match_type": entry["match_type"],
+                "hit_count": entry["hit_count"],
+                "page_count": entry["page_count"],
+                "doc_count": len(entry["doc_ids"]),
+                "source_types": sources or ["NATIVE"],
+            })
+
+        return (items, total_candidates)
+
+    def suggest_phrases(
+        self,
+        document_ids: List[UUID],
+        query: str,
+        limit: Optional[int] = None,
+    ) -> Tuple[List[dict], int]:
+        """
+        Sub-2ms real phrase autocomplete backed by search_bigrams.
+        Matches e.g. 'BALL VA' -> 'BALL VALVE', 'FEEDWATER P' -> 'FEEDWATER PUMP'.
+        """
+        if not document_ids:
+            return ([], 0)
+        parts = [p for p in re.split(r"\s+", (query or "").strip()) if p]
+        if len(parts) < 2:
+            return ([], 0)
+
+        p1 = TagNormalizer.normalize_suggest_term(parts[-2])
+        p2 = TagNormalizer.normalize_suggest_term(parts[-1])
+        if not p1 or not p2:
+            return ([], 0)
+
+        prefix = f"{p1} {p2}"
+        upper = self._prefix_upper_bound(prefix)
+        doc_strs = [str(d) for d in document_ids]
+        placeholders = ",".join("?" for _ in doc_strs)
+        merged: Dict[str, Dict[str, Any]] = {}
+
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    f"""
+                    SELECT document_id, phrase_norm, display_phrase, hit_count, page_count, source_mask
+                    FROM search_bigrams
+                    WHERE document_id IN ({placeholders})
+                      AND phrase_norm COLLATE BINARY >= ?
+                      AND phrase_norm COLLATE BINARY < ?
+                    ORDER BY hit_count DESC, page_count DESC
+                    """,
+                    (*doc_strs, prefix, upper),
+                )
+                for row in cur.fetchall():
+                    pn = row["phrase_norm"]
+                    m_type = "EXACT" if pn == prefix else "PREFIX"
+                    existing = merged.get(pn)
+                    if existing is None:
+                        merged[pn] = {
+                            "term": pn,
+                            "display_term": row["display_phrase"],
+                            "term_kind": "PHRASE",
+                            "match_type": m_type,
+                            "hit_count": int(row["hit_count"]),
+                            "page_count": int(row["page_count"]),
+                            "doc_ids": {row["document_id"]},
+                            "source_mask": int(row["source_mask"]),
+                        }
+                    elif row["document_id"] not in existing["doc_ids"]:
+                        existing["doc_ids"].add(row["document_id"])
+                        existing["hit_count"] += int(row["hit_count"])
+                        existing["page_count"] += int(row["page_count"])
+                        existing["source_mask"] |= int(row["source_mask"])
+        except Exception as e:
+            logger.debug("suggest_phrases_failed", error=str(e))
+            return ([], 0)
+
+        ranked = sorted(
+            merged.values(),
+            key=lambda it: (
+                -(1 if it["match_type"] == "EXACT" else 0),
+                -len(it["doc_ids"]),
+                -it["page_count"],
+                -it["hit_count"],
+                len(it["term"]),
+                it["term"],
+            ),
+        )
+        total = len(ranked)
+        sliced = ranked if (limit is None or limit <= 0) else ranked[: int(limit)]
+        items = []
+        for entry in sliced:
+            mask = entry["source_mask"]
+            sources: List[str] = []
+            if mask & 1:
+                sources.append("NATIVE")
+            if mask & 2:
+                sources.append("OCR")
+            items.append({
+                "term": entry["term"],
+                "display_term": entry["display_term"],
+                "term_kind": "PHRASE",
+                "match_type": entry["match_type"],
+                "hit_count": entry["hit_count"],
+                "page_count": entry["page_count"],
+                "doc_count": len(entry["doc_ids"]),
+                "source_types": sources or ["NATIVE"],
+            })
+        return (items, total)
+
+    def get_vault_candidate_pages(
+        self,
+        document_ids: List[UUID],
+        lookup_tokens: Set[str],
+        skeleton_tokens: Optional[Set[str]] = None,
+        match_any: bool = True,
+    ) -> Optional[Dict[UUID, Set[int]]]:
+        """
+        Single-round-trip candidate page pruning across multiple vault documents.
+        Uses persistent search_term_pages and search_terms.term_skeleton so zero-match
+        documents are skipped without opening per-doc SQLite connections or hydrating regions.
+        Returns None if any document lacks a persisted lexicon (safe fallback).
+        """
+        if not document_ids or not lookup_tokens:
+            return None
+
+        norm_tokens = list({t.upper().strip() for t in lookup_tokens if t and t.strip()})
+        if not norm_tokens:
+            return None
+
+        doc_strs = [str(d) for d in document_ids]
+        doc_placeholders = ",".join("?" for _ in doc_strs)
+        tok_placeholders = ",".join("?" for _ in norm_tokens)
+
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                # Fast O(docs) check using EXISTS / NOT EXISTS instead of a Cartesian LEFT JOIN
+                cur.execute(
+                    f"""
+                    SELECT d.id
+                    FROM documents d
+                    WHERE d.id IN ({doc_placeholders})
+                      AND EXISTS (
+                          SELECT 1 FROM text_regions tr WHERE tr.document_id = d.id LIMIT 1
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM search_terms st WHERE st.document_id = d.id LIMIT 1
+                      )
+                    LIMIT 1
+                    """,
+                    (*doc_strs,),
+                )
+                if cur.fetchone():
+                    return None
+
+                result: Dict[UUID, Set[int]] = {}
+
+                if match_any:
+                    cur.execute(
+                        f"""
+                        SELECT document_id, page_number
+                        FROM search_term_pages
+                        WHERE document_id IN ({doc_placeholders})
+                          AND term_norm IN ({tok_placeholders})
+                        """,
+                        (*doc_strs, *norm_tokens),
+                    )
+                    for row in cur.fetchall():
+                        d_uuid = UUID(str(row["document_id"]))
+                        result.setdefault(d_uuid, set()).add(int(row["page_number"]))
+
+                    if skeleton_tokens:
+                        skels = [s for s in skeleton_tokens if s and len(s) >= 2]
+                        if skels:
+                            sk_placeholders = ",".join("?" for _ in skels)
+                            cur.execute(
+                                f"""
+                                SELECT stp.document_id, stp.page_number
+                                FROM search_terms st
+                                JOIN search_term_pages stp
+                                  ON stp.document_id = st.document_id AND stp.term_norm = st.term_norm
+                                WHERE st.document_id IN ({doc_placeholders})
+                                  AND st.term_skeleton COLLATE BINARY IN ({sk_placeholders})
+                                """,
+                                (*doc_strs, *skels),
+                            )
+                            for row in cur.fetchall():
+                                d_uuid = UUID(str(row["document_id"]))
+                                result.setdefault(d_uuid, set()).add(int(row["page_number"]))
+                else:
+                    cur.execute(
+                        f"""
+                        SELECT document_id, page_number
+                        FROM search_term_pages
+                        WHERE document_id IN ({doc_placeholders})
+                          AND term_norm IN ({tok_placeholders})
+                        GROUP BY document_id, page_number
+                        HAVING COUNT(DISTINCT term_norm) >= ?
+                        """,
+                        (*doc_strs, *norm_tokens, len(norm_tokens)),
+                    )
+                    for row in cur.fetchall():
+                        d_uuid = UUID(str(row["document_id"]))
+                        result.setdefault(d_uuid, set()).add(int(row["page_number"]))
+
+                return result
+        except Exception as e:
+            logger.debug("vault_candidate_pages_fallback", error=str(e))
+            return None
+
     def get_regions(self, doc_id: UUID) -> List[PageTextRegion]:
         cached = self.regions.get(doc_id)
         if cached:
+            self.regions.move_to_end(doc_id)
             return cached
 
         # Re-hydrate regions on-demand from SQLite
         try:
             with self._get_connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute("SELECT * FROM text_regions WHERE document_id = ?", (str(doc_id),))
+                cursor.execute(
+                    """
+                    SELECT id, page_id, source_type, raw_text, normalized_text,
+                           bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order, region_kind
+                    FROM text_regions WHERE document_id = ?
+                    """,
+                    (str(doc_id),),
+                )
                 regions: List[PageTextRegion] = []
                 for row in cursor.fetchall():
+                    row_keys = row.keys()
                     regions.append(
                         PageTextRegion(
                             id=UUID(row["id"]),
@@ -708,9 +1848,11 @@ class DurableRepository:
                             ),
                             confidence=row["confidence"],
                             reading_order=row["reading_order"],
+                            region_kind=row["region_kind"] if "region_kind" in row_keys else None,
                         )
                     )
                 self.regions[doc_id] = regions
+                self.regions.move_to_end(doc_id)
 
                 # Populate fast access caches
                 pages_meta = {p["id"]: p.get("page_number", 1) for p in self.pages.get(doc_id, [])}
@@ -730,6 +1872,7 @@ class DurableRepository:
 
                 self.regions_by_page_cache[doc_id] = p_cache
                 self.doc_word_index[doc_id] = w_index
+                self._evict_region_cache_if_needed()
 
                 return regions
         except Exception as e:
@@ -768,7 +1911,8 @@ class DurableRepository:
                 cursor = conn.cursor()
                 for tok in query_tokens:
                     clean_tok = tok.strip().strip('"').strip("'")
-                    if len(clean_tok) < 2:
+                    # SQLite FTS5 trigram tokenizer cannot match substrings shorter than 3 chars
+                    if len(clean_tok) < 3:
                         continue
                     safe_tok = clean_tok.replace('"', '""')
                     cursor.execute(
@@ -808,6 +1952,9 @@ class DurableRepository:
 
         w_index = self.doc_word_index.get(doc_id)
         if not w_index or not candidate_tokens:
+            persisted_pages = self._search_term_pages_candidates(doc_id, candidate_tokens, match_any=match_any)
+            if persisted_pages:
+                return persisted_pages
             return self.search_fts_candidate_pages(doc_id, candidate_tokens, match_any=match_any)
 
         matched_pages: Optional[Set[int]] = set() if match_any else None
@@ -826,6 +1973,47 @@ class DurableRepository:
                     matched_pages.intersection_update(pages_for_tok)
 
         return matched_pages
+
+    def _search_term_pages_candidates(
+        self,
+        doc_id: UUID,
+        candidate_tokens: Set[str],
+        match_any: bool = True,
+    ) -> Optional[Set[int]]:
+        """Persistent cross-process candidate page lookup backed by search_term_pages."""
+        if not candidate_tokens:
+            return None
+        norm_tokens = [t.upper().strip() for t in candidate_tokens if t and t.strip()]
+        if not norm_tokens:
+            return None
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                if match_any:
+                    placeholders = ",".join("?" for _ in norm_tokens)
+                    cur.execute(
+                        f"SELECT DISTINCT page_number FROM search_term_pages WHERE document_id = ? AND term_norm IN ({placeholders})",
+                        (str(doc_id), *norm_tokens),
+                    )
+                    return {int(row["page_number"]) for row in cur.fetchall()}
+
+                matched_pages: Optional[Set[int]] = None
+                for tok in norm_tokens:
+                    cur.execute(
+                        "SELECT DISTINCT page_number FROM search_term_pages WHERE document_id = ? AND term_norm = ?",
+                        (str(doc_id), tok),
+                    )
+                    pages_for_tok = {int(row["page_number"]) for row in cur.fetchall()}
+                    if matched_pages is None:
+                        matched_pages = pages_for_tok
+                    else:
+                        matched_pages.intersection_update(pages_for_tok)
+                    if not matched_pages:
+                        break
+                return matched_pages
+        except Exception as e:
+            logger.debug("search_term_pages_candidate_fallback", error=str(e))
+            return None
 
     def save_export(self, export_data: dict) -> None:
         exp_id = export_data["export_id"]
@@ -869,19 +2057,208 @@ class DurableRepository:
             return rec
         try:
             with self._get_connection() as conn:
-                conn.row_factory = sqlite3.Row
                 cursor = conn.cursor()
-                cursor.execute("SELECT * FROM exports WHERE export_id = ?", (str(export_id),))
+                cursor.execute(
+                    """
+                    SELECT export_id, document_id, file_path, status, output_pages,
+                           source_sha256, output_sha256, integrity_verified, download_url,
+                           filename, expires_at, organization_id, workstation_id
+                    FROM exports WHERE export_id = ?
+                    """,
+                    (str(export_id),),
+                )
                 row = cursor.fetchone()
                 if row:
-                    rec = dict(row)
+                    rec = {
+                        "export_id": UUID(row["export_id"]),
+                        "document_id": UUID(row["document_id"]),
+                        "file_path": row["file_path"],
+                        "status": row["status"],
+                        "output_pages": row["output_pages"],
+                        "source_sha256": row["source_sha256"],
+                        "output_sha256": row["output_sha256"],
+                        "integrity_verified": bool(row["integrity_verified"]),
+                        "download_url": row["download_url"],
+                        "filename": row["filename"],
+                        "expires_at": row["expires_at"],
+                        "organization_id": row["organization_id"],
+                        "workstation_id": row["workstation_id"],
+                    }
                     if uuid_key:
                         self.exports[uuid_key] = rec
-                    self.exports[str(export_id)] = rec
                     return rec
         except Exception as e:
             logger.error("durable_get_export_failed", error=str(e))
         return None
+
+    def mark_expired_exports(self, file_paths: List[str]) -> int:
+        """Marks purged export rows as EXPIRED in SQLite and evicts them from cache."""
+        if not file_paths:
+            return 0
+        updated = 0
+        try:
+            with self._get_connection() as conn:
+                placeholders = ",".join("?" for _ in file_paths)
+                cur = conn.cursor()
+                cur.execute(
+                    f"UPDATE exports SET status = 'EXPIRED' WHERE file_path IN ({placeholders}) AND status != 'EXPIRED'",
+                    tuple(file_paths),
+                )
+                updated = cur.rowcount
+                conn.commit()
+            for exp_id, rec in list(self.exports.items()):
+                if rec.get("file_path") in file_paths:
+                    rec["status"] = "EXPIRED"
+        except Exception as e:
+            logger.error("mark_expired_exports_failed", error=str(e))
+        return updated
+
+    def claim_indexing_lock(self, doc_id: UUID) -> bool:
+        """Atomically transitions a document to VALIDATING only if not already actively indexing."""
+        doc_str = str(doc_id)
+        active = ("VALIDATING", "INVENTORYING", "EXTRACTING", "INDEXING")
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    f"""
+                    UPDATE documents
+                    SET status = ?
+                    WHERE id = ? AND status NOT IN ({",".join("?" for _ in active)})
+                    """,
+                    (DocStatus.VALIDATING.value, doc_str, *active),
+                )
+                won = cur.rowcount == 1
+                conn.commit()
+                if won and doc_id in self.documents:
+                    self.documents[doc_id]["status"] = DocStatus.VALIDATING
+                return won
+        except Exception as e:
+            logger.error("claim_indexing_lock_failed", document_id=doc_str, error=str(e))
+            return False
+
+    def claim_idempotency_key(
+        self,
+        scope_key: str,
+        request_hash: str,
+        ttl_days: int = 14,
+    ) -> Tuple[str, Optional[dict]]:
+        """
+        Atomically claims an idempotency key via PRIMARY KEY uniqueness.
+        Returns one of:
+          ('CLAIMED', None)
+          ('MISMATCH', None)      -- same key reused with a different payload hash
+          ('IN_PROGRESS', None)   -- concurrent duplicate currently running
+          ('COMPLETED', {'status': int, 'body': dict})
+        """
+        from datetime import timedelta
+
+        now = datetime.now(timezone.utc)
+        exp = now + timedelta(days=ttl_days)
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                # Clean expired entry for this exact key if past retention
+                cur.execute(
+                    "DELETE FROM idempotency_keys WHERE scope_key = ? AND expires_at < ?",
+                    (scope_key, now.isoformat()),
+                )
+                cur.execute(
+                    """
+                    INSERT OR IGNORE INTO idempotency_keys
+                    (scope_key, request_hash, status, created_at, expires_at)
+                    VALUES (?, ?, 'IN_PROGRESS', ?, ?)
+                    """,
+                    (scope_key, request_hash, now.isoformat(), exp.isoformat()),
+                )
+                if cur.rowcount == 1:
+                    conn.commit()
+                    return ("CLAIMED", None)
+                cur.execute(
+                    "SELECT request_hash, status, response_status, response_body FROM idempotency_keys WHERE scope_key = ?",
+                    (scope_key,),
+                )
+                row = cur.fetchone()
+                conn.commit()
+                if not row:
+                    return ("IN_PROGRESS", None)
+                if row["request_hash"] != request_hash:
+                    return ("MISMATCH", None)
+                if row["status"] == "COMPLETED" and row["response_body"] is not None:
+                    return (
+                        "COMPLETED",
+                        {
+                            "status": int(row["response_status"] or 200),
+                            "body": json.loads(row["response_body"]),
+                        },
+                    )
+                return ("IN_PROGRESS", None)
+        except Exception as e:
+            logger.error("claim_idempotency_key_failed", scope_key=scope_key, error=str(e))
+            raise
+
+    def complete_idempotency_key(self, scope_key: str, response_status: int, response_body: Any) -> None:
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    UPDATE idempotency_keys
+                    SET status = 'COMPLETED', response_status = ?, response_body = ?
+                    WHERE scope_key = ?
+                    """,
+                    (response_status, json.dumps(response_body, default=str), scope_key),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("complete_idempotency_key_failed", scope_key=scope_key, error=str(e))
+
+    def release_idempotency_key(self, scope_key: str) -> None:
+        """Releases an IN_PROGRESS claim if handler failed before completing."""
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    "DELETE FROM idempotency_keys WHERE scope_key = ? AND status = 'IN_PROGRESS'",
+                    (scope_key,),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.debug("release_idempotency_key_failed", scope_key=scope_key, error=str(e))
+
+    def record_audit_log(
+        self,
+        actor_id: str,
+        role: str,
+        organization_id: str,
+        action: str,
+        resource_type: str,
+        resource_id: Optional[str] = None,
+        workstation_id: Optional[str] = None,
+        metadata: Optional[dict] = None,
+    ) -> None:
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO audit_logs
+                    (id, actor_id, role, organization_id, workstation_id, action, resource_type, resource_id, metadata, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(uuid4()),
+                        actor_id,
+                        role,
+                        organization_id,
+                        workstation_id,
+                        action,
+                        resource_type,
+                        resource_id,
+                        json.dumps(metadata or {}, default=str),
+                        datetime.now(timezone.utc).isoformat(),
+                    ),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("record_audit_log_failed", action=action, error=str(e))
 
     def record_hit_verification(
         self,
@@ -945,54 +2322,64 @@ class DurableRepository:
         if purge_vault:
             self.deleted_documents.add(doc_uuid)
             self.deleted_documents.add(str(doc_id))
+            self._bound_tombstones()
             self.documents.pop(doc_uuid, None)
             self.documents.pop(str(doc_id), None)
             try:
-                with self._get_connection() as conn:
-                    cursor = conn.cursor()
-                    cursor.execute("SELECT storage_path FROM documents WHERE id = ?", (str(doc_id),))
-                    row = cursor.fetchone()
-                    if row and row["storage_path"]:
-                        storage_path = row["storage_path"]
+                # Atomic CAS ref-count check + delete inside single BEGIN IMMEDIATE transaction
+                should_unlink = False
+                with self._cas_lock:
+                    with self._get_connection() as conn:
+                        conn.isolation_level = None
+                        cursor = conn.cursor()
+                        cursor.execute("BEGIN IMMEDIATE")
+                        try:
+                            cursor.execute("SELECT storage_path FROM documents WHERE id = ?", (str(doc_id),))
+                            row = cursor.fetchone()
+                            if row and row["storage_path"]:
+                                storage_path = row["storage_path"]
 
-                    cursor.execute("DELETE FROM text_regions WHERE document_id = ?", (str(doc_id),))
-                    deleted_records += cursor.rowcount
-                    try:
-                        cursor.execute("DELETE FROM text_regions_fts WHERE document_id = ?", (str(doc_id),))
-                    except Exception:
-                        pass
-                    cursor.execute("DELETE FROM pages WHERE document_id = ?", (str(doc_id),))
-                    deleted_records += cursor.rowcount
-                    cursor.execute("DELETE FROM hit_verifications WHERE document_id = ?", (str(doc_id),))
-                    deleted_records += cursor.rowcount
-                    cursor.execute("DELETE FROM documents WHERE id = ?", (str(doc_id),))
-                    deleted_records += cursor.rowcount
-                    conn.commit()
+                            cursor.execute("DELETE FROM text_regions WHERE document_id = ?", (str(doc_id),))
+                            deleted_records += cursor.rowcount
+                            try:
+                                cursor.execute("DELETE FROM text_regions_fts WHERE document_id = ?", (str(doc_id),))
+                            except Exception:
+                                pass
+                            try:
+                                cursor.execute("DELETE FROM search_term_pages WHERE document_id = ?", (str(doc_id),))
+                                cursor.execute("DELETE FROM search_terms WHERE document_id = ?", (str(doc_id),))
+                                cursor.execute("DELETE FROM search_bigram_pages WHERE document_id = ?", (str(doc_id),))
+                                cursor.execute("DELETE FROM search_bigrams WHERE document_id = ?", (str(doc_id),))
+                            except Exception:
+                                pass
+                            cursor.execute("DELETE FROM pages WHERE document_id = ?", (str(doc_id),))
+                            deleted_records += cursor.rowcount
+                            cursor.execute("DELETE FROM hit_verifications WHERE document_id = ?", (str(doc_id),))
+                            deleted_records += cursor.rowcount
+                            cursor.execute("DELETE FROM documents WHERE id = ?", (str(doc_id),))
+                            deleted_records += cursor.rowcount
 
-                if storage_path:
-                    p = Path(storage_path)
-                    # CAS Ref-Count Protection: Only unlink physical PDF if no other document references it
-                    other_refs = 0
-                    try:
-                        with self._get_connection() as check_conn:
-                            check_cur = check_conn.cursor()
-                            check_cur.execute(
-                                "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ? AND id != ?",
-                                (storage_path, str(doc_id)),
-                            )
-                            cnt_row = check_cur.fetchone()
-                            other_refs = cnt_row["cnt"] if cnt_row else 0
-                    except Exception:
-                        other_refs = 0
+                            if storage_path:
+                                cursor.execute(
+                                    "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ? AND id != ?",
+                                    (storage_path, str(doc_id)),
+                                )
+                                cnt_row = cursor.fetchone()
+                                other_refs = cnt_row["cnt"] if cnt_row else 0
+                                should_unlink = other_refs == 0
 
-                    # Safety guard: never unlink permanent test corpus fixtures or files still referenced
-                    if other_refs == 0 and p.exists() and p.is_file() and "tests/corpus" not in str(p):
-                        p.unlink()
-                        purged_file = True
+                            cursor.execute("COMMIT")
+                        except Exception:
+                            cursor.execute("ROLLBACK")
+                            raise
+
+                    if should_unlink and storage_path:
+                        p = Path(storage_path)
+                        if p.exists() and p.is_file() and "tests/corpus" not in str(p):
+                            p.unlink()
+                            purged_file = True
             except Exception as e:
                 logger.error("purge_vault_failed", document_id=str(doc_id), error=str(e))
-
-        gc.collect()
 
         return {
             "document_id": str(doc_id),
@@ -1002,6 +2389,226 @@ class DurableRepository:
             "purged_file": purged_file,
             "purge_vault": purge_vault,
             "deleted_records": deleted_records,
+        }
+
+    def wipe_scope_data(
+        self,
+        org_id: Optional[str] = None,
+        workstation_id: Optional[str] = None,
+    ) -> dict:
+        """
+        Permanently erases all persisted records for the given (org_id, workstation_id) scope,
+        including documents, pages, regions, FTS/lexicon indexes, hit verifications, jobs,
+        exports, idempotency keys, and audit logs.
+        Uses PRAGMA secure_delete=ON, WAL truncation, and VACUUM so deleted bytes are not
+        left recoverable in SQLite pages or WAL frames.
+        """
+        doc_ids: List[str] = []
+        candidate_storage_paths: Set[str] = set()
+        export_ids: List[str] = []
+        export_file_paths: Set[str] = set()
+        unreferenced_storage_paths: List[str] = []
+        remaining_documents = 0
+        remaining_exports = 0
+
+        # Build parameterized WHERE clauses matching list_documents isolation semantics
+        scope_clauses: List[str] = []
+        scope_params: List[Any] = []
+        if org_id is not None:
+            scope_clauses.append("organization_id = ?")
+            scope_params.append(org_id)
+        if workstation_id is not None:
+            scope_clauses.append("workstation_id = ?")
+            scope_params.append(workstation_id)
+        scope_where = " AND ".join(scope_clauses) if scope_clauses else "1=1"
+
+        with self._cas_lock:
+            try:
+                with self._get_connection() as conn:
+                    conn.isolation_level = None
+                    conn.execute("PRAGMA secure_delete = ON;")
+                    cursor = conn.cursor()
+                    cursor.execute("BEGIN IMMEDIATE")
+                    try:
+                        # 1. Collect all matching documents (authoritative from SQLite)
+                        cursor.execute(
+                            f"SELECT id, storage_path FROM documents WHERE {scope_where}",
+                            tuple(scope_params),
+                        )
+                        for row in cursor.fetchall():
+                            doc_ids.append(str(row["id"]))
+                            if row["storage_path"]:
+                                candidate_storage_paths.add(str(row["storage_path"]))
+
+                        # 2. Collect all matching exports (by scope or linked document_id)
+                        export_clauses = [f"({scope_where})"]
+                        export_params = list(scope_params)
+                        if doc_ids:
+                            placeholders = ",".join("?" for _ in doc_ids)
+                            export_clauses.append(f"document_id IN ({placeholders})")
+                            export_params.extend(doc_ids)
+                        cursor.execute(
+                            f"SELECT export_id, file_path FROM exports WHERE {' OR '.join(export_clauses)}",
+                            tuple(export_params),
+                        )
+                        for row in cursor.fetchall():
+                            export_ids.append(str(row["export_id"]))
+                            if row["file_path"]:
+                                export_file_paths.add(str(row["file_path"]))
+
+                        # 3. Delete all document-linked data across every table
+                        if doc_ids:
+                            for i in range(0, len(doc_ids), 500):
+                                batch = doc_ids[i : i + 500]
+                                ph = ",".join("?" for _ in batch)
+                                t_params = tuple(batch)
+                                for tbl in (
+                                    "text_regions",
+                                    "text_regions_fts",
+                                    "search_term_pages",
+                                    "search_terms",
+                                    "search_bigram_pages",
+                                    "search_bigrams",
+                                    "pages",
+                                    "hit_verifications",
+                                    "jobs",
+                                ):
+                                    try:
+                                        cursor.execute(f"DELETE FROM {tbl} WHERE document_id IN ({ph})", t_params)
+                                    except Exception:
+                                        pass
+                                cursor.execute(f"DELETE FROM documents WHERE id IN ({ph})", t_params)
+
+                        # 4. Delete matching exports
+                        if export_ids:
+                            for i in range(0, len(export_ids), 500):
+                                batch = export_ids[i : i + 500]
+                                ph = ",".join("?" for _ in batch)
+                                cursor.execute(f"DELETE FROM exports WHERE export_id IN ({ph})", tuple(batch))
+
+                        # 5. Purge idempotency keys for this scope (zero request history)
+                        if org_id is None and workstation_id is None:
+                            cursor.execute("DELETE FROM idempotency_keys")
+                        elif org_id is not None and workstation_id is not None:
+                            cursor.execute(
+                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ?",
+                                (f"{org_id}:{workstation_id}:%",),
+                            )
+                        elif org_id is not None:
+                            cursor.execute(
+                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ?",
+                                (f"{org_id}:%",),
+                            )
+                        else:
+                            cursor.execute(
+                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ?",
+                                (f"%:{workstation_id}:%",),
+                            )
+
+                        # 6. Purge audit logs for this scope (zero evidence)
+                        cursor.execute(
+                            f"DELETE FROM audit_logs WHERE {scope_where}",
+                            tuple(scope_params),
+                        )
+
+                        # 7. Check which storage paths are now completely unreferenced
+                        for sp in candidate_storage_paths:
+                            cursor.execute(
+                                "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ?",
+                                (sp,),
+                            )
+                            cnt_row = cursor.fetchone()
+                            if not cnt_row or cnt_row["cnt"] == 0:
+                                unreferenced_storage_paths.append(sp)
+
+                        # 8. Capture remaining global counts to know if orphaned artifacts can be swept
+                        cursor.execute("SELECT COUNT(*) AS cnt FROM documents")
+                        remaining_documents = int(cursor.fetchone()["cnt"])
+                        cursor.execute("SELECT COUNT(*) AS cnt FROM exports")
+                        remaining_exports = int(cursor.fetchone()["cnt"])
+
+                        cursor.execute("COMMIT")
+                    except Exception:
+                        cursor.execute("ROLLBACK")
+                        raise
+
+                # 9. Physically reclaim & zero freed pages and truncate WAL (must run outside tx)
+                with self._get_connection() as vac_conn:
+                    vac_conn.isolation_level = None
+                    vac_conn.execute("PRAGMA secure_delete = ON;")
+                    try:
+                        vac_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                    except Exception:
+                        pass
+                    try:
+                        vac_conn.execute("VACUUM;")
+                    except Exception:
+                        pass
+            except Exception as e:
+                logger.error("wipe_scope_data_failed", error=str(e))
+                raise
+
+            # 10. Evict wiped records from all in-memory caches and cancel racing workers
+            wiped_doc_set: Set[Any] = set()
+            for did in doc_ids:
+                wiped_doc_set.add(did)
+                try:
+                    u = UUID(did)
+                    wiped_doc_set.add(u)
+                    self.cancelled_documents.add(u)
+                    self.deleted_documents.add(u)
+                    self.deleted_documents.add(did)
+                    self.pages.pop(u, None)
+                    self.regions.pop(u, None)
+                    self.regions_by_page_cache.pop(u, None)
+                    self.doc_word_index.pop(u, None)
+                    self.verifications.pop(u, None)
+                except ValueError:
+                    pass
+                self.documents.pop(did, None)
+                try:
+                    self.documents.pop(UUID(did), None)
+                except ValueError:
+                    pass
+
+            # Also evict any stale cached-only docs matching scope
+            for k, doc in list(self.documents.items()):
+                match_org = org_id is None or doc.get("organization_id") == org_id
+                match_ws = workstation_id is None or doc.get("workstation_id") == workstation_id
+                if match_org and match_ws:
+                    self.documents.pop(k, None)
+                    try:
+                        u = UUID(str(k))
+                        self.pages.pop(u, None)
+                        self.regions.pop(u, None)
+                        self.regions_by_page_cache.pop(u, None)
+                        self.doc_word_index.pop(u, None)
+                        self.verifications.pop(u, None)
+                    except ValueError:
+                        pass
+
+            for eid in export_ids:
+                self.exports.pop(eid, None)
+                try:
+                    self.exports.pop(UUID(eid), None)
+                except ValueError:
+                    pass
+            for k, exp in list(self.exports.items()):
+                match_org = org_id is None or exp.get("organization_id") == org_id
+                match_ws = workstation_id is None or exp.get("workstation_id") == workstation_id
+                if match_org and match_ws:
+                    self.exports.pop(k, None)
+
+            self._bound_tombstones()
+
+        return {
+            "doc_ids": doc_ids,
+            "unreferenced_storage_paths": unreferenced_storage_paths,
+            "export_file_paths": list(export_file_paths),
+            "purged_documents": len(doc_ids),
+            "purged_exports": len(export_ids),
+            "remaining_documents": remaining_documents,
+            "remaining_exports": remaining_exports,
         }
 
 

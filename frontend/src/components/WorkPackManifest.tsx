@@ -2,13 +2,13 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getPageThumbnailUrl } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
 import {
   Download,
-  ShieldCheck,
   Trash2,
   GripVertical,
   ChevronUp,
@@ -18,13 +18,12 @@ import {
   ListOrdered,
   FileText,
   Layers,
-  FolderOpen,
   Settings2,
   Maximize2,
-  ExternalLink,
   ArrowRight,
   PanelRightClose,
   PanelRightOpen,
+  X,
 } from 'lucide-react';
 
 
@@ -33,7 +32,6 @@ export const WorkPackManifest: React.FC = () => {
     document,
     workpackSheets,
     removeWorkpackSheet,
-    updateWorkpackSheet,
     clearWorkpack,
     reorderSelectedPages,
     moveSelectedPage,
@@ -46,14 +44,41 @@ export const WorkPackManifest: React.FC = () => {
     searchResponse,
     exportMarkupStyle,
     attachedMarkups,
+    removeAttachedMarkup,
+    clearAttachedMarkupsForSheet,
     coverPageConfig,
     setCoverPageConfig,
-    resetCoverPageConfig,
     setCoverPageModal,
     setVaultModal,
     isWorkPackManifestCollapsed,
     toggleWorkPackManifest,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    workpackSheets: s.workpackSheets,
+    removeWorkpackSheet: s.removeWorkpackSheet,
+    clearWorkpack: s.clearWorkpack,
+    reorderSelectedPages: s.reorderSelectedPages,
+    moveSelectedPage: s.moveSelectedPage,
+    sortSelectedPages: s.sortSelectedPages,
+    reverseSelectedPages: s.reverseSelectedPages,
+    switchDocumentAndPage: s.switchDocumentAndPage,
+    triggerExport: s.triggerExport,
+    isExporting: s.isExporting,
+    activePageNumber: s.activePageNumber,
+    searchResponse: s.searchResponse,
+    exportMarkupStyle: s.exportMarkupStyle,
+    attachedMarkups: s.attachedMarkups,
+    removeAttachedMarkup: s.removeAttachedMarkup,
+    clearAttachedMarkupsForSheet: s.clearAttachedMarkupsForSheet,
+    coverPageConfig: s.coverPageConfig,
+    setCoverPageConfig: s.setCoverPageConfig,
+    setCoverPageModal: s.setCoverPageModal,
+    setVaultModal: s.setVaultModal,
+    isWorkPackManifestCollapsed: s.isWorkPackManifestCollapsed,
+    toggleWorkPackManifest: s.toggleWorkPackManifest,
+    }))
+  );
 
   // Drag and drop state
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -556,10 +581,12 @@ export const WorkPackManifest: React.FC = () => {
                   }
                 }}
                 className="pane-card-slot"
-                style={{
-                  ['--card-i' as any]: cardIdx,
-                  ['--card-rev-i' as any]: revIdx,
-                } as React.CSSProperties}
+                style={
+                  {
+                    '--card-i': cardIdx,
+                    '--card-rev-i': revIdx,
+                  } as React.CSSProperties
+                }
               >
                 <div
                   className={`pane-card-item${isCurrentActivePage ? ' pane-card-item--active' : ''}${landedSheetId === sheet.id ? ' workpack-sheet-landed' : ''}`}
@@ -927,44 +954,76 @@ export const WorkPackManifest: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Durable preview of attached search values on this sheet */}
+                      {/* Durable attached markups on this sheet (view & remove individually) */}
                       {sheetAttachedMarkups.length > 0 && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            gap: '4px',
-                            paddingTop: '2px',
-                          }}
-                        >
-                          {sheetAttachedMarkups.slice(0, 4).map((m) => (
-                            <span
-                              key={m.id}
-                              className={`hit-status-chip${
-                                m.style === 'CALLOUT_BOX'
-                                  ? ' hit-status-chip--cad'
-                                  : ' hit-status-chip--highlight'
-                              }`}
-                              title={`${m.style === 'CALLOUT_BOX' ? 'CAD Box' : 'Highlight'}: ${m.matchedText}`}
-                              style={{ maxWidth: '100%' }}
-                            >
-                              <span
-                                style={{
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                  maxWidth: '120px',
+                        <div className="wp-markup-section">
+                          <div className="wp-markup-section-head">
+                            <span className="wp-markup-section-label">
+                              Attached markups (
+                              <RollingNumber value={sheetAttachedMarkups.length} ariaLive="off" />)
+                            </span>
+                            {sheetAttachedMarkups.length > 1 && (
+                              <button
+                                type="button"
+                                className="wp-markup-clear-btn"
+                                tabIndex={isCurrentActivePage ? 0 : -1}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  clearAttachedMarkupsForSheet(
+                                    sheet.documentId,
+                                    sheet.pageNumber
+                                  );
                                 }}
+                                aria-label={`Clear all attached markups on Sheet ${sheet.pageNumber}`}
                               >
-                                {m.matchedText}
-                              </span>
-                            </span>
-                          ))}
-                          {sheetAttachedMarkups.length > 4 && (
-                            <span className="hit-status-chip hit-status-chip--neutral">
-                              <span>+{sheetAttachedMarkups.length - 4}</span>
-                            </span>
-                          )}
+                                Clear all
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="wp-markup-list">
+                            {sheetAttachedMarkups.map((m) => {
+                              const isCad = m.style === 'CALLOUT_BOX';
+                              return (
+                                <div key={m.id} className="wp-markup-row">
+                                  <div className="wp-markup-row-main">
+                                    <span
+                                      className="wp-markup-row-text"
+                                      title={m.matchedText}
+                                    >
+                                      {m.matchedText}
+                                    </span>
+                                    <span
+                                      className={`hit-status-chip${
+                                        isCad ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
+                                      }`}
+                                      title={
+                                        m.query &&
+                                        m.query.toLowerCase() !== m.matchedText.toLowerCase()
+                                          ? `From search: ${m.query}`
+                                          : undefined
+                                      }
+                                    >
+                                      <span>{isCad ? 'CAD Box' : 'Highlight'}</span>
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="wp-markup-remove-btn"
+                                    tabIndex={isCurrentActivePage ? 0 : -1}
+                                    aria-label={`Remove ${isCad ? 'CAD Box' : 'Highlight'} from ${m.matchedText}`}
+                                    title="Remove this markup"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      removeAttachedMarkup(m.id);
+                                    }}
+                                  >
+                                    <X size={12} strokeWidth={2} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
 
@@ -1094,7 +1153,7 @@ export const WorkPackManifest: React.FC = () => {
           gap: '8px',
         }}
       >
-        {/* Dedicated Cover Page Studio Button & Direct Toggle Switch directly above Export Work Pack */}
+        {/* Dedicated Cover Page Studio Button & Direct Toggle Switch directly above Export WorkPack */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
           <button
             type="button"

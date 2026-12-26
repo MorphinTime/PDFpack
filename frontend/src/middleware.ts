@@ -2,9 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifySessionToken } from './lib/auth-token';
 
-const JWT_SECRET =
-  process.env.JWT_SECRET ||
-  'CHANGE_ME_IN_PRODUCTION_MIN_64_CHAR_HEX_RANDOM_SECRET_KEY_HERE_123456';
+const JWT_SECRET = process.env.JWT_SECRET || '';
 
 const PUBLIC_PATHS = new Set([
   '/api/health',
@@ -38,6 +36,17 @@ export async function middleware(request: NextRequest) {
   // 2. Allow if REQUIRE_AUTH is explicitly disabled
   if (process.env.REQUIRE_AUTH === 'false') {
     return applyNoStore(NextResponse.next());
+  }
+
+  // Fail closed when auth is required but JWT_SECRET is not configured
+  if (!JWT_SECRET) {
+    console.error('[middleware] JWT_SECRET is not configured; denying access.');
+    return applyNoStore(
+      NextResponse.json(
+        { detail: 'Server authentication is not configured.' },
+        { status: 503 }
+      )
+    );
   }
 
   const sessionCookie = request.cookies.get('pdfpack_session')?.value;

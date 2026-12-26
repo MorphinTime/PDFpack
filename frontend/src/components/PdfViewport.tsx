@@ -3,32 +3,28 @@
 import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getPagePreviewUrl } from '../lib/api';
 import {
   ZoomIn,
   ZoomOut,
   RotateCw,
   Maximize2,
-  CheckSquare,
   Square,
   Upload,
   FileText,
   Loader2,
   AlertCircle,
   ShieldCheck,
-  Cpu,
   Hand,
   MousePointer,
   Eye,
   EyeOff,
   Lock,
-  CheckCircle2,
   Minimize2,
   Highlighter,
   UploadCloud,
   Database,
-  AlertTriangle,
-  X,
   Trash2,
   Layers,
   ChevronDown,
@@ -37,7 +33,6 @@ import {
 } from 'lucide-react';
 
 import { MatchTier, ManualAnnotation } from '../types';
-import { BatchUploadProgress } from './BatchUploadProgress';
 import { SlidingPill } from './SlidingIndicator';
 import { RollingNumber } from './RollingNumber';
 
@@ -88,15 +83,10 @@ export const PdfViewport: React.FC = () => {
     searchResponse,
     activeHitIndex,
     setActiveHit,
-    selectedPages,
-    togglePageSelection,
     uploadFile,
     batchUploadFiles,
-    batchUploadState,
     vaultDocuments,
     setVaultModal,
-    setBatchModal,
-    clearBatchUploadState,
     isUploading,
     uploadError,
     showHighlights,
@@ -125,7 +115,53 @@ export const PdfViewport: React.FC = () => {
     updateManualAnnotation,
     deleteManualAnnotation,
     clearManualAnnotations,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    activePageNumber: s.activePageNumber,
+    previewDpi: s.previewDpi,
+    setPreviewDpi: s.setPreviewDpi,
+    zoom: s.zoom,
+    setZoom: s.setZoom,
+    rotation: s.rotation,
+    rotateClockwise: s.rotateClockwise,
+    searchResponse: s.searchResponse,
+    activeHitIndex: s.activeHitIndex,
+    setActiveHit: s.setActiveHit,
+    uploadFile: s.uploadFile,
+    batchUploadFiles: s.batchUploadFiles,
+    vaultDocuments: s.vaultDocuments,
+    setVaultModal: s.setVaultModal,
+    isUploading: s.isUploading,
+    uploadError: s.uploadError,
+    showHighlights: s.showHighlights,
+    toggleHighlights: s.toggleHighlights,
+    exportMarkupStyle: s.exportMarkupStyle,
+    setExportMarkupStyle: s.setExportMarkupStyle,
+    excludedHitIndicesForExport: s.excludedHitIndicesForExport,
+    toggleHitExclusionForExport: s.toggleHitExclusionForExport,
+    attachedMarkups: s.attachedMarkups,
+    isThumbnailRailCollapsed: s.isThumbnailRailCollapsed,
+    isEvidenceMatrixCollapsed: s.isEvidenceMatrixCollapsed,
+    isWorkPackManifestCollapsed: s.isWorkPackManifestCollapsed,
+    toggleAllSidePanes: s.toggleAllSidePanes,
+    manualAnnotations: s.manualAnnotations,
+    selectedAnnotationId: s.selectedAnnotationId,
+    canvasTool: s.canvasTool,
+    activeAnnotationColor: s.activeAnnotationColor,
+    activeAnnotationStyle: s.activeAnnotationStyle,
+    showManualMarkups: s.showManualMarkups,
+    setCanvasTool: s.setCanvasTool,
+    setSelectedAnnotationId: s.setSelectedAnnotationId,
+    setActiveAnnotationColor: s.setActiveAnnotationColor,
+    setActiveAnnotationStyle: s.setActiveAnnotationStyle,
+    toggleManualMarkups: s.toggleManualMarkups,
+    addManualAnnotation: s.addManualAnnotation,
+    updateManualAnnotation: s.updateManualAnnotation,
+    deleteManualAnnotation: s.deleteManualAnnotation,
+    clearManualAnnotations: s.clearManualAnnotations,
+    }))
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasOuterRef = useRef<HTMLDivElement>(null);
@@ -367,10 +403,13 @@ export const PdfViewport: React.FC = () => {
   };
 
   // Reset image loaded state when active page, document, or preview resolution changes
-  useEffect(() => {
+  const imageStateKey = `${document?.document_id ?? ''}:${activePageNumber}:${previewDpi}`;
+  const [prevImageStateKey, setPrevImageStateKey] = useState(imageStateKey);
+  if (prevImageStateKey !== imageStateKey) {
+    setPrevImageStateKey(imageStateKey);
     setImageLoaded(false);
     setImageError(false);
-  }, [activePageNumber, document?.document_id, previewDpi]);
+  }
 
   // Find hits on this active page (matching active document in vault search mode)
   const pageHits = (searchResponse?.hits || []).filter((h) => {
@@ -380,7 +419,6 @@ export const PdfViewport: React.FC = () => {
     return h.page_number === activePageNumber;
   });
   const activeHit = (searchResponse?.hits || [])[activeHitIndex];
-  const isSelected = selectedPages.includes(activePageNumber);
 
   // Find manual user annotations for active sheet
   const pageManualAnnotations = (manualAnnotations || []).filter(
@@ -482,8 +520,8 @@ export const PdfViewport: React.FC = () => {
 
   useEffect(() => {
     if (!showHighlights || badgeGlobalIdx === null) {
-      setHitBadgePos(null);
-      return;
+      const clearTimer = window.setTimeout(() => setHitBadgePos(null), 0);
+      return () => window.clearTimeout(clearTimer);
     }
 
     let rafId: number | null = null;
@@ -654,17 +692,6 @@ export const PdfViewport: React.FC = () => {
     }
   };
 
-  // Fit Width handler
-  const handleFitWidth = useCallback(() => {
-    if (!containerRef.current) return;
-    const availableWidth = containerRef.current.clientWidth - 80;
-    const effectiveWidth = isRotated90or270 ? currentPage.height_points : currentPage.width_points;
-    if (effectiveWidth > 0 && availableWidth > 0) {
-      const targetZoom = Math.round((availableWidth / effectiveWidth) * 100);
-      triggerAnimatedZoom(Math.max(25, Math.min(500, targetZoom)));
-    }
-  }, [currentPage.height_points, currentPage.width_points, isRotated90or270, triggerAnimatedZoom]);
-
   // Fit Sheet (Window) handler
   const handleFitPage = useCallback(() => {
     if (!containerRef.current) return;
@@ -792,7 +819,7 @@ export const PdfViewport: React.FC = () => {
     activeHitIndex,
     activeHit,
     activePageNumber,
-    document?.document_id,
+    document,
     zoom,
     rotation,
     animateScrollTo,
@@ -1352,119 +1379,6 @@ export const PdfViewport: React.FC = () => {
                 PDF only · Up to 500 MB per file
               </span>
 
-              {/* Compact Ingestion Status Capsule: Re-opens Batch Upload Modal */}
-              {batchUploadState && (
-                <div
-                  className="btn-press-soft"
-                  onClick={() => setBatchModal(true)}
-                  style={{
-                    marginTop: '16px',
-                    padding: '8px 16px',
-                    borderRadius: '6px',
-                    backgroundColor: batchUploadState.isActive
-                      ? 'rgba(229, 50, 45, 0.05)'
-                      : batchUploadState.failedCount > 0
-                        ? '#FFFBEB'
-                        : '#F0FDF4',
-                    border: `1px solid ${batchUploadState.isActive
-                      ? 'rgba(229, 50, 45, 0.25)'
-                      : batchUploadState.failedCount > 0
-                        ? 'rgba(217, 119, 6, 0.3)'
-                        : 'rgba(5, 150, 105, 0.3)'
-                      }`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    cursor: 'pointer',
-                    width: '100%',
-                    boxSizing: 'border-box',
-                  }}
-                  title="Click to view full batch progress and item queue dialog"
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, overflow: 'hidden' }}>
-                    {batchUploadState.isActive ? (
-                      <Loader2 size={14} className="spin-slow" color="var(--primary)" />
-                    ) : batchUploadState.failedCount > 0 ? (
-                      <AlertTriangle size={14} color="#D97706" />
-                    ) : (
-                      <CheckCircle2 size={14} color="#059669" />
-                    )}
-
-                    <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
-                      {batchUploadState.isActive ? (
-                        <>
-                          Ingesting <RollingNumber value={batchUploadState.current} ariaLive="polite" /> of{' '}
-                          <RollingNumber value={batchUploadState.total} ariaLive="off" /> (
-                          <RollingNumber value={batchUploadState.overallPercent} suffix="%" ariaLive="off" />)
-                        </>
-                      ) : batchUploadState.failedCount > 0 ? (
-                        <>
-                          Batch Complete (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" />/
-                          <RollingNumber value={batchUploadState.total} ariaLive="off" /> Succeeded)
-                        </>
-                      ) : (
-                        <>
-                          Batch Complete (<RollingNumber value={batchUploadState.completedCount} ariaLive="polite" /> Files Ready)
-                        </>
-                      )}
-                    </span>
-
-                    {batchUploadState.isActive && (
-                      <span
-                        style={{
-                          fontSize: '11.5px',
-                          fontFamily: 'var(--font-mono)',
-                          color: 'var(--muted)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          maxWidth: '220px',
-                        }}
-                      >
-                        • {batchUploadState.currentFilename}
-                      </span>
-                    )}
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-                    <span
-                      style={{
-                        fontSize: '11.5px',
-                        fontWeight: 600,
-                        color: 'var(--primary)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      View Progress & Queue →
-                    </span>
-                    {!batchUploadState.isActive && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          clearBatchUploadState();
-                        }}
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          padding: '2px',
-                          cursor: 'pointer',
-                          color: 'var(--muted)',
-                          display: 'flex',
-                          alignItems: 'center',
-                        }}
-                        title="Dismiss"
-                      >
-                        <X size={13} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
               {/* Local Session Privacy Note */}
               <div className="viewport-empty-privacy">
                 <ShieldCheck size={16} color="var(--muted)" style={{ flexShrink: 0, marginTop: '2px' }} />
@@ -1995,9 +1909,6 @@ export const PdfViewport: React.FC = () => {
         </div>
       </div>
 
-      {/* Real-time Ingestion Progress Strip when batch upload is active or completed */}
-      <BatchUploadProgress variant="compact" />
-
       {/* Workspace Body: Center Canvas Viewport & Docked Right Vertical Toolbar */}
       <div
         style={{
@@ -2208,9 +2119,11 @@ export const PdfViewport: React.FC = () => {
                           strokeWidth={isMarkupActive ? (isTargetHit ? 2 : isHovered ? 1.75 : 1.5) : (isTargetHit ? 1.5 : 1)}
                           vectorEffect="non-scaling-stroke"
                           className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
-                          style={{
-                            ['--pulse-color' as any]: isMarkupActive ? '#DC2626' : color,
-                          }}
+                          style={
+                            {
+                              '--pulse-color': isMarkupActive ? '#DC2626' : color,
+                            } as React.CSSProperties
+                          }
                         />
                       ) : (
                         <rect
@@ -2226,9 +2139,11 @@ export const PdfViewport: React.FC = () => {
                           strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
                           vectorEffect="non-scaling-stroke"
                           className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
-                          style={{
-                            ['--pulse-color' as any]: color,
-                          }}
+                          style={
+                            {
+                              '--pulse-color': color,
+                            } as React.CSSProperties
+                          }
                         />
                       )}
 

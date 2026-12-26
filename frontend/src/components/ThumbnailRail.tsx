@@ -2,6 +2,7 @@
 
 import React, { useRef, useEffect, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getPageThumbnailUrl } from '../lib/api';
 import {
   launchSheetFlight,
@@ -34,7 +35,21 @@ export const ThumbnailRail: React.FC = () => {
     setVaultModal,
     rotation,
     pageOrientations,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    activePageNumber: s.activePageNumber,
+    setActivePage: s.setActivePage,
+    searchResponse: s.searchResponse,
+    selectedPages: s.selectedPages,
+    togglePageSelection: s.togglePageSelection,
+    isThumbnailRailCollapsed: s.isThumbnailRailCollapsed,
+    toggleThumbnailRail: s.toggleThumbnailRail,
+    setVaultModal: s.setVaultModal,
+    rotation: s.rotation,
+    pageOrientations: s.pageOrientations,
+    }))
+  );
 
   // Ref for the scrollable list container
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -87,7 +102,7 @@ export const ThumbnailRail: React.FC = () => {
       }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [activePageNumber, isThumbnailRailCollapsed]);
+  }, [activePageNumber, document?.document_id, isThumbnailRailCollapsed]);
 
   // Map hits per page (filtered to active document in vault mode)
   const hitsByPage = React.useMemo(() => {
@@ -284,10 +299,12 @@ export const ThumbnailRail: React.FC = () => {
               <div
                 key={`${document.document_id}-${pg.page_number}`}
                 className="pane-card-slot"
-                style={{
-                  ['--card-i' as any]: cardIdx,
-                  ['--card-rev-i' as any]: revIdx,
-                } as React.CSSProperties}
+                style={
+                  {
+                    '--card-i': cardIdx,
+                    '--card-rev-i': revIdx,
+                  } as React.CSSProperties
+                }
               >
                 <div
                   className={`pane-card-item${isActive ? ' pane-card-item--active' : ''}${returnedItemId === `${document.document_id}_p${pg.page_number}` ? ' rail-sheet-returned' : ''}`}

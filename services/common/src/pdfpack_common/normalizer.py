@@ -140,7 +140,7 @@ class TagNormalizer:
         return results
 
     @staticmethod
-    def build_strict_boundary_regex(tag_query: str) -> re.Pattern:
+    def build_strict_boundary_regex(tag_query: str, case_sensitive: bool = False) -> re.Pattern:
         """
         Constructs a compiled regex that enforces strict word boundaries against
         unintended prefix/suffix alphanumeric expansion or sub-tag leakage.
@@ -152,14 +152,20 @@ class TagNormalizer:
         - Negative lookbehind: not preceded by [A-Z0-9] and not preceded by delimiter + [A-Z0-9]
         - Negative lookahead: not followed by [A-Z0-9] and not followed by delimiter + [A-Z0-9]
         """
-        norm = TagNormalizer.normalize_text(tag_query)
-        parts = [re.escape(p) for p in TAG_SPLIT_REGEX.split(norm) if p]
+        if case_sensitive:
+            cleaned = re.sub(r"^[^\w]+|[^\w]+$", "", unicodedata.normalize("NFKC", tag_query).strip())
+            parts = [re.escape(p) for p in TAG_SPLIT_REGEX.split(cleaned) if p]
+            flags = 0
+        else:
+            norm = TagNormalizer.normalize_text(tag_query)
+            parts = [re.escape(p) for p in TAG_SPLIT_REGEX.split(norm) if p]
+            flags = re.IGNORECASE
 
         if not parts:
             # Fallback for single term
             escaped = re.escape(tag_query.strip())
-            pattern = rf"(?<![A-Z0-9]){escaped}(?![A-Z0-9])"
-            return re.compile(pattern, re.IGNORECASE)
+            pattern = rf"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])"
+            return re.compile(pattern, flags)
 
         # Build separator pattern between parts: allow space, hyphen, underscore, or none
         sep_pattern = r"[\s\-_]?"
@@ -171,14 +177,14 @@ class TagNormalizer:
         # 2. Negative lookahead: not followed by alphanumeric directly (e.g., '001AB'),
         #    and not followed by compound delimiter + alphanumeric (e.g., '001A-1')
         pattern = (
-            r"(?<![A-Z0-9])"
-            r"(?<![A-Z0-9][\-_/])"
+            r"(?<![A-Za-z0-9])"
+            r"(?<![A-Za-z0-9][\-_/])"
             rf"(?:{inner_pattern})"
-            r"(?![A-Z0-9])"
-            r"(?![\-_/][A-Z0-9])"
+            r"(?![A-Za-z0-9])"
+            r"(?![\-_/][A-Za-z0-9])"
         )
 
-        return re.compile(pattern, re.IGNORECASE)
+        return re.compile(pattern, flags)
 
     @staticmethod
     def build_confusion_boundary_regex(tag_query: str) -> re.Pattern:
@@ -338,7 +344,7 @@ class TagNormalizer:
         return tokens
 
     @staticmethod
-    def build_wildcard_regex(wildcard_query: str) -> re.Pattern:
+    def build_wildcard_regex(wildcard_query: str, case_sensitive: bool = False) -> re.Pattern:
         """
         Converts wildcard expressions like 'PT-*', '*001A', 'TI-?001' into compiled regex
         with strict alphanumeric boundary protections.
@@ -348,26 +354,36 @@ class TagNormalizer:
         parts = []
         for char in q:
             if char == "*":
-                parts.append(r"[A-Z0-9_\-]*")
+                parts.append(r"[A-Za-z0-9_\-]*")
             elif char == "?":
-                parts.append(r"[A-Z0-9_\-]")
+                parts.append(r"[A-Za-z0-9_\-]")
             else:
                 parts.append(re.escape(char))
 
         inner = "".join(parts)
-        pattern = rf"(?<![A-Z0-9]){inner}(?![A-Z0-9])"
-        return re.compile(pattern, re.IGNORECASE)
+        pattern = rf"(?<![A-Za-z0-9]){inner}(?![A-Za-z0-9])"
+        flags = 0 if case_sensitive else re.IGNORECASE
+        return re.compile(pattern, flags)
 
     DANGEROUS_REDOS_PATTERNS = [
+        # Nested quantifiers e.g. (a+)+, (a|b+)+, (.*)*, (a+){2,}
         re.compile(r"\([^)]*[\+\*][^)]*\)[\+\*\{]"),
+        # Adjacent/repeated quantifiers e.g. a**, a++
         re.compile(r"(\+|\*)\s*(\+|\*)"),
+        # Backreferences (\1 .. \9) can trigger NP-complete matching
+        re.compile(r"\\[1-9]"),
+        # Overlapping/repeated alternation inside a quantified group e.g. (a|aa)+, (foo|fo)+
+        re.compile(r"\([^)]*\|[^)]*\)[\+\*\{]"),
+        # Quantifier followed by lazy/possessive stacking or braces nested
+        re.compile(r"\{[0-9,]+\}\s*[\+\*\{]"),
     ]
 
     @classmethod
-    def build_regex_pattern(cls, regex_query: str) -> re.Pattern:
+    def build_regex_pattern(cls, regex_query: str, case_sensitive: bool = False) -> re.Pattern:
         """
-        Compiles a user regex pattern safely with case-insensitivity and ReDoS sanitization (SEC-06).
-        Enforces 128-character maximum length and blocks dangerous nested quantifiers.
+        Compiles a user regex pattern safely with hardened ReDoS sanitization (SEC-06 / P1-9).
+        Enforces 128-character maximum length, nesting depth limit, quantifier cap, and blocks
+        nested quantifiers, quantified alternations, and backreferences.
         """
         q = regex_query.strip()
         if q.startswith("/") and q.endswith("/") and len(q) > 2:
@@ -380,9 +396,326 @@ class TagNormalizer:
         if len(raw_pat) > 128:
             raise ValueError(f"Regex pattern exceeds maximum allowed length of 128 characters ({len(raw_pat)} chars).")
 
+        # Guard against deep parenthetical nesting or excessive quantifier count
+        depth = 0
+        max_depth = 0
+        escaped = False
+        for ch in raw_pat:
+            if escaped:
+                escaped = False
+                continue
+            if ch == "\\":
+                escaped = True
+                continue
+            if ch == "(":
+                depth += 1
+                if depth > max_depth:
+                    max_depth = depth
+            elif ch == ")":
+                depth = max(0, depth - 1)
+        if max_depth > 3:
+            raise ValueError("Dangerous regular expression rejected: excessive group nesting depth.")
+
+        quantifier_count = len(re.findall(r"(?<!\\)[\+\*]", raw_pat))
+        if quantifier_count > 6:
+            raise ValueError("Dangerous regular expression rejected: excessive quantifier count.")
+
         for danger in cls.DANGEROUS_REDOS_PATTERNS:
             if danger.search(raw_pat):
                 raise ValueError("Dangerous regular expression rejected: nested quantifiers or potential ReDoS vulnerability detected.")
 
-        return re.compile(raw_pat, re.IGNORECASE)
+        flags = 0 if case_sensitive else re.IGNORECASE
+        return re.compile(raw_pat, flags)
+
+    # --------------------------------------------------------------------------
+    # Autocomplete & Lexicon Tokenization (All PDF Types)
+    # --------------------------------------------------------------------------
+
+    # Leading/trailing wrapper punctuation stripped during lexicon extraction.
+    # Preserves meaningful engineering signs: '#', '+', '-', '"', '%', "'".
+    _WRAPPER_LEADING_RE = re.compile(r"^[\(\[\{<\"',:;!?•·—–=|\\`~^*]+")
+    _WRAPPER_TRAILING_RE = re.compile(r"[\)\]\}>',:;!?•·—–=|\\`~^*]+$")
+    _COMPACT_STRIP_RE = re.compile(r"[\s\-_/.]+")
+    _PURE_PUNCT_RE = re.compile(r"^[^0-9A-Za-zÀ-ÖØ-öø-ÿ]+$")
+    _STRAY_LEAD_SIGN_RE = re.compile(r"^[+\-](?![0-9])")
+    _VALID_TAG_SHAPE_RE = re.compile(
+        r"^[A-Za-z0-9]{1,8}(?:[\-_/.][A-Za-z0-9]{1,8}){1,5}$"
+    )
+    _ENGINEERING_UNIT_OR_SPEC_RE = re.compile(
+        r"^(?:#\d+[A-Za-z0-9\-/]*|[+\-]?\d+(?:[./]\d+)*(?:\"|'|%|°[CFK]?|[A-Za-z]{1,4})|[A-Za-z]+&[A-Za-z]+)$"
+    )
+    _REPEATED_CHAR_RE = re.compile(r"^(.)\1{4,}$")
+    # Control / replacement / private-use characters from corrupted PDF CMaps
+    _CORRUPT_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd\ue000-\uf8ff]")
+
+    # Region kinds whose whole string is a composite block/sentence rather than an atomic word/tag
+    _COMPOSITE_REGION_KINDS = {"BLOCK", "TABLE_ROW", "ANNOTATION", "TABLE_CELL"}
+
+    @classmethod
+    def normalize_suggest_term(cls, token: str) -> str:
+        """
+        Normalizes a single candidate token for lexicon storage & prefix search.
+        Preserves engineering signs (#101, 3/4\", 100%, +24V, -25.0, P&ID, PT-001A)
+        and Unicode letters (accented European/technical words).
+        Returns '' if the token is noise, corrupted, or unusable.
+        """
+        if not token:
+            return ""
+        nfkc = unicodedata.normalize("NFKC", token).strip()
+        if not nfkc or cls._CORRUPT_CHAR_RE.search(nfkc):
+            return ""
+
+        # Strip surrounding wrapper punctuation (parens, commas, colons, quotes)
+        cleaned = cls._WRAPPER_LEADING_RE.sub("", nfkc)
+        cleaned = cls._WRAPPER_TRAILING_RE.sub("", cleaned).strip()
+
+        # Trim stray leading/trailing hyphens or slashes when not part of a signed number/spec
+        cleaned = cls._STRAY_LEAD_SIGN_RE.sub("", cleaned)
+        while cleaned.endswith(("-", "_", "/", "\\", "&")) and len(cleaned) > 1:
+            cleaned = cleaned[:-1]
+        while cleaned.startswith(("_", "/", "\\", "&", ".")) and len(cleaned) > 1:
+            cleaned = cleaned[1:]
+
+        # Trim trailing single period (end of sentence) unless it looks like a decimal/version
+        if cleaned.endswith(".") and not re.search(r"\d\.$", cleaned):
+            cleaned = cleaned.rstrip(".")
+
+        # Balance trailing unmatched inch quote (keep 3/4", strip stray VALVE")
+        if cleaned.endswith('"') and not re.match(r"^\d+(?:[./]\d+)?\"$", cleaned):
+            cleaned = cleaned.rstrip('"')
+
+        if not cleaned or len(cleaned) < 2:
+            return ""
+
+        if cls._PURE_PUNCT_RE.match(cleaned):
+            return ""
+
+        if cls._REPEATED_CHAR_RE.match(cleaned):
+            return ""
+
+        upper = cleaned.upper()
+        # Reject absurdly long unspaced prose/CAD blobs (not valid engineering tags)
+        if len(upper) > 40 and not cls._VALID_TAG_SHAPE_RE.match(upper):
+            return ""
+        if len(upper) > 64:
+            return ""
+
+        return upper
+
+    @classmethod
+    def compact_suggest_term(cls, term_norm: str) -> str:
+        """Strips spaces and internal tag delimiters for separator-agnostic matching (PT001 -> PT-001A)."""
+        return cls._COMPACT_STRIP_RE.sub("", term_norm.upper())
+
+    _OCR_SKELETON_TABLE = str.maketrans({
+        "O": "0",
+        "D": "0",
+        "Q": "0",
+        "I": "1",
+        "L": "1",
+        "T": "1",
+        "|": "1",
+        "Z": "2",
+        "E": "3",
+        "S": "5",
+        "G": "6",
+        "C": "6",
+        "B": "8",
+        "U": "V",
+    })
+
+    @classmethod
+    def ocr_skeleton(cls, text: str) -> str:
+        """
+        Folds visually confusable OCR characters into a canonical skeleton key
+        for O(log V) index lookups (e.g. 'PT-O01A' and 'PT-001A' -> 'P1001A').
+        Exact verification is still performed via confusion regex / ISA-5.1 rules.
+        """
+        compact = cls.compact_suggest_term(text or "")
+        return compact.translate(cls._OCR_SKELETON_TABLE)
+
+    @classmethod
+    def classify_suggest_kind(cls, term_norm: str) -> str:
+        """Maps query classifier categories into compact lexicon kinds: TAG | WORD | NUMBER | SPEC."""
+        qtype = cls.classify_query_type(term_norm)
+        if qtype == "TAG":
+            return "TAG"
+        if qtype == "NUMBER":
+            return "NUMBER"
+        if qtype == "SPEC / SYMBOL":
+            return "SPEC"
+        if cls._VALID_TAG_SHAPE_RE.match(term_norm) and any(c.isdigit() for c in term_norm):
+            return "TAG"
+        if cls._ENGINEERING_UNIT_OR_SPEC_RE.match(term_norm) and not term_norm.isalpha():
+            return "SPEC"
+        return "WORD"
+
+    @classmethod
+    def _clean_display_term(cls, raw_token: str, term_norm: str, term_kind: str) -> str:
+        """Produces a clean, readable display string for the dropdown."""
+        if term_kind in ("TAG", "SPEC", "NUMBER"):
+            return term_norm
+        nfkc = unicodedata.normalize("NFKC", raw_token).strip()
+        cleaned = cls._WRAPPER_LEADING_RE.sub("", nfkc)
+        cleaned = cls._WRAPPER_TRAILING_RE.sub("", cleaned).strip()
+        cleaned = cls._STRAY_LEAD_SIGN_RE.sub("", cleaned)
+        while cleaned.endswith(("-", "_", "/", "\\", "&", ".")) and len(cleaned) > 1:
+            cleaned = cleaned[:-1]
+        while cleaned.startswith(("_", "/", "\\", "&", ".")) and len(cleaned) > 1:
+            cleaned = cleaned[1:]
+        if not cleaned or len(cleaned) != len(term_norm):
+            return term_norm
+        # Preserve original mixed/title case, keep ALL-CAPS words clean
+        return cleaned
+
+    @classmethod
+    def _is_suspect_cad_blob(cls, term_norm: str) -> bool:
+        """
+        Detects legacy concatenated CAD/prose blobs like 'VALVESCHEDULE', 'DONOTCONFLATE',
+        'TRANSMITTERPT_001A', 'TRANSMITTER[PT-001ASPEC', 'CALIBRATIONCERTIFICATE-TRANSMITTER',
+        '10-FV-102BFEEDWATERCONTROLVALVEPID-4001', 'FACILITYSPECIFICATION:HYDROCARBONPROCESSINGUNIT4B'.
+        """
+        # Internal unmatched brackets/braces are always stitched debris
+        if any(ch in term_norm for ch in "[]{}()"):
+            return True
+        if len(term_norm) <= 22:
+            # Even short stitched blobs containing tag-like suffix glued to long prose (e.g. RANGESUCTION0-25)
+            return False
+        if cls._VALID_TAG_SHAPE_RE.match(term_norm):
+            return False
+        # Pure long alpha string without spaces or hyphens (>22 chars) is almost always stitched prose
+        if term_norm.isalpha() and len(term_norm) > 22:
+            return True
+        # Mixed colon/punctuation concatenation inside a long single token
+        if ":" in term_norm and len(term_norm) > 20:
+            return True
+        # Long token (>22 chars) with any segment > 10 chars is glued prose/tag debris
+        parts = [p for p in re.split(r"[\-_/.]+", term_norm) if p]
+        if any(len(p) > 10 for p in parts):
+            return True
+        return False
+
+    @classmethod
+    def extract_suggest_tokens(
+        cls,
+        raw_text: str,
+        normalized_text: str = "",
+        region_kind: Optional[str] = None,
+    ) -> List[dict]:
+        """
+        Extracts clean, ranked-ready lexicon entries from a PageTextRegion.
+        Works across all PDF types: native digital prose, scanned OCR, CAD/P&ID tags,
+        table cells, annotations, specs, numbers, and Unicode text.
+
+        Returns list of dicts:
+          {term_norm, term_compact, display_term, term_kind}
+        """
+        text = (raw_text or normalized_text or "").strip()
+        if not text:
+            return []
+
+        results: List[dict] = []
+        seen: Set[str] = set()
+
+        # Always skip whole multi-word composite strings as a single lexicon entry;
+        # split them into atomic tokens instead (works for legacy DB backfill too).
+        has_whitespace = any(ch.isspace() for ch in text)
+        is_composite = (region_kind in cls._COMPOSITE_REGION_KINDS) or has_whitespace
+
+        # Legacy safeguard: ignore stitched CAD blobs that aren't genuine tags
+        if region_kind == "TAG_STITCHED":
+            norm_stitched = cls.normalize_suggest_term(text)
+            if not norm_stitched or cls._is_suspect_cad_blob(norm_stitched):
+                return []
+            if not (cls._VALID_TAG_SHAPE_RE.match(norm_stitched) or (
+                any(c.isalpha() for c in norm_stitched)
+                and any(c.isdigit() for c in norm_stitched)
+                and len(norm_stitched) <= 24
+            )):
+                return []
+
+        if not is_composite:
+            if cls._is_suspect_cad_blob(text.upper()):
+                return []
+            candidates = [text]
+            # For colon/slash-glued prose like 'SPEC:UNIT' or 'PUMP/VALVE' (when NOT a numeric fraction/tag)
+            if ":" in text and not re.match(r"^\d+:\d+$", text):
+                candidates.extend(part for part in text.split(":") if part.strip())
+            elif "/" in text and not re.search(r"\d", text) and len(text) > 5:
+                candidates.extend(part for part in text.split("/") if part.strip())
+        else:
+            # Split composite blocks/rows/annotations into individual whitespace tokens
+            candidates = [part for part in re.split(r"[\s,;()\[\]{}]+", text) if part.strip()]
+
+        for cand in candidates:
+            term_norm = cls.normalize_suggest_term(cand)
+            if not term_norm or term_norm in seen:
+                continue
+            if cls._is_suspect_cad_blob(term_norm):
+                continue
+            # Also drop legacy glued '-TRANSMITTER' or 'TRANSMITTERPT_001A' after normalization
+            if re.match(r"^[A-Z]{8,}[A-Z0-9]*_[A-Z0-9]+$", term_norm):
+                continue
+            seen.add(term_norm)
+            term_kind = cls.classify_suggest_kind(term_norm)
+            term_compact = cls.compact_suggest_term(term_norm)
+            display_term = cls._clean_display_term(cand, term_norm, term_kind)
+            results.append({
+                "term_norm": term_norm,
+                "term_compact": term_compact,
+                "display_term": display_term,
+                "term_kind": term_kind,
+            })
+
+        return results
+
+    @classmethod
+    def extract_effective_suggest_token(cls, raw_query: str) -> Tuple[str, bool]:
+        """
+        Determines the effective token to autocomplete from the user's input.
+        Supports all search modes:
+        - Single term, wildcard (PT-*), or regex (/pattern/ or regex:pattern): match whole query.
+        - Two-part tag prefix (e.g. 'PT 001' or 'PT-001'): match whole tag.
+        - Multi-word phrase or boolean expression (e.g. 'BALL VA', 'PT-001A AND VA*'):
+          match trailing token so selecting a suggestion splices it cleanly in place.
+
+        Returns (effective_token, is_trailing_token_mode).
+        """
+        s = (raw_query or "").strip()
+        if not s:
+            return ("", False)
+
+        # Full regex queries (/pattern/ or regex:pattern)
+        if s.lower().startswith("regex:") and len(s) > 6:
+            return (s, False)
+        if s.startswith("/") and len(s) >= 3:
+            return (s if s.endswith("/") else f"{s}/", False)
+
+        # Don't suggest while user ends on a trailing space (finished typing that token)
+        if raw_query.endswith(" "):
+            return ("", False)
+
+        tokens = [t for t in re.split(r"\s+", s) if t]
+        if not tokens:
+            return ("", False)
+
+        if len(tokens) == 1:
+            tok = tokens[0].lstrip("\"'(")
+            if tok.upper() in ("AND", "OR", "NOT"):
+                return ("", False)
+            return (tok, False)
+
+        # Two-token tag prefix like "PT 001" or "FV 10" -> match whole tag
+        if (
+            len(tokens) == 2
+            and re.match(r"^[A-Za-z]{1,4}$", tokens[0])
+            and re.match(r"^[0-9][A-Za-z0-9*?]*$", tokens[1])
+        ):
+            return (s, False)
+
+        # Multi-word phrase or boolean query -> autocomplete trailing token
+        last = tokens[-1].lstrip("\"'(")
+        if last.upper() in ("AND", "OR", "NOT") or re.match(r"^NEAR/\d+$", last, re.IGNORECASE):
+            return ("", False)
+        return (last, True)
 

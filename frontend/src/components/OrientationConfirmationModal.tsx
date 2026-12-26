@@ -2,7 +2,9 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
 import { RollingNumber } from './RollingNumber';
 import {
   createQuickPreviewSession,
@@ -56,7 +58,14 @@ export const OrientationConfirmationModal: React.FC = () => {
     isOrientationModalOpen,
     confirmUploadWithOrientation,
     cancelPendingUpload,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      pendingUploadFile: s.pendingUploadFile,
+    isOrientationModalOpen: s.isOrientationModalOpen,
+    confirmUploadWithOrientation: s.confirmUploadWithOrientation,
+    cancelPendingUpload: s.cancelPendingUpload,
+    }))
+  );
 
   const { shouldRender, isExiting } = useModalPresence(isOrientationModalOpen);
 
@@ -166,6 +175,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   const dragStartRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const movedDuringDragRef = useRef(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(isOpen, dialogRef, { autoFocus: false });
 
   const pageCount = docMeta?.page_count ?? 1;
   const page1Layout = docMeta?.pages?.[0]?.layout ?? null;

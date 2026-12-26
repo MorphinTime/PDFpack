@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 from typing import AsyncGenerator, BinaryIO, Optional, Tuple
@@ -72,10 +73,9 @@ class StorageVault:
             final_path.parent.mkdir(parents=True, exist_ok=True)
 
             if final_path.exists():
-                # Deduplication: already in vault, remove temp
                 temp_path.unlink(missing_ok=True)
             else:
-                temp_path.rename(final_path)
+                temp_path.replace(final_path)
                 # Enforce read-only permission (0400) per Architecture.md Section 3.1
                 try:
                     os.chmod(final_path, 0o400)
@@ -224,22 +224,28 @@ class StorageVault:
         return purged
 
     def cleanup_expired_exports(self, max_age_days: int = 7) -> int:
-        """Purges old exported work pack PDFs older than max_age_days."""
+        """Purges old exported work pack PDFs older than max_age_days and marks DB records EXPIRED."""
         exports_root = self.base_dir / "exports"
         if not exports_root.exists():
             return 0
 
-        purged = 0
+        purged_paths: list[str] = []
         cutoff = time.time() - (max_age_days * 86400)
         try:
             for exp_file in exports_root.glob("*.pdf"):
                 stat = exp_file.stat()
                 if stat.st_mtime < cutoff:
                     exp_file.unlink(missing_ok=True)
-                    purged += 1
+                    purged_paths.append(str(exp_file))
         except Exception:
             pass
-        return purged
+        if purged_paths:
+            try:
+                from pdfpack_common.repository import repo
+                repo.mark_expired_exports(purged_paths)
+            except Exception:
+                pass
+        return len(purged_paths)
 
     def assemble_chunks(
         self,
@@ -295,7 +301,7 @@ class StorageVault:
             if final_path.exists():
                 temp_path.unlink(missing_ok=True)
             else:
-                temp_path.rename(final_path)
+                temp_path.replace(final_path)
                 try:
                     os.chmod(final_path, 0o400)
                 except OSError:
@@ -321,6 +327,198 @@ class StorageVault:
                 chunk_dir.rmdir()
             except OSError:
                 pass
+
+    @staticmethod
+    def _is_protected_path(path: Path) -> bool:
+        path_str = str(path)
+        if "tests/corpus" in path_str:
+            return True
+        if path.name.startswith("pdfpack_store.db"):
+            return True
+        return False
+
+    def _prune_empty_parents(self, directory: Path, stop_at: Path) -> None:
+        """Removes empty shard directories up to (and excluding) stop_at."""
+        try:
+            stop_resolved = stop_at.resolve()
+            current = directory.resolve()
+        except OSError:
+            return
+        while current != stop_resolved and stop_resolved in current.parents:
+            try:
+                current.rmdir()
+            except OSError:
+                break
+            current = current.parent
+
+    def secure_unlink(self, file_path: Path, max_overwrite_bytes: int = 64 * 1024 * 1024) -> bool:
+        """
+        Overwrites file data with zeros (capped at max_overwrite_bytes plus tail chunk),
+        flushes to disk, unlinks the file, and prunes empty vault shard parents.
+        Never touches database files or test corpus fixtures.
+        """
+        if self._is_protected_path(file_path):
+            return False
+        if not file_path.exists() or not file_path.is_file():
+            return False
+
+        try:
+            os.chmod(file_path, 0o600)
+        except OSError:
+            pass
+
+        try:
+            size = file_path.stat().st_size
+            chunk_size = 1024 * 1024
+            zero_buf = b"\x00" * chunk_size
+            if size > 0:
+                with open(file_path, "r+b", buffering=0) as f:
+                    remaining = min(size, max_overwrite_bytes)
+                    while remaining > 0:
+                        to_write = min(chunk_size, remaining)
+                        f.write(zero_buf if to_write == chunk_size else zero_buf[:to_write])
+                        remaining -= to_write
+                    # Also zero final tail chunk for very large files so PDF xref/trailer is erased
+                    if size > max_overwrite_bytes:
+                        tail_len = min(chunk_size, size - max_overwrite_bytes)
+                        f.seek(size - tail_len)
+                        f.write(zero_buf if tail_len == chunk_size else zero_buf[:tail_len])
+                    try:
+                        os.fsync(f.fileno())
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+        try:
+            file_path.unlink(missing_ok=True)
+            try:
+                if self.base_dir.resolve() in file_path.resolve().parents:
+                    self._prune_empty_parents(file_path.parent, self.base_dir)
+            except OSError:
+                pass
+            return True
+        except OSError:
+            return False
+
+    def _matches_scope(self, meta: dict, org_id: Optional[str], workstation_id: Optional[str]) -> bool:
+        if org_id is not None and meta.get("organization_id") != org_id:
+            return False
+        if workstation_id is not None and meta.get("workstation_id") != workstation_id:
+            return False
+        return True
+
+    def _purge_session_dir_tree(self, session_dir: Path) -> None:
+        if not session_dir.exists():
+            return
+        for p in sorted(session_dir.rglob("*"), reverse=True):
+            if p.is_file():
+                self.secure_unlink(p)
+            elif p.is_dir():
+                try:
+                    p.rmdir()
+                except OSError:
+                    pass
+        try:
+            shutil.rmtree(session_dir, ignore_errors=True)
+        except OSError:
+            pass
+
+    def _purge_scoped_sessions(
+        self,
+        root: Path,
+        org_id: Optional[str],
+        workstation_id: Optional[str],
+        wipe_all_if_empty: bool = False,
+    ) -> int:
+        if not root.exists():
+            return 0
+        purged = 0
+        for entry in list(root.iterdir()):
+            if entry.is_file():
+                if wipe_all_if_empty and self.secure_unlink(entry):
+                    purged += 1
+                continue
+            if not entry.is_dir():
+                continue
+            meta_file = entry / SESSION_META_FILENAME
+            should_purge = False
+            if meta_file.exists():
+                try:
+                    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                    should_purge = self._matches_scope(meta, org_id, workstation_id)
+                except Exception:
+                    should_purge = wipe_all_if_empty
+            else:
+                should_purge = wipe_all_if_empty
+
+            if should_purge:
+                self._purge_session_dir_tree(entry)
+                purged += 1
+        return purged
+
+    def purge_preview_sessions(
+        self,
+        org_id: Optional[str],
+        workstation_id: Optional[str],
+        wipe_all_if_empty: bool = False,
+    ) -> int:
+        return self._purge_scoped_sessions(settings.preview_dir, org_id, workstation_id, wipe_all_if_empty)
+
+    def purge_chunk_sessions(
+        self,
+        org_id: Optional[str],
+        workstation_id: Optional[str],
+        wipe_all_if_empty: bool = False,
+    ) -> int:
+        return self._purge_scoped_sessions(self.base_dir / "chunks", org_id, workstation_id, wipe_all_if_empty)
+
+    def purge_orphaned_vault_artifacts(self, include_recent_tmp: bool = False) -> int:
+        """
+        Sweeps leftover temp uploads, unreferenced export files, and empty shard directories
+        ONLY when the database has zero remaining documents and exports.
+        Preserves pdfpack_store.db* and tests/corpus.
+        """
+        if not self.base_dir.exists():
+            return 0
+        purged_files = 0
+        tmp_cutoff = time.time() - 300
+        for entry in list(self.base_dir.iterdir()):
+            if entry.is_file():
+                if self._is_protected_path(entry):
+                    continue
+                if entry.name.startswith("tmp_") and entry.name.endswith(".part"):
+                    try:
+                        if not include_recent_tmp and entry.stat().st_mtime >= tmp_cutoff:
+                            continue
+                    except OSError:
+                        continue
+                    if self.secure_unlink(entry):
+                        purged_files += 1
+            elif entry.is_dir():
+                if entry.name in ("chunks", "previews"):
+                    continue
+                if entry.name == "exports":
+                    for exp in list(entry.glob("*")):
+                        if exp.is_file() and self.secure_unlink(exp):
+                            purged_files += 1
+                    continue
+                # Vault hash shard directories (only empty or orphan PDFs when DB is empty)
+                if len(entry.name) == 2 and all(c in "0123456789abcdefABCDEF" for c in entry.name):
+                    for p in sorted(entry.rglob("*"), reverse=True):
+                        if p.is_file():
+                            if self.secure_unlink(p):
+                                purged_files += 1
+                        elif p.is_dir():
+                            try:
+                                p.rmdir()
+                            except OSError:
+                                pass
+                    try:
+                        entry.rmdir()
+                    except OSError:
+                        pass
+        return purged_files
 
 
 storage_vault = StorageVault()

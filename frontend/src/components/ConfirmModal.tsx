@@ -4,6 +4,7 @@ import React, { useEffect, useId, useRef } from 'react';
 import { create } from 'zustand';
 import { AlertCircle, AlertTriangle, Info, Trash2, X } from 'lucide-react';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
 
 export type ConfirmVariant = 'danger' | 'warning' | 'default';
 
@@ -26,6 +27,7 @@ interface ConfirmModalProps extends ConfirmDialogOptions {
 
 interface ConfirmStoreState {
   options: ConfirmDialogOptions | null;
+  lastOptions: ConfirmDialogOptions;
   resolve: ((value: boolean) => void) | null;
   open: (options: ConfirmDialogOptions) => Promise<boolean>;
   close: (confirmed: boolean) => void;
@@ -33,12 +35,13 @@ interface ConfirmStoreState {
 
 const useConfirmStore = create<ConfirmStoreState>((set, get) => ({
   options: null,
+  lastOptions: { title: '', message: '' },
   resolve: null,
   open: (options) =>
     new Promise<boolean>((resolve) => {
       const previous = get().resolve;
       if (previous) previous(false);
-      set({ options, resolve });
+      set({ options, lastOptions: options, resolve });
     }),
   close: (confirmed) => {
     const resolver = get().resolve;
@@ -121,6 +124,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onCancel,
 }) => {
   const { shouldRender, isExiting } = useModalPresence(isOpen);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(isOpen, dialogRef, { autoFocus: false });
   const titleId = useId();
   const descId = useId();
   const cancelBtnRef = useRef<HTMLButtonElement>(null);
@@ -155,10 +160,12 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   return (
     <div
       className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
-      style={{ zIndex: 1300 }}
+      style={{ zIndex: 'var(--z-confirm)' }}
       onClick={onCancel}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -328,17 +335,10 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 /** Global singleton host driven by `confirmDialog()` and `alertDialog()`. */
 export const GlobalConfirmModal: React.FC = () => {
   const options = useConfirmStore((s) => s.options);
+  const lastOptions = useConfirmStore((s) => s.lastOptions);
   const close = useConfirmStore((s) => s.close);
-  const lastOptionsRef = useRef<ConfirmDialogOptions>({
-    title: '',
-    message: '',
-  });
 
-  if (options) {
-    lastOptionsRef.current = options;
-  }
-
-  const display = options ?? lastOptionsRef.current;
+  const display = options ?? lastOptions;
 
   return (
     <ConfirmModal

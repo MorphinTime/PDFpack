@@ -61,6 +61,38 @@ export interface SearchResponse {
   total_documents?: number;
 }
 
+export type SuggestTermKind = 'TAG' | 'WORD' | 'NUMBER' | 'SPEC' | string;
+export type SuggestMatchType =
+  | 'EXACT'
+  | 'PREFIX'
+  | 'COMPACT_PREFIX'
+  | 'CONTAINS'
+  | 'WILDCARD'
+  | 'REGEX'
+  | 'OCR_CONFUSION'
+  | 'FUZZY'
+  | string;
+
+export interface SuggestItem {
+  term: string;
+  display_term: string;
+  term_kind: SuggestTermKind;
+  match_type: SuggestMatchType;
+  hit_count: number;
+  page_count: number;
+  doc_count: number;
+  source_types: string[];
+}
+
+export interface SearchSuggestResponse {
+  query: string;
+  effective_token: string;
+  scope: SearchScope | string;
+  suggestions: SuggestItem[];
+  total_candidates: number;
+  execution_time_ms: number;
+}
+
 export type PageRoute = 'NATIVE_DIGITAL' | 'SCANNED_RASTER' | 'LARGE_DRAWING' | 'HYBRID_MIXED' | string;
 export type PageStatus = 'PENDING' | 'INDEXED' | 'PARTIAL_WARNING' | 'SKIPPED' | string;
 

@@ -1,3 +1,5 @@
+import { SEARCH_MODES } from './searchGuide';
+
 export type TutorialStepId =
   | 'overview'
   | 'vault'
@@ -33,9 +35,9 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   {
     id: 'search',
     shortTitle: 'Search modes',
-    title: 'Find tags and patterns',
+    title: '7 ways to search',
     summary:
-      'Search either the open PDF or every indexed file in your vault. Pick any syntax below and copy it into the search bar.',
+      'Pick a mode based on what you know. Search ignores case and checks OCR lookalikes by default, or change options from the ? button in the search bar.',
   },
   {
     id: 'tiers',
@@ -66,38 +68,11 @@ export interface SearchExample {
   description: string;
 }
 
-export const SEARCH_EXAMPLES: SearchExample[] = [
-  {
-    mode: 'TAG',
-    query: 'PT-001A',
-    description: 'Matches tags across hyphens, spaces, slashes, dots, or underscores.',
-  },
-  {
-    mode: 'PHRASE',
-    query: '"FEEDWATER CONTROL"',
-    description: 'Matches exact words sitting next to each other on the page.',
-  },
-  {
-    mode: 'BOOLEAN',
-    query: 'PT-001A AND VALVE NOT SPARE',
-    description: 'Combine terms per page with AND, OR, NOT, and parentheses.',
-  },
-  {
-    mode: 'PROXIMITY',
-    query: 'SUCTION NEAR/100 TRANSMITTER',
-    description: 'Finds two words within N PDF points of each other.',
-  },
-  {
-    mode: 'WILDCARD',
-    query: 'PID-*',
-    description: 'Use * for any ending or prefix and ? for a single character.',
-  },
-  {
-    mode: 'REGEX',
-    query: '/PID-\\d+/',
-    description: 'Run a pattern match inside forward slashes.',
-  },
-];
+export const SEARCH_EXAMPLES: SearchExample[] = SEARCH_MODES.map((m) => ({
+  mode: m.badge,
+  query: m.example,
+  description: m.whenToUse,
+}));
 
 export interface TierLegendItem {
   tier: number;

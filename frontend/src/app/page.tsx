@@ -1,22 +1,15 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
+import { useShallow } from 'zustand/react/shallow';
 import { Header } from '../components/Header';
 import { ThumbnailRail } from '../components/ThumbnailRail';
 import { PdfViewport } from '../components/PdfViewport';
 import { EvidenceMatrix } from '../components/EvidenceMatrix';
 import { WorkPackManifest } from '../components/WorkPackManifest';
 import { FooterStatusBar } from '../components/FooterStatusBar';
-import { FailClosedAlertModal } from '../components/FailClosedAlertModal';
-import { ExportResultModal } from '../components/ExportResultModal';
-import { IndexingStatusModal } from '../components/IndexingStatusModal';
-import { OrientationConfirmationModal } from '../components/OrientationConfirmationModal';
-import { AboutModal } from '../components/AboutModal';
-import { TutorialModal } from '../components/TutorialModal';
 import { TUTORIAL_STORAGE_KEY } from '../components/tutorialContent';
-import { VaultManagerModal } from '../components/VaultManagerModal';
-import { CoverPageStudioModal } from '../components/CoverPageStudioModal';
-import { BatchUploadModal } from '../components/BatchUploadModal';
 import { GlobalConfirmModal, isConfirmDialogOpen } from '../components/ConfirmModal';
 import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
 import {
@@ -27,6 +20,58 @@ import {
 import { CadStampOverlay } from '../components/CadStampOverlay';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 
+const FailClosedAlertModal = dynamic(
+  () => import('../components/FailClosedAlertModal').then((m) => m.FailClosedAlertModal),
+  { ssr: false }
+);
+const ExportResultModal = dynamic(
+  () => import('../components/ExportResultModal').then((m) => m.ExportResultModal),
+  { ssr: false }
+);
+const IndexingStatusModal = dynamic(
+  () => import('../components/IndexingStatusModal').then((m) => m.IndexingStatusModal),
+  { ssr: false }
+);
+const OrientationConfirmationModal = dynamic(
+  () =>
+    import('../components/OrientationConfirmationModal').then(
+      (m) => m.OrientationConfirmationModal
+    ),
+  { ssr: false }
+);
+const AboutModal = dynamic(
+  () => import('../components/AboutModal').then((m) => m.AboutModal),
+  { ssr: false }
+);
+const TutorialModal = dynamic(
+  () => import('../components/TutorialModal').then((m) => m.TutorialModal),
+  { ssr: false }
+);
+const VaultManagerModal = dynamic(
+  () => import('../components/VaultManagerModal').then((m) => m.VaultManagerModal),
+  { ssr: false }
+);
+const CoverPageStudioModal = dynamic(
+  () => import('../components/CoverPageStudioModal').then((m) => m.CoverPageStudioModal),
+  { ssr: false }
+);
+const BatchUploadModal = dynamic(
+  () => import('../components/BatchUploadModal').then((m) => m.BatchUploadModal),
+  { ssr: false }
+);
+
+/**
+ * Defers downloading/mounting a modal chunk until it is first opened,
+ * then keeps it mounted so close exit animations complete uninterrupted.
+ */
+function useHasOpened(isOpen: boolean): boolean {
+  const [hasOpened, setHasOpened] = useState(isOpen);
+  if (isOpen && !hasOpened) {
+    setHasOpened(true);
+  }
+  return hasOpened;
+}
+
 function WorkstationContent() {
   const {
     document,
@@ -36,17 +81,63 @@ function WorkstationContent() {
     togglePageSelection,
     activePageNumber,
     triggerExport,
+    warningDrawerOpen,
     setWarningDrawer,
+    exportModalOpen,
     setExportModal,
+    indexingModalOpen,
     setIndexingModal,
+    isOrientationModalOpen,
+    aboutModalOpen,
+    tutorialModalOpen,
     setTutorialModal,
     vaultModalOpen,
     setVaultModal,
+    coverPageModalOpen,
     setCoverPageModal,
+    batchModalOpen,
     cancelPendingUpload,
     toggleHighlights,
     hydratePaneLayout,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+      loadDocumentById: s.loadDocumentById,
+      jumpToNextHit: s.jumpToNextHit,
+      jumpToPrevHit: s.jumpToPrevHit,
+      togglePageSelection: s.togglePageSelection,
+      activePageNumber: s.activePageNumber,
+      triggerExport: s.triggerExport,
+      warningDrawerOpen: s.warningDrawerOpen,
+      setWarningDrawer: s.setWarningDrawer,
+      exportModalOpen: s.exportModalOpen,
+      setExportModal: s.setExportModal,
+      indexingModalOpen: s.indexingModalOpen,
+      setIndexingModal: s.setIndexingModal,
+      isOrientationModalOpen: s.isOrientationModalOpen,
+      aboutModalOpen: s.aboutModalOpen,
+      tutorialModalOpen: s.tutorialModalOpen,
+      setTutorialModal: s.setTutorialModal,
+      vaultModalOpen: s.vaultModalOpen,
+      setVaultModal: s.setVaultModal,
+      coverPageModalOpen: s.coverPageModalOpen,
+      setCoverPageModal: s.setCoverPageModal,
+      batchModalOpen: s.batchModalOpen,
+      cancelPendingUpload: s.cancelPendingUpload,
+      toggleHighlights: s.toggleHighlights,
+      hydratePaneLayout: s.hydratePaneLayout,
+    }))
+  );
+
+  const warningMounted = useHasOpened(warningDrawerOpen);
+  const exportMounted = useHasOpened(exportModalOpen);
+  const indexingMounted = useHasOpened(indexingModalOpen);
+  const orientationMounted = useHasOpened(isOrientationModalOpen);
+  const aboutMounted = useHasOpened(aboutModalOpen);
+  const tutorialMounted = useHasOpened(tutorialModalOpen);
+  const vaultMounted = useHasOpened(vaultModalOpen);
+  const coverPageMounted = useHasOpened(coverPageModalOpen);
+  const batchMounted = useHasOpened(batchModalOpen);
 
   // Hydrate saved pane collapse state on client mount (avoids SSR mismatch)
   useEffect(() => {
@@ -73,8 +164,13 @@ function WorkstationContent() {
   // Keyboard-first hotkey bindings per Architecture.md Section 5.3
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept when user is typing inside an input
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+      // Don't intercept when user is typing inside an editable element
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+          target.isContentEditable)
+      ) {
         return;
       }
 
@@ -163,8 +259,9 @@ function WorkstationContent() {
     toggleHighlights,
     vaultModalOpen,
     setVaultModal,
+    setCoverPageModal,
+    cancelPendingUpload,
   ]);
-
 
   return (
     <div
@@ -199,23 +296,23 @@ function WorkstationContent() {
         {/* Pane 3: Evidence & Match Matrix */}
         <EvidenceMatrix />
 
-        {/* Pane 4: Export Work Pack Manifest */}
+        {/* Pane 4: Export WorkPack Manifest */}
         <WorkPackManifest />
       </div>
 
       {/* Bottom Telemetry Status Bar */}
       <FooterStatusBar />
 
-      {/* Modals & Diagnostic Drawers */}
-      <FailClosedAlertModal />
-      <ExportResultModal />
-      <IndexingStatusModal />
-      <OrientationConfirmationModal />
-      <AboutModal />
-      <TutorialModal />
-      <VaultManagerModal />
-      <CoverPageStudioModal />
-      <BatchUploadModal />
+      {/* Modals & Diagnostic Drawers (code-split & mounted on first open) */}
+      {warningMounted && <FailClosedAlertModal />}
+      {exportMounted && <ExportResultModal />}
+      {indexingMounted && <IndexingStatusModal />}
+      {orientationMounted && <OrientationConfirmationModal />}
+      {aboutMounted && <AboutModal />}
+      {tutorialMounted && <TutorialModal />}
+      {vaultMounted && <VaultManagerModal />}
+      {coverPageMounted && <CoverPageStudioModal />}
+      {batchMounted && <BatchUploadModal />}
       <GlobalConfirmModal />
       <SheetFlightOverlay />
       <CadStampOverlay />
@@ -230,4 +327,3 @@ export default function WorkstationPage() {
     </DesktopOnlyGate>
   );
 }
-

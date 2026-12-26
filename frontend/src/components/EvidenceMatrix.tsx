@@ -2,16 +2,17 @@
 
 import React from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { MatchTier } from '../types';
 import { getPageThumbnailUrl } from '../lib/api';
 import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay';
 import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverlay';
 import { ExportMarkupBar } from './ExportMarkupBar';
 import { RollingNumber } from './RollingNumber';
+import { buildZeroResultTips } from './searchGuide';
 import {
   Target,
   Search,
-  FileQuestion,
   ArrowRight,
   X,
   Plus,
@@ -30,16 +31,14 @@ import {
 export const EvidenceMatrix: React.FC = () => {
   const {
     document,
-    activePageNumber,
-    rotation,
-    pageOrientations,
-    manualAnnotations,
-    attachedMarkups,
-    removeAttachedMarkup,
-    clearAttachedMarkupsForSheet,
     searchQuery,
+    setSearchQuery,
+    runSearch,
     searchScope,
     setSearchScope,
+    exactOnly,
+    includeFuzzy,
+    enableFuzzyAndSearch,
     searchResponse,
     activeHitIndex,
     setActiveHit,
@@ -60,60 +59,182 @@ export const EvidenceMatrix: React.FC = () => {
     toggleWorkpackSheetForDoc,
     startIndexingForDocument,
     isBackgroundIndexing,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    searchQuery: s.searchQuery,
+    setSearchQuery: s.setSearchQuery,
+    runSearch: s.runSearch,
+    searchScope: s.searchScope,
+    setSearchScope: s.setSearchScope,
+    exactOnly: s.exactOnly,
+    includeFuzzy: s.includeFuzzy,
+    enableFuzzyAndSearch: s.enableFuzzyAndSearch,
+    searchResponse: s.searchResponse,
+    activeHitIndex: s.activeHitIndex,
+    setActiveHit: s.setActiveHit,
+    markHitVerified: s.markHitVerified,
+    clearSearch: s.clearSearch,
+    exportMarkupStyle: s.exportMarkupStyle,
+    excludedHitIndicesForExport: s.excludedHitIndicesForExport,
+    toggleHitExclusionForExport: s.toggleHitExclusionForExport,
+    includeAllHitsForExport: s.includeAllHitsForExport,
+    excludeAllHitsForExport: s.excludeAllHitsForExport,
+    isSearching: s.isSearching,
+    lastSearchQuery: s.lastSearchQuery,
+    vaultDocuments: s.vaultDocuments,
+    setTutorialModal: s.setTutorialModal,
+    isEvidenceMatrixCollapsed: s.isEvidenceMatrixCollapsed,
+    toggleEvidenceMatrix: s.toggleEvidenceMatrix,
+    workpackSheets: s.workpackSheets,
+    toggleWorkpackSheetForDoc: s.toggleWorkpackSheetForDoc,
+    startIndexingForDocument: s.startIndexingForDocument,
+    isBackgroundIndexing: s.isBackgroundIndexing,
+    }))
+  );
 
   const hitListContainerRef = React.useRef<HTMLDivElement>(null);
   const hitCardRefs = React.useRef<Map<number, HTMLDivElement>>(new Map());
-  const prevActiveHitRef = React.useRef<number>(activeHitIndex);
 
   // Auto-scroll the active match card to the vertical center of the pane
-  // whenever activeHitIndex changes (driven by Page Rail, PDF Viewport, WorkPack, or keyboard nav).
+  // whenever activeHitIndex changes (click, Page Rail, PDF Viewport, WorkPack, or keyboard nav).
+  // Predicts the exact post-transition geometry of collapsing/expanding drawers so a single
+  // smooth scroll lands squarely on center without double-jumps or overshoot.
   React.useEffect(() => {
-    const prevIdx = prevActiveHitRef.current;
-    prevActiveHitRef.current = activeHitIndex;
     if (isEvidenceMatrixCollapsed || activeHitIndex < 0) return;
+
+    const container = hitListContainerRef.current;
+    const card = hitCardRefs.current.get(activeHitIndex);
+    if (!container || !card) return;
 
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const scrollToCard = (behavior: ScrollBehavior) => {
-      const container = hitListContainerRef.current;
-      const card = hitCardRefs.current.get(activeHitIndex);
-      if (!container || !card) return;
+    const getCardOffsetTop = (el: HTMLElement): number => {
+      if (el.offsetParent === container) return el.offsetTop;
+      const containerRect = container.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      return elRect.top - containerRect.top + container.scrollTop;
+    };
 
-      // Use layout offsetTop rather than getBoundingClientRect so active expand/pop
-      // animations never skew the scroll target (matches ThumbnailRail.tsx).
-      const targetScrollTop =
-        card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
-      const clampedTop = Math.max(
-        0,
-        Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
+    const getInnerFullHeight = (el: HTMLElement): number => {
+      const inner = el.querySelector<HTMLElement>('.hit-card-expand-inner');
+      if (!inner) return 0;
+      const style = window.getComputedStyle(inner);
+      return (
+        inner.offsetHeight +
+        (parseFloat(style.marginTop) || 0) +
+        (parseFloat(style.marginBottom) || 0)
       );
+    };
 
-      if (Math.abs(clampedTop - container.scrollTop) > 4) {
-        container.scrollTo({ top: clampedTop, behavior });
+    const computeFinalGeometry = () => {
+      const liveContainer = hitListContainerRef.current;
+      const liveCard = hitCardRefs.current.get(activeHitIndex);
+      if (!liveContainer || !liveCard || !liveContainer.contains(liveCard)) return null;
+
+      let openHeightAbove = 0;
+      let openHeightBelow = 0;
+      hitCardRefs.current.forEach((otherCard, idx) => {
+        if (idx === activeHitIndex || !liveContainer.contains(otherCard)) return;
+        const drawer = otherCard.querySelector<HTMLElement>('.hit-card-expand');
+        const currentH = drawer ? drawer.offsetHeight : 0;
+        if (currentH <= 0) return;
+        if (idx < activeHitIndex) {
+          openHeightAbove += currentH;
+        } else {
+          openHeightBelow += currentH;
+        }
+      });
+
+      const targetDrawer = liveCard.querySelector<HTMLElement>('.hit-card-expand');
+      const targetDrawerCurrentH = targetDrawer ? targetDrawer.offsetHeight : 0;
+      const targetDrawerFinalH = getInnerFullHeight(liveCard);
+      const targetExpandDelta = targetDrawerFinalH - targetDrawerCurrentH;
+
+      const finalCardTop = getCardOffsetTop(liveCard) - openHeightAbove;
+      const finalCardHeight = liveCard.offsetHeight + targetExpandDelta;
+      const finalScrollHeight =
+        liveContainer.scrollHeight - openHeightAbove - openHeightBelow + targetExpandDelta;
+      const currentMaxScrollTop = Math.max(
+        0,
+        liveContainer.scrollHeight - liveContainer.clientHeight
+      );
+      const finalMaxScrollTop = Math.max(0, finalScrollHeight - liveContainer.clientHeight);
+
+      const rawTargetTop =
+        finalCardHeight >= liveContainer.clientHeight - 24
+          ? finalCardTop - 12
+          : finalCardTop - liveContainer.clientHeight / 2 + finalCardHeight / 2;
+
+      return {
+        container: liveContainer,
+        targetDrawer,
+        currentMaxScrollTop,
+        clampedTop: Math.max(0, Math.min(finalMaxScrollTop, rawTargetTop)),
+      };
+    };
+
+    let cancelledByUser = false;
+    let clampedRetryArmed = false;
+    const targetDrawer = card.querySelector<HTMLElement>('.hit-card-expand');
+
+    const onUserScrollIntent = () => {
+      cancelledByUser = true;
+      clampedRetryArmed = false;
+    };
+
+    const onDrawerTransitionEnd = (e: TransitionEvent) => {
+      if (
+        !clampedRetryArmed ||
+        cancelledByUser ||
+        e.target !== targetDrawer ||
+        e.propertyName !== 'grid-template-rows'
+      ) {
+        return;
+      }
+      clampedRetryArmed = false;
+      const geom = computeFinalGeometry();
+      if (!geom) return;
+      if (Math.abs(geom.clampedTop - geom.container.scrollTop) > 4) {
+        geom.container.scrollTo({
+          top: geom.clampedTop,
+          behavior: prefersReduced ? 'auto' : 'smooth',
+        });
       }
     };
 
-    const rafId = window.requestAnimationFrame(() => {
-      scrollToCard(prefersReduced ? 'auto' : 'smooth');
-    });
+    container.addEventListener('wheel', onUserScrollIntent, { passive: true });
+    container.addEventListener('touchstart', onUserScrollIntent, { passive: true });
+    container.addEventListener('pointerdown', onUserScrollIntent, { passive: true });
+    targetDrawer?.addEventListener('transitionend', onDrawerTransitionEnd);
 
-    // If a previously open card sits ABOVE the new target, its 350ms collapse shifts
-    // offsetTop upward — settle cleanly right after the Card Expand transition completes.
-    let settleTimer: number | null = null;
-    if (prevIdx >= 0 && prevIdx < activeHitIndex && !prefersReduced) {
-      settleTimer = window.setTimeout(() => {
-        scrollToCard('smooth');
-      }, 360);
-    }
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelledByUser) return;
+      const geom = computeFinalGeometry();
+      if (!geom) return;
+
+      // Only arm a post-expand follow-up if the final scroll target exceeds the
+      // container's current maxScrollTop (e.g., expanding the last card in the list).
+      clampedRetryArmed = geom.clampedTop > geom.currentMaxScrollTop + 2;
+
+      if (Math.abs(geom.clampedTop - geom.container.scrollTop) > 4) {
+        geom.container.scrollTo({
+          top: geom.clampedTop,
+          behavior: prefersReduced ? 'auto' : 'smooth',
+        });
+      }
+    });
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      container.removeEventListener('wheel', onUserScrollIntent);
+      container.removeEventListener('touchstart', onUserScrollIntent);
+      container.removeEventListener('pointerdown', onUserScrollIntent);
+      targetDrawer?.removeEventListener('transitionend', onDrawerTransitionEnd);
     };
-  }, [activeHitIndex, searchResponse.hits, isEvidenceMatrixCollapsed]);
+  }, [activeHitIndex, searchResponse.search_run_id, isEvidenceMatrixCollapsed]);
 
   // Smart zero-result diagnostics helper
   const getZeroResultConfig = () => {
@@ -258,23 +379,19 @@ export const EvidenceMatrix: React.FC = () => {
   const workpackPageSet = new Set(
     workpackSheets.map((s) => `${s.documentId}::${s.pageNumber}`)
   );
-  const isShowingSheetInspector = Boolean(
-    document &&
-      !isSearching &&
-      !lastSearchQuery &&
-      !searchQuery.trim() &&
-      searchResponse.hits.length === 0
-  );
-
   const formatSearchType = (value?: string) => {
     if (!value) return 'Auto';
     const map: Record<string, string> = {
       AUTO: 'Auto',
       WORD: 'Word',
+      TAG: 'Tag',
+      NUMBER: 'Number',
+      'SPEC / SYMBOL': 'Spec / symbol',
       PHRASE: 'Phrase',
       REGEX: 'Regex',
       FUZZY: 'Fuzzy',
       BOOLEAN: 'Boolean',
+      PROXIMITY: 'Proximity',
       WILDCARD: 'Wildcard',
     };
     const key = value.toUpperCase();
@@ -382,14 +499,8 @@ export const EvidenceMatrix: React.FC = () => {
               minWidth: 0,
             }}
           >
-            {isShowingSheetInspector ? (
-              'Sheet details'
-            ) : (
-              <>
-                <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />{' '}
-                {searchResponse.total_hits === 1 ? 'match' : 'matches'}
-              </>
-            )}
+            <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />{' '}
+            {searchResponse.total_hits === 1 ? 'match' : 'matches'}
           </span>
 
           {/* Right: Collapse Action */}
@@ -425,6 +536,7 @@ export const EvidenceMatrix: React.FC = () => {
           position: 'relative',
           flex: 1,
           overflowY: 'auto',
+          overflowAnchor: 'none',
           padding: '12px 10px',
           display: 'flex',
           flexDirection: 'column',
@@ -680,7 +792,7 @@ export const EvidenceMatrix: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Action CTA */}
+                  {/* Action CTA + Query-Aware Recovery Tips */}
                   <div
                     style={{
                       padding: '12px 14px',
@@ -691,6 +803,58 @@ export const EvidenceMatrix: React.FC = () => {
                       gap: '8px',
                     }}
                   >
+                    {(() => {
+                      const tips = buildZeroResultTips({
+                        query: lastSearchQuery || searchQuery,
+                        reason: searchResponse.zero_result_reason,
+                        scope: searchScope,
+                        vaultCount: vaultDocuments.length,
+                        includeFuzzy,
+                        exactOnly,
+                      });
+                      if (tips.length === 0) return null;
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '2px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--muted)' }}>
+                            Try another way
+                          </span>
+                          {tips.map((tip) => (
+                            <button
+                              key={tip.id}
+                              type="button"
+                              className="search-recovery-tip"
+                              onClick={() => {
+                                if (tip.action.kind === 'query') {
+                                  setSearchQuery(tip.action.value);
+                                  runSearch();
+                                } else if (tip.action.kind === 'fuzzy') {
+                                  enableFuzzyAndSearch();
+                                } else if (tip.action.kind === 'vault') {
+                                  setSearchScope('ALL_VAULT');
+                                } else if (tip.action.kind === 'guide') {
+                                  setTutorialModal(true, 2);
+                                }
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <div className="search-recovery-tip-title">
+                                  {tip.label}
+                                </div>
+                                <div className="search-recovery-tip-desc">
+                                  {tip.detail}
+                                </div>
+                              </div>
+                              <ArrowRight
+                                size={13}
+                                color="var(--primary)"
+                                className="search-recovery-tip-arrow"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
                     {searchScope === 'ACTIVE_DOC' &&
                       document?.indexing_bypassed &&
                       !isBackgroundIndexing && (
@@ -741,510 +905,15 @@ export const EvidenceMatrix: React.FC = () => {
                       <X size={12} strokeWidth={2} />
                       Clear search
                     </button>
-                  </div>
-                </div>
-              );
-            })()
-          ) : isShowingSheetInspector && document ? (
-            // Active Sheet Details Inspector (when no search is active)
-            (() => {
-              const currentPageMeta = (document.pages || []).find(
-                (p) => p.page_number === activePageNumber
-              );
-              const wpIndex = workpackSheets.findIndex(
-                (s) =>
-                  s.documentId.toLowerCase() === document.document_id.toLowerCase() &&
-                  s.pageNumber === activePageNumber
-              );
-              const isSheetInWorkPack = wpIndex >= 0;
-              const pageManualCount = (manualAnnotations || []).filter(
-                (a) =>
-                  a.page_number === activePageNumber &&
-                  (!a.document_id ||
-                    a.document_id.toLowerCase() === document.document_id.toLowerCase())
-              ).length;
-              const hasPageOverride = Object.prototype.hasOwnProperty.call(
-                pageOrientations,
-                activePageNumber
-              );
-              const effectiveRotation = hasPageOverride
-                ? pageOrientations[activePageNumber]
-                : rotation;
-              const formatRoute = (route?: string) => {
-                if (route === 'LARGE_DRAWING') return 'A0 Drawing';
-                if (route === 'SCANNED_RASTER') return 'Scanned';
-                return 'Digital';
-              };
-              const pageAttachedMarkups = attachedMarkups.filter(
-                (m) =>
-                  m.documentId.toLowerCase() === document.document_id.toLowerCase() &&
-                  m.pageNumber === activePageNumber
-              );
-              const hasWarning = currentPageMeta?.status === 'PARTIAL_WARNING';
-
-              return (
-                <>
-                  {/* Outer slot keyed stably so switching sheets never replays entrance fade */}
-                  <div key="sheet-inspector-slot" className="pane-card-slot">
-                    <div
-                      key={`${document.document_id}-${activePageNumber}`}
-                      className="pane-card-item pane-card-item--active"
-                      style={{
-                        borderRadius: '6px',
-                        padding: '10px 11px 10px 13px',
-                        backgroundColor: '#FFFFFF',
-                        border: '1px solid rgba(229, 50, 45, 0.35)',
-                        boxShadow:
-                          'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px',
-                        position: 'relative',
-                      }}
-                    >
-                      {/* Row 1: Sheet title + WorkPack status chip */}
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          minWidth: 0,
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontSize: '13.5px',
-                            fontWeight: 600,
-                            color: 'var(--ink)',
-                            letterSpacing: '-0.01em',
-                            lineHeight: 1.25,
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          Sheet <RollingNumber value={activePageNumber} ariaLive="polite" />
-                        </span>
-
-                        <span
-                          className={`hit-status-chip${
-                            isSheetInWorkPack ? ' hit-status-chip--pack' : ' hit-status-chip--neutral'
-                          }`}
-                        >
-                          {isSheetInWorkPack && (
-                            <Check size={10} strokeWidth={2.8} aria-hidden="true" />
-                          )}
-                          <span>
-                            {isSheetInWorkPack ? `In pack #${wpIndex + 1}` : 'Not in pack'}
-                          </span>
-                        </span>
-                      </div>
-
-                      {/* Row 2: Source filename */}
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          fontSize: '11px',
-                          lineHeight: 1.3,
-                          color: 'var(--muted)',
-                          minWidth: 0,
-                        }}
-                      >
-                        <FileText
-                          size={11}
-                          color="var(--ink)"
-                          style={{ flexShrink: 0 }}
-                          aria-hidden="true"
-                        />
-                        <span
-                          title={document.filename}
-                          style={{
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            minWidth: 0,
-                          }}
-                        >
-                          {document.filename}
-                        </span>
-                      </div>
-
-                      {/* Metadata Grid (reuses EvidenceMatrix card layout) */}
-                      <div
-                        className="hit-card-meta-grid"
-                        style={{
-                          marginTop: '4px',
-                          paddingTop: '8px',
-                          borderTop: '1px solid var(--neutral-1)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                          <span style={{ fontSize: '10.5px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1.2 }}>
-                            Page
-                          </span>
-                          <span
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              fontFamily: 'var(--font-mono)',
-                              color: 'var(--ink)',
-                              lineHeight: 1.3,
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            <RollingNumber value={activePageNumber} ariaLive="off" /> of{' '}
-                            <RollingNumber value={document.total_pages} ariaLive="off" />
-                          </span>
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                          <span style={{ fontSize: '10.5px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1.2 }}>
-                            Format
-                          </span>
-                          <span
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              color: 'var(--ink)',
-                              lineHeight: 1.3,
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {formatRoute(currentPageMeta?.route)}
-                          </span>
-                        </div>
-
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'flex-end',
-                            gap: '2px',
-                            minWidth: 0,
-                            textAlign: 'right',
-                          }}
-                        >
-                          <span style={{ fontSize: '10.5px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1.2 }}>
-                            Size
-                          </span>
-                          <span
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              fontFamily: 'var(--font-mono)',
-                              color: 'var(--ink)',
-                              lineHeight: 1.3,
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {currentPageMeta
-                              ? `${Math.round(currentPageMeta.width_points)}×${Math.round(currentPageMeta.height_points)}`
-                              : '—'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Optional contextual notes (only when present) */}
-                      {(effectiveRotation !== 0 || pageManualCount > 0) && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            gap: '6px',
-                            paddingTop: '2px',
-                          }}
-                        >
-                          {pageManualCount > 0 && (
-                            <span className="hit-status-chip hit-status-chip--cad">
-                              <span>
-                                {pageManualCount} manual markup{pageManualCount === 1 ? '' : 's'}
-                              </span>
-                            </span>
-                          )}
-                          {effectiveRotation !== 0 && (
-                            <span className="hit-status-chip hit-status-chip--neutral">
-                              <span>Rotated {effectiveRotation}°</span>
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {hasWarning && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            padding: '5px 8px',
-                            borderRadius: 'var(--radius-xs)',
-                            backgroundColor: '#FEF9E7',
-                            border: '1px solid rgba(217, 119, 6, 0.35)',
-                            fontSize: '11px',
-                            color: '#B45309',
-                            lineHeight: 1.3,
-                          }}
-                        >
-                          <AlertCircle size={12} color="#D97706" style={{ flexShrink: 0 }} />
-                          <span>{currentPageMeta?.warning_details || 'Page OCR warning'}</span>
-                        </div>
-                      )}
-
-                      {/* Attached Markups inside the Sheet Details card */}
-                      {pageAttachedMarkups.length > 0 && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '5px',
-                            marginTop: '2px',
-                            paddingTop: '8px',
-                            borderTop: '1px solid var(--neutral-1)',
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                            }}
-                          >
-                            <span
-                              style={{
-                                fontSize: '10.5px',
-                                fontWeight: 500,
-                                color: 'var(--faint)',
-                                lineHeight: 1.2,
-                              }}
-                            >
-                              Attached markups (<RollingNumber value={pageAttachedMarkups.length} ariaLive="off" />)
-                            </span>
-                            {pageAttachedMarkups.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  clearAttachedMarkupsForSheet(document.document_id, activePageNumber)
-                                }
-                                style={{
-                                  background: 'transparent',
-                                  border: 'none',
-                                  padding: '0 2px',
-                                  fontSize: '10.5px',
-                                  fontWeight: 500,
-                                  color: 'var(--faint)',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                Clear all
-                              </button>
-                            )}
-                          </div>
-
-                          {pageAttachedMarkups.map((markup) => {
-                            const isCad = markup.style === 'CALLOUT_BOX';
-                            return (
-                              <div
-                                key={markup.id}
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  gap: '6px',
-                                  padding: '5px 6px 5px 8px',
-                                  borderRadius: '5px',
-                                  backgroundColor: 'var(--canvas)',
-                                  border: '1px solid var(--neutral-1)',
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '6px',
-                                    minWidth: 0,
-                                    flex: 1,
-                                  }}
-                                >
-                                  <span
-                                    title={markup.matchedText}
-                                    style={{
-                                      fontSize: '12px',
-                                      fontWeight: 600,
-                                      color: 'var(--ink)',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                      minWidth: 0,
-                                    }}
-                                  >
-                                    {markup.matchedText}
-                                  </span>
-                                  <span
-                                    className={`hit-status-chip${
-                                      isCad ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
-                                    }`}
-                                    title={
-                                      markup.query &&
-                                      markup.query.toLowerCase() !== markup.matchedText.toLowerCase()
-                                        ? `From search: ${markup.query}`
-                                        : undefined
-                                    }
-                                  >
-                                    <span>{isCad ? 'CAD Box' : 'Highlight'}</span>
-                                  </span>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  className="btn-press"
-                                  aria-label={`Remove ${isCad ? 'CAD Box' : 'Highlight'} from ${markup.matchedText}`}
-                                  title="Remove this markup"
-                                  onClick={() => removeAttachedMarkup(markup.id)}
-                                  style={{
-                                    width: '22px',
-                                    height: '22px',
-                                    padding: 0,
-                                    borderRadius: 'var(--radius-xs)',
-                                    border: '1px solid transparent',
-                                    backgroundColor: 'transparent',
-                                    color: 'var(--faint)',
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0,
-                                  }}
-                                >
-                                  <X size={12} strokeWidth={2} />
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {/* Primary Action Row */}
-                      <div className="hit-card-actions-row">
-                        <button
-                          type="button"
-                          className="workpack-toggle-btn"
-                          aria-pressed={isSheetInWorkPack}
-                          aria-label={
-                            isSheetInWorkPack
-                              ? `Sheet ${activePageNumber} is in WorkPack. Remove from WorkPack`
-                              : `Add Sheet ${activePageNumber} to WorkPack`
-                          }
-                          title={
-                            isSheetInWorkPack
-                              ? 'In WorkPack — click to remove this sheet'
-                              : 'Add this sheet to WorkPack'
-                          }
-                          onClick={async (e) => {
-                            const btnEl = e.currentTarget;
-                            const btnRect = btnEl.getBoundingClientRect();
-                            const thumbUrl = getPageThumbnailUrl(
-                              document.document_id,
-                              activePageNumber
-                            );
-                            const wpThumbRect = isSheetInWorkPack
-                              ? window.document
-                                  .querySelector<HTMLElement>(
-                                    `[data-workpack-sheet-thumb="${document.document_id}_p${activePageNumber}"], [data-workpack-sheet-thumb="${document.document_id}_pg${activePageNumber}"]`
-                                  )
-                                  ?.getBoundingClientRect() ?? null
-                              : null;
-                            const outcome = await toggleWorkpackSheetForDoc(
-                              document.document_id,
-                              activePageNumber,
-                              { filename: document.filename }
-                            );
-                            if (outcome === 'added') {
-                              triggerMarkupButtonPulse(btnEl, 'apply', 'WORKPACK');
-                              launchSheetFlight({
-                                documentId: document.document_id,
-                                pageNumber: activePageNumber,
-                                sourceRect: btnRect,
-                                thumbnailUrl: thumbUrl,
-                              });
-                            } else if (outcome === 'removed') {
-                              triggerMarkupButtonPulse(btnEl, 'remove', 'WORKPACK');
-                              launchSheetReturnFlight({
-                                documentId: document.document_id,
-                                pageNumber: activePageNumber,
-                                sourceRect: wpThumbRect || btnRect,
-                                thumbnailUrl: thumbUrl,
-                              });
-                            }
-                          }}
-                        >
-                          {isSheetInWorkPack ? (
-                            <Check size={12} strokeWidth={2.6} aria-hidden="true" />
-                          ) : (
-                            <Plus size={12} strokeWidth={2.5} aria-hidden="true" />
-                          )}
-                          <span>{isSheetInWorkPack ? 'In WorkPack' : 'Add to WorkPack'}</span>
-                        </button>
-
-                        {document.indexing_bypassed && !isBackgroundIndexing && (
-                          <button
-                            type="button"
-                            className="btn-primary btn-press"
-                            onClick={startIndexingForDocument}
-                            style={{ height: '28px', padding: '0 10px', fontSize: '11.5px' }}
-                          >
-                            <Zap size={12} aria-hidden="true" />
-                            <span>Index now</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Quiet Search Prompt below the active sheet card */}
-                  <div
-                    style={{
-                      marginTop: '6px',
-                      padding: '16px 14px',
-                      borderRadius: '6px',
-                      border: '1px dashed var(--neutral-1)',
-                      backgroundColor: 'rgba(255, 255, 255, 0.55)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      textAlign: 'center',
-                      gap: '8px',
-                    }}
-                  >
-                    <Search size={18} strokeWidth={1.75} color="var(--faint)" aria-hidden="true" />
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
-                      {searchScope === 'ALL_VAULT'
-                        ? 'Search across your vault'
-                        : document.indexing_bypassed
-                          ? isBackgroundIndexing
-                            ? 'Indexing PDF'
-                            : 'Not indexed yet'
-                          : 'Ready to search'}
-                    </span>
-                    <span style={{ fontSize: '11.5px', color: 'var(--muted)', lineHeight: 1.45 }}>
-                      {searchScope === 'ALL_VAULT'
-                        ? `Enter a tag or term above to list matches across all ${vaultDocuments.length} PDFs.`
-                        : document.indexing_bypassed
-                          ? isBackgroundIndexing
-                            ? 'Matches appear here automatically as pages finish indexing.'
-                            : 'Index this PDF to search text and scanned pages.'
-                          : 'Enter a tag or term above to view matches here.'}
-                    </span>
                     <button
                       type="button"
+                      className="search-recovery-guide-link"
                       onClick={() => setTutorialModal(true, 2)}
-                      className="btn-muted"
-                      style={{ marginTop: '2px', height: '28px', padding: '0 10px', fontSize: '11.5px' }}
                     >
-                      <span>See search syntax</span>
-                      <ArrowRight size={12} strokeWidth={2.2} aria-hidden="true" />
+                      See all 7 search modes
                     </button>
                   </div>
-                </>
+                </div>
               );
             })()
           ) : (
@@ -1338,10 +1007,12 @@ export const EvidenceMatrix: React.FC = () => {
                   }
                 }}
                 className="pane-card-slot"
-                style={{
-                  ['--card-i' as any]: cardIdx,
-                  ['--card-rev-i' as any]: revIdx,
-                } as React.CSSProperties}
+                style={
+                  {
+                    '--card-i': cardIdx,
+                    '--card-rev-i': revIdx,
+                  } as React.CSSProperties
+                }
               >
                 <div
                   className={`pane-card-item${isTarget ? ' pane-card-item--active' : ''}`}

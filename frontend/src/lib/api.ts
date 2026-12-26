@@ -1,6 +1,6 @@
-import { DocumentMeta, SearchResponse, ExportResponse, MatchTier } from '../types';
+import { DocumentMeta, SearchResponse, SearchSuggestResponse, SearchScope, ExportResponse, MatchTier } from '../types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
 /**
  * Retrieves or generates a persistent workstation session ID (SEC-04 Workstation Isolation).
@@ -76,7 +76,8 @@ export async function searchDocument(
   docId: string,
   query: string,
   modes: MatchTier[],
-  includeFuzzy: boolean
+  includeFuzzy: boolean,
+  caseSensitive = false
 ): Promise<SearchResponse> {
   if (!docId || !query.trim()) {
     return {
@@ -96,7 +97,7 @@ export async function searchDocument(
       query: query.trim(),
       modes,
       include_fuzzy: includeFuzzy,
-      case_sensitive: false,
+      case_sensitive: caseSensitive,
     }),
   });
 
@@ -111,7 +112,8 @@ export async function searchDocument(
 export async function searchVault(
   query: string,
   modes: MatchTier[],
-  includeFuzzy: boolean
+  includeFuzzy: boolean,
+  caseSensitive = false
 ): Promise<SearchResponse> {
   if (!query.trim()) {
     return {
@@ -131,7 +133,7 @@ export async function searchVault(
       query: query.trim(),
       modes,
       include_fuzzy: includeFuzzy,
-      case_sensitive: false,
+      case_sensitive: caseSensitive,
     }),
   });
 
@@ -140,6 +142,46 @@ export async function searchVault(
     throw new Error(err.detail || 'Vault search request failed');
   }
 
+  return await res.json();
+}
+
+export async function fetchSearchSuggestions(
+  scope: SearchScope,
+  query: string,
+  docId?: string,
+  limit?: number,
+  signal?: AbortSignal
+): Promise<SearchSuggestResponse> {
+  const trimmed = query.trim();
+  const empty: SearchSuggestResponse = {
+    query,
+    effective_token: trimmed,
+    scope,
+    suggestions: [],
+    total_candidates: 0,
+    execution_time_ms: 0,
+  };
+
+  if (trimmed.length < 2) {
+    return empty;
+  }
+  if (scope === 'ACTIVE_DOC' && !docId) {
+    return empty;
+  }
+
+  const params = new URLSearchParams({ q: query });
+  if (typeof limit === 'number' && limit > 0) {
+    params.set('limit', String(limit));
+  }
+  const url =
+    scope === 'ALL_VAULT'
+      ? `${API_BASE}/vault/suggest?${params.toString()}`
+      : `${API_BASE}/documents/${docId}/suggest?${params.toString()}`;
+
+  const res = await apiFetch(url, { method: 'GET', signal });
+  if (!res.ok) {
+    return empty;
+  }
   return await res.json();
 }
 
@@ -182,33 +224,38 @@ export function triggerDirectDownload(downloadUrl: string, filename: string): vo
   }, 1000);
 }
 
+export async function fetchWorkPackBlob(downloadUrl: string): Promise<Blob> {
+  const fullUrl = getExportDownloadUrl(downloadUrl);
+  const res = await apiFetch(fullUrl, {
+    method: 'GET',
+    headers: {
+      Accept: 'application/pdf',
+    },
+  });
+
+  if (!res.ok) {
+    let errDetail = `Export download returned HTTP ${res.status}`;
+    try {
+      const errJson = await res.json();
+      if (errJson.detail) errDetail = errJson.detail;
+    } catch {
+      // Not JSON
+    }
+    throw new Error(errDetail);
+  }
+
+  return await res.blob();
+}
+
 export async function downloadWorkPackBlob(
   downloadUrl: string,
   filename: string
-): Promise<void> {
+): Promise<number> {
   const fullUrl = getExportDownloadUrl(downloadUrl);
   const targetFilename = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
 
   try {
-    const res = await apiFetch(fullUrl, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/pdf',
-      },
-    });
-
-    if (!res.ok) {
-      let errDetail = `Export download returned HTTP ${res.status}`;
-      try {
-        const errJson = await res.json();
-        if (errJson.detail) errDetail = errJson.detail;
-      } catch {
-        // Not JSON
-      }
-      throw new Error(errDetail);
-    }
-
-    const blob = await res.blob();
+    const blob = await fetchWorkPackBlob(fullUrl);
     const blobUrl = window.URL.createObjectURL(blob);
 
     const link = document.createElement('a');
@@ -224,7 +271,9 @@ export async function downloadWorkPackBlob(
       }
       window.URL.revokeObjectURL(blobUrl);
     }, 2000);
-  } catch (err: any) {
+
+    return blob.size;
+  } catch (err: unknown) {
     console.warn('Programmatic blob download failed, trying direct link fallback:', err);
     triggerDirectDownload(fullUrl, targetFilename);
     throw err;
@@ -356,6 +405,124 @@ export async function emptyVault(): Promise<{ status: string; purged_count: numb
   return await res.json();
 }
 
+export interface WipeDataResponse {
+  status: string;
+  purged_documents: number;
+  purged_exports: number;
+  purged_preview_sessions: number;
+  purged_chunk_sessions: number;
+  purged_files: number;
+}
+
+async function purgeBrowserEvidence(): Promise<void> {
+  if (typeof window === 'undefined') return;
+
+  try {
+    window.localStorage.clear();
+  } catch {
+    // Ignore storage restrictions
+  }
+
+  try {
+    window.sessionStorage.clear();
+  } catch {
+    // Ignore storage restrictions
+  }
+
+  // Expire workstation and any accessible pdfpack_* cookies
+  try {
+    const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
+    const cookies = document.cookie ? document.cookie.split(';') : [];
+    const names = new Set(['pdfpack_workstation_session', 'pdfpack_session']);
+    for (const part of cookies) {
+      const name = part.split('=')[0]?.trim();
+      if (name && name.startsWith('pdfpack_')) {
+        names.add(name);
+      }
+    }
+    for (const name of names) {
+      document.cookie = `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax${secureFlag}`;
+    }
+  } catch {
+    // Ignore cookie restrictions
+  }
+
+  // Clear Cache Storage entries if supported
+  try {
+    if ('caches' in window && typeof window.caches?.keys === 'function') {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((key) => window.caches.delete(key)));
+    }
+  } catch {
+    // Ignore cache API errors
+  }
+
+  // Clear IndexedDB databases if supported
+  try {
+    if (
+      'indexedDB' in window &&
+      typeof window.indexedDB?.databases === 'function'
+    ) {
+      const dbs = await window.indexedDB.databases();
+      await Promise.all(
+        dbs
+          .map((db) => db.name)
+          .filter((name): name is string => Boolean(name))
+          .map(
+            (name) =>
+              new Promise<void>((resolve) => {
+                const req = window.indexedDB.deleteDatabase(name);
+                req.onsuccess = () => resolve();
+                req.onerror = () => resolve();
+                req.onblocked = () => resolve();
+              })
+          )
+      );
+    }
+  } catch {
+    // Ignore IndexedDB restrictions
+  }
+
+  // Strip documentId or other query parameters from the current history entry
+  try {
+    window.history.replaceState({}, '', '/');
+  } catch {
+    // Ignore history errors
+  }
+}
+
+export async function wipeAllData(confirmationPhrase: string): Promise<WipeDataResponse> {
+  // Instantly terminate all client-side SSE/polling pipelines
+  abortActivePipeline();
+
+  const res = await apiFetch(`${API_BASE}/vault/wipe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      confirm: true,
+      confirmation_phrase: confirmationPhrase,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    const message =
+      err?.error?.message ||
+      (typeof err?.detail === 'string' ? err.detail : null) ||
+      'Could not wipe data. Please try again.';
+    throw new Error(message);
+  }
+
+  const data: WipeDataResponse = await res.json();
+  await purgeBrowserEvidence();
+  return data;
+}
+
+export interface ApiError extends Error {
+  status?: number;
+  details?: unknown;
+}
+
 export async function exportMultiDocumentWorkPack(
   payload: MultiDocumentExportPayload
 ): Promise<ExportResponse> {
@@ -371,10 +538,10 @@ export async function exportMultiDocumentWorkPack(
 
   if (!res.ok) {
     let errDetail = 'Work pack export failed';
-    let errJson: any = null;
+    let errJson: { detail?: string | { message?: string } } | null = null;
     try {
       errJson = await res.json();
-      if (errJson.detail) {
+      if (errJson?.detail) {
         if (typeof errJson.detail === 'object') {
           errDetail = errJson.detail.message || JSON.stringify(errJson.detail);
         } else {
@@ -384,9 +551,9 @@ export async function exportMultiDocumentWorkPack(
     } catch {
       // Non-JSON response
     }
-    const err = new Error(errDetail);
-    (err as any).status = res.status;
-    (err as any).details = errJson?.detail;
+    const err: ApiError = new Error(errDetail);
+    err.status = res.status;
+    err.details = errJson?.detail;
     throw err;
   }
 
@@ -444,8 +611,8 @@ export async function exportWorkPack(
     } catch {
       // Not JSON
     }
-    const err = new Error(errDetail);
-    (err as any).status = res.status;
+    const err: ApiError = new Error(errDetail);
+    err.status = res.status;
     throw err;
   }
 
@@ -459,7 +626,7 @@ export async function verifySearchHit(
   userDecision: 'ACCEPTED' | 'REJECTED' = 'ACCEPTED',
   reviewer: string = 'Lead Engineer',
   notes?: string
-): Promise<any> {
+): Promise<Record<string, unknown>> {
   const res = await apiFetch(`${API_BASE}/documents/${docId}/verify-hit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -491,12 +658,12 @@ export function abortActivePipeline(docId?: string): void {
   if (docId) {
     const fn = activePipelineCleanups.get(docId);
     if (fn) {
-      try { fn(); } catch (_) {}
+      try { fn(); } catch { /* ignore cleanup errors */ }
       activePipelineCleanups.delete(docId);
     }
   } else {
     activePipelineCleanups.forEach((fn) => {
-      try { fn(); } catch (_) {}
+      try { fn(); } catch { /* ignore cleanup errors */ }
     });
     activePipelineCleanups.clear();
   }
@@ -613,12 +780,30 @@ export async function triggerDocumentIndexing(
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks for high reliability and memory bound
 
 
+export class UploadCancelledError extends Error {
+  constructor(message = 'Upload cancelled by user') {
+    super(message);
+    this.name = 'UploadCancelledError';
+  }
+}
+
+export interface UploadControl {
+  signal?: AbortSignal;
+  onDocumentCreated?: (docId: string) => void;
+}
+
 export async function uploadDocument(
   file: File,
   onProgress?: (percent: number, stage: string, details?: UploadProgressDetails) => void,
   onReadyForView?: (meta: DocumentMeta) => void,
-  options?: UploadOptions
+  options?: UploadOptions,
+  control?: UploadControl
 ): Promise<DocumentMeta> {
+  const signal = control?.signal;
+  if (signal?.aborted) {
+    throw new UploadCancelledError();
+  }
+
   let docId: string;
   const startTime = Date.now();
 
@@ -629,15 +814,24 @@ export async function uploadDocument(
     const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
     // 1. Initialize upload session
-    const initRes = await apiFetch(`${API_BASE}/documents/upload/init`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        filename: file.name,
-        total_size: file.size,
-        total_chunks: totalChunks,
-      }),
-    });
+    let initRes: Response;
+    try {
+      initRes = await apiFetch(`${API_BASE}/documents/upload/init`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          filename: file.name,
+          total_size: file.size,
+          total_chunks: totalChunks,
+        }),
+      });
+    } catch (err: unknown) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw new UploadCancelledError();
+      }
+      throw err;
+    }
 
     if (!initRes.ok) {
       const err = await initRes.json().catch(() => ({ detail: 'Failed to initialize chunked upload' }));
@@ -651,6 +845,9 @@ export async function uploadDocument(
 
     // Helper to upload a single chunk with automatic retry
     const uploadSingleChunk = async (chunkIndex: number, attempt = 1): Promise<void> => {
+      if (signal?.aborted) {
+        throw new UploadCancelledError();
+      }
       const start = chunkIndex * CHUNK_SIZE;
       const end = Math.min(file.size, start + CHUNK_SIZE);
       const chunkBlob = file.slice(start, end);
@@ -664,6 +861,7 @@ export async function uploadDocument(
         const chunkRes = await apiFetch(`${API_BASE}/documents/upload/chunk`, {
           method: 'POST',
           body: chunkForm,
+          signal,
         });
 
         if (!chunkRes.ok) {
@@ -675,7 +873,7 @@ export async function uploadDocument(
         const speedMBps = Number((uploadedBytes / (1024 * 1024) / elapsedSec).toFixed(1));
         const pct = Math.min(88, Math.round((uploadedBytes / file.size) * 88));
 
-        if (onProgress) {
+        if (onProgress && !signal?.aborted) {
           onProgress(pct, `UPLOADING CHUNK ${chunkIndex + 1}/${totalChunks}`, {
             speedMBps,
             uploadedBytes,
@@ -685,13 +883,17 @@ export async function uploadDocument(
             isChunked: true,
           });
         }
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (signal?.aborted || (err instanceof Error && err.name === 'AbortError') || err instanceof UploadCancelledError) {
+          throw new UploadCancelledError();
+        }
         if (attempt <= 3) {
           // Retry with exponential backoff
           await new Promise((r) => setTimeout(r, attempt * 500));
           return uploadSingleChunk(chunkIndex, attempt + 1);
         }
-        throw new Error(`Failed to upload chunk ${chunkIndex + 1} after 3 attempts: ${err.message}`);
+        throw new Error(`Failed to upload chunk ${chunkIndex + 1} after 3 attempts: ${message}`);
       }
     };
 
@@ -699,6 +901,9 @@ export async function uploadDocument(
     const chunkIndices = Array.from({ length: totalChunks }, (_, i) => i);
     const workerPool = async () => {
       while (chunkIndices.length > 0) {
+        if (signal?.aborted) {
+          throw new UploadCancelledError();
+        }
         const nextIdx = chunkIndices.shift();
         if (nextIdx !== undefined) {
           await uploadSingleChunk(nextIdx);
@@ -708,6 +913,10 @@ export async function uploadDocument(
 
     const workers = [workerPool(), workerPool()];
     await Promise.all(workers);
+
+    if (signal?.aborted) {
+      throw new UploadCancelledError();
+    }
 
     // 2. Complete and assemble chunks
     if (onProgress) {
@@ -720,19 +929,28 @@ export async function uploadDocument(
       });
     }
 
-    const completeRes = await apiFetch(`${API_BASE}/documents/upload/complete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        upload_id: uploadId,
-        filename: file.name,
-        total_chunks: totalChunks,
-        orientation: options?.orientation ?? 0,
-        is_engineering_drawing: options?.isEngineeringDrawing ?? false,
-        skip_indexing: options?.skipIndexing ?? false,
-        page_orientations: options?.pageOrientations ?? {},
-      }),
-    });
+    let completeRes: Response;
+    try {
+      completeRes = await apiFetch(`${API_BASE}/documents/upload/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          upload_id: uploadId,
+          filename: file.name,
+          total_chunks: totalChunks,
+          orientation: options?.orientation ?? 0,
+          is_engineering_drawing: options?.isEngineeringDrawing ?? false,
+          skip_indexing: options?.skipIndexing ?? false,
+          page_orientations: options?.pageOrientations ?? {},
+        }),
+      });
+    } catch (err: unknown) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw new UploadCancelledError();
+      }
+      throw err;
+    }
 
     if (!completeRes.ok) {
       const err = await completeRes.json().catch(() => ({ detail: 'Failed to finalize chunked upload' }));
@@ -741,6 +959,7 @@ export async function uploadDocument(
 
     const completeData = await completeRes.json();
     docId = completeData.document_id;
+    control?.onDocumentCreated?.(docId);
 
   } else {
     // -------------------------------------------------------------------------
@@ -748,12 +967,34 @@ export async function uploadDocument(
     // -------------------------------------------------------------------------
     docId = await new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        xhr.abort();
+        reject(new UploadCancelledError());
+      };
+
+      const detachAbort = () => {
+        if (signal) {
+          signal.removeEventListener('abort', onAbort);
+        }
+      };
+
+      if (signal) {
+        if (signal.aborted) {
+          reject(new UploadCancelledError());
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+
       xhr.open('POST', `${API_BASE}/documents/upload`);
       xhr.withCredentials = true;
       xhr.setRequestHeader('X-Workstation-Session', getWorkstationSessionId());
 
       xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable && onProgress) {
+        if (e.lengthComputable && onProgress && !settled) {
           const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
           const speedMBps = Number((e.loaded / (1024 * 1024) / elapsedSec).toFixed(1));
           const pct = Math.min(88, Math.round((e.loaded / e.total) * 88));
@@ -767,24 +1008,39 @@ export async function uploadDocument(
       };
 
       xhr.onload = () => {
+        if (settled) return;
+        detachAbort();
+        settled = true;
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
             const data = JSON.parse(xhr.responseText);
             resolve(data.document_id);
-          } catch (e) {
+          } catch {
             reject(new Error('Invalid response from server'));
           }
         } else {
           try {
             const err = JSON.parse(xhr.responseText);
             reject(new Error(err.detail || 'Upload failed'));
-          } catch (_) {
+          } catch {
             reject(new Error(`Upload failed with HTTP ${xhr.status}`));
           }
         }
       };
 
-      xhr.onerror = () => reject(new Error('Network error during upload'));
+      xhr.onerror = () => {
+        if (settled) return;
+        detachAbort();
+        settled = true;
+        reject(new Error('Network error during upload'));
+      };
+
+      xhr.onabort = () => {
+        if (settled) return;
+        detachAbort();
+        settled = true;
+        reject(new UploadCancelledError());
+      };
 
       const formData = new FormData();
       formData.append('file', file);
@@ -796,6 +1052,13 @@ export async function uploadDocument(
       }
       xhr.send(formData);
     });
+    control?.onDocumentCreated?.(docId);
+  }
+
+  // If aborted right after server created the document, cancel server indexing immediately
+  if (signal?.aborted) {
+    cancelDocument(docId).catch(() => {});
+    throw new UploadCancelledError();
   }
 
   // ---------------------------------------------------------------------------
@@ -807,6 +1070,13 @@ export async function uploadDocument(
     let eventSource: EventSource | null = null;
     let pollInterval: ReturnType<typeof setInterval> | null = null;
 
+    const onAbort = () => {
+      if (resolved) return;
+      cleanup();
+      cancelDocument(docId).catch(() => {});
+      reject(new UploadCancelledError());
+    };
+
     const cleanup = () => {
       resolved = true;
       if (pollInterval) {
@@ -817,10 +1087,21 @@ export async function uploadDocument(
         eventSource.close();
         eventSource = null;
       }
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
       activePipelineCleanups.delete(docId);
     };
 
     activePipelineCleanups.set(docId, cleanup);
+
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
 
 
     const tryUnlockView = async (meta: DocumentMeta) => {
@@ -877,7 +1158,7 @@ export async function uploadDocument(
           }
           if (meta.status === 'EXTRACTING' && meta.total_pages > 0) {
             const pagesIndexed = (meta.pages || []).filter(
-              (p: any) => p.status === 'INDEXED'
+              (p: { status?: string }) => p.status === 'INDEXED'
             ).length;
             const pct = Math.min(
               98,
@@ -888,23 +1169,26 @@ export async function uploadDocument(
             if (onProgress) onProgress(12, 'PAGE INVENTORY');
           }
         }
-      } catch (_) {}
+      } catch {
+        // Transient polling error; next tick will retry
+      }
     };
 
     // 1. SSE Live Events
     try {
       eventSource = new EventSource(`${API_BASE}/documents/${docId}/events`);
 
-      eventSource.addEventListener('ready_for_view', async (e: MessageEvent) => {
+      eventSource.addEventListener('ready_for_view', async () => {
         if (resolved) return;
         try {
-          const data = JSON.parse(e.data);
           const metaRes = await apiFetch(`${API_BASE}/documents/${docId}`);
           if (metaRes.ok) {
             const meta = await metaRes.json();
             await tryUnlockView(meta);
           }
-        } catch (_) {}
+        } catch {
+          // Ignore malformed payload
+        }
       });
 
       eventSource.addEventListener('progress', (e: MessageEvent) => {
@@ -917,7 +1201,9 @@ export async function uploadDocument(
               : (data.stage || 'INDEXING');
             onProgress(data.percent || 15, stageText);
           }
-        } catch (_) {}
+        } catch {
+          // Ignore malformed payload
+        }
       });
 
       eventSource.addEventListener('page_done', (e: MessageEvent) => {
@@ -930,22 +1216,27 @@ export async function uploadDocument(
               `INDEXING PAGES (${data.pages_completed}/${data.pages_total})`
             );
           }
-        } catch (_) {}
+        } catch {
+          // Ignore malformed payload
+        }
       });
 
       eventSource.addEventListener('complete', () => {
         finishSuccess();
       });
 
-      eventSource.addEventListener('error', (e: any) => {
+      eventSource.addEventListener('error', (e: Event) => {
         if (resolved) return;
-        if (e?.data) {
+        const msgEvent = e as MessageEvent<string>;
+        if (typeof msgEvent.data === 'string' && msgEvent.data) {
           try {
-            const errData = JSON.parse(e.data);
+            const errData = JSON.parse(msgEvent.data) as { error?: string };
             cleanup();
             reject(new Error(errData.error || 'Pipeline error'));
             return;
-          } catch (_) {}
+          } catch {
+            // Fall through to status check
+          }
         }
         checkStatus();
       });
@@ -973,7 +1264,7 @@ export async function offloadDocument(
   return await res.json();
 }
 
-export async function deleteDocument(docId: string): Promise<any> {
+export async function deleteDocument(docId: string): Promise<Record<string, unknown>> {
   // Instantly terminate client-side SSE/polling pipeline for this document
   abortActivePipeline(docId);
 
@@ -987,7 +1278,7 @@ export async function deleteDocument(docId: string): Promise<any> {
   return await res.json();
 }
 
-export async function cancelDocument(docId: string): Promise<any> {
+export async function cancelDocument(docId: string): Promise<Record<string, unknown>> {
   // Abort any client-side SSE/polling listeners immediately
   abortActivePipeline(docId);
   const res = await apiFetch(`${API_BASE}/documents/${docId}/cancel`, {
