@@ -112,8 +112,7 @@ class DocumentService:
                 return
 
             doc_entry = repo.get_document(document_id)
-            if doc_entry:
-                doc_entry["total_pages"] = total_pages
+            repo.update_document_total_pages(document_id, total_pages)
 
             page_id_map: Dict[int, UUID] = {}
             for inv in inventory:

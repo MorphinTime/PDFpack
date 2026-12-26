@@ -61,7 +61,7 @@ export interface SearchResponse {
   total_documents?: number;
 }
 
-export type SuggestTermKind = 'TAG' | 'WORD' | 'NUMBER' | 'SPEC' | string;
+export type SuggestTermKind = 'TAG' | 'WORD' | 'NUMBER' | 'SPEC' | 'PHRASE';
 export type SuggestMatchType =
   | 'EXACT'
   | 'PREFIX'
@@ -70,8 +70,7 @@ export type SuggestMatchType =
   | 'WILDCARD'
   | 'REGEX'
   | 'OCR_CONFUSION'
-  | 'FUZZY'
-  | string;
+  | 'FUZZY';
 
 export interface SuggestItem {
   term: string;
@@ -87,14 +86,27 @@ export interface SuggestItem {
 export interface SearchSuggestResponse {
   query: string;
   effective_token: string;
-  scope: SearchScope | string;
+  scope: SearchScope;
   suggestions: SuggestItem[];
   total_candidates: number;
   execution_time_ms: number;
 }
 
-export type PageRoute = 'NATIVE_DIGITAL' | 'SCANNED_RASTER' | 'LARGE_DRAWING' | 'HYBRID_MIXED' | string;
-export type PageStatus = 'PENDING' | 'INDEXED' | 'PARTIAL_WARNING' | 'SKIPPED' | string;
+export type PageRoute =
+  | 'NATIVE_DIGITAL'
+  | 'SCANNED_RASTER'
+  | 'LARGE_DRAWING'
+  | 'HYBRID_MIXED'
+  | 'SKIPPED_BY_POLICY';
+export type PageStatus =
+  | 'PENDING'
+  | 'NATIVE_DONE'
+  | 'OCR_QUEUED'
+  | 'OCR_RUNNING'
+  | 'INDEXED'
+  | 'PARTIAL_WARNING'
+  | 'FAILED'
+  | 'SKIPPED';
 
 export interface DocumentPage {
   id?: string;

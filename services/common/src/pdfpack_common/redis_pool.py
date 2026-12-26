@@ -5,11 +5,11 @@ Eliminates per-request TCP connection churn and provides clean shutdown hooks.
 
 from __future__ import annotations
 
-import os
 import threading
 from typing import Optional
 
 from pdfpack_common.logger import get_logger
+from pdfpack_common.settings import get_redis_url
 
 logger = get_logger("pdfpack_common.redis_pool")
 
@@ -20,7 +20,7 @@ _async_pools: dict[str, object] = {}
 
 def get_sync_redis(redis_url: Optional[str] = None, socket_timeout: float = 3.0):
     """Returns a pooled synchronous Redis client (thread-safe). Do NOT call .close() on the pool."""
-    url = redis_url or os.getenv("REDIS_URL")
+    url = redis_url or get_redis_url()
     if not url:
         return None
     try:
@@ -46,7 +46,7 @@ def get_sync_redis(redis_url: Optional[str] = None, socket_timeout: float = 3.0)
 
 def get_async_redis(redis_url: Optional[str] = None, socket_timeout: float = 2.0):
     """Returns a pooled asyncio Redis client for FastAPI routes and background relays."""
-    url = redis_url or os.getenv("REDIS_URL")
+    url = redis_url or get_redis_url()
     if not url:
         return None
     try:

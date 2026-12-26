@@ -29,22 +29,20 @@ from pdfpack_common.models import (
     ExportResponse,
 )
 from pdfpack_common.normalizer import TagNormalizer
+from pdfpack_common.repositories.sql_helpers import (
+    DOCUMENT_COLUMNS,
+    EXPORT_COLUMNS,
+    PAGE_COLUMNS,
+    ClosingConnection as _ClosingConnection,
+    escape_like as _escape_like_sql,
+)
+from pdfpack_common.settings import get_repo_max_cached_docs, get_vault_dir
 
 LEXICON_SCHEMA_VERSION = "3"
-MAX_CACHED_DOCS = int(os.getenv("REPO_MAX_CACHED_DOCS", "12"))
+MAX_CACHED_DOCS = get_repo_max_cached_docs()
 MAX_TOMBSTONES = 1000
 
 logger = structlog.get_logger("pdfpack_common.repository")
-
-
-class _ClosingConnection(sqlite3.Connection):
-    """SQLite connection that ALWAYS closes its FD on context-manager exit."""
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        try:
-            return super().__exit__(exc_type, exc_val, exc_tb)
-        finally:
-            self.close()
 
 
 class DurableRepository:
@@ -72,7 +70,7 @@ class DurableRepository:
         if db_path:
             self.db_path = db_path
         else:
-            vault_dir = Path(os.getenv("VAULT_DIR", "/data/vault"))
+            vault_dir = get_vault_dir()
             try:
                 vault_dir.mkdir(parents=True, exist_ok=True)
                 self.db_path = vault_dir / "pdfpack_store.db"
@@ -372,7 +370,7 @@ class DurableRepository:
         try:
             with self._get_connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute("SELECT * FROM documents")
+                cursor.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents")
                 for row in cursor.fetchall():
                     doc_id = UUID(row["id"])
                     details = json.loads(row["status_details"]) if row["status_details"] else {}
@@ -397,7 +395,7 @@ class DurableRepository:
                     self.pages[doc_id] = []
                     self.regions[doc_id] = []
 
-                cursor.execute("SELECT * FROM pages ORDER BY page_number ASC")
+                cursor.execute(f"SELECT {PAGE_COLUMNS} FROM pages ORDER BY page_number ASC")
                 for row in cursor.fetchall():
                     doc_id = UUID(row["document_id"])
                     if doc_id in self.pages:
@@ -414,7 +412,7 @@ class DurableRepository:
                             "warning_details": row["warning_details"],
                         })
 
-                cursor.execute("SELECT * FROM exports")
+                cursor.execute(f"SELECT {EXPORT_COLUMNS} FROM exports")
                 for row in cursor.fetchall():
                     exp_id = UUID(row["export_id"])
                     row_keys = row.keys()
@@ -447,7 +445,7 @@ class DurableRepository:
         try:
             with self._get_connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute("SELECT * FROM documents WHERE id = ?", (str(doc_id),))
+                cursor.execute(f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE id = ?", (str(doc_id),))
                 row = cursor.fetchone()
                 if not row:
                     return None
@@ -474,7 +472,10 @@ class DurableRepository:
                 self.documents[doc_id] = doc_record
 
                 # Refresh pages
-                cursor.execute("SELECT * FROM pages WHERE document_id = ? ORDER BY page_number ASC", (str(doc_id),))
+                cursor.execute(
+                    f"SELECT {PAGE_COLUMNS} FROM pages WHERE document_id = ? ORDER BY page_number ASC",
+                    (str(doc_id),),
+                )
                 pages = []
                 for p_row in cursor.fetchall():
                     pages.append({
@@ -582,6 +583,61 @@ class DurableRepository:
         self.documents.pop(str(doc_id), None)
         return None
 
+    def get_pages(self, doc_id: UUID) -> List[dict]:
+        """Returns page metadata list for a document without exposing internal cache dict."""
+        return list(self.pages.get(doc_id, []))
+
+    def update_document_total_pages(self, doc_id: UUID, total_pages: int) -> None:
+        """Persists total_pages to SQLite and keeps in-memory cache consistent."""
+        doc = self.documents.get(doc_id)
+        if doc is not None:
+            doc["total_pages"] = int(total_pages)
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    "UPDATE documents SET total_pages = ? WHERE id = ?",
+                    (int(total_pages), str(doc_id)),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.warning("update_document_total_pages_failed", document_id=str(doc_id), error=str(e))
+
+    def get_scope_storage_bytes(
+        self,
+        organization_id: Optional[str] = None,
+        workstation_id: Optional[str] = None,
+    ) -> int:
+        """Computes total stored PDF bytes owned by an isolated organization/workstation scope."""
+        clauses: List[str] = []
+        params: List[Any] = []
+        if organization_id is not None:
+            clauses.append("organization_id = ?")
+            params.append(organization_id)
+        if workstation_id is not None:
+            clauses.append("workstation_id = ?")
+            params.append(workstation_id)
+        where_sql = " AND ".join(clauses) if clauses else "1=1"
+        try:
+            with self._get_connection() as conn:
+                row = conn.execute(
+                    f"SELECT COALESCE(SUM(file_size_bytes), 0) AS total_bytes FROM documents WHERE {where_sql}",
+                    tuple(params),
+                ).fetchone()
+                return int(row["total_bytes"]) if row else 0
+        except Exception as e:
+            logger.debug("get_scope_storage_bytes_failed", error=str(e))
+            return 0
+
+    def check_health(self) -> bool:
+        """Runs a lightweight SELECT 1 probe against SQLite."""
+        try:
+            with self._get_connection() as conn:
+                conn.execute("SELECT 1").fetchone()
+            return True
+        except Exception as e:
+            logger.debug("sqlite_health_check_failed", error=str(e))
+            return False
+
     def list_documents(
         self,
         org_id: Optional[str] = None,
@@ -597,7 +653,7 @@ class DurableRepository:
         try:
             with self._get_connection() as conn:
                 cursor = conn.cursor()
-                query = "SELECT * FROM documents WHERE 1=1"
+                query = f"SELECT {DOCUMENT_COLUMNS} FROM documents WHERE 1=1"
                 params: List[Any] = []
                 if org_id is not None:
                     query += " AND organization_id = ?"
@@ -2486,23 +2542,26 @@ class DurableRepository:
                                 ph = ",".join("?" for _ in batch)
                                 cursor.execute(f"DELETE FROM exports WHERE export_id IN ({ph})", tuple(batch))
 
-                        # 5. Purge idempotency keys for this scope (zero request history)
+                        # 5. Purge idempotency keys for this scope (escape SQL LIKE wildcards _ and %)
                         if org_id is None and workstation_id is None:
                             cursor.execute("DELETE FROM idempotency_keys")
                         elif org_id is not None and workstation_id is not None:
+                            pattern = f"{_escape_like_sql(org_id)}:{_escape_like_sql(workstation_id)}:%"
                             cursor.execute(
-                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ?",
-                                (f"{org_id}:{workstation_id}:%",),
+                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
+                                (pattern,),
                             )
                         elif org_id is not None:
+                            pattern = f"{_escape_like_sql(org_id)}:%"
                             cursor.execute(
-                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ?",
-                                (f"{org_id}:%",),
+                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
+                                (pattern,),
                             )
                         else:
+                            pattern = f"%:{_escape_like_sql(workstation_id)}:%"
                             cursor.execute(
-                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ?",
-                                (f"%:{workstation_id}:%",),
+                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
+                                (pattern,),
                             )
 
                         # 6. Purge audit logs for this scope (zero evidence)

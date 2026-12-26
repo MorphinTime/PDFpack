@@ -51,8 +51,7 @@ export function getDocumentPageCounts(doc: DocumentMeta | null) {
     (p) =>
       p.route === 'SCANNED_RASTER' ||
       p.route === 'LARGE_DRAWING' ||
-      p.route === 'HYBRID_MIXED' ||
-      p.route === 'A0_DRAWING'
+      p.route === 'HYBRID_MIXED'
   ).length;
 
   return {

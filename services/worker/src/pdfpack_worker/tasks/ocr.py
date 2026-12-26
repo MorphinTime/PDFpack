@@ -15,6 +15,7 @@ import pytesseract
 
 from pdfpack_common.coordinates import CoordinateTransform, deduplicate_spatial_regions
 from pdfpack_common.models import BoundingBox, PageTextRegion
+from pdfpack_common.settings import get_ocr_page_timeout_seconds
 from pdfpack_common.normalizer import TagNormalizer
 
 
@@ -291,8 +292,7 @@ class TiledOCREngine:
         for cur_img in images_to_test:
             for cfg in ocr_configs:
                 try:
-                    import os
-                    timeout_sec = int(os.getenv("OCR_PAGE_TIMEOUT_SECONDS", str(DEFAULT_OCR_TIMEOUT_SECONDS)))
+                    timeout_sec = get_ocr_page_timeout_seconds()
                     data = pytesseract.image_to_data(
                         cur_img,
                         config=cfg,

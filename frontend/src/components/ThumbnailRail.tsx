@@ -58,6 +58,35 @@ export const ThumbnailRail: React.FC = () => {
   const [returnedItemId, setReturnedItemId] = useState<string | null>(null);
   const returnedTimerRef = useRef<number | null>(null);
 
+  // Zero-dependency window virtualization for large drawing packages (>40 sheets)
+  const VIRTUALIZE_THRESHOLD = 40;
+  const ROW_STRIDE_PX = 172;
+  const OVERSCAN_ROWS = 6;
+  const allPages = React.useMemo(() => document?.pages ?? [], [document?.pages]);
+  const shouldVirtualize = allPages.length > VIRTUALIZE_THRESHOLD;
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(720);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el || !shouldVirtualize) return;
+    const syncSize = () => setViewportHeight(el.clientHeight || 720);
+    syncSize();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [shouldVirtualize, document?.document_id, isThumbnailRailCollapsed]);
+
+  const startIdx = shouldVirtualize
+    ? Math.max(0, Math.floor(scrollTop / ROW_STRIDE_PX) - OVERSCAN_ROWS)
+    : 0;
+  const endIdx = shouldVirtualize
+    ? Math.min(allPages.length, Math.ceil((scrollTop + viewportHeight) / ROW_STRIDE_PX) + OVERSCAN_ROWS)
+    : allPages.length;
+  const visiblePages = shouldVirtualize ? allPages.slice(startIdx, endIdx) : allPages;
+  const topSpacerHeight = shouldVirtualize ? startIdx * ROW_STRIDE_PX : 0;
+  const bottomSpacerHeight = shouldVirtualize ? Math.max(0, (allPages.length - endIdx) * ROW_STRIDE_PX) : 0;
+
   useEffect(() => {
     const unsubscribe = subscribeSheetReturned((itemId) => {
       setReturnedItemId(itemId);
@@ -82,27 +111,35 @@ export const ThumbnailRail: React.FC = () => {
     if (isThumbnailRailCollapsed) return;
     const rafId = window.requestAnimationFrame(() => {
       const container = scrollContainerRef.current;
+      if (!container) return;
       const card = pageCardRefs.current.get(activePageNumber);
-      if (!container || !card) return;
-
-      // Use layout offsetTop rather than getBoundingClientRect so active enter/pop
-      // scale/translate animations never skew the scroll target.
-      const targetScrollTop =
-        card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let targetScrollTop: number;
+      if (card) {
+        // Use layout offsetTop rather than getBoundingClientRect so active enter/pop
+        // scale/translate animations never skew the scroll target.
+        targetScrollTop =
+          card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+      } else if (shouldVirtualize) {
+        const pageIdx = allPages.findIndex((p) => p.page_number === activePageNumber);
+        if (pageIdx < 0) return;
+        targetScrollTop = pageIdx * ROW_STRIDE_PX - container.clientHeight / 2 + ROW_STRIDE_PX / 2;
+      } else {
+        return;
+      }
       const clampedTop = Math.max(
         0,
         Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
       );
 
       if (Math.abs(clampedTop - container.scrollTop) > 4) {
-        const prefersReduced =
-          typeof window !== 'undefined' &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         container.scrollTo({ top: clampedTop, behavior: prefersReduced ? 'auto' : 'smooth' });
       }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [activePageNumber, document?.document_id, isThumbnailRailCollapsed]);
+  }, [activePageNumber, document?.document_id, isThumbnailRailCollapsed, shouldVirtualize, allPages]);
 
   // Map hits per page (filtered to active document in vault mode)
   const hitsByPage = React.useMemo(() => {
@@ -267,6 +304,7 @@ export const ThumbnailRail: React.FC = () => {
         <div
           ref={scrollContainerRef}
           data-pages-drop="list"
+          onScroll={shouldVirtualize ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}
           style={{
             position: 'relative',
             flex: 1,
@@ -277,7 +315,10 @@ export const ThumbnailRail: React.FC = () => {
             gap: '10px',
           }}
         >
-          {(document.pages || []).map((pg, idx, arr) => {
+          {topSpacerHeight > 0 && (
+            <div aria-hidden="true" style={{ height: `${topSpacerHeight}px`, flexShrink: 0 }} />
+          )}
+          {visiblePages.map((pg, idx, arr) => {
             const isActive = pg.page_number === activePageNumber;
             const hitInfo = hitsByPage.get(pg.page_number);
             const isSelected = selectedPages.includes(pg.page_number);
@@ -518,6 +559,9 @@ export const ThumbnailRail: React.FC = () => {
               </div>
             );
           })}
+          {bottomSpacerHeight > 0 && (
+            <div aria-hidden="true" style={{ height: `${bottomSpacerHeight}px`, flexShrink: 0 }} />
+          )}
         </div>
       )}
       </div>

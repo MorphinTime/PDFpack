@@ -53,7 +53,7 @@ class MetricsRegistry:
         with self._lock:
             self._active_sse = max(0, self._active_sse - 1)
 
-    def render_prometheus(self) -> str:
+    def render_prometheus(self, queue_metrics: Dict[str, int] | None = None) -> str:
         lines: List[str] = [
             "# HELP pdfpack_http_requests_total Total HTTP requests processed.",
             "# TYPE pdfpack_http_requests_total counter",
@@ -83,6 +83,17 @@ class MetricsRegistry:
             lines.append("# HELP pdfpack_active_sse_connections Active SSE progress streams.")
             lines.append("# TYPE pdfpack_active_sse_connections gauge")
             lines.append(f"pdfpack_active_sse_connections {self._active_sse}")
+
+        q_stream = int(queue_metrics.get("stream_length", -1)) if queue_metrics else -1
+        q_dlq = int(queue_metrics.get("dlq_length", -1)) if queue_metrics else -1
+        lines.extend([
+            "# HELP pdfpack_queue_depth Pending task stream length (-1 if Redis unavailable).",
+            "# TYPE pdfpack_queue_depth gauge",
+            f"pdfpack_queue_depth {q_stream}",
+            "# HELP pdfpack_queue_dlq_depth Dead-letter stream length (-1 if Redis unavailable).",
+            "# TYPE pdfpack_queue_dlq_depth gauge",
+            f"pdfpack_queue_dlq_depth {q_dlq}",
+        ])
         return "\n".join(lines) + "\n"
 
 

@@ -36,6 +36,15 @@ class StorageVault:
         prefix2 = sha256_hash[2:4]
         return self.base_dir / prefix1 / prefix2 / f"{sha256_hash}.pdf"
 
+    def has_free_disk_space(self, required_bytes: int, min_free_bytes: int = settings.MIN_FREE_DISK_BYTES) -> bool:
+        """Returns True if the vault volume has room for required_bytes plus the safety reserve."""
+        try:
+            self.base_dir.mkdir(parents=True, exist_ok=True)
+            usage = shutil.disk_usage(self.base_dir)
+            return usage.free >= (max(0, required_bytes) + max(0, min_free_bytes))
+        except OSError:
+            return True
+
     async def save_upload_stream(
         self,
         upload_file: UploadFile,

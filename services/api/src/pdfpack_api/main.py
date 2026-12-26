@@ -32,7 +32,7 @@ from pdfpack_api.errors import (
 from pdfpack_api.metrics import metrics_registry
 from pdfpack_api.routes import health, documents, search, export, auth, vault
 
-configure_logging(service_name="pdfpack-api")
+configure_logging(service_name="pdfpack-api", log_level=settings.LOG_LEVEL)
 logger = get_logger("pdfpack_api")
 
 
@@ -66,7 +66,8 @@ async def _redis_event_relay():
                         evt_name = payload.get("event", "progress")
                         evt_data = payload.get("data", {})
                         await event_bus.publish(doc_id_str, evt_name, evt_data)
-                        if evt_name in ("ready_for_view", "page_done", "complete", "error"):
+                        # Only refresh cached doc metadata on lifecycle transitions, not every page_done
+                        if evt_name in ("ready_for_view", "complete", "error"):
                             try:
                                 await asyncio.to_thread(repo.refresh_document, UUID(doc_id_str))
                             except Exception:
@@ -97,14 +98,16 @@ _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9\-_]{1,64}$")
 async def _acquire_sweeper_leader_lock(ttl_seconds: int = 1700) -> bool:
     """Ensures only 1 of N Uvicorn workers executes periodic cleanup per interval."""
     redis_url = getattr(settings, "REDIS_URL", None)
+    if not redis_url:
+        return True
     client = get_async_redis(redis_url, socket_timeout=1.0)
     if client is None:
-        return True
+        return not settings.is_production_like
     try:
         won = await client.set("pdfpack:lock:sweeper", uuid.uuid4().hex, nx=True, ex=ttl_seconds)
         return bool(won)
     except Exception:
-        return True
+        return not settings.is_production_like
 
 
 async def _periodic_session_sweeper(interval_seconds: int = 1800, max_age_hours: int = 2):
@@ -155,8 +158,11 @@ async def lifespan(app: FastAPI):
     sweeper_task = None
     try:
         from pdfpack_api.storage import storage_vault
-        purged_sessions = storage_vault.cleanup_expired_sessions(max_age_hours=2)
-        purged_exports = storage_vault.cleanup_expired_exports(max_age_days=7)
+        purged_sessions = 0
+        purged_exports = 0
+        if await _acquire_sweeper_leader_lock(ttl_seconds=120):
+            purged_sessions = await asyncio.to_thread(storage_vault.cleanup_expired_sessions, 2)
+            purged_exports = await asyncio.to_thread(storage_vault.cleanup_expired_exports, 7)
         logger.info(
             "PDFpack API Gateway initialized",
             vault_dir=str(settings.VAULT_DIR),
@@ -180,7 +186,7 @@ async def lifespan(app: FastAPI):
 
 _docs_kwargs = (
     {"docs_url": None, "redoc_url": None, "openapi_url": None}
-    if getattr(settings, "ENVIRONMENT", "development") == "production"
+    if settings.is_production_like
     else {}
 )
 
@@ -255,7 +261,13 @@ app.add_middleware(
 @app.get("/metrics", include_in_schema=False)
 async def prometheus_metrics():
     """Internal Prometheus metrics endpoint (blocked from public ingress by Nginx)."""
-    return PlainTextResponse(metrics_registry.render_prometheus(), media_type="text/plain; version=0.0.4")
+    from pdfpack_common.tasks import TaskQueue
+
+    queue_metrics = await asyncio.to_thread(TaskQueue.queue_metrics)
+    return PlainTextResponse(
+        metrics_registry.render_prometheus(queue_metrics=queue_metrics),
+        media_type="text/plain; version=0.0.4",
+    )
 
 
 # Register API v1 Sub-App
@@ -268,6 +280,26 @@ api_v1.include_router(search.router, dependencies=[Depends(get_current_identity)
 api_v1.include_router(export.router, dependencies=[Depends(get_current_identity)])
 
 app.mount("/api/v1", api_v1)
+
+# Merge mounted api_v1 paths into root OpenAPI schema when docs are enabled
+if not settings.is_production_like:
+    def _custom_openapi():
+        if app.openapi_schema:
+            return app.openapi_schema
+        root_schema = FastAPI.openapi(app)
+        v1_schema = api_v1.openapi()
+        paths = root_schema.setdefault("paths", {})
+        for path, ops in v1_schema.get("paths", {}).items():
+            paths[f"/api/v1{path}"] = ops
+        v1_components = v1_schema.get("components", {})
+        root_components = root_schema.setdefault("components", {})
+        for comp_key, comp_vals in v1_components.items():
+            if isinstance(comp_vals, dict):
+                root_components.setdefault(comp_key, {}).update(comp_vals)
+        app.openapi_schema = root_schema
+        return app.openapi_schema
+
+    app.openapi = _custom_openapi  # type: ignore[method-assign]
 
 # Register unified exception handlers on both root app and mounted sub-app
 for _target in (app, api_v1):

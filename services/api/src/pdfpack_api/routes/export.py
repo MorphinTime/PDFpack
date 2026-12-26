@@ -117,30 +117,36 @@ async def export_multi_document_work_pack(
             detail="At least one sheet item must be provided for export.",
         )
 
-    idem_key, replay = check_or_claim_idempotency(http_request, identity, request.model_dump(mode="json"))
+    idem_key, replay = await asyncio.to_thread(
+        check_or_claim_idempotency, http_request, identity, request.model_dump(mode="json")
+    )
     if replay is not None:
         return replay
 
     # 1. Fetch and authenticate all constituent documents
     unique_doc_ids = list(dict.fromkeys(item.document_id for item in request.items))
     docs_by_id = {}
-    for doc_id in unique_doc_ids:
-        doc = repo.get_document(doc_id)
-        if not doc:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Source document '{doc_id}' not found in vault storage.",
-            )
+    try:
+        for doc_id in unique_doc_ids:
+            doc = await asyncio.to_thread(repo.get_document, doc_id)
+            if not doc:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Source document '{doc_id}' not found in vault storage.",
+                )
 
-        _check_source_doc_access(doc, identity)
+            _check_source_doc_access(doc, identity)
 
-        src_pdf_path = Path(doc["storage_path"])
-        if not src_pdf_path.exists():
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Source PDF for '{doc.get('original_filename')}' missing from vault storage.",
-            )
-        docs_by_id[doc_id] = doc
+            src_pdf_path = Path(doc["storage_path"])
+            if not src_pdf_path.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Source PDF for '{doc.get('original_filename')}' missing from vault storage.",
+                )
+            docs_by_id[doc_id] = doc
+    except Exception:
+        await asyncio.to_thread(release_idempotency, idem_key)
+        raise
 
     # 2. Enforce Fail-Closed Coverage Audit Gate (Finding F-01 & SEC-01)
     unindexed_hazards = []
@@ -270,7 +276,7 @@ async def export_multi_document_work_pack(
             "organization_id": identity.organization_id,
             "workstation_id": identity.workstation_id,
         }
-        repo.save_export(export_record)
+        await asyncio.to_thread(repo.save_export, export_record)
 
         resp = ExportResponse(
             export_id=export_id,
@@ -288,13 +294,15 @@ async def export_multi_document_work_pack(
             source_documents_count=result.get("source_documents_count", len(unique_doc_ids)),
             source_manifest_details=result.get("source_manifest_details"),
         )
-        complete_idempotency(idem_key, status.HTTP_201_CREATED, resp.model_dump(mode="json"))
+        await asyncio.to_thread(complete_idempotency, idem_key, status.HTTP_201_CREATED, resp.model_dump(mode="json"))
         return resp
     except HTTPException:
-        release_idempotency(idem_key)
+        out_pdf_path.unlink(missing_ok=True)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise
     except Exception as e:
-        release_idempotency(idem_key)
+        out_pdf_path.unlink(missing_ok=True)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
@@ -314,23 +322,26 @@ async def export_work_pack(
     Enforces Strict Fail-Closed Coverage Gate, server-verified Safety Override Authorization,
     Idempotency-Key, and non-blocking execution.
     """
-    idem_key, replay = check_or_claim_idempotency(http_request, identity, request.model_dump(mode="json"))
+    idem_key, replay = await asyncio.to_thread(
+        check_or_claim_idempotency, http_request, identity, request.model_dump(mode="json")
+    )
     if replay is not None:
         return replay
 
     doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
-        release_idempotency(idem_key)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
     try:
         _check_source_doc_access(doc, identity)
     except HTTPException:
-        release_idempotency(idem_key)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise
 
     src_pdf_path = Path(doc["storage_path"])
     if not src_pdf_path.exists():
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Source PDF missing from vault storage.",
@@ -444,7 +455,7 @@ async def export_work_pack(
             "organization_id": identity.organization_id,
             "workstation_id": identity.workstation_id,
         }
-        repo.save_export(export_record)
+        await asyncio.to_thread(repo.save_export, export_record)
 
         resp = ExportResponse(
             export_id=export_id,
@@ -460,14 +471,16 @@ async def export_work_pack(
             markup_style_applied=result.get("markup_style_applied"),
             annotations_count=result.get("annotations_count", 0),
         )
-        complete_idempotency(idem_key, status.HTTP_201_CREATED, resp.model_dump(mode="json"))
+        await asyncio.to_thread(complete_idempotency, idem_key, status.HTTP_201_CREATED, resp.model_dump(mode="json"))
         return resp
 
     except HTTPException:
-        release_idempotency(idem_key)
+        out_pdf_path.unlink(missing_ok=True)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise
     except Exception as e:
-        release_idempotency(idem_key)
+        out_pdf_path.unlink(missing_ok=True)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 

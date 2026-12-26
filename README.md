@@ -47,8 +47,7 @@ Open the workstation:
 | Service | URL |
 | :--- | :--- |
 | **Workstation UI** | http://localhost (or http://localhost:3000) |
-| **API Docs (OpenAPI)** | http://localhost:8000/docs |
-| **MinIO Console** | http://localhost:9001 |
+| **API Docs (OpenAPI, dev/test)** | http://localhost:8000/docs |
 
 > **Secrets & passkey:** `ENVIRONMENT=production` blocks startup if `JWT_SECRET` is still a placeholder or shorter than 32 characters, or if `APP_ACCESS_PASSWORD` is a known default (`pdfpack2026`, `password`, `admin`) or shorter than 8 characters. Update `JWT_SECRET` and `APP_ACCESS_PASSWORD` (and all `CHANGE_ME_*` passwords) in `.env` before starting.
 >
@@ -85,18 +84,18 @@ flowchart LR
     User([Browser]) --> Nginx[Nginx Reverse Proxy]
     Nginx --> Frontend[Next.js 16 Workstation]
     Nginx --> API[FastAPI Control Plane]
-    API --> DB[(PostgreSQL 16)]
-    API --> Redis[(Redis 7)]
-    API --> MinIO[(MinIO Vault)]
-    Redis --> Worker[Celery Workers\nno egress]
+    API --> DB[(SQLite WAL active;\nPostgres 16 schema ready)]
+    API --> Redis[(Redis 7 Streams & Pub/Sub)]
+    API --> Vault[(SHA-256 Local Vault)]
+    Redis --> Worker[Redis Streams Workers\nno egress]
     Worker --> DB
-    Worker --> MinIO
+    Worker --> Vault
 ```
 
-- **Frontend:** Next.js 16, React 19, Zustand, PDF.js (self-contained assets, no external CDNs)
-- **Backend:** FastAPI, Pydantic V2, asyncpg, SSE event streaming
-- **Workers:** Celery, PyMuPDF, Tesseract 5, QPDF
-- **Storage:** PostgreSQL 16 (`pg_trgm`), SQLite WAL, Redis 7, MinIO (SHA-256 content-addressable vault)
+- **Frontend:** Next.js 16 (`src/proxy.ts` auth gate), React 19, Zustand, locally bundled Geist fonts, and server-rendered PyMuPDF page images (no external CDNs)
+- **Backend:** FastAPI, Pydantic V2, Redis Streams queue, SSE event streaming, structured JSON logging
+- **Workers:** Custom async Redis Streams consumer (`XREADGROUP` / `XAUTOCLAIM` / DLQ), PyMuPDF, Tesseract 5, QPDF
+- **Storage:** SQLite WAL + FTS5 trigram index (active), local SHA-256 content-addressable vault on `/data/vault`, Redis 7; PostgreSQL 16 parity schema in `services/common/migrations/001_postgres_schema.sql` for future multi-node scale-out
 
 ## Local Development
 
@@ -126,13 +125,13 @@ cd frontend && npm install && npm run dev
 ### Running Tests
 
 ```bash
-PYTHONPATH="services/common/src:services/api/src:services/worker/src" pytest -v
+.venv/bin/pytest -v
 ```
 
-Generate the synthetic test corpus first if needed:
+Root `pyproject.toml` configures `pythonpath`, so no manual `PYTHONPATH` prefix is required. Generate the synthetic test corpus first if needed:
 
 ```bash
-PYTHONPATH="services/common/src:services/api/src:services/worker/src" python tests/generate_test_corpus.py
+.venv/bin/python tests/generate_test_corpus.py
 ```
 
 ## Configuration
@@ -143,14 +142,19 @@ Copy `.env.example` to `.env`. Key settings:
 | :--- | :--- | :--- |
 | `AIRGAP_STRICT_MODE` | `true` | Disables outbound network calls |
 | `REQUIRE_AUTH` | `true` | Enables passkey authentication on UI and API |
-| `APP_ACCESS_PASSWORD` | `12345678` (`.env.example`) | Workstation login passkey (min 8 chars; change before deploying) |
-| `DEFAULT_USER_ROLE` | `admin` | Role issued on login (`admin`, `safety_officer`, `engineer`) |
+| `APP_ACCESS_PASSWORD` | `CHANGE_ME_STRONG_ACCESS_PASSKEY` (`.env.example`) | Workstation login passkey (min 8 chars; change before deploying) |
+| `DEFAULT_USER_ROLE` | `engineer` | Role issued on login (`engineer` owns & can delete its own isolated session; `safety_officer`/`admin` can override safety gates) |
 | `JWT_SECRET` | `CHANGE_ME_...` | Secret for signing HS256 session tokens |
+| `JWT_PREVIOUS_SECRET` | unset | Optional prior secret accepted during rotation across API and Next.js `proxy.ts` |
 | `MAX_FILE_SIZE_BYTES` | `524288000` | Max PDF upload size (500 MB) |
+| `MAX_SESSION_STORAGE_BYTES` | `2147483648` | Per-session storage quota (2 GB; returns HTTP `507` when full) |
+| `MIN_FREE_DISK_BYTES` | `1073741824` | Server free-disk safety reserve before accepting uploads (1 GB) |
 | `MAX_PAGE_COUNT` | `500` | Max pages per document |
 | `OCR_DEFAULT_DPI` | `300` | Raster DPI for OCR passes |
 | `OCR_TILE_SIZE` | `2048` | Tile size in px for large-format drawings |
-| `WORKER_OCR_CONCURRENCY` | `3` | Concurrent OCR worker tasks |
+| `WORKER_OCR_CONCURRENCY` | `3` | Concurrent OCR pages per worker |
+| `WORKER_MAX_CONCURRENT_DOCS` | `2` | Concurrent documents processed per worker process |
+| `LOG_LEVEL` | `INFO` | Structured log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
 
 See [`.env.example`](.env.example) for database, Redis, MinIO, and networking variables.
 
@@ -163,10 +167,11 @@ See [`.env.example`](.env.example) for database, Redis, MinIO, and networking va
 
 ## Documentation
 
+- [Architecture Reference](Docs/Architecture.md)
 - [Design Specification](Docs/DESIGN.md)
 - [Full Guide](Docs/pdfpack_guide.md)
-- [Password Reset Guide](Password%20reset%20guide.md)
-- Interactive API docs: `http://localhost:8000/docs` when running
+- [Password Reset Guide](Docs/password-reset-guide.md)
+- Interactive API docs (when `ENVIRONMENT=development`): `http://localhost:8000/docs`
 
 ## Support
 

@@ -7,23 +7,37 @@ Supports contextual metadata (request IDs, document IDs, durations, and exceptio
 from __future__ import annotations
 
 import logging
-import os
 import sys
 from typing import Any
 import structlog
 
 
-def configure_logging(service_name: str = "pdfpack", log_json: bool | None = None) -> None:
+from pdfpack_common.settings import env_str, get_log_level
+
+
+def configure_logging(
+    service_name: str = "pdfpack",
+    log_json: bool | None = None,
+    log_level: str | None = None,
+) -> None:
     """
     Configures structlog and standard Python logging.
-    If log_json is None, checks PDFPACK_LOG_FORMAT=json or environment defaults.
+    Honors PDFPACK_LOG_FORMAT=json|console and LOG_LEVEL env var, and attaches `service`.
     """
     if log_json is None:
-        log_format = os.environ.get("PDFPACK_LOG_FORMAT", "json").strip().lower()
+        log_format = env_str("PDFPACK_LOG_FORMAT", "json").lower()
         log_json = log_format == "json"
+
+    resolved_level_name = (log_level or get_log_level("INFO")).upper()
+    resolved_level = getattr(logging, resolved_level_name, logging.INFO)
+
+    def _inject_service(_logger, _method_name, event_dict):
+        event_dict.setdefault("service", service_name)
+        return event_dict
 
     shared_processors: list[Any] = [
         structlog.contextvars.merge_contextvars,
+        _inject_service,
         structlog.stdlib.add_logger_name,
         structlog.stdlib.add_log_level,
         structlog.stdlib.PositionalArgumentsFormatter(),
@@ -60,7 +74,7 @@ def configure_logging(service_name: str = "pdfpack", log_json: bool | None = Non
     root_logger = logging.getLogger()
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
-    root_logger.setLevel(logging.INFO)
+    root_logger.setLevel(resolved_level)
 
     # Silence noisy third-party loggers if needed
     for noisy in ("uvicorn.access", "multipart"):

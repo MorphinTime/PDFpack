@@ -222,11 +222,14 @@ async def bulk_delete_documents(
 ):
     """Permanently deletes multiple documents enforcing strict ownership and idempotency."""
     _enforce_prod_ws(identity)
-    idem_key, replay = check_or_claim_idempotency(request, identity, payload.model_dump(mode="json"))
+    idem_key, replay = await asyncio.to_thread(
+        check_or_claim_idempotency, request, identity, payload.model_dump(mode="json")
+    )
     if replay is not None:
         return replay
 
     deleted_ids: List[str] = []
+    failed_ids: List[str] = []
     try:
         for doc_id in payload.document_ids:
             doc = await asyncio.to_thread(repo.get_document, doc_id)
@@ -239,11 +242,12 @@ async def bulk_delete_documents(
 
             try:
                 DocumentService.cancel_pipeline(doc_id)
-                TaskQueue.cancel_document(doc_id)
-                repo.cancel_document(doc_id)
+                await asyncio.to_thread(TaskQueue.cancel_document, doc_id)
+                await asyncio.to_thread(repo.cancel_document, doc_id)
                 await asyncio.to_thread(repo.offload_document, doc_id, True)
                 deleted_ids.append(str(doc_id))
             except Exception as e:
+                failed_ids.append(str(doc_id))
                 logger.error("bulk_delete_item_failed", document_id=str(doc_id), error=str(e))
 
         await asyncio.to_thread(
@@ -255,17 +259,18 @@ async def bulk_delete_documents(
             "document",
             None,
             identity.workstation_id,
-            {"deleted_count": len(deleted_ids)},
+            {"deleted_count": len(deleted_ids), "failed_count": len(failed_ids)},
         )
         body = {
-            "status": "SUCCESS",
+            "status": "PARTIAL" if failed_ids else "SUCCESS",
             "deleted_count": len(deleted_ids),
             "deleted_ids": deleted_ids,
+            "failed_ids": failed_ids,
         }
-        complete_idempotency(idem_key, 200, body)
+        await asyncio.to_thread(complete_idempotency, idem_key, 200, body)
         return body
     except Exception:
-        release_idempotency(idem_key)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise
 
 
@@ -283,7 +288,9 @@ async def empty_tenant_vault(
             detail="Confirmation required. Set confirm=true to execute vault purge.",
         )
 
-    idem_key, replay = check_or_claim_idempotency(request, identity, payload.model_dump(mode="json"))
+    idem_key, replay = await asyncio.to_thread(
+        check_or_claim_idempotency, request, identity, payload.model_dump(mode="json")
+    )
     if replay is not None:
         return replay
 
@@ -299,8 +306,8 @@ async def empty_tenant_vault(
             try:
                 doc_uuid = UUID(str(doc_id))
                 DocumentService.cancel_pipeline(doc_uuid)
-                TaskQueue.cancel_document(doc_uuid)
-                repo.cancel_document(doc_uuid)
+                await asyncio.to_thread(TaskQueue.cancel_document, doc_uuid)
+                await asyncio.to_thread(repo.cancel_document, doc_uuid)
                 await asyncio.to_thread(repo.offload_document, doc_uuid, True)
                 purged_count += 1
             except Exception as e:
@@ -322,10 +329,10 @@ async def empty_tenant_vault(
             "purged_count": purged_count,
             "organization_id": identity.organization_id,
         }
-        complete_idempotency(idem_key, 200, body)
+        await asyncio.to_thread(complete_idempotency, idem_key, 200, body)
         return body
     except Exception:
-        release_idempotency(idem_key)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise
 
 

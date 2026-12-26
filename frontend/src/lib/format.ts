@@ -15,11 +15,17 @@ export function formatBytes(bytes: number, decimals = 1): string {
 export function getErrorMessage(err: unknown, fallback = 'Something went wrong'): string {
   if (err instanceof Error && err.message) return err.message;
   if (typeof err === 'string' && err.trim()) return err;
-  if (err && typeof err === 'object' && 'detail' in err && typeof (err as { detail: unknown }).detail === 'string') {
-    return (err as { detail: string }).detail;
-  }
-  if (err && typeof err === 'object' && 'message' in err && typeof (err as { message: unknown }).message === 'string') {
-    return (err as { message: string }).message;
+  if (err && typeof err === 'object') {
+    const obj = err as { error?: { message?: unknown }; detail?: unknown; message?: unknown };
+    if (typeof obj.error?.message === 'string' && obj.error.message.trim()) {
+      return obj.error.message;
+    }
+    if (typeof obj.detail === 'string' && obj.detail.trim()) {
+      return obj.detail;
+    }
+    if (typeof obj.message === 'string' && obj.message.trim()) {
+      return obj.message;
+    }
   }
   return fallback;
 }

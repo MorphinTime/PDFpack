@@ -9,7 +9,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import time
-from typing import Optional
+from typing import Callable, Optional
 from fastapi import APIRouter, HTTPException, status, Request, Response
 from pydantic import BaseModel, Field
 import structlog
@@ -79,7 +79,7 @@ def _get_client_ip(request: Request) -> str:
 
 
 def _is_secure_request(request: Request) -> bool:
-    if getattr(settings, "ENVIRONMENT", "development") == "production":
+    if settings.is_production_like:
         return True
     if request.url.scheme == "https":
         return True
@@ -145,16 +145,22 @@ def _record_fallback_failed_attempt(client_ip: str) -> None:
         _login_attempts_fallback[client_ip] = (1, now + _RATE_LIMIT_WINDOW_SECONDS)
 
 
+_redis_client_override: Optional[Callable[[], object]] = None
+
+
+def set_redis_client_override(factory: Optional[Callable[[], object]]) -> None:
+    """Allows tests to inject a fake Redis client or raise ConnectionError without mocking internals."""
+    global _redis_client_override
+    _redis_client_override = factory
+
+
 async def _get_redis_client():
-    """Acquires an async Redis client, honoring unit-test patches on redis.asyncio.from_url."""
+    """Acquires a pooled async Redis client (or test override when explicitly configured)."""
+    if _redis_client_override is not None:
+        return _redis_client_override(), True
     redis_url = getattr(settings, "REDIS_URL", None)
     if not redis_url:
         return None, False
-    import redis.asyncio as aioredis
-    from unittest.mock import Mock
-
-    if isinstance(aioredis.from_url, Mock):
-        return aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1), True
     return get_async_redis(redis_url, socket_timeout=1.0), False
 
 

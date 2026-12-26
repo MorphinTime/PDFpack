@@ -40,10 +40,12 @@ export interface SessionPayload {
 
 /**
  * Validates the HS256 cryptographic signature and expiry of a session JWT.
+ * Accepts an optional previousSecret so secret rotations stay seamless across edge and API.
  */
 export async function verifySessionToken(
   token: string | undefined | null,
-  secret: string
+  secret: string,
+  previousSecret?: string | null
 ): Promise<SessionPayload | null> {
   if (!token) return null;
 
@@ -55,14 +57,26 @@ export async function verifySessionToken(
     const enc = new TextEncoder();
     const dataToSign = `${headerB64}.${payloadB64}`;
 
-    const key = await getCryptoKey(secret);
+    const candidateSecrets = [secret];
+    if (previousSecret && previousSecret.length >= 32) {
+      candidateSecrets.push(previousSecret);
+    }
+
     const signatureBytes = fromBase64Url(signatureB64);
-    const isValid = await crypto.subtle.verify(
-      'HMAC',
-      key,
-      signatureBytes as unknown as BufferSource,
-      enc.encode(dataToSign)
-    );
+    let isValid = false;
+    for (const candidate of candidateSecrets) {
+      const key = await getCryptoKey(candidate);
+      const ok = await crypto.subtle.verify(
+        'HMAC',
+        key,
+        signatureBytes as unknown as BufferSource,
+        enc.encode(dataToSign)
+      );
+      if (ok) {
+        isValid = true;
+        break;
+      }
+    }
 
     if (!isValid) return null;
 

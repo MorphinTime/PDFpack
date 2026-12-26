@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useShallow } from 'zustand/react/shallow';
 import { Header } from '../components/Header';
@@ -9,6 +9,7 @@ import { PdfViewport } from '../components/PdfViewport';
 import { EvidenceMatrix } from '../components/EvidenceMatrix';
 import { WorkPackManifest } from '../components/WorkPackManifest';
 import { FooterStatusBar } from '../components/FooterStatusBar';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { TUTORIAL_STORAGE_KEY } from '../components/tutorialContent';
 import { GlobalConfirmModal, isConfirmDialogOpen } from '../components/ConfirmModal';
 import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
@@ -147,8 +148,12 @@ function WorkstationContent() {
     }
   }, [hydratePaneLayout, setTutorialModal]);
 
-  // Auto-restore document from URL (?documentId=...) or localStorage on mount
+  const didAutoRestoreRef = useRef(false);
+
+  // Auto-restore document from URL (?documentId=...) or localStorage once on initial mount
   useEffect(() => {
+    if (didAutoRestoreRef.current) return;
+    didAutoRestoreRef.current = true;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       const urlDocId = urlParams.get('documentId');
@@ -160,6 +165,17 @@ function WorkstationContent() {
       }
     }
   }, [document, loadDocumentById]);
+
+  const isAnyModalOpen =
+    warningDrawerOpen ||
+    exportModalOpen ||
+    indexingModalOpen ||
+    isOrientationModalOpen ||
+    aboutModalOpen ||
+    tutorialModalOpen ||
+    vaultModalOpen ||
+    coverPageModalOpen ||
+    batchModalOpen;
 
   // Keyboard-first hotkey bindings per Architecture.md Section 5.3
   useEffect(() => {
@@ -183,6 +199,11 @@ function WorkstationContent() {
         setVaultModal(false);
         setCoverPageModal(false);
         cancelPendingUpload();
+        return;
+      }
+
+      // Never trigger background workspace shortcuts while a modal or dialog is open
+      if (isAnyModalOpen || isConfirmDialogOpen()) {
         return;
       }
 
@@ -257,6 +278,7 @@ function WorkstationContent() {
     setIndexingModal,
     setTutorialModal,
     toggleHighlights,
+    isAnyModalOpen,
     vaultModalOpen,
     setVaultModal,
     setCoverPageModal,
@@ -288,31 +310,75 @@ function WorkstationContent() {
         }}
       >
         {/* Pane 1: Sheet Thumbnail Rail */}
-        <ThumbnailRail />
+        <ErrorBoundary name="Thumbnail rail" variant="pane">
+          <ThumbnailRail />
+        </ErrorBoundary>
 
         {/* Pane 2: High-Res Viewport with Dynamic Coordinate Overlays */}
-        <PdfViewport />
+        <ErrorBoundary name="PDF viewer" variant="pane">
+          <PdfViewport />
+        </ErrorBoundary>
 
         {/* Pane 3: Evidence & Match Matrix */}
-        <EvidenceMatrix />
+        <ErrorBoundary name="Search results" variant="pane">
+          <EvidenceMatrix />
+        </ErrorBoundary>
 
         {/* Pane 4: Export WorkPack Manifest */}
-        <WorkPackManifest />
+        <ErrorBoundary name="WorkPack builder" variant="pane">
+          <WorkPackManifest />
+        </ErrorBoundary>
       </div>
 
       {/* Bottom Telemetry Status Bar */}
       <FooterStatusBar />
 
-      {/* Modals & Diagnostic Drawers (code-split & mounted on first open) */}
-      {warningMounted && <FailClosedAlertModal />}
-      {exportMounted && <ExportResultModal />}
-      {indexingMounted && <IndexingStatusModal />}
-      {orientationMounted && <OrientationConfirmationModal />}
-      {aboutMounted && <AboutModal />}
-      {tutorialMounted && <TutorialModal />}
-      {vaultMounted && <VaultManagerModal />}
-      {coverPageMounted && <CoverPageStudioModal />}
-      {batchMounted && <BatchUploadModal />}
+      {/* Modals & Diagnostic Drawers (code-split, fault-isolated & mounted on first open) */}
+      {warningMounted && (
+        <ErrorBoundary name="Coverage warning" variant="modal">
+          <FailClosedAlertModal />
+        </ErrorBoundary>
+      )}
+      {exportMounted && (
+        <ErrorBoundary name="Export result" variant="modal">
+          <ExportResultModal />
+        </ErrorBoundary>
+      )}
+      {indexingMounted && (
+        <ErrorBoundary name="Indexing status" variant="modal">
+          <IndexingStatusModal />
+        </ErrorBoundary>
+      )}
+      {orientationMounted && (
+        <ErrorBoundary name="Orientation preview" variant="modal">
+          <OrientationConfirmationModal />
+        </ErrorBoundary>
+      )}
+      {aboutMounted && (
+        <ErrorBoundary name="About dialog" variant="modal">
+          <AboutModal />
+        </ErrorBoundary>
+      )}
+      {tutorialMounted && (
+        <ErrorBoundary name="Tutorial" variant="modal">
+          <TutorialModal />
+        </ErrorBoundary>
+      )}
+      {vaultMounted && (
+        <ErrorBoundary name="Vault manager" variant="modal">
+          <VaultManagerModal />
+        </ErrorBoundary>
+      )}
+      {coverPageMounted && (
+        <ErrorBoundary name="Cover page studio" variant="modal">
+          <CoverPageStudioModal />
+        </ErrorBoundary>
+      )}
+      {batchMounted && (
+        <ErrorBoundary name="Batch upload" variant="modal">
+          <BatchUploadModal />
+        </ErrorBoundary>
+      )}
       <GlobalConfirmModal />
       <SheetFlightOverlay />
       <CadStampOverlay />

@@ -269,23 +269,27 @@ def test_l2_5_rate_limit_fallback_when_redis_unavailable():
     auth_routes._login_attempts_fallback.pop(test_ip, None)
     orig_pwd = settings.APP_ACCESS_PASSWORD
     settings.APP_ACCESS_PASSWORD = "correct_password_123"
+    def _raise_redis_down():
+        raise ConnectionError("redis down")
+
     try:
-        with patch("redis.asyncio.from_url", side_effect=ConnectionError("redis down")):
-            for _ in range(5):
-                res = client.post(
-                    "/api/v1/auth/login",
-                    headers={"CF-Connecting-IP": test_ip},
-                    json={"password": "wrong_password"},
-                )
-                assert res.status_code == 401
-            locked = client.post(
+        auth_routes.set_redis_client_override(_raise_redis_down)
+        for _ in range(5):
+            res = client.post(
                 "/api/v1/auth/login",
                 headers={"CF-Connecting-IP": test_ip},
                 json={"password": "wrong_password"},
             )
-            assert locked.status_code == 429
-            assert "Retry-After" in locked.headers
+            assert res.status_code == 401
+        locked = client.post(
+            "/api/v1/auth/login",
+            headers={"CF-Connecting-IP": test_ip},
+            json={"password": "wrong_password"},
+        )
+        assert locked.status_code == 429
+        assert "Retry-After" in locked.headers
     finally:
+        auth_routes.set_redis_client_override(None)
         settings.APP_ACCESS_PASSWORD = orig_pwd
         auth_routes._login_attempts_fallback.pop(test_ip, None)
 

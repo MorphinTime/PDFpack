@@ -85,7 +85,7 @@ export default function GlobalError({ error, reset }: ErrorProps) {
           The page hit an unexpected error. Your documents and vault data are still safe.
         </p>
 
-        {error.message && (
+        {((process.env.NODE_ENV !== 'production' && error.message) || error.digest) && (
           <div
             style={{
               backgroundColor: 'var(--canvas)',
@@ -102,10 +102,15 @@ export default function GlobalError({ error, reset }: ErrorProps) {
               overflowY: 'auto',
             }}
           >
-            {error.message}
+            {process.env.NODE_ENV !== 'production' && error.message}
             {error.digest && (
-              <div style={{ color: 'var(--muted)', marginTop: '4px' }}>
-                Digest: {error.digest}
+              <div
+                style={{
+                  color: 'var(--muted)',
+                  marginTop: process.env.NODE_ENV !== 'production' && error.message ? '4px' : 0,
+                }}
+              >
+                Reference: {error.digest}
               </div>
             )}
           </div>

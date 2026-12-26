@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 from uuid import UUID
@@ -22,6 +21,7 @@ from pdfpack_common.models import (
     PageInventoryRecord,
     PageTextRegion,
 )
+from pdfpack_common.settings import get_worker_ocr_concurrency
 from pdfpack_common.tasks import TaskQueue
 from pdfpack_common.redis_pool import get_sync_redis
 from pdfpack_common.repository import repo
@@ -100,8 +100,7 @@ class WorkerPipelineProcessor:
                 return
 
             doc_entry = repo.get_document(document_id)
-            if doc_entry:
-                doc_entry["total_pages"] = total_pages
+            repo.update_document_total_pages(document_id, total_pages)
 
             page_id_map: Dict[int, UUID] = {}
             for inv in inventory:
@@ -124,7 +123,7 @@ class WorkerPipelineProcessor:
             )
 
             # Step 3: Concurrent Page Extraction with bounded concurrency (Pillar 2: M1 Performance core alignment)
-            concurrency = int(os.getenv("WORKER_OCR_CONCURRENCY", "3"))
+            concurrency = get_worker_ocr_concurrency()
             sem = asyncio.Semaphore(concurrency)
             lock = asyncio.Lock()
             completed_count = 0

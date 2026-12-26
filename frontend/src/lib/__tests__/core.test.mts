@@ -1,0 +1,186 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { verifySessionToken } from '../auth-token.ts';
+import { formatBytes, getErrorMessage } from '../format.ts';
+import {
+  formatIndexingStage,
+  formatPageRouteLabel,
+  getDeduplicatedUnindexedPages,
+  getDocumentHealthState,
+  getDocumentPageCounts,
+  isDocumentBusy,
+} from '../indexingStatus.ts';
+import type { DocumentMeta } from '../../types/index.ts';
+
+function toBase64Url(input: string | Uint8Array): string {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function signJwt(payload: Record<string, unknown>, secret: string, alg = 'HS256'): Promise<string> {
+  const headerB64 = toBase64Url(JSON.stringify({ alg, typ: 'JWT' }));
+  const payloadB64 = toBase64Url(JSON.stringify(payload));
+  const data = `${headerB64}.${payloadB64}`;
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
+  return `${data}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+function makeDoc(overrides: Partial<DocumentMeta> = {}): DocumentMeta {
+  return {
+    document_id: 'doc-1',
+    filename: 'sample.pdf',
+    status: 'READY_FOR_SEARCH',
+    sha256: 'abc123',
+    total_pages: 3,
+    pages: [
+      {
+        page_number: 1,
+        width_points: 612,
+        height_points: 792,
+        rotation_degrees: 0,
+        route: 'NATIVE_DIGITAL',
+        status: 'INDEXED',
+        native_char_count: 120,
+      },
+      {
+        page_number: 2,
+        width_points: 1224,
+        height_points: 1584,
+        rotation_degrees: 0,
+        route: 'LARGE_DRAWING',
+        status: 'PARTIAL_WARNING',
+        native_char_count: 0,
+      },
+      {
+        page_number: 3,
+        width_points: 612,
+        height_points: 792,
+        rotation_degrees: 0,
+        route: 'SCANNED_RASTER',
+        status: 'INDEXED',
+        native_char_count: 0,
+      },
+    ],
+    unindexed_pages: [2],
+    ...overrides,
+  };
+}
+
+describe('verifySessionToken', () => {
+  const newSecret = 'new_secret_key_for_unit_tests_at_least_32_chars';
+  const oldSecret = 'old_secret_key_for_unit_tests_at_least_32_chars';
+
+  it('accepts a valid HS256 JWT', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      { sub: 'u1', role: 'engineer', iss: 'pdfpack-api', aud: 'pdfpack-api', iat: now, exp: now + 3600 },
+      newSecret
+    );
+    const payload = await verifySessionToken(token, newSecret);
+    assert.equal(payload?.sub, 'u1');
+    assert.equal(payload?.role, 'engineer');
+  });
+
+  it('accepts tokens signed with previousSecret during key rotation', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      { sub: 'u2', role: 'engineer', iss: 'pdfpack-api', aud: 'pdfpack-api', iat: now, exp: now + 3600 },
+      oldSecret
+    );
+    assert.equal(await verifySessionToken(token, newSecret), null);
+    const rotated = await verifySessionToken(token, newSecret, oldSecret);
+    assert.equal(rotated?.sub, 'u2');
+  });
+
+  it('rejects expired tokens, wrong issuer/audience, and non-HS256 headers', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const expired = await signJwt(
+      { sub: 'u1', role: 'engineer', iss: 'pdfpack-api', aud: 'pdfpack-api', iat: now - 7200, exp: now - 10 },
+      newSecret
+    );
+    const badIss = await signJwt(
+      { sub: 'u1', role: 'engineer', iss: 'other', aud: 'pdfpack-api', iat: now, exp: now + 3600 },
+      newSecret
+    );
+    const badAlg = await signJwt(
+      { sub: 'u1', role: 'engineer', iss: 'pdfpack-api', aud: 'pdfpack-api', iat: now, exp: now + 3600 },
+      newSecret,
+      'none'
+    );
+    assert.equal(await verifySessionToken(expired, newSecret), null);
+    assert.equal(await verifySessionToken(badIss, newSecret), null);
+    assert.equal(await verifySessionToken(badAlg, newSecret), null);
+    assert.equal(await verifySessionToken(undefined, newSecret), null);
+  });
+});
+
+describe('format helpers', () => {
+  it('formats byte sizes cleanly', () => {
+    assert.equal(formatBytes(0), '0 B');
+    assert.equal(formatBytes(-50), '0 B');
+    assert.equal(formatBytes(512), '512 B');
+    assert.equal(formatBytes(1536), '1.5 KB');
+    assert.equal(formatBytes(1024 * 1024 * 120), '120 MB');
+  });
+
+  it('prefers canonical error.message over legacy detail', () => {
+    assert.equal(
+      getErrorMessage({ error: { message: 'Session storage is full.' }, detail: 'Old detail' }),
+      'Session storage is full.'
+    );
+    assert.equal(getErrorMessage({ detail: 'Legacy error' }), 'Legacy error');
+    assert.equal(getErrorMessage(new Error('Boom')), 'Boom');
+    assert.equal(getErrorMessage('Plain string'), 'Plain string');
+    assert.equal(getErrorMessage(null, 'Fallback'), 'Fallback');
+  });
+});
+
+describe('indexingStatus helpers', () => {
+  it('tracks busy state, deduplicated unindexed pages, and counts', () => {
+    const doc = makeDoc({ status: 'EXTRACTING' });
+    assert.equal(isDocumentBusy(doc, false), true);
+    assert.equal(isDocumentBusy(null, true), true);
+    assert.equal(isDocumentBusy(makeDoc(), false), false);
+
+    assert.deepEqual(getDeduplicatedUnindexedPages(doc), [2]);
+    const counts = getDocumentPageCounts(doc);
+    assert.equal(counts.totalPages, 3);
+    assert.equal(counts.indexedCount, 2);
+    assert.equal(counts.warningCount, 1);
+    assert.equal(counts.nativeCount, 1);
+    assert.equal(counts.ocrCount, 2);
+  });
+
+  it('computes health state and plain-English labels', () => {
+    assert.equal(
+      getDocumentHealthState({
+        document: makeDoc(),
+        isUploading: false,
+        isBackgroundIndexing: false,
+        uploadStage: '',
+      }),
+      'warnings'
+    );
+    assert.equal(
+      getDocumentHealthState({
+        document: makeDoc({ unindexed_pages: [], pages: [] }),
+        isUploading: false,
+        isBackgroundIndexing: false,
+        uploadStage: '',
+      }),
+      'indexed'
+    );
+    assert.equal(formatIndexingStage('INDEXING PAGES (4/10)'), 'Indexing page 4 of 10');
+    assert.equal(formatIndexingStage('VALIDATING'), 'Checking file');
+    assert.equal(formatPageRouteLabel('LARGE_DRAWING'), 'Large drawing');
+  });
+});
