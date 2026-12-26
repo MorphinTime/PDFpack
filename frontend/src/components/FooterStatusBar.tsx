@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -59,7 +60,30 @@ export const FooterStatusBar: React.FC = () => {
     cancelBatchUpload,
     clearBatchUploadState,
     loadDocumentById,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    activePageNumber: s.activePageNumber,
+    previewDpi: s.previewDpi,
+    isUploading: s.isUploading,
+    uploadProgress: s.uploadProgress,
+    uploadStage: s.uploadStage,
+    uploadDetails: s.uploadDetails,
+    isBackgroundIndexing: s.isBackgroundIndexing,
+    indexingModalOpen: s.indexingModalOpen,
+    warningDrawerOpen: s.warningDrawerOpen,
+    batchUploadState: s.batchUploadState,
+    batchModalOpen: s.batchModalOpen,
+    setIndexingModal: s.setIndexingModal,
+    setWarningDrawer: s.setWarningDrawer,
+    setBatchModal: s.setBatchModal,
+    startIndexingForDocument: s.startIndexingForDocument,
+    cancelIndexing: s.cancelIndexing,
+    cancelBatchUpload: s.cancelBatchUpload,
+    clearBatchUploadState: s.clearBatchUploadState,
+    loadDocumentById: s.loadDocumentById,
+    }))
+  );
 
   const [bubbleOpen, setBubbleOpen] = useState(false);
   const [isJustCompleted, setIsJustCompleted] = useState(false);

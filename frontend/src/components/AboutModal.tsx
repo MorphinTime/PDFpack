@@ -1,14 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import packageJson from '../../package.json';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
 import { SpringWidth } from './SpringWidth';
 import {
   X,
-  ShieldCheck,
-  CheckCircle2,
   ExternalLink,
   Copy,
   Check,
@@ -16,8 +16,15 @@ import {
 } from 'lucide-react';
 
 export const AboutModal: React.FC = () => {
-  const { aboutModalOpen, setAboutModal } = useWorkstationStore();
+  const { aboutModalOpen, setAboutModal } = useWorkstationStore(
+    useShallow((s) => ({
+      aboutModalOpen: s.aboutModalOpen,
+    setAboutModal: s.setAboutModal,
+    }))
+  );
   const { shouldRender, isExiting } = useModalPresence(aboutModalOpen);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(aboutModalOpen, dialogRef);
   const [copied, setCopied] = useState(false);
 
   // Close on Escape key
@@ -58,6 +65,8 @@ export const AboutModal: React.FC = () => {
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="about-modal-title"

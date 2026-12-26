@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import {
   Search,
   X,
@@ -50,9 +51,37 @@ export const Header: React.FC = () => {
     loadDocumentById,
     refreshVaultDocuments,
     startIndexingForDocument,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    searchQuery: s.searchQuery,
+    searchScope: s.searchScope,
+    setSearchScope: s.setSearchScope,
+    setSearchQuery: s.setSearchQuery,
+    clearSearch: s.clearSearch,
+    runSearch: s.runSearch,
+    isUploading: s.isUploading,
+    offloadActiveDocument: s.offloadActiveDocument,
+    isBackgroundIndexing: s.isBackgroundIndexing,
+    setVaultModal: s.setVaultModal,
+    setTutorialModal: s.setTutorialModal,
+    exactOnly: s.exactOnly,
+    includeFuzzy: s.includeFuzzy,
+    caseSensitive: s.caseSensitive,
+    workpackSheets: s.workpackSheets,
+    vaultDocuments: s.vaultDocuments,
+    loadDocumentById: s.loadDocumentById,
+    refreshVaultDocuments: s.refreshVaultDocuments,
+    startIndexingForDocument: s.startIndexingForDocument,
+    }))
+  );
 
   const [inputVal, setInputVal] = useState(searchQuery);
+  const [prevSearchQuery, setPrevSearchQuery] = useState(searchQuery);
+  if (prevSearchQuery !== searchQuery) {
+    setPrevSearchQuery(searchQuery);
+    setInputVal(searchQuery);
+  }
   const [vaultDropdownOpen, setVaultDropdownOpen] = useState(false);
   const [vaultReturnedPulse, setVaultReturnedPulse] = useState(false);
   const vaultPulseTimerRef = useRef<number | null>(null);
@@ -100,11 +129,6 @@ export const Header: React.FC = () => {
   }, []);
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
-
-  // Sync input value when searchQuery changes externally
-  useEffect(() => {
-    setInputVal(searchQuery);
-  }, [searchQuery]);
 
   // Refresh vault documents list on mount and when active document changes
   useEffect(() => {
@@ -165,11 +189,13 @@ export const Header: React.FC = () => {
   useEffect(() => {
     if (isSearchDisabled || !isSearchFocused) {
       suggestAbortRef.current?.abort();
-      setSuggestLoading(false);
-      if (!isSearchFocused) {
-        setSuggestOpen(false);
-      }
-      return;
+      const resetTimer = window.setTimeout(() => {
+        setSuggestLoading(false);
+        if (!isSearchFocused) {
+          setSuggestOpen(false);
+        }
+      }, 0);
+      return () => window.clearTimeout(resetTimer);
     }
 
     const { token } = getEffectiveSuggestToken(inputVal);
@@ -177,9 +203,11 @@ export const Header: React.FC = () => {
     if (suppressSuggestValueRef.current !== null) {
       if (suppressSuggestValueRef.current === trimmedInput) {
         suggestAbortRef.current?.abort();
-        setSuggestLoading(false);
-        setSuggestOpen(false);
-        return;
+        const suppressTimer = window.setTimeout(() => {
+          setSuggestLoading(false);
+          setSuggestOpen(false);
+        }, 0);
+        return () => window.clearTimeout(suppressTimer);
       }
       suppressSuggestValueRef.current = null;
     }
@@ -187,28 +215,32 @@ export const Header: React.FC = () => {
     if (token.length < 2) {
       suggestRequestSeqRef.current += 1;
       suggestAbortRef.current?.abort();
-      setSuggestions([]);
-      setSuggestTotalCandidates(0);
-      setSuggestEffectiveToken('');
-      setSuggestHasFetched(false);
-      setSuggestLoading(false);
-      setSuggestOpen(false);
-      setSuggestActiveIndex(-1);
-      return;
+      const clearTimer = window.setTimeout(() => {
+        setSuggestions([]);
+        setSuggestTotalCandidates(0);
+        setSuggestEffectiveToken('');
+        setSuggestHasFetched(false);
+        setSuggestLoading(false);
+        setSuggestOpen(false);
+        setSuggestActiveIndex(-1);
+      }, 0);
+      return () => window.clearTimeout(clearTimer);
     }
 
     const docKey = searchScope === 'ACTIVE_DOC' ? document?.document_id ?? '' : 'vault';
     const cacheKey = `${searchScope}:${docKey}:${token.toLowerCase()}`;
     const cached = suggestCacheRef.current.get(cacheKey);
     if (cached) {
-      setSuggestions(cached.items);
-      setSuggestTotalCandidates(cached.total);
-      setSuggestEffectiveToken(cached.effectiveToken);
-      setSuggestHasFetched(true);
-      setSuggestLoading(false);
-      setSuggestActiveIndex(-1);
-      setSuggestOpen(true);
-      return;
+      const cacheTimer = window.setTimeout(() => {
+        setSuggestions(cached.items);
+        setSuggestTotalCandidates(cached.total);
+        setSuggestEffectiveToken(cached.effectiveToken);
+        setSuggestHasFetched(true);
+        setSuggestLoading(false);
+        setSuggestActiveIndex(-1);
+        setSuggestOpen(true);
+      }, 0);
+      return () => window.clearTimeout(cacheTimer);
     }
 
     const seq = ++suggestRequestSeqRef.current;
@@ -216,10 +248,9 @@ export const Header: React.FC = () => {
     const controller = new AbortController();
     suggestAbortRef.current = controller;
 
-    setSuggestLoading(true);
-    setSuggestOpen(true);
-
     const timer = window.setTimeout(async () => {
+      setSuggestLoading(true);
+      setSuggestOpen(true);
       try {
         const res = await fetchSearchSuggestions(
           searchScope,

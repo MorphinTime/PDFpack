@@ -6,10 +6,8 @@ import {
   X,
   FileText,
   Sliders,
-  Settings2,
   Table,
   PenLine,
-  Shield,
   ShieldCheck,
   RotateCcw,
   Plus,
@@ -18,28 +16,22 @@ import {
   Eye,
   EyeOff,
   ChevronDown,
-  ChevronUp,
   ArrowUp,
   Download,
   Layers,
   ZoomIn,
   ZoomOut,
   Ruler,
-  Maximize2,
-  Minimize2,
   BookmarkPlus,
   Check,
-  Info,
-  Clock,
-  UserCheck,
   FileCheck2,
-  Hash,
   AlertTriangle,
   Search,
   ArrowRight,
   Loader2,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import {
@@ -48,9 +40,6 @@ import {
   CoverPageSignoffConfig,
   CoverPageCustomRowConfig,
   DEFAULT_COVER_PAGE_CONFIG,
-  AuditTableSortBy,
-  AuditTableSortOrder,
-  AuditTableRowMode,
   COMMON_DOCUMENT_TYPES,
   inferDocumentType,
   CoverPageTemplate,
@@ -329,8 +318,20 @@ export const CoverPageStudioModal: React.FC = () => {
     document: activeDoc,
     triggerExport,
     isExporting,
-    searchResponse,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      coverPageModalOpen: s.coverPageModalOpen,
+      setCoverPageModal: s.setCoverPageModal,
+      coverPageConfig: s.coverPageConfig,
+      setCoverPageConfig: s.setCoverPageConfig,
+      resetCoverPageConfig: s.resetCoverPageConfig,
+      workpackSheets: s.workpackSheets,
+      updateWorkpackSheet: s.updateWorkpackSheet,
+      document: s.document,
+      triggerExport: s.triggerExport,
+      isExporting: s.isExporting,
+    }))
+  );
 
   // Active editor tab & directional slide state
   const [activeTab, setActiveTab] = useState<StudioTabId>('audit');
@@ -508,10 +509,13 @@ export const CoverPageStudioModal: React.FC = () => {
 
   // Sync templates on mount and storage events
   useEffect(() => {
-    setTemplatesList(getAllTemplates());
     const handleSync = () => setTemplatesList(getAllTemplates());
+    const initTimer = window.setTimeout(handleSync, 0);
     window.addEventListener(TEMPLATES_CHANGED_EVENT, handleSync);
-    return () => window.removeEventListener(TEMPLATES_CHANGED_EVENT, handleSync);
+    return () => {
+      window.clearTimeout(initTimer);
+      window.removeEventListener(TEMPLATES_CHANGED_EVENT, handleSync);
+    };
   }, []);
 
   // Close dropdown on outside click & focus filter when opening
@@ -620,7 +624,10 @@ export const CoverPageStudioModal: React.FC = () => {
   const [nowUtcString, setNowUtcString] = useState<string>('2026-10-25 12:00:00 UTC');
 
   useEffect(() => {
-    setNowUtcString(new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC');
+    const t = window.setTimeout(() => {
+      setNowUtcString(new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC');
+    }, 0);
+    return () => window.clearTimeout(t);
   }, []);
   const uniqueDocIds = Array.from(new Set(workpackSheets.map((s) => s.documentId)));
   const uniqueDocNames = Array.from(new Set(workpackSheets.map((s) => s.documentName)));
@@ -715,7 +722,7 @@ export const CoverPageStudioModal: React.FC = () => {
       visible: crow.visible !== false,
     }));
 
-    let allRows = [...constituentRows, ...customRows];
+    const allRows = [...constituentRows, ...customRows];
 
     // Sort rows
     allRows.sort((a, b) => {

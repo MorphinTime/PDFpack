@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import { SlidingPill } from './SlidingIndicator';
@@ -91,7 +92,22 @@ export const IndexingStatusModal: React.FC = () => {
     cancelIndexing,
     startIndexingForDocument,
     setActivePage,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    indexingModalOpen: s.indexingModalOpen,
+    setIndexingModal: s.setIndexingModal,
+    setWarningDrawer: s.setWarningDrawer,
+    isUploading: s.isUploading,
+    isBackgroundIndexing: s.isBackgroundIndexing,
+    uploadProgress: s.uploadProgress,
+    uploadStage: s.uploadStage,
+    uploadDetails: s.uploadDetails,
+    cancelIndexing: s.cancelIndexing,
+    startIndexingForDocument: s.startIndexingForDocument,
+    setActivePage: s.setActivePage,
+    }))
+  );
 
   const docId = document?.document_id ?? '';
   const [copiedField, setCopiedField] = useState<'id' | 'sha256' | null>(null);

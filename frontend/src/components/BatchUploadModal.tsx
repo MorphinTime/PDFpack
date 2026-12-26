@@ -2,6 +2,8 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkstationStore, type BatchUploadItem } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
+import { formatBytes } from '../lib/format';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import { SlidingPill } from './SlidingIndicator';
@@ -21,16 +23,6 @@ import {
 } from 'lucide-react';
 
 type BatchFilter = 'all' | 'active' | 'ready' | 'queued' | 'skipped' | 'failed';
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
-  const value = bytes / Math.pow(k, i);
-  const formatted = value >= 100 || i === 0 ? Math.round(value).toString() : value.toFixed(1).replace(/\.0$/, '');
-  return `${formatted} ${sizes[i]}`;
-}
 
 function formatDuration(ms: number): string {
   const totalSec = Math.max(0, Math.round(ms / 1000));
@@ -100,7 +92,18 @@ export const BatchUploadModal: React.FC = () => {
     clearBatchUploadState,
     loadDocumentById,
     batchUploadFiles,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      batchModalOpen: s.batchModalOpen,
+    setBatchModal: s.setBatchModal,
+    batchUploadState: s.batchUploadState,
+    cancelBatchItem: s.cancelBatchItem,
+    cancelBatchUpload: s.cancelBatchUpload,
+    clearBatchUploadState: s.clearBatchUploadState,
+    loadDocumentById: s.loadDocumentById,
+    batchUploadFiles: s.batchUploadFiles,
+    }))
+  );
 
   const batchStartedAt = batchUploadState?.startedAt ?? 0;
   const [filterState, setFilterState] = useState<{ batchId: number; value: BatchFilter }>({

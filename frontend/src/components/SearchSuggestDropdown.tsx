@@ -173,19 +173,21 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
   onOpenGuide,
 }) => {
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [prevSuggestions, setPrevSuggestions] = useState(suggestions);
   const [visibleCount, setVisibleCount] = useState(RENDER_CHUNK_SIZE);
 
-  // Reset rendered chunk when the result set changes
-  useEffect(() => {
-    setVisibleCount(RENDER_CHUNK_SIZE);
-  }, [suggestions]);
-
-  // Expand rendered slice if keyboard navigation moves past the current chunk
-  useEffect(() => {
-    if (activeIndex >= visibleCount) {
-      setVisibleCount(Math.min(suggestions.length, activeIndex + RENDER_CHUNK_SIZE));
-    }
-  }, [activeIndex, visibleCount, suggestions.length]);
+  // Reset rendered chunk when the result set changes (render-time adjustment avoids effect cascade)
+  if (prevSuggestions !== suggestions) {
+    setPrevSuggestions(suggestions);
+    setVisibleCount(
+      activeIndex >= RENDER_CHUNK_SIZE
+        ? Math.min(suggestions.length, activeIndex + RENDER_CHUNK_SIZE)
+        : RENDER_CHUNK_SIZE
+    );
+  } else if (activeIndex >= visibleCount && suggestions.length > visibleCount) {
+    // Expand rendered slice if keyboard navigation moves past the current chunk
+    setVisibleCount(Math.min(suggestions.length, activeIndex + RENDER_CHUNK_SIZE));
+  }
 
   useEffect(() => {
     if (activeIndex >= 0 && itemRefs.current[activeIndex]) {

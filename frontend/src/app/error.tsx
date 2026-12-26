@@ -54,8 +54,8 @@ export default function GlobalError({ error, reset }: ErrorProps) {
             width: '48px',
             height: '48px',
             borderRadius: 'var(--radius-sm)',
-            backgroundColor: '#FDF2F2',
-            border: '1px solid rgba(229, 50, 45, 0.2)',
+            backgroundColor: 'var(--danger-surface)',
+            border: '1px solid var(--danger-border)',
             color: 'var(--primary)',
             marginBottom: '16px',
           }}

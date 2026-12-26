@@ -14,9 +14,15 @@ interface ModalPresenceResult {
  * Fully interruptible: re-opening mid-exit immediately cancels the pending unmount timer.
  */
 export function useModalPresence(isOpen: boolean, exitMs = 185): ModalPresenceResult {
-  const [shouldRender, setShouldRender] = useState(isOpen);
+  const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [isExiting, setIsExiting] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Adjust exiting state during render when `isOpen` changes (avoids setState-in-effect cascades)
+  if (prevIsOpen !== isOpen) {
+    setPrevIsOpen(isOpen);
+    setIsExiting(!isOpen);
+  }
 
   useEffect(() => {
     if (timerRef.current) {
@@ -24,16 +30,8 @@ export function useModalPresence(isOpen: boolean, exitMs = 185): ModalPresenceRe
       timerRef.current = null;
     }
 
-    if (isOpen) {
-      setShouldRender(true);
-      setIsExiting(false);
-      return;
-    }
-
-    if (shouldRender) {
-      setIsExiting(true);
+    if (isExiting) {
       timerRef.current = setTimeout(() => {
-        setShouldRender(false);
         setIsExiting(false);
         timerRef.current = null;
       }, exitMs);
@@ -45,7 +43,10 @@ export function useModalPresence(isOpen: boolean, exitMs = 185): ModalPresenceRe
         timerRef.current = null;
       }
     };
-  }, [isOpen, exitMs, shouldRender]);
+  }, [isExiting, exitMs]);
 
-  return { shouldRender, isExiting };
+  return {
+    shouldRender: isOpen || isExiting,
+    isExiting: !isOpen && isExiting,
+  };
 }

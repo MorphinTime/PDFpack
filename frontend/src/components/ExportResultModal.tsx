@@ -17,6 +17,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import {
@@ -123,7 +124,17 @@ export const ExportResultModal: React.FC = () => {
     selectedPages,
     workpackSheets,
     updateExportFilename,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      exportModalOpen: s.exportModalOpen,
+      setExportModal: s.setExportModal,
+      exportResult: s.exportResult,
+      document: s.document,
+      selectedPages: s.selectedPages,
+      workpackSheets: s.workpackSheets,
+      updateExportFilename: s.updateExportFilename,
+    }))
+  );
 
   const titleId = useId();
   const descId = useId();

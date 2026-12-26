@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import packageJson from '../../package.json';
 import { Menu, HelpCircle, Info, Trash2, Lock, Copy, Check } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { logoutWorkstation } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { WipeDataModal } from './WipeDataModal';
@@ -39,7 +40,14 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
     workpackSheets,
     setTutorialModal,
     setAboutModal,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      vaultDocuments: s.vaultDocuments,
+    workpackSheets: s.workpackSheets,
+    setTutorialModal: s.setTutorialModal,
+    setAboutModal: s.setAboutModal,
+    }))
+  );
 
   const [isRendered, setIsRendered] = useState(false);
   const [isClosing, setIsClosing] = useState(false);

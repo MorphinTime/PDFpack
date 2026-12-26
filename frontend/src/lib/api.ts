@@ -1,6 +1,6 @@
 import { DocumentMeta, SearchResponse, SearchSuggestResponse, SearchScope, ExportResponse, MatchTier } from '../types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
 /**
  * Retrieves or generates a persistent workstation session ID (SEC-04 Workstation Isolation).
@@ -518,6 +518,11 @@ export async function wipeAllData(confirmationPhrase: string): Promise<WipeDataR
   return data;
 }
 
+export interface ApiError extends Error {
+  status?: number;
+  details?: unknown;
+}
+
 export async function exportMultiDocumentWorkPack(
   payload: MultiDocumentExportPayload
 ): Promise<ExportResponse> {
@@ -533,10 +538,10 @@ export async function exportMultiDocumentWorkPack(
 
   if (!res.ok) {
     let errDetail = 'Work pack export failed';
-    let errJson: any = null;
+    let errJson: { detail?: string | { message?: string } } | null = null;
     try {
       errJson = await res.json();
-      if (errJson.detail) {
+      if (errJson?.detail) {
         if (typeof errJson.detail === 'object') {
           errDetail = errJson.detail.message || JSON.stringify(errJson.detail);
         } else {
@@ -546,9 +551,9 @@ export async function exportMultiDocumentWorkPack(
     } catch {
       // Non-JSON response
     }
-    const err = new Error(errDetail);
-    (err as any).status = res.status;
-    (err as any).details = errJson?.detail;
+    const err: ApiError = new Error(errDetail);
+    err.status = res.status;
+    err.details = errJson?.detail;
     throw err;
   }
 
@@ -606,8 +611,8 @@ export async function exportWorkPack(
     } catch {
       // Not JSON
     }
-    const err = new Error(errDetail);
-    (err as any).status = res.status;
+    const err: ApiError = new Error(errDetail);
+    err.status = res.status;
     throw err;
   }
 
@@ -621,7 +626,7 @@ export async function verifySearchHit(
   userDecision: 'ACCEPTED' | 'REJECTED' = 'ACCEPTED',
   reviewer: string = 'Lead Engineer',
   notes?: string
-): Promise<any> {
+): Promise<Record<string, unknown>> {
   const res = await apiFetch(`${API_BASE}/documents/${docId}/verify-hit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -653,12 +658,12 @@ export function abortActivePipeline(docId?: string): void {
   if (docId) {
     const fn = activePipelineCleanups.get(docId);
     if (fn) {
-      try { fn(); } catch (_) {}
+      try { fn(); } catch { /* ignore cleanup errors */ }
       activePipelineCleanups.delete(docId);
     }
   } else {
     activePipelineCleanups.forEach((fn) => {
-      try { fn(); } catch (_) {}
+      try { fn(); } catch { /* ignore cleanup errors */ }
     });
     activePipelineCleanups.clear();
   }
@@ -1010,14 +1015,14 @@ export async function uploadDocument(
           try {
             const data = JSON.parse(xhr.responseText);
             resolve(data.document_id);
-          } catch (e) {
+          } catch {
             reject(new Error('Invalid response from server'));
           }
         } else {
           try {
             const err = JSON.parse(xhr.responseText);
             reject(new Error(err.detail || 'Upload failed'));
-          } catch (_) {
+          } catch {
             reject(new Error(`Upload failed with HTTP ${xhr.status}`));
           }
         }
@@ -1153,7 +1158,7 @@ export async function uploadDocument(
           }
           if (meta.status === 'EXTRACTING' && meta.total_pages > 0) {
             const pagesIndexed = (meta.pages || []).filter(
-              (p: any) => p.status === 'INDEXED'
+              (p: { status?: string }) => p.status === 'INDEXED'
             ).length;
             const pct = Math.min(
               98,
@@ -1164,23 +1169,26 @@ export async function uploadDocument(
             if (onProgress) onProgress(12, 'PAGE INVENTORY');
           }
         }
-      } catch (_) {}
+      } catch {
+        // Transient polling error; next tick will retry
+      }
     };
 
     // 1. SSE Live Events
     try {
       eventSource = new EventSource(`${API_BASE}/documents/${docId}/events`);
 
-      eventSource.addEventListener('ready_for_view', async (e: MessageEvent) => {
+      eventSource.addEventListener('ready_for_view', async () => {
         if (resolved) return;
         try {
-          const data = JSON.parse(e.data);
           const metaRes = await apiFetch(`${API_BASE}/documents/${docId}`);
           if (metaRes.ok) {
             const meta = await metaRes.json();
             await tryUnlockView(meta);
           }
-        } catch (_) {}
+        } catch {
+          // Ignore malformed payload
+        }
       });
 
       eventSource.addEventListener('progress', (e: MessageEvent) => {
@@ -1193,7 +1201,9 @@ export async function uploadDocument(
               : (data.stage || 'INDEXING');
             onProgress(data.percent || 15, stageText);
           }
-        } catch (_) {}
+        } catch {
+          // Ignore malformed payload
+        }
       });
 
       eventSource.addEventListener('page_done', (e: MessageEvent) => {
@@ -1206,22 +1216,27 @@ export async function uploadDocument(
               `INDEXING PAGES (${data.pages_completed}/${data.pages_total})`
             );
           }
-        } catch (_) {}
+        } catch {
+          // Ignore malformed payload
+        }
       });
 
       eventSource.addEventListener('complete', () => {
         finishSuccess();
       });
 
-      eventSource.addEventListener('error', (e: any) => {
+      eventSource.addEventListener('error', (e: Event) => {
         if (resolved) return;
-        if (e?.data) {
+        const msgEvent = e as MessageEvent<string>;
+        if (typeof msgEvent.data === 'string' && msgEvent.data) {
           try {
-            const errData = JSON.parse(e.data);
+            const errData = JSON.parse(msgEvent.data) as { error?: string };
             cleanup();
             reject(new Error(errData.error || 'Pipeline error'));
             return;
-          } catch (_) {}
+          } catch {
+            // Fall through to status check
+          }
         }
         checkStatus();
       });
@@ -1249,7 +1264,7 @@ export async function offloadDocument(
   return await res.json();
 }
 
-export async function deleteDocument(docId: string): Promise<any> {
+export async function deleteDocument(docId: string): Promise<Record<string, unknown>> {
   // Instantly terminate client-side SSE/polling pipeline for this document
   abortActivePipeline(docId);
 
@@ -1263,7 +1278,7 @@ export async function deleteDocument(docId: string): Promise<any> {
   return await res.json();
 }
 
-export async function cancelDocument(docId: string): Promise<any> {
+export async function cancelDocument(docId: string): Promise<Record<string, unknown>> {
   // Abort any client-side SSE/polling listeners immediately
   abortActivePipeline(docId);
   const res = await apiFetch(`${API_BASE}/documents/${docId}/cancel`, {

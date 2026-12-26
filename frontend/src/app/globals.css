@@ -158,7 +158,7 @@
   --left-rail-width: 240px;
   --right-panel-width: 340px;
 
-  /* Motion (Expressive with lively spring bounce — 100–360ms range) */
+  /* Motion (Single unified curve per DESIGN.md — no bouncy overshoots) */
   --pane-empty-top: clamp(72px, 17vh, 180px);
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
@@ -170,6 +170,17 @@
   --dur-fast: 150ms;
   --dur-normal: 200ms;
   --dur-emphasis: 280ms;
+
+  /* Z-index ladder */
+  --z-base: 0;
+  --z-header: 100;
+  --z-dropdown: 120;
+  --z-modal: 1041;
+  --z-menu-portal: 1200;
+  --z-popover: 1250;
+  --z-confirm: 1300;
+  --z-overlay: 9998;
+  --z-flight: 9999;
 }
 
 /* ==========================================================================
@@ -213,106 +224,6 @@ body {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--faint);
-}
-
-/* ==========================================================================
-   TYPOGRAPHY UTILITIES - per DESIGN.md Section 3
-   ========================================================================== */
-
-.text-display {
-  font-family: var(--font-sans);
-  font-size: 42px;
-  font-weight: 600;
-  line-height: 1.24;
-  letter-spacing: 0px;
-}
-
-.text-heading-lg {
-  font-family: var(--font-sans);
-  font-size: 36px;
-  font-weight: 400;
-  line-height: 1.06;
-  letter-spacing: 0px;
-}
-
-.text-heading-md {
-  font-family: var(--font-sans);
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1.07;
-  letter-spacing: 0px;
-}
-
-.text-heading-sm {
-  font-family: var(--font-sans);
-  font-size: 20px;
-  font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: 0px;
-}
-
-.text-body-xl {
-  font-family: var(--font-sans);
-  font-size: 22px;
-  font-weight: 400;
-  line-height: 1.45;
-  letter-spacing: 0px;
-}
-
-.text-body-lg {
-  font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 400;
-  line-height: 1.25;
-  letter-spacing: 0px;
-}
-
-.text-body-lg-strong {
-  font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.63;
-  letter-spacing: 0px;
-}
-
-.text-body-lg-uppercase {
-  font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.25;
-  letter-spacing: 0px;
-}
-
-.text-body-md {
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.4;
-  letter-spacing: 0px;
-}
-
-.text-nav {
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.3;
-  letter-spacing: 0px;
-}
-
-.text-caption-xs {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 1.67;
-  letter-spacing: 0px;
-}
-
-.text-caption-xs-strong {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.33;
-  letter-spacing: 0px;
 }
 
 .font-mono {
@@ -564,7 +475,7 @@ body {
   position: fixed;
   inset: 0;
   background-color: rgba(22, 22, 22, 0.48);
-  z-index: 1041;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -8259,7 +8170,7 @@ button:active:not(:disabled) .switch-thumb {
 }
 
 .cp-drag-card--dragging {
-  scale: 1.015;
+  scale: 1.025;
   border-color: var(--primary);
   box-shadow: var(--shadow-hover);
   opacity: 0.92;
@@ -8374,11 +8285,7 @@ button:active:not(:disabled) .switch-thumb {
   pointer-events: none;
 }
 
-/* Drag & Drop Reorder Lift + Drop Indicator */
-.cp-drag-card--dragging {
-  scale: 1.025;
-}
-
+/* Drag & Drop Reorder Drop Indicator */
 .cp-drag-card--over-above {
   box-shadow: inset 0 2px 0 0 var(--primary), var(--shadow-sm);
   border-top-color: var(--primary);
@@ -12345,7 +12252,7 @@ button:active:not(:disabled) .switch-thumb {
   color: var(--ink);
   margin: 0;
   line-height: 1.25;
-  letter-spacing: -0.01em;
+  letter-spacing: 0px;
 }
 
 .batch-step-pill {
@@ -12400,7 +12307,7 @@ button:active:not(:disabled) .switch-thumb {
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
+  letter-spacing: 0px;
   color: var(--ink);
   min-width: 48px;
   text-align: right;
@@ -13102,7 +13009,7 @@ button:active:not(:disabled) .switch-thumb {
   justify-content: center;
   color: var(--primary);
   flex-shrink: 0;
-  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 280ms var(--ease-standard);
 }
 
 .orient-header-title {
@@ -13137,7 +13044,7 @@ button:active:not(:disabled) .switch-thumb {
     background-color 150ms var(--ease-standard),
     color 150ms var(--ease-standard),
     border-color 150ms var(--ease-standard),
-    transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 180ms var(--ease-standard);
 }
 
 .orient-close-btn:hover {
@@ -13263,7 +13170,7 @@ button:active:not(:disabled) .switch-thumb {
   scale: 0.85;
   transition:
     opacity 200ms var(--ease-standard),
-    scale 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    scale 260ms var(--ease-standard);
 }
 
 .orient-top-marker--visible {
@@ -13956,14 +13863,14 @@ button:active:not(:disabled) .switch-thumb {
     background-color 150ms var(--ease-standard),
     border-color 150ms var(--ease-standard),
     box-shadow 150ms var(--ease-standard),
-    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 220ms var(--ease-standard);
 }
 
 .orient-tool-btn svg {
   color: var(--muted);
   transition:
     color 150ms var(--ease-standard),
-    transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 260ms var(--ease-standard);
 }
 
 .orient-tool-btn:hover:not(:disabled) {
@@ -14034,7 +13941,7 @@ button:active:not(:disabled) .switch-thumb {
   cursor: pointer;
   transition:
     color 180ms var(--ease-standard),
-    transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 160ms var(--ease-standard);
 }
 
 .orient-segment-btn:hover {
@@ -14069,7 +13976,7 @@ button:active:not(:disabled) .switch-thumb {
   transition:
     opacity 180ms var(--ease-standard),
     background-color 140ms var(--ease-standard),
-    transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    transform 160ms var(--ease-standard);
 }
 
 .orient-reset-link:hover:not(:disabled) {
@@ -14230,10 +14137,10 @@ button:active:not(:disabled) .switch-thumb {
   width: 16px;
   height: 16px;
   border-radius: var(--radius-full);
-  background-color: #FFFFFF;
+  background-color: var(--surface);
   box-shadow: 0 1px 3px rgba(22, 22, 22, 0.22);
   transform-origin: center center;
-  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 240ms var(--ease-standard);
 }
 
 .orient-switch--on .orient-switch-thumb {

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { alertDialog, confirmDialog } from './ConfirmModal';
 import {
   Database,
@@ -10,30 +11,25 @@ import {
   Search,
   Download,
   Trash2,
-  ShieldAlert,
   Layers,
   FileText,
   Loader2,
-  HardDrive,
   CheckSquare,
   Square,
   RefreshCw,
-  ExternalLink,
   Flame,
   Copy,
   Check,
   Eye,
   Plus,
-  FileCheck2,
-  Info,
-  ChevronDown,
-  ChevronUp,
   Upload,
   MoreVertical,
 } from 'lucide-react';
 import { getPageThumbnailUrl, downloadMasterPdfBlob } from '../lib/api';
+import { formatBytes, getErrorMessage } from '../lib/format';
 import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
 import { RollingNumber } from './RollingNumber';
 
 export const VaultManagerModal: React.FC = () => {
@@ -41,7 +37,6 @@ export const VaultManagerModal: React.FC = () => {
     vaultModalOpen,
     setVaultModal,
     vaultDocuments,
-    vaultStats,
     refreshVaultDocuments,
     refreshVaultStats,
     loadDocumentById,
@@ -56,10 +51,32 @@ export const VaultManagerModal: React.FC = () => {
     isOrientationModalOpen,
     batchModalOpen,
     document: activeDoc,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      vaultModalOpen: s.vaultModalOpen,
+      setVaultModal: s.setVaultModal,
+      vaultDocuments: s.vaultDocuments,
+      refreshVaultDocuments: s.refreshVaultDocuments,
+      refreshVaultStats: s.refreshVaultStats,
+      loadDocumentById: s.loadDocumentById,
+      deleteVaultDocument: s.deleteVaultDocument,
+      bulkDeleteVaultDocuments: s.bulkDeleteVaultDocuments,
+      emptyEntireVault: s.emptyEntireVault,
+      addAllSheetsToWorkPack: s.addAllSheetsToWorkPack,
+      removeAllSheetsFromWorkPack: s.removeAllSheetsFromWorkPack,
+      workpackSheets: s.workpackSheets,
+      uploadFile: s.uploadFile,
+      batchUploadFiles: s.batchUploadFiles,
+      isOrientationModalOpen: s.isOrientationModalOpen,
+      batchModalOpen: s.batchModalOpen,
+      document: s.document,
+    }))
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tabGroupRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(vaultModalOpen && !isOrientationModalOpen && !batchModalOpen, dialogRef);
 
   const handleUploadInputChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -124,19 +141,26 @@ export const VaultManagerModal: React.FC = () => {
     });
   }, []);
 
-  // Synchronize on modal open
-  useEffect(() => {
+  const [prevVaultModalOpen, setPrevVaultModalOpen] = useState(false);
+
+  // Reset transient modal state during render when opening/closing
+  if (prevVaultModalOpen !== vaultModalOpen) {
+    setPrevVaultModalOpen(vaultModalOpen);
+    setOpenMenu(null);
     if (vaultModalOpen) {
-      refreshVaultDocuments();
-      refreshVaultStats();
       setSelectedIds([]);
       setConfirmEmptyOpen(false);
       setEmptyConfirmationText('');
       setSearchFilter('');
       setActiveTab('ALL');
-      setOpenMenu(null);
-    } else {
-      setOpenMenu(null);
+    }
+  }
+
+  // Synchronize remote vault data on modal open
+  useEffect(() => {
+    if (vaultModalOpen) {
+      refreshVaultDocuments();
+      refreshVaultStats();
     }
   }, [vaultModalOpen, refreshVaultDocuments, refreshVaultStats]);
 
@@ -271,10 +295,10 @@ export const VaultManagerModal: React.FC = () => {
     setDownloadingDocId(docId);
     try {
       await downloadMasterPdfBlob(docId, filename);
-    } catch (err: any) {
+    } catch (err: unknown) {
       await alertDialog({
         title: 'Download failed',
-        message: `${err.message || err}`,
+        message: getErrorMessage(err, 'Download failed'),
         variant: 'danger',
       });
     } finally {
@@ -302,10 +326,10 @@ export const VaultManagerModal: React.FC = () => {
     try {
       await deleteVaultDocument(docId);
       setSelectedIds((prev) => prev.filter((id) => id !== docId));
-    } catch (err: any) {
+    } catch (err: unknown) {
       await alertDialog({
         title: 'Delete failed',
-        message: `${err.message || err}`,
+        message: getErrorMessage(err, 'Delete failed'),
         variant: 'danger',
       });
     } finally {
@@ -334,10 +358,10 @@ export const VaultManagerModal: React.FC = () => {
     try {
       await bulkDeleteVaultDocuments(selectedIds);
       setSelectedIds([]);
-    } catch (err: any) {
+    } catch (err: unknown) {
       await alertDialog({
         title: 'Bulk delete failed',
-        message: `${err.message || err}`,
+        message: getErrorMessage(err, 'Bulk delete failed'),
         variant: 'danger',
       });
     } finally {
@@ -372,10 +396,10 @@ export const VaultManagerModal: React.FC = () => {
       setConfirmEmptyOpen(false);
       setEmptyConfirmationText('');
       setSelectedIds([]);
-    } catch (err: any) {
+    } catch (err: unknown) {
       await alertDialog({
         title: 'Could not empty vault',
-        message: `${err.message || err}`,
+        message: getErrorMessage(err, 'Could not empty vault'),
         variant: 'danger',
       });
     } finally {
@@ -383,14 +407,7 @@ export const VaultManagerModal: React.FC = () => {
     }
   };
 
-  // Format bytes
-  const formatBytes = (bytes: number) => {
-    if (!bytes || bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
+  // (formatBytes imported from ../lib/format)
 
   const { shouldRender, isExiting } = useModalPresence(vaultModalOpen);
 
@@ -405,6 +422,8 @@ export const VaultManagerModal: React.FC = () => {
       aria-labelledby="vault-modal-title"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         style={{
           width: 'min(1240px, 96vw)',

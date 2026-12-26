@@ -3,7 +3,9 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Trash2, X } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
 
 interface WipeDataModalProps {
   isOpen: boolean;
@@ -16,7 +18,13 @@ const REQUIRED_PHRASE = 'WIPE';
 const SUCCESS_REDIRECT_DELAY_MS = 470;
 
 export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose }) => {
-  const { vaultDocuments, workpackSheets, wipeAllWorkstationData } = useWorkstationStore();
+  const { vaultDocuments, workpackSheets, wipeAllWorkstationData } = useWorkstationStore(
+    useShallow((s) => ({
+      vaultDocuments: s.vaultDocuments,
+    workpackSheets: s.workpackSheets,
+    wipeAllWorkstationData: s.wipeAllWorkstationData,
+    }))
+  );
   const { shouldRender, isExiting } = useModalPresence(isOpen);
 
   const titleId = useId();
@@ -25,6 +33,8 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
   const errorId = useId();
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(isOpen, dialogRef, { autoFocus: false });
   const redirectTimerRef = useRef<number | null>(null);
 
   const [phrase, setPhrase] = useState('');
@@ -119,12 +129,14 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
   return (
     <div
       className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
-      style={{ zIndex: 1300 }}
+      style={{ zIndex: 'var(--z-confirm)' }}
       onClick={() => {
         if (!isBusy) onClose(true);
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}

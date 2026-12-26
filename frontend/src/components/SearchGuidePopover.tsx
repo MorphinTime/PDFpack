@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Copy } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { SEARCH_MODES, SEARCH_MODE_GROUPS } from './searchGuide';
 
 interface SearchGuidePopoverProps {
@@ -21,7 +22,16 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
     toggleExactOnly,
     toggleIncludeFuzzy,
     toggleCaseSensitive,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      exactOnly: s.exactOnly,
+    includeFuzzy: s.includeFuzzy,
+    caseSensitive: s.caseSensitive,
+    toggleExactOnly: s.toggleExactOnly,
+    toggleIncludeFuzzy: s.toggleIncludeFuzzy,
+    toggleCaseSensitive: s.toggleCaseSensitive,
+    }))
+  );
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedAnnouncement, setCopiedAnnouncement] = useState<string>('');
@@ -58,7 +68,25 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
     }, 1500);
   };
 
-  let rowOrder = 0;
+  const groupedModes = React.useMemo(() => {
+    const grouped = SEARCH_MODE_GROUPS.map((group) => ({
+      ...group,
+      rawItems: SEARCH_MODES.filter((m) => m.group === group.id),
+    }));
+    return grouped.map((group, groupIdx) => {
+      const offset = grouped
+        .slice(0, groupIdx)
+        .reduce((sum, prev) => sum + prev.rawItems.length, 0);
+      return {
+        id: group.id,
+        label: group.label,
+        items: group.rawItems.map((mode, itemIdx) => ({
+          mode,
+          delayMs: Math.min((offset + itemIdx) * 20, 120),
+        })),
+      };
+    });
+  }, []);
 
   return (
     <div
@@ -118,17 +146,13 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
 
       {/* Scrollable mode list grouped into Basic / Advanced */}
       <div className="cp-tmpl-list header-search-guide-list">
-        {SEARCH_MODE_GROUPS.map((group) => {
-          const items = SEARCH_MODES.filter((m) => m.group === group.id);
-          return (
+        {groupedModes.map((group) => (
             <div key={group.id} className="header-search-guide-group">
               <div className="cp-tmpl-group-label" role="presentation">
                 {group.label}
               </div>
-              {items.map((mode) => {
+              {group.items.map(({ mode, delayMs }) => {
                 const isCopied = copiedId === mode.id;
-                const delayMs = Math.min(rowOrder * 20, 120);
-                rowOrder += 1;
                 return (
                   <div
                     key={mode.id}
@@ -162,8 +186,7 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
                 );
               })}
             </div>
-          );
-        })}
+        ))}
       </div>
 
       {/* Footer */}

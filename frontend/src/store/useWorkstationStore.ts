@@ -23,8 +23,8 @@ import {
   EMPTY_SEARCH_RESPONSE,
   searchDocument,
   searchVault,
-  exportWorkPack,
   exportMultiDocumentWorkPack,
+  type ApiError,
   uploadDocument,
   UploadCancelledError,
   offloadDocument,
@@ -41,6 +41,7 @@ import {
   UploadOptions,
   triggerDocumentIndexing,
 } from '../lib/api';
+import { getErrorMessage } from '../lib/format';
 
 let activeDocumentPollTimer: ReturnType<typeof setInterval> | null = null;
 let activeDocumentLoadRequestId = 0;
@@ -882,7 +883,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       if (requestId !== activeDocumentLoadRequestId) return;
 
       const isExtracting = doc.status === 'EXTRACTING' || doc.status === 'INVENTORYING' || doc.status === 'VALIDATING';
-      const pagesIndexed = (doc.pages || []).filter((p: any) => p.status === 'INDEXED').length;
+      const pagesIndexed = (doc.pages || []).filter((p) => p.status === 'INDEXED').length;
       const initialPct = doc.total_pages > 0 ? Math.min(99, Math.round((pagesIndexed / doc.total_pages) * 100)) : 50;
 
       // Sync active selection for this specific document from workpackSheets
@@ -940,7 +941,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
               return;
             }
             const stillBusy = updated.status === 'EXTRACTING' || updated.status === 'INVENTORYING' || updated.status === 'VALIDATING';
-            const donePages = (updated.pages || []).filter((p: any) => p.status === 'INDEXED').length;
+            const donePages = (updated.pages || []).filter((p) => p.status === 'INDEXED').length;
             const pct = updated.total_pages > 0 ? Math.min(99, Math.round((donePages / updated.total_pages) * 100)) : 50;
 
             set({
@@ -956,7 +957,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
                 await get().runSearch(undefined, { preserveActiveHit: true });
               }
             }
-          } catch (_) {
+          } catch {
             clearActiveDocumentPoll();
           }
         }, 800);
@@ -971,7 +972,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
           await get().runSearch();
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (requestId !== activeDocumentLoadRequestId) return;
       clearActiveDocumentPoll();
       console.warn(`Failed to auto-restore document ${docId}:`, err);
@@ -1095,7 +1096,6 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       caseSensitive,
       searchResponse: prevResponse,
       activeHitIndex: prevActiveHitIndex,
-      excludedHitIndicesForExport: prevExcluded,
     } = get();
     const scope = scopeOverride || get().searchScope;
     const q = searchQuery.trim();
@@ -1104,9 +1104,6 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       preserveActiveHit && prevActiveHitIndex >= 0
         ? prevResponse.hits[prevActiveHitIndex]
         : undefined;
-    const prevIncludedHits = preserveActiveHit
-      ? prevResponse.hits.filter((_, i) => !prevExcluded.includes(i))
-      : [];
 
     if (!q) {
       set({
@@ -1241,7 +1238,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   startIndexingForDocument: async () => {
     const doc = get().document;
     if (!doc) return;
-    const doneCount = (doc.pages || []).filter((p: any) => p.status === 'INDEXED').length;
+    const doneCount = (doc.pages || []).filter((p) => p.status === 'INDEXED').length;
     const initialPct =
       doc.total_pages > 0 ? Math.min(99, Math.round((doneCount / doc.total_pages) * 100)) : 5;
     set({
@@ -1257,7 +1254,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         try {
           const updated = await getDocument(doc.document_id);
           const stillBusy = updated.status === 'EXTRACTING' || updated.status === 'INVENTORYING' || updated.status === 'VALIDATING';
-          const donePages = (updated.pages || []).filter((p: any) => p.status === 'INDEXED').length;
+          const donePages = (updated.pages || []).filter((p) => p.status === 'INDEXED').length;
           const pct = updated.total_pages > 0 ? Math.min(99, Math.round((donePages / updated.total_pages) * 100)) : 50;
           set({
             document: updated,
@@ -1271,15 +1268,15 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
               await get().runSearch(undefined, { preserveActiveHit: true });
             }
           }
-        } catch (_) {
+        } catch {
           clearActiveDocumentPoll();
         }
       }, 800);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to trigger indexing:', err);
       set({
         isBackgroundIndexing: false,
-        uploadError: err.message || 'Failed to start indexing',
+        uploadError: getErrorMessage(err, 'Failed to start indexing'),
       });
     }
   },
@@ -1403,13 +1400,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
           preserveActiveHit: get().searchScope === 'ALL_VAULT',
         });
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Document upload failed:', err);
       set({
         isUploading: false,
         isBackgroundIndexing: false,
         uploadStage: 'FAILED',
-        uploadError: err?.message || 'Upload processing failed. Please verify the PDF format.',
+        uploadError: getErrorMessage(err, 'Upload processing failed. Please verify the PDF format.'),
       });
     } finally {
       if (typeof window !== 'undefined') {
@@ -1871,10 +1868,10 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         exportModalOpen: true,
         isExporting: false,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Work pack export failed:', err);
       set({ isExporting: false });
-      if (err.status === 409) {
+      if ((err as ApiError)?.status === 409) {
         set({ warningDrawerOpen: true });
       }
       throw err;

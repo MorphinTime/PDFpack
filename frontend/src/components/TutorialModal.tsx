@@ -21,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { SpringWidth } from './SpringWidth';
 import { RollingNumber } from './RollingNumber';
@@ -73,7 +74,14 @@ export const TutorialModal: React.FC = () => {
     tutorialInitialStep,
     setTutorialModal,
     setVaultModal,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      tutorialModalOpen: s.tutorialModalOpen,
+    tutorialInitialStep: s.tutorialInitialStep,
+    setTutorialModal: s.setTutorialModal,
+    setVaultModal: s.setVaultModal,
+    }))
+  );
   const { shouldRender, isExiting } = useModalPresence(tutorialModalOpen);
 
   if (!shouldRender) return null;

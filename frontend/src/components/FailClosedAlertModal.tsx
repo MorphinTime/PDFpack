@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
+import { getErrorMessage } from '../lib/format';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
 import { ShieldAlert, X, FileQuestion, ArrowRight, Lock, CheckCircle2 } from 'lucide-react';
 
 export const FailClosedAlertModal: React.FC = () => {
@@ -15,11 +18,24 @@ export const FailClosedAlertModal: React.FC = () => {
     selectedPages,
     workpackSheets,
     isExporting,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      warningDrawerOpen: s.warningDrawerOpen,
+    setWarningDrawer: s.setWarningDrawer,
+    document: s.document,
+    setActivePage: s.setActivePage,
+    triggerExport: s.triggerExport,
+    selectedPages: s.selectedPages,
+    workpackSheets: s.workpackSheets,
+    isExporting: s.isExporting,
+    }))
+  );
 
   const [authorizedBy, setAuthorizedBy] = useState('Lead Project Engineer');
   const [overrideReason, setOverrideReason] = useState('');
   const [overrideError, setOverrideError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(warningDrawerOpen, dialogRef);
 
   const { shouldRender, isExiting } = useModalPresence(warningDrawerOpen);
 
@@ -51,8 +67,8 @@ export const FailClosedAlertModal: React.FC = () => {
         authorizedBy: authorizedBy.trim(),
       });
       setWarningDrawer(false);
-    } catch (err: any) {
-      setOverrideError(err.message || 'Export failed');
+    } catch (err: unknown) {
+      setOverrideError(getErrorMessage(err, 'Export failed'));
     }
   };
 
@@ -62,6 +78,8 @@ export const FailClosedAlertModal: React.FC = () => {
       onClick={() => setWarningDrawer(false)}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="fail-closed-title"

@@ -2,13 +2,13 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getPageThumbnailUrl } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
 import {
   Download,
-  ShieldCheck,
   Trash2,
   GripVertical,
   ChevronUp,
@@ -18,10 +18,8 @@ import {
   ListOrdered,
   FileText,
   Layers,
-  FolderOpen,
   Settings2,
   Maximize2,
-  ExternalLink,
   ArrowRight,
   PanelRightClose,
   PanelRightOpen,
@@ -34,7 +32,6 @@ export const WorkPackManifest: React.FC = () => {
     document,
     workpackSheets,
     removeWorkpackSheet,
-    updateWorkpackSheet,
     clearWorkpack,
     reorderSelectedPages,
     moveSelectedPage,
@@ -51,12 +48,37 @@ export const WorkPackManifest: React.FC = () => {
     clearAttachedMarkupsForSheet,
     coverPageConfig,
     setCoverPageConfig,
-    resetCoverPageConfig,
     setCoverPageModal,
     setVaultModal,
     isWorkPackManifestCollapsed,
     toggleWorkPackManifest,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    workpackSheets: s.workpackSheets,
+    removeWorkpackSheet: s.removeWorkpackSheet,
+    clearWorkpack: s.clearWorkpack,
+    reorderSelectedPages: s.reorderSelectedPages,
+    moveSelectedPage: s.moveSelectedPage,
+    sortSelectedPages: s.sortSelectedPages,
+    reverseSelectedPages: s.reverseSelectedPages,
+    switchDocumentAndPage: s.switchDocumentAndPage,
+    triggerExport: s.triggerExport,
+    isExporting: s.isExporting,
+    activePageNumber: s.activePageNumber,
+    searchResponse: s.searchResponse,
+    exportMarkupStyle: s.exportMarkupStyle,
+    attachedMarkups: s.attachedMarkups,
+    removeAttachedMarkup: s.removeAttachedMarkup,
+    clearAttachedMarkupsForSheet: s.clearAttachedMarkupsForSheet,
+    coverPageConfig: s.coverPageConfig,
+    setCoverPageConfig: s.setCoverPageConfig,
+    setCoverPageModal: s.setCoverPageModal,
+    setVaultModal: s.setVaultModal,
+    isWorkPackManifestCollapsed: s.isWorkPackManifestCollapsed,
+    toggleWorkPackManifest: s.toggleWorkPackManifest,
+    }))
+  );
 
   // Drag and drop state
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -559,10 +581,12 @@ export const WorkPackManifest: React.FC = () => {
                   }
                 }}
                 className="pane-card-slot"
-                style={{
-                  ['--card-i' as any]: cardIdx,
-                  ['--card-rev-i' as any]: revIdx,
-                } as React.CSSProperties}
+                style={
+                  {
+                    '--card-i': cardIdx,
+                    '--card-rev-i': revIdx,
+                  } as React.CSSProperties
+                }
               >
                 <div
                   className={`pane-card-item${isCurrentActivePage ? ' pane-card-item--active' : ''}${landedSheetId === sheet.id ? ' workpack-sheet-landed' : ''}`}
@@ -1129,7 +1153,7 @@ export const WorkPackManifest: React.FC = () => {
           gap: '8px',
         }}
       >
-        {/* Dedicated Cover Page Studio Button & Direct Toggle Switch directly above Export Work Pack */}
+        {/* Dedicated Cover Page Studio Button & Direct Toggle Switch directly above Export WorkPack */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
           <button
             type="button"

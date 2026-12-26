@@ -3,20 +3,19 @@
 import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getPagePreviewUrl } from '../lib/api';
 import {
   ZoomIn,
   ZoomOut,
   RotateCw,
   Maximize2,
-  CheckSquare,
   Square,
   Upload,
   FileText,
   Loader2,
   AlertCircle,
   ShieldCheck,
-  Cpu,
   Hand,
   MousePointer,
   Eye,
@@ -84,8 +83,6 @@ export const PdfViewport: React.FC = () => {
     searchResponse,
     activeHitIndex,
     setActiveHit,
-    selectedPages,
-    togglePageSelection,
     uploadFile,
     batchUploadFiles,
     vaultDocuments,
@@ -118,7 +115,53 @@ export const PdfViewport: React.FC = () => {
     updateManualAnnotation,
     deleteManualAnnotation,
     clearManualAnnotations,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    activePageNumber: s.activePageNumber,
+    previewDpi: s.previewDpi,
+    setPreviewDpi: s.setPreviewDpi,
+    zoom: s.zoom,
+    setZoom: s.setZoom,
+    rotation: s.rotation,
+    rotateClockwise: s.rotateClockwise,
+    searchResponse: s.searchResponse,
+    activeHitIndex: s.activeHitIndex,
+    setActiveHit: s.setActiveHit,
+    uploadFile: s.uploadFile,
+    batchUploadFiles: s.batchUploadFiles,
+    vaultDocuments: s.vaultDocuments,
+    setVaultModal: s.setVaultModal,
+    isUploading: s.isUploading,
+    uploadError: s.uploadError,
+    showHighlights: s.showHighlights,
+    toggleHighlights: s.toggleHighlights,
+    exportMarkupStyle: s.exportMarkupStyle,
+    setExportMarkupStyle: s.setExportMarkupStyle,
+    excludedHitIndicesForExport: s.excludedHitIndicesForExport,
+    toggleHitExclusionForExport: s.toggleHitExclusionForExport,
+    attachedMarkups: s.attachedMarkups,
+    isThumbnailRailCollapsed: s.isThumbnailRailCollapsed,
+    isEvidenceMatrixCollapsed: s.isEvidenceMatrixCollapsed,
+    isWorkPackManifestCollapsed: s.isWorkPackManifestCollapsed,
+    toggleAllSidePanes: s.toggleAllSidePanes,
+    manualAnnotations: s.manualAnnotations,
+    selectedAnnotationId: s.selectedAnnotationId,
+    canvasTool: s.canvasTool,
+    activeAnnotationColor: s.activeAnnotationColor,
+    activeAnnotationStyle: s.activeAnnotationStyle,
+    showManualMarkups: s.showManualMarkups,
+    setCanvasTool: s.setCanvasTool,
+    setSelectedAnnotationId: s.setSelectedAnnotationId,
+    setActiveAnnotationColor: s.setActiveAnnotationColor,
+    setActiveAnnotationStyle: s.setActiveAnnotationStyle,
+    toggleManualMarkups: s.toggleManualMarkups,
+    addManualAnnotation: s.addManualAnnotation,
+    updateManualAnnotation: s.updateManualAnnotation,
+    deleteManualAnnotation: s.deleteManualAnnotation,
+    clearManualAnnotations: s.clearManualAnnotations,
+    }))
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasOuterRef = useRef<HTMLDivElement>(null);
@@ -360,10 +403,13 @@ export const PdfViewport: React.FC = () => {
   };
 
   // Reset image loaded state when active page, document, or preview resolution changes
-  useEffect(() => {
+  const imageStateKey = `${document?.document_id ?? ''}:${activePageNumber}:${previewDpi}`;
+  const [prevImageStateKey, setPrevImageStateKey] = useState(imageStateKey);
+  if (prevImageStateKey !== imageStateKey) {
+    setPrevImageStateKey(imageStateKey);
     setImageLoaded(false);
     setImageError(false);
-  }, [activePageNumber, document?.document_id, previewDpi]);
+  }
 
   // Find hits on this active page (matching active document in vault search mode)
   const pageHits = (searchResponse?.hits || []).filter((h) => {
@@ -373,7 +419,6 @@ export const PdfViewport: React.FC = () => {
     return h.page_number === activePageNumber;
   });
   const activeHit = (searchResponse?.hits || [])[activeHitIndex];
-  const isSelected = selectedPages.includes(activePageNumber);
 
   // Find manual user annotations for active sheet
   const pageManualAnnotations = (manualAnnotations || []).filter(
@@ -475,8 +520,8 @@ export const PdfViewport: React.FC = () => {
 
   useEffect(() => {
     if (!showHighlights || badgeGlobalIdx === null) {
-      setHitBadgePos(null);
-      return;
+      const clearTimer = window.setTimeout(() => setHitBadgePos(null), 0);
+      return () => window.clearTimeout(clearTimer);
     }
 
     let rafId: number | null = null;
@@ -647,17 +692,6 @@ export const PdfViewport: React.FC = () => {
     }
   };
 
-  // Fit Width handler
-  const handleFitWidth = useCallback(() => {
-    if (!containerRef.current) return;
-    const availableWidth = containerRef.current.clientWidth - 80;
-    const effectiveWidth = isRotated90or270 ? currentPage.height_points : currentPage.width_points;
-    if (effectiveWidth > 0 && availableWidth > 0) {
-      const targetZoom = Math.round((availableWidth / effectiveWidth) * 100);
-      triggerAnimatedZoom(Math.max(25, Math.min(500, targetZoom)));
-    }
-  }, [currentPage.height_points, currentPage.width_points, isRotated90or270, triggerAnimatedZoom]);
-
   // Fit Sheet (Window) handler
   const handleFitPage = useCallback(() => {
     if (!containerRef.current) return;
@@ -785,7 +819,7 @@ export const PdfViewport: React.FC = () => {
     activeHitIndex,
     activeHit,
     activePageNumber,
-    document?.document_id,
+    document,
     zoom,
     rotation,
     animateScrollTo,
@@ -2085,9 +2119,11 @@ export const PdfViewport: React.FC = () => {
                           strokeWidth={isMarkupActive ? (isTargetHit ? 2 : isHovered ? 1.75 : 1.5) : (isTargetHit ? 1.5 : 1)}
                           vectorEffect="non-scaling-stroke"
                           className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
-                          style={{
-                            ['--pulse-color' as any]: isMarkupActive ? '#DC2626' : color,
-                          }}
+                          style={
+                            {
+                              '--pulse-color': isMarkupActive ? '#DC2626' : color,
+                            } as React.CSSProperties
+                          }
                         />
                       ) : (
                         <rect
@@ -2103,9 +2139,11 @@ export const PdfViewport: React.FC = () => {
                           strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
                           vectorEffect="non-scaling-stroke"
                           className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
-                          style={{
-                            ['--pulse-color' as any]: color,
-                          }}
+                          style={
+                            {
+                              '--pulse-color': color,
+                            } as React.CSSProperties
+                          }
                         />
                       )}
 

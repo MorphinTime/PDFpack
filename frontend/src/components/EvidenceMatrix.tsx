@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { MatchTier } from '../types';
 import { getPageThumbnailUrl } from '../lib/api';
 import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay';
@@ -12,7 +13,6 @@ import { buildZeroResultTips } from './searchGuide';
 import {
   Target,
   Search,
-  FileQuestion,
   ArrowRight,
   X,
   Plus,
@@ -59,7 +59,39 @@ export const EvidenceMatrix: React.FC = () => {
     toggleWorkpackSheetForDoc,
     startIndexingForDocument,
     isBackgroundIndexing,
-  } = useWorkstationStore();
+  } = useWorkstationStore(
+    useShallow((s) => ({
+      document: s.document,
+    searchQuery: s.searchQuery,
+    setSearchQuery: s.setSearchQuery,
+    runSearch: s.runSearch,
+    searchScope: s.searchScope,
+    setSearchScope: s.setSearchScope,
+    exactOnly: s.exactOnly,
+    includeFuzzy: s.includeFuzzy,
+    enableFuzzyAndSearch: s.enableFuzzyAndSearch,
+    searchResponse: s.searchResponse,
+    activeHitIndex: s.activeHitIndex,
+    setActiveHit: s.setActiveHit,
+    markHitVerified: s.markHitVerified,
+    clearSearch: s.clearSearch,
+    exportMarkupStyle: s.exportMarkupStyle,
+    excludedHitIndicesForExport: s.excludedHitIndicesForExport,
+    toggleHitExclusionForExport: s.toggleHitExclusionForExport,
+    includeAllHitsForExport: s.includeAllHitsForExport,
+    excludeAllHitsForExport: s.excludeAllHitsForExport,
+    isSearching: s.isSearching,
+    lastSearchQuery: s.lastSearchQuery,
+    vaultDocuments: s.vaultDocuments,
+    setTutorialModal: s.setTutorialModal,
+    isEvidenceMatrixCollapsed: s.isEvidenceMatrixCollapsed,
+    toggleEvidenceMatrix: s.toggleEvidenceMatrix,
+    workpackSheets: s.workpackSheets,
+    toggleWorkpackSheetForDoc: s.toggleWorkpackSheetForDoc,
+    startIndexingForDocument: s.startIndexingForDocument,
+    isBackgroundIndexing: s.isBackgroundIndexing,
+    }))
+  );
 
   const hitListContainerRef = React.useRef<HTMLDivElement>(null);
   const hitCardRefs = React.useRef<Map<number, HTMLDivElement>>(new Map());
@@ -975,10 +1007,12 @@ export const EvidenceMatrix: React.FC = () => {
                   }
                 }}
                 className="pane-card-slot"
-                style={{
-                  ['--card-i' as any]: cardIdx,
-                  ['--card-rev-i' as any]: revIdx,
-                } as React.CSSProperties}
+                style={
+                  {
+                    '--card-i': cardIdx,
+                    '--card-rev-i': revIdx,
+                  } as React.CSSProperties
+                }
               >
                 <div
                   className={`pane-card-item${isTarget ? ' pane-card-item--active' : ''}`}
