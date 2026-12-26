@@ -415,14 +415,15 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
                     >
                       <div className={styles.thumbTop}>
                         <span>Sheet {s.num}</span>
-                        {s.hit && <i>1 hit</i>}
                       </div>
                       <div className={styles.thumbBody}>
                         <span />
                         <span />
                         {s.hit && <em />}
                       </div>
-                      <div className={styles.thumbFoot}>Digital</div>
+                      <div className={styles.thumbFoot}>
+                        <span>{s.hit ? '1 hit' : 'Digital'}</span>
+                      </div>
                     </div>
                   ))}
                 </div>

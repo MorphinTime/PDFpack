@@ -854,7 +854,7 @@
 /* 4-Pane Proportions — zero clipping on Pages, Matches, or WorkPack even with right stack gutter */
 .fourPanes {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr) 136px 116px;
+  grid-template-columns: 92px minmax(0, 1fr) 136px 116px;
   height: 332px;
   background-color: var(--canvas);
 }
@@ -922,15 +922,6 @@
   white-space: nowrap;
 }
 
-.thumbTop i {
-  font-style: normal;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--primary);
-  transform: scale(0.84);
-  transform-origin: right center;
-}
-
 .thumbBody {
   position: relative;
   height: 44px;
@@ -967,9 +958,18 @@
 }
 
 .thumbFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   font-size: 11px;
   color: var(--faint);
   line-height: 1;
+  white-space: nowrap;
+}
+
+.pageThumbHit .thumbFoot {
+  color: var(--primary);
+  font-weight: 600;
 }
 
 /* PANE 2: PdfViewport + Vertical Markup Tool Rail */
