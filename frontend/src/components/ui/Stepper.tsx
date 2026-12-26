@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AlertTriangle, Check } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 
 export type StepState = 'upcoming' | 'current' | 'completed' | 'error' | 'disabled';
 
@@ -36,9 +36,19 @@ export const Stepper: React.FC<StepperProps> = ({
       aria-label={ariaLabel}
     >
       {steps.map((step, idx) => {
+        const prevCompleted = idx > 0 && steps[idx - 1].state === 'completed';
         const icon =
           step.state === 'completed' ? (
-            <Check size={11} strokeWidth={2.8} aria-hidden="true" />
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+              <path
+                className="ui-step-tick"
+                d="M2.2 6.3L4.8 8.9L9.8 3.4"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           ) : step.state === 'error' ? (
             <AlertTriangle size={10} aria-hidden="true" />
           ) : (
@@ -52,6 +62,14 @@ export const Stepper: React.FC<StepperProps> = ({
             data-state={step.state}
             aria-current={step.state === 'current' ? 'step' : undefined}
           >
+            {!isVertical && idx > 0 && (
+              <span className="ui-step-connector" aria-hidden="true">
+                <span
+                  className="ui-step-connector-fill"
+                  data-filled={prevCompleted ? 'true' : 'false'}
+                />
+              </span>
+            )}
             {step.onClick ? (
               <button
                 type="button"

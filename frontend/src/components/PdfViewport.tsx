@@ -29,6 +29,7 @@ import {
 import { MatchTier, ManualAnnotation } from '../types';
 import { SlidingPill } from './SlidingIndicator';
 import { RollingNumber } from './RollingNumber';
+import { Tooltip } from './ui/Tooltip';
 import { PREVIEW_RESOLUTIONS } from './viewport/constants';
 import { ViewportEmptyState } from './viewport/ViewportEmptyState';
 import { resolveEffectivePageRotation, sameDocId } from '../store/workstationHelpers';
@@ -1554,52 +1555,58 @@ export const PdfViewport: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           {/* Tool Group 1: Consolidated Zoom Stepper Control */}
           <div className="viewport-zoom-group">
-            <button
-              type="button"
-              className={`btn-press viewport-zoom-btn viewport-zoom-btn--start btn-zoom-out${
-                actionFlashes.zoomOut ? ` viewport-zoom-btn--flash-${actionFlashes.zoomOut}` : ''
-              }`}
-              onClick={() => {
-                triggerActionFlash('zoomOut');
-                triggerAnimatedZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25));
-              }}
-              onAnimationEnd={clearActionFlash('zoomOut')}
-              title="Zoom Out (Scroll Down or Pinch)"
-            >
-              <ZoomOut size={13} />
-            </button>
+            <Tooltip content="Zoom out" placement="bottom">
+              <button
+                type="button"
+                className={`btn-press viewport-zoom-btn viewport-zoom-btn--start btn-zoom-out${
+                  actionFlashes.zoomOut ? ` viewport-zoom-btn--flash-${actionFlashes.zoomOut}` : ''
+                }`}
+                onClick={() => {
+                  triggerActionFlash('zoomOut');
+                  triggerAnimatedZoom((z) => Math.max(25, z <= 100 ? z - 15 : z - 25));
+                }}
+                onAnimationEnd={clearActionFlash('zoomOut')}
+                aria-label="Zoom out"
+              >
+                <ZoomOut size={13} />
+              </button>
+            </Tooltip>
 
-            <button
-              type="button"
-              className={`btn-press viewport-zoom-btn viewport-zoom-btn--reset btn-zoom-reset${
-                actionFlashes.zoomReset ? ` viewport-zoom-btn--flash-${actionFlashes.zoomReset}` : ''
-              }`}
-              onClick={() => {
-                triggerActionFlash('zoomReset');
-                triggerAnimatedZoom(100);
-              }}
-              onAnimationEnd={clearActionFlash('zoomReset')}
-              title="Current Zoom Level (Click to reset 100%)"
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <ZoomReadout ref={zoomReadoutRef} zoom={zoom} />
-              </span>
-            </button>
+            <Tooltip content="Reset zoom to 100%" placement="bottom">
+              <button
+                type="button"
+                className={`btn-press viewport-zoom-btn viewport-zoom-btn--reset btn-zoom-reset${
+                  actionFlashes.zoomReset ? ` viewport-zoom-btn--flash-${actionFlashes.zoomReset}` : ''
+                }`}
+                onClick={() => {
+                  triggerActionFlash('zoomReset');
+                  triggerAnimatedZoom(100);
+                }}
+                onAnimationEnd={clearActionFlash('zoomReset')}
+                aria-label="Reset zoom to 100%"
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center' }}>
+                  <ZoomReadout ref={zoomReadoutRef} zoom={zoom} />
+                </span>
+              </button>
+            </Tooltip>
 
-            <button
-              type="button"
-              className={`btn-press viewport-zoom-btn viewport-zoom-btn--end btn-zoom-in${
-                actionFlashes.zoomIn ? ` viewport-zoom-btn--flash-${actionFlashes.zoomIn}` : ''
-              }`}
-              onClick={() => {
-                triggerActionFlash('zoomIn');
-                triggerAnimatedZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25));
-              }}
-              onAnimationEnd={clearActionFlash('zoomIn')}
-              title="Zoom In (Scroll Up or Pinch)"
-            >
-              <ZoomIn size={13} />
-            </button>
+            <Tooltip content="Zoom in" placement="bottom">
+              <button
+                type="button"
+                className={`btn-press viewport-zoom-btn viewport-zoom-btn--end btn-zoom-in${
+                  actionFlashes.zoomIn ? ` viewport-zoom-btn--flash-${actionFlashes.zoomIn}` : ''
+                }`}
+                onClick={() => {
+                  triggerActionFlash('zoomIn');
+                  triggerAnimatedZoom((z) => Math.min(500, z < 100 ? z + 15 : z + 25));
+                }}
+                onAnimationEnd={clearActionFlash('zoomIn')}
+                aria-label="Zoom in"
+              >
+                <ZoomIn size={13} />
+              </button>
+            </Tooltip>
           </div>
 
           {/* Group Divider */}

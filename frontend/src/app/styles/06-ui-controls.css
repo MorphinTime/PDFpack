@@ -402,12 +402,35 @@
 }
 
 .ui-switch-status {
+  display: inline-grid;
+  align-items: center;
+  justify-items: end;
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--muted);
   min-width: 44px;
   text-align: right;
   transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.ui-switch-status > span {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+  transition:
+    opacity var(--dur-fast) var(--ease-standard),
+    translate var(--dur-normal) var(--ease-standard);
+}
+
+.ui-switch-status > span[data-active='false'] {
+  opacity: 0;
+  translate: 0 3px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.ui-switch-status > span[data-active='true'] {
+  opacity: 1;
+  translate: 0 0;
 }
 
 .ui-switch-status--on {
@@ -745,7 +768,8 @@
   transition:
     border-color var(--dur-fast) var(--ease-standard),
     background-color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard);
+    box-shadow var(--dur-fast) var(--ease-standard),
+    scale var(--dur-fast) var(--ease-standard);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -764,6 +788,7 @@
   border-color: var(--primary);
   background-color: var(--danger-surface-tint);
   box-shadow: var(--shadow-hover);
+  scale: 1.01;
 }
 
 .ui-dropzone[data-state='uploading'] {
@@ -1112,6 +1137,10 @@
   }
 }
 
+.ui-accordion-trigger:active:not(:disabled) {
+  background-color: var(--bg-surface-active);
+}
+
 .ui-accordion-trigger:focus-visible {
   outline: 2px solid var(--focus-outline-color);
   outline-offset: -2px;
@@ -1267,6 +1296,11 @@
   }
 }
 
+.ui-chip--interactive:active:not(:disabled) {
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+}
+
 .ui-chip--interactive:focus-visible,
 .ui-chip-dismiss:focus-visible {
   outline: 2px solid var(--focus-outline-color);
@@ -1374,6 +1408,11 @@
 .ui-sort-btn[data-active='true'] {
   color: var(--ink);
   font-weight: 600;
+}
+
+.ui-sort-btn:active {
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
 }
 
 .ui-sort-btn:focus-visible {
@@ -1698,6 +1737,13 @@
   }
 }
 
+.ui-multiselect-menu--exiting {
+  opacity: 0;
+  transform: scale(0.96);
+  pointer-events: none;
+  transition: opacity var(--dur-exit) var(--ease-exit), transform var(--dur-exit) var(--ease-exit);
+}
+
 /* ==========================================================================
    18. MODAL / DIALOG HELPERS (Closed, Opening, Open, Scrolling, Loading, Error, Closing)
    ========================================================================== */
@@ -1939,6 +1985,11 @@
   animation: ui-toast-ring-drain var(--toast-duration, 5000ms) linear forwards;
 }
 
+.ui-toast[data-dragging='true'] {
+  transition: none;
+  user-select: none;
+}
+
 .ui-toast[data-paused='true'] .ui-toast-ring-progress {
   animation-play-state: paused;
 }
@@ -2042,6 +2093,11 @@
   }
 }
 
+.ui-step-btn:active:not(:disabled) {
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+}
+
 .ui-step-btn:focus-visible {
   outline: 2px solid var(--focus-outline-color);
   outline-offset: 2px;
@@ -2050,6 +2106,46 @@
 .ui-step-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.ui-step-connector {
+  position: absolute;
+  top: 10px;
+  left: -50%;
+  width: 100%;
+  height: 2px;
+  background-color: var(--neutral-1);
+  overflow: hidden;
+  z-index: 0;
+}
+
+.ui-step-connector-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--status-success);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 400ms var(--ease-standard);
+}
+
+.ui-step-connector-fill[data-filled='true'] {
+  transform: scaleX(1);
+}
+
+.ui-step-tick {
+  stroke-dasharray: 16;
+  stroke-dashoffset: 0;
+  animation: ui-step-tick-draw 280ms var(--ease-standard) both;
+}
+
+@keyframes ui-step-tick-draw {
+  from {
+    stroke-dashoffset: 16;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 .ui-step-node {

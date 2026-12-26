@@ -38,6 +38,10 @@ export const Toast: React.FC<ToastProps> = ({
   const [prevKey, setPrevKey] = useState(toastKey);
   const [prevOpen, setPrevOpen] = useState(open);
 
+  const toastRef = useRef<HTMLDivElement>(null);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragStartTimeRef = useRef<number>(0);
+  const [dragging, setDragging] = useState(false);
   const dismissTimerRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
   const remainingRef = useRef<number>(durationMs);
@@ -112,9 +116,9 @@ export const Toast: React.FC<ToastProps> = ({
     };
   }, [exiting, open]);
 
-  // Auto-dismiss timer with pause/resume on hover or focus
+  // Auto-dismiss timer with pause/resume on hover, focus, or active swipe
   useEffect(() => {
-    if (!open || exiting || paused) return;
+    if (!open || exiting || paused || dragging) return;
     startedAtRef.current = Date.now();
     const wait = Math.max(0, remainingRef.current);
     dismissTimerRef.current = window.setTimeout(() => {
@@ -130,22 +134,66 @@ export const Toast: React.FC<ToastProps> = ({
         remainingRef.current = Math.max(0, remainingRef.current - elapsed);
       }
     };
-  }, [open, exiting, paused, toastKey, beginExit]);
+  }, [open, exiting, paused, dragging, toastKey, beginExit]);
 
   useEffect(() => () => clearTimers(), [clearTimers]);
 
   if (!rendered) return null;
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || dragging || prefersReducedMotion()) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('button, a')) return;
+    dragStartYRef.current = e.clientY;
+    dragStartTimeRef.current = Date.now();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragging(true);
+    setPaused(true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null || !toastRef.current) return;
+    const rawDelta = e.clientY - dragStartYRef.current;
+    // Allow downward dismiss 1:1; apply rubber-band resistance upward
+    const offset = rawDelta >= 0 ? rawDelta : rawDelta * 0.2;
+    toastRef.current.style.transform = `translateY(${offset}px)`;
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null || !toastRef.current) return;
+    const delta = e.clientY - dragStartYRef.current;
+    const elapsed = Math.max(1, Date.now() - dragStartTimeRef.current);
+    const velocity = delta / elapsed;
+
+    dragStartYRef.current = null;
+    setDragging(false);
+    setPaused(false);
+    toastRef.current.style.transform = '';
+
+    // Dismiss on downward drag distance or quick flick (velocity > 0.11 px/ms)
+    if (delta > 36 || (delta > 10 && velocity > 0.11)) {
+      beginExit(true);
+    }
+  };
+
   return (
     <div
+      ref={toastRef}
       key={toastKey}
       role={kind === 'error' ? 'alert' : 'status'}
       aria-live={kind === 'error' ? 'assertive' : 'polite'}
-      data-paused={paused ? 'true' : undefined}
+      data-paused={paused || dragging ? 'true' : undefined}
+      data-dragging={dragging ? 'true' : undefined}
       className={`ui-toast${scoped ? ' ui-toast--scoped' : ''}${exiting ? ' ui-toast--exiting' : ''}`}
       style={{ '--toast-duration': `${durationMs}ms` } as React.CSSProperties}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onPointerEnter={() => setPaused(true)}
-      onPointerLeave={() => setPaused(false)}
+      onPointerLeave={() => {
+        if (!dragging) setPaused(false);
+      }}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >

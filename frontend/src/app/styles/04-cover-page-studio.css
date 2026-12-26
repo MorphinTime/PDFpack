@@ -357,16 +357,6 @@
 }
 
 /* Templates Origin-Aware Popover Menu (compact, utilitarian) */
-@keyframes cp-tmpl-menu-out {
-  from {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: scale(0.96) translateY(-4px);
-  }
-}
 
 .cp-tmpl-menu {
   position: absolute;
@@ -384,11 +374,27 @@
   flex-direction: column;
   gap: 5px;
   transform-origin: top right;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity var(--dur-normal) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard);
+}
+
+@starting-style {
+  .cp-tmpl-menu {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
 }
 
 .cp-tmpl-menu--exiting {
-  animation: cp-tmpl-menu-out var(--dur-exit) var(--ease-exit) both;
+  opacity: 0;
+  transform: scale(0.96) translateY(-4px);
   pointer-events: none;
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    transform var(--dur-exit) var(--ease-exit);
 }
 
 .cp-tmpl-menu-head {
@@ -861,8 +867,10 @@
   color: var(--ink);
 }
 
-.cp-hdr-reset-btn:hover svg {
-  rotate: -40deg;
+@media (hover: hover) and (pointer: fine) {
+  .cp-hdr-reset-btn:hover svg {
+    rotate: -40deg;
+  }
 }
 
 .cp-hdr-reset-btn:active {
@@ -922,8 +930,10 @@
   color: var(--ink);
 }
 
-.cp-hdr-close-btn:hover svg {
-  rotate: 90deg;
+@media (hover: hover) and (pointer: fine) {
+  .cp-hdr-close-btn:hover svg {
+    rotate: 90deg;
+  }
 }
 
 .cp-hdr-close-btn:active {
@@ -1531,10 +1541,9 @@
 
 .cp-accordion-clip {
   overflow: hidden;
-  /* Padding keeps card shadows & focus rings intact inside the clip frame */
+  /* Static padding keeps card shadows & focus rings intact without layout transition jank */
   padding: 2px;
   margin: -2px;
-  transition: padding var(--dur-emphasis) var(--ease-standard), margin var(--dur-emphasis) var(--ease-standard);
 }
 
 .cp-accordion[data-open='false'] .cp-accordion-clip {
@@ -1800,8 +1809,10 @@
   gap: 5px;
 }
 
-.cp-add-btn:hover:not(:disabled) svg {
-  transform: rotate(90deg);
+@media (hover: hover) and (pointer: fine) {
+  .cp-add-btn:hover:not(:disabled) svg {
+    transform: rotate(90deg);
+  }
 }
 
 /* Empty State inside Rows Card */
@@ -1878,8 +1889,10 @@
   font-size: 12px;
 }
 
-.cp-empty-cta:hover:not(:disabled) svg {
-  transform: rotate(90deg);
+@media (hover: hover) and (pointer: fine) {
+  .cp-empty-cta:hover:not(:disabled) svg {
+    transform: rotate(90deg);
+  }
 }
 
 /* Populated Audit Table */
@@ -2167,24 +2180,6 @@
   cursor: grabbing;
 }
 
-/* Toast entrance */
-@keyframes cp-toast-in {
-  from {
-    opacity: 0;
-    translate: 0 8px;
-    scale: 0.96;
-  }
-  to {
-    opacity: 1;
-    translate: 0 0;
-    scale: 1;
-  }
-}
-
-.cp-toast {
-  animation: cp-toast-in var(--dur-normal) var(--ease-spring-soft) both;
-}
-
 /* Shared Section Cascade (Header & Frame, Safety Banner cards) */
 .cp-section-cascade {
   animation: cp-row-cascade var(--dur-normal) var(--ease-standard) both;
@@ -2215,8 +2210,10 @@
   transition: scale var(--dur-normal) var(--ease-spring), box-shadow var(--dur-fast) var(--ease-standard);
 }
 
-.cp-swatch-btn:hover .cp-swatch-chip {
-  scale: 1.08;
+@media (hover: hover) and (pointer: fine) {
+  .cp-swatch-btn:hover .cp-swatch-chip {
+    scale: 1.08;
+  }
 }
 
 .cp-swatch-btn[aria-pressed='true'] .cp-swatch-chip {
@@ -2651,8 +2648,10 @@
   transition: rotate var(--dur-normal) var(--ease-spring);
 }
 
-.cp-tm-save-cta:hover svg {
-  rotate: 90deg;
+@media (hover: hover) and (pointer: fine) {
+  .cp-tm-save-cta:hover svg {
+    rotate: 90deg;
+  }
 }
 
 /* Fixed Master-Detail Split Workspace */
@@ -4806,8 +4805,7 @@
   .cp-swatch-check,
   .cp-seal-circle,
   .cp-seal-tick,
-  .cp-hidden-note,
-  .cp-toast {
+  .cp-hidden-note {
     animation: none !important;
   }
 

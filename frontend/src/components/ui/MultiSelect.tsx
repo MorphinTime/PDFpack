@@ -2,6 +2,7 @@
 
 import React, { useId, useRef, useState } from 'react';
 import { AlertCircle, Check } from 'lucide-react';
+import { useModalPresence } from '../useModalPresence';
 import { Chip } from './Chip';
 import { getNextRovingIndex } from './helpers';
 
@@ -39,6 +40,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
   const helperId = `${id}-helper`;
   const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
+  const { shouldRender: menuRendered, isExiting: menuExiting } = useModalPresence(open && !disabled, 180);
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(-1);
 
@@ -133,8 +135,13 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
         />
       </div>
 
-      {open && !disabled && (
-        <div id={listboxId} role="listbox" aria-multiselectable="true" className="ui-multiselect-menu">
+      {menuRendered && (
+        <div
+          id={listboxId}
+          role="listbox"
+          aria-multiselectable="true"
+          className={`ui-multiselect-menu${menuExiting ? ' ui-multiselect-menu--exiting' : ''}`}
+        >
           {filtered.length === 0 ? (
             <div style={{ padding: '10px', fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>
               No matching options

@@ -806,7 +806,7 @@ export const CoverPageStudioModal: React.FC = () => {
                     id="cp-templates-menu"
                     role="dialog"
                     aria-label="Cover page templates"
-                    className={`motion-dropdown-tr cp-tmpl-menu${
+                    className={`cp-tmpl-menu${
                       presetMenuPresence.isExiting ? ' cp-tmpl-menu--exiting' : ''
                     }`}
                   >

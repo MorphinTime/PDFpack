@@ -24,6 +24,7 @@ export const Drawer: React.FC<DrawerProps> = ({
   children,
 }) => {
   const { shouldRender, isExiting } = useModalPresence(open);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const dragStartXRef = useRef<number | null>(null);
   const dragStartTimeRef = useRef<number>(0);
@@ -62,6 +63,11 @@ export const Drawer: React.FC<DrawerProps> = ({
     const rawDelta = (e.clientX - dragStartXRef.current) * sign;
     const offset = rawDelta >= 0 ? rawDelta : rawDelta * 0.2;
     drawerRef.current.style.transform = `translateX(${offset * sign}px)`;
+    if (backdropRef.current) {
+      const width = drawerRef.current.getBoundingClientRect().width || 360;
+      const progress = Math.max(0, Math.min(1, offset / width));
+      backdropRef.current.style.opacity = `${1 - progress * 0.85}`;
+    }
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -74,14 +80,19 @@ export const Drawer: React.FC<DrawerProps> = ({
     dragStartXRef.current = null;
     setDragging(false);
     drawerRef.current.style.transform = '';
+    if (backdropRef.current) {
+      backdropRef.current.style.opacity = '';
+    }
 
-    if (delta > width * 0.35 || velocity > 0.45) {
+    // Dismiss on drag threshold or velocity flick (> 0.11 px/ms matches gestures spec)
+    if (delta > width * 0.35 || (delta > 24 && velocity > 0.11)) {
       onClose();
     }
   };
 
   return (
     <div
+      ref={backdropRef}
       className={`ui-drawer-backdrop${isExiting ? ' ui-drawer-backdrop--exiting' : ''}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

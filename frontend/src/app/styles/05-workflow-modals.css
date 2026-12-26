@@ -4418,9 +4418,16 @@
     color var(--dur-fast) var(--ease-standard);
 }
 
-.erm-expand-btn:hover {
-  background-color: var(--bg-surface-hover);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .erm-expand-btn:hover {
+    background-color: var(--bg-surface-hover);
+    color: var(--ink);
+  }
+}
+
+.erm-expand-btn:active {
+  background-color: var(--bg-surface-active);
+  scale: var(--press-scale-soft);
 }
 
 .erm-expand-btn:focus-visible {
@@ -4443,8 +4450,14 @@
   transition: background-color var(--dur-fast) var(--ease-standard);
 }
 
-.erm-details-trigger:hover {
-  background-color: var(--bg-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .erm-details-trigger:hover {
+    background-color: var(--bg-surface-hover);
+  }
+}
+
+.erm-details-trigger:active {
+  background-color: var(--bg-surface-active);
 }
 
 .erm-details-trigger:focus-visible {

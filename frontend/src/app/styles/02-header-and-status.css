@@ -256,7 +256,13 @@
   flex-shrink: 0;
   transition:
     background-color var(--dur-instant) var(--ease-standard),
-    box-shadow var(--dur-instant) var(--ease-standard);
+    box-shadow var(--dur-instant) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+.header-search-suggest-item:active {
+  background-color: var(--bg-surface-active);
+  scale: var(--press-scale-soft);
 }
 
 .header-search-suggest-item:hover,
@@ -1096,8 +1102,10 @@
   transition: translate var(--dur-fast) var(--ease-standard);
 }
 
-.search-recovery-tip:hover .search-recovery-tip-arrow {
-  translate: 2px 0;
+@media (hover: hover) and (pointer: fine) {
+  .search-recovery-tip:hover .search-recovery-tip-arrow {
+    translate: 2px 0;
+  }
 }
 
 .search-recovery-guide-link {
@@ -1937,12 +1945,20 @@
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
-    border-color var(--dur-fast) var(--ease-standard);
+    border-color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
 }
 
-.search-load-more-btn:hover:not(:disabled) {
-  background-color: var(--bg-surface-hover);
-  border-color: var(--border-hover);
+@media (hover: hover) and (pointer: fine) {
+  .search-load-more-btn:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+    border-color: var(--border-hover);
+  }
+}
+
+.search-load-more-btn:active:not(:disabled) {
+  background-color: var(--bg-surface-active);
+  scale: var(--press-scale-soft);
 }
 
 .search-load-more-btn:disabled {
@@ -2498,9 +2514,11 @@
   background-color: var(--surface-alt);
 }
 
-.header-search-scope-btn--inactive:hover .header-search-scope-icon {
-  scale: 1.08;
-  translate: 0 -0.5px;
+@media (hover: hover) and (pointer: fine) {
+  .header-search-scope-btn--inactive:hover .header-search-scope-icon {
+    scale: 1.08;
+    translate: 0 -0.5px;
+  }
 }
 
 .header-search-scope-btn:active {
@@ -2566,15 +2584,17 @@
   box-shadow: var(--shadow-btn-primary);
 }
 
-.header-search-btn:not(:disabled):hover {
-  background-color: var(--primary-hover);
-  border-color: var(--primary-hover);
-  box-shadow: var(--shadow-btn-primary-hover);
-  transform: none;
-}
+@media (hover: hover) and (pointer: fine) {
+  .header-search-btn:not(:disabled):hover {
+    background-color: var(--primary-hover);
+    border-color: var(--primary-hover);
+    box-shadow: var(--shadow-btn-primary-hover);
+    transform: none;
+  }
 
-.header-search-btn:not(:disabled):hover svg {
-  translate: 2.5px 0;
+  .header-search-btn:not(:disabled):hover svg {
+    translate: 2.5px 0;
+  }
 }
 
 .header-search-btn:not(:disabled):active {
@@ -2800,28 +2820,6 @@
   outline-offset: 2px;
 }
 
-@keyframes footer-bubble-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes footer-bubble-out {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(4px) scale(0.97);
-  }
-}
-
 .footer-progress-rail {
   position: absolute;
   top: -1px;
@@ -2867,12 +2865,27 @@
     0 0 0 1px rgba(22, 22, 22, 0.03);
   transform-origin: bottom left;
   z-index: var(--z-popover);
-  animation: footer-bubble-in var(--dur-normal) var(--ease-spring-soft) both;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity var(--dur-normal) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard);
+}
+
+@starting-style {
+  .footer-indexing-bubble {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
 }
 
 .footer-indexing-bubble--exiting {
   pointer-events: none;
-  animation: footer-bubble-out var(--dur-exit) var(--ease-exit) both;
+  opacity: 0;
+  transform: scale(0.96) translateY(4px);
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    transform var(--dur-exit) var(--ease-exit);
 }
 
 .footer-indexing-bubble-caret {
@@ -3481,17 +3494,6 @@
   pointer-events: none;
 }
 
-@keyframes headerMenuOut {
-  from {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: scale(0.95) translateY(-4px);
-  }
-}
-
 .header-menu-popover {
   position: absolute;
   top: calc(100% + 8px);
@@ -4084,28 +4086,6 @@
    VAULT ROW ACTIONS MENU
    ========================================================================== */
 
-@keyframes vaultMenuInDown {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes vaultMenuInUp {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 .vault-action-trigger {
   width: 32px;
   height: 32px;
@@ -4154,12 +4134,42 @@
   z-index: 1200;
   font-family: var(--font-sans);
   transform-origin: top right;
-  animation: vaultMenuInDown var(--dur-normal) var(--ease-spring-soft) forwards;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity var(--dur-normal) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard);
+}
+
+@starting-style {
+  .vault-action-menu {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
 }
 
 .vault-action-menu--up {
   transform-origin: bottom right;
-  animation: vaultMenuInUp var(--dur-normal) var(--ease-spring-soft) forwards;
+}
+
+@starting-style {
+  .vault-action-menu--up {
+    opacity: 0;
+    transform: scale(0.95) translateY(4px);
+  }
+}
+
+.vault-action-menu--exiting {
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.96) translateY(-3px);
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    transform var(--dur-exit) var(--ease-exit);
+}
+
+.vault-action-menu--up.vault-action-menu--exiting {
+  transform: scale(0.96) translateY(3px);
 }
 
 .vault-action-item {
@@ -4271,17 +4281,6 @@
   }
 }
 
-@keyframes dropdownOriginIn {
-  from {
-    opacity: 0;
-    transform: scale(0.94) translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
 .motion-shake {
   animation: motionShake var(--dur-emphasis) var(--ease-standard);
 }
@@ -4296,12 +4295,34 @@
 
 .motion-dropdown-tl {
   transform-origin: top left;
-  animation: dropdownOriginIn var(--dur-normal) var(--ease-spring-soft) both;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity var(--dur-normal) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard);
+}
+
+@starting-style {
+  .motion-dropdown-tl {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
 }
 
 .motion-dropdown-tr {
   transform-origin: top right;
-  animation: dropdownOriginIn var(--dur-normal) var(--ease-spring-soft) both;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity var(--dur-normal) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard);
+}
+
+@starting-style {
+  .motion-dropdown-tr {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
 }
 
 /* Squash & Stretch + Solid Drawing press utility for inline-styled buttons */
@@ -4383,28 +4404,30 @@
 }
 
 /* Secondary Action & Arc icon flourishes */
-.btn-arrow-right:hover:not(:disabled) svg:last-child {
-  transform: translateX(3px);
-}
+@media (hover: hover) and (pointer: fine) {
+  .btn-arrow-right:hover:not(:disabled) svg:last-child {
+    transform: translateX(3px);
+  }
 
-.btn-download:hover:not(:disabled) svg {
-  transform: none;
-}
+  .btn-download:hover:not(:disabled) svg {
+    transform: none;
+  }
 
-.btn-danger-icon:hover:not(:disabled) svg {
-  transform: none;
-}
+  .btn-danger-icon:hover:not(:disabled) svg {
+    transform: none;
+  }
 
-.btn-reorder-up:hover:not(:disabled) svg {
-  transform: translateY(-2px);
-}
+  .btn-reorder-up:hover:not(:disabled) svg {
+    transform: translateY(-2px);
+  }
 
-.btn-reorder-down:hover:not(:disabled) svg {
-  transform: translateY(2px);
-}
+  .btn-reorder-down:hover:not(:disabled) svg {
+    transform: translateY(2px);
+  }
 
-.btn-expand-icon:hover:not(:disabled) svg {
-  transform: none;
+  .btn-expand-icon:hover:not(:disabled) svg {
+    transform: none;
+  }
 }
 
 /* Follow-through spring toggle switch */

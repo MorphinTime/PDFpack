@@ -59,7 +59,12 @@ export const Switch: React.FC<SwitchProps> = ({
     >
       {showStatus && (
         <span className={`ui-switch-status${checked ? ' ui-switch-status--on' : ''}`}>
-          {checked ? onLabel : offLabel}
+          <span data-active={checked ? 'true' : 'false'} aria-hidden={!checked}>
+            {onLabel}
+          </span>
+          <span data-active={!checked ? 'true' : 'false'} aria-hidden={checked}>
+            {offLabel}
+          </span>
         </span>
       )}
       <span className={`ui-switch-track${trackSizeClass}`} aria-hidden="true">

@@ -61,11 +61,11 @@
 .pane-card-slot {
   transform-origin: center top;
   animation: pane-card-enter var(--dur-emphasis) var(--ease-spring-soft) backwards;
-  animation-delay: calc(var(--card-i, 0) * 32ms);
+  animation-delay: calc(min(var(--card-i, 0), 8) * 32ms);
   transition:
-    opacity var(--dur-normal) var(--ease-standard) calc(var(--card-i, 0) * 28ms + 40ms),
-    translate var(--dur-emphasis) var(--ease-spring-soft) calc(var(--card-i, 0) * 28ms + 40ms),
-    scale var(--dur-emphasis) var(--ease-spring-soft) calc(var(--card-i, 0) * 28ms + 40ms);
+    opacity var(--dur-normal) var(--ease-standard) calc(min(var(--card-i, 0), 8) * 28ms + 40ms),
+    translate var(--dur-emphasis) var(--ease-spring-soft) calc(min(var(--card-i, 0), 8) * 28ms + 40ms),
+    scale var(--dur-emphasis) var(--ease-spring-soft) calc(min(var(--card-i, 0), 8) * 28ms + 40ms);
 }
 
 .side-pane--collapsed .pane-card-slot {
@@ -73,9 +73,9 @@
   translate: 0 -10px;
   scale: 0.96;
   transition:
-    opacity var(--dur-exit) var(--ease-exit) calc(var(--card-rev-i, 0) * 20ms),
-    translate var(--dur-exit) var(--ease-exit) calc(var(--card-rev-i, 0) * 20ms),
-    scale var(--dur-exit) var(--ease-exit) calc(var(--card-rev-i, 0) * 20ms);
+    opacity var(--dur-exit) var(--ease-exit) calc(min(var(--card-rev-i, 0), 8) * 20ms),
+    translate var(--dur-exit) var(--ease-exit) calc(min(var(--card-rev-i, 0), 8) * 20ms),
+    scale var(--dur-exit) var(--ease-exit) calc(min(var(--card-rev-i, 0), 8) * 20ms);
 }
 
 /* Tactile card hover, press, and selection pop (never triggers on deselect) */
@@ -167,12 +167,14 @@
   outline-offset: -2px;
 }
 
-.side-pane-strip:hover .pane-expand-icon {
-  background-color: var(--surface-alt);
-  border-color: var(--primary);
-  color: var(--primary);
-  box-shadow: var(--shadow-btn-hover);
-  transform: scale(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .side-pane-strip:hover .pane-expand-icon {
+    background-color: var(--surface-alt);
+    border-color: var(--primary);
+    color: var(--primary);
+    box-shadow: var(--shadow-btn-hover);
+    transform: scale(1.06);
+  }
 }
 
 .side-pane-strip:active .pane-expand-icon {
@@ -227,20 +229,22 @@
   transition: transform var(--dur-normal) var(--ease-spring);
 }
 
-.pane-collapse-btn:hover {
-  background-color: var(--bg-surface-hover);
-  border-color: var(--border-hover);
-  color: var(--primary);
-  box-shadow: var(--shadow-btn-hover);
-  transform: none;
-}
+@media (hover: hover) and (pointer: fine) {
+  .pane-collapse-btn:hover {
+    background-color: var(--bg-surface-hover);
+    border-color: var(--border-hover);
+    color: var(--primary);
+    box-shadow: var(--shadow-btn-hover);
+    transform: none;
+  }
 
-.pane-collapse-btn--left:hover svg {
-  transform: translateX(-2px);
-}
+  .pane-collapse-btn--left:hover svg {
+    transform: translateX(-2px);
+  }
 
-.pane-collapse-btn--right:hover svg {
-  transform: translateX(2px);
+  .pane-collapse-btn--right:hover svg {
+    transform: translateX(2px);
+  }
 }
 
 .pane-collapse-btn:active {
@@ -275,6 +279,10 @@
   border: 1px solid var(--neutral-1);
   box-sizing: border-box;
   flex-shrink: 0;
+}
+
+.viewport-zoom-group .ui-tooltip-wrap {
+  height: 100%;
 }
 
 .viewport-zoom-btn {
@@ -1207,8 +1215,10 @@
   transition: translate var(--dur-normal) var(--ease-spring);
 }
 
-.ready-search-cta:hover:not(:disabled) svg {
-  translate: 3px 0;
+@media (hover: hover) and (pointer: fine) {
+  .ready-search-cta:hover:not(:disabled) svg {
+    translate: 3px 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1264,14 +1274,16 @@
   box-shadow: var(--shadow-sm);
 }
 
-.viewport-empty-card:hover .viewport-empty-icon-badge {
-  border-color: var(--danger-border-strong);
-  box-shadow: var(--shadow-hover);
-  scale: 1.05;
-}
+@media (hover: hover) and (pointer: fine) {
+  .viewport-empty-card:hover .viewport-empty-icon-badge {
+    border-color: var(--danger-border-strong);
+    box-shadow: var(--shadow-hover);
+    scale: 1.05;
+  }
 
-.viewport-empty-card:hover .viewport-empty-icon-badge svg {
-  translate: 0 -2px;
+  .viewport-empty-card:hover .viewport-empty-icon-badge svg {
+    translate: 0 -2px;
+  }
 }
 
 .viewport-empty-icon-badge svg {

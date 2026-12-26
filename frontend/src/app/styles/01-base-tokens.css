@@ -849,6 +849,35 @@ body {
   overflow: hidden;
   user-select: none;
   touch-action: none;
+  transition: scale var(--dur-normal) var(--ease-standard);
+}
+
+.hold-confirm-btn:active:not(:disabled) {
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+}
+
+.hold-confirm-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+/* Soft top/bottom scroll-edge fade mask for scrollable rails & modal bodies */
+.scroll-edge-mask {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 12px,
+    #000 calc(100% - 12px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 12px,
+    #000 calc(100% - 12px),
+    transparent 100%
+  );
 }
 
 .hold-confirm-fill {
@@ -905,6 +934,7 @@ body {
   .header-menu-popover,
   .header-menu-popover--closing,
   .vault-action-menu,
+  .vault-action-menu--exiting,
   .footer-indexing-bubble,
   .footer-indexing-bubble--exiting,
   .cp-tmpl-menu,
@@ -913,6 +943,8 @@ body {
   .ui-drawer,
   .ui-tooltip,
   .ui-popover-panel,
+  .ui-multiselect-menu,
+  .ui-multiselect-menu--exiting,
   .ui-modal-surface,
   .ui-modal-close,
   .ui-modal-close svg {
@@ -926,7 +958,9 @@ body {
   .ui-toast-ring-progress,
   .ui-skeleton,
   .ui-check-tick,
-  .ui-dropzone-progress-fill {
+  .ui-dropzone-progress-fill,
+  .ui-step-connector-fill,
+  .ui-step-tick {
     animation: none !important;
   }
 
@@ -948,16 +982,43 @@ body {
   .motion-icon-pop,
   .motion-shake,
   .motion-spin-once,
+  .motion-dropdown-tl,
+  .motion-dropdown-tr,
   .spin-slow,
   .header-search-suggest-spinner,
   .header-search-suggest-skeleton-bar,
+  .header-search-clear-btn,
+  .header-search-scope-icon,
+  .search-guide-row,
   .cp-hdr-icon-pip--pop,
   .cp-hdr-mini-thumb--squash,
+  .cp-knob-squash,
+  .cp-row-cascade,
+  .cp-tab-panel,
+  .cp-tm-ring-progress,
+  .cp-pv-sheet,
+  .cp-pv-block,
+  .cp-pv-guides,
+  .cp-pv-excluded,
+  .cp-pv-excluded-card,
+  .cp-pv-ruler-nudge,
   .idx-status-dot--pulse,
+  .idx-card,
+  .idx-step-node--active,
+  .idx-inspector,
   .idx-bar-track--live::after,
   .batch-rail--live::after,
+  .batch-row,
   .wipe-progress-bar,
+  .erm-cascade,
   .erm-btn-progress,
+  .erm-tick-halo,
+  .erm-tick-circle,
+  .erm-tick-check,
+  .ready-search-state,
+  .ready-search-icon-badge,
+  .ready-search-ripple,
+  .ready-search-line,
   .orient-skeleton-line::after,
   .orient-skeleton-block::after {
     animation: none !important;
