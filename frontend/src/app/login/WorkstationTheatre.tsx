@@ -268,8 +268,6 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
 
       {/* Outer Track: Continuous incoming PDFs (left) & continuous outgoing WorkPacks (right) */}
       <div className={styles.pipelineTrack}>
-        <div className={styles.flowLineLeft} aria-hidden="true" />
-
         <div ref={rigRef} className={styles.rig}>
           {/* === 1A + 2: BUSY MULTI-PDF RUSH IN FRONT -> SHATTER INTO PAGES RAIL === */}
           <div className={styles.incomingLayer} aria-hidden="true">
