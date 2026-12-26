@@ -23,6 +23,14 @@ import {
   SEARCH_MODE_OPTIONS,
   transitionSearchType,
 } from '../searchOptions.ts';
+import {
+  deleteDocumentRotationEntries,
+  normalizePageOrientations,
+  normalizeRotationAngle,
+  resolveDocumentRotation,
+  resolveEffectivePageRotation,
+  setDocumentRotationEntry,
+} from '../../store/workstationHelpers.ts';
 import type { DocumentMeta } from '../../types/index.ts';
 
 function toBase64Url(input: string | Uint8Array): string {
@@ -392,5 +400,61 @@ describe('searchOptions helpers', () => {
 
     assert.match(getMatchTierExplanation('OCR_CONFUSION', 75), /75%/);
     assert.match(getMatchTierExplanation('EXACT_NATIVE', 100), /digital text/i);
+  });
+});
+
+describe('document rotation persistence helpers', () => {
+  it('normalizes rotation angles to 0/90/180/270', () => {
+    assert.equal(normalizeRotationAngle(0), 0);
+    assert.equal(normalizeRotationAngle(90), 90);
+    assert.equal(normalizeRotationAngle(360), 0);
+    assert.equal(normalizeRotationAngle(450), 90);
+    assert.equal(normalizeRotationAngle(-90), 270);
+    assert.equal(normalizeRotationAngle(92), 90);
+    assert.equal(normalizeRotationAngle('bad'), 0);
+  });
+
+  it('normalizes page orientation overrides and ignores invalid page keys', () => {
+    assert.deepEqual(
+      normalizePageOrientations({ 1: 90, 2: -90, 0: 90, '-1': 180, abc: 90, 3: 450 }),
+      { 1: 90, 2: 270, 3: 90 }
+    );
+    assert.deepEqual(normalizePageOrientations(null), {});
+  });
+
+  it('stores, isolates, resolves case-insensitively, and prunes per-document rotations', () => {
+    let map = {};
+    map = setDocumentRotationEntry(map, 'Doc-A', { rotation: 90, pageOrientations: {} });
+    map = setDocumentRotationEntry(map, 'doc-b', {
+      rotation: 0,
+      pageOrientations: { 2: 180 },
+    });
+
+    assert.deepEqual(resolveDocumentRotation(map, 'doc-a'), {
+      rotation: 90,
+      pageOrientations: {},
+    });
+    assert.deepEqual(resolveDocumentRotation(map, 'DOC-B'), {
+      rotation: 0,
+      pageOrientations: { 2: 180 },
+    });
+    assert.deepEqual(resolveDocumentRotation(map, 'doc-c'), {
+      rotation: 0,
+      pageOrientations: {},
+    });
+
+    // Resetting back to default removes the entry
+    map = setDocumentRotationEntry(map, 'DOC-A', { rotation: 0, pageOrientations: {} });
+    assert.equal('doc-a' in map, false);
+
+    // Deleting removes matching doc IDs case-insensitively
+    map = deleteDocumentRotationEntries(map, ['DOC-B']);
+    assert.deepEqual(map, {});
+  });
+
+  it('gives per-page overrides precedence over document rotation', () => {
+    assert.equal(resolveEffectivePageRotation(90, { 2: 180 }, 1), 90);
+    assert.equal(resolveEffectivePageRotation(90, { 2: 180 }, 2), 180);
+    assert.equal(resolveEffectivePageRotation(90, { 2: 0 }, 2), 0);
   });
 });

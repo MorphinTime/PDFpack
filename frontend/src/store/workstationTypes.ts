@@ -20,6 +20,11 @@ import {
 } from '../types';
 import type { UploadOptions, UploadProgressDetails } from '../lib/api';
 
+export interface DocumentRotationState {
+  rotation: number;
+  pageOrientations: Record<number, number>;
+}
+
 export interface PaneLayoutState {
   isThumbnailRailCollapsed: boolean;
   isEvidenceMatrixCollapsed: boolean;
@@ -76,6 +81,7 @@ export interface WorkstationState {
   zoom: number;
   rotation: number;
   pageOrientations: Record<number, number>;
+  documentRotations: Record<string, DocumentRotationState>;
   previewDpi: number;
   searchQuery: string;
   searchScope: SearchScope;

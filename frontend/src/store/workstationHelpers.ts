@@ -4,9 +4,135 @@ import type {
   SearchHit,
   WorkPackSheetItem,
 } from '../types';
-import type { BatchUploadItem, PaneLayoutState } from './workstationTypes';
+import type {
+  BatchUploadItem,
+  DocumentRotationState,
+  PaneLayoutState,
+} from './workstationTypes';
 
 export const PANE_LAYOUT_STORAGE_KEY = 'pdfpack_pane_layout';
+export const DOCUMENT_ROTATIONS_STORAGE_KEY = 'pdfpack_document_rotations';
+
+const EMPTY_DOCUMENT_ROTATION: DocumentRotationState = {
+  rotation: 0,
+  pageOrientations: {},
+};
+
+export function normalizeRotationAngle(angle: unknown): number {
+  const num = typeof angle === 'number' ? angle : Number(angle);
+  if (!Number.isFinite(num)) return 0;
+  const snapped = Math.round(num / 90) * 90;
+  return ((snapped % 360) + 360) % 360;
+}
+
+export function normalizePageOrientations(raw: unknown): Record<number, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<number, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const pageNum = Number(key);
+    if (!Number.isInteger(pageNum) || pageNum < 1) continue;
+    result[pageNum] = normalizeRotationAngle(value);
+  }
+  return result;
+}
+
+export function getInitialDocumentRotations(): Record<string, DocumentRotationState> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(DOCUMENT_ROTATIONS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: Record<string, DocumentRotationState> = {};
+    for (const [docId, entry] of Object.entries(parsed as Record<string, unknown>)) {
+      const normalizedId = docId.trim().toLowerCase();
+      if (!normalizedId || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const obj = entry as Record<string, unknown>;
+      const rotation = normalizeRotationAngle(obj.rotation);
+      const pageOrientations = normalizePageOrientations(obj.pageOrientations);
+      if (rotation !== 0 || Object.keys(pageOrientations).length > 0) {
+        result[normalizedId] = { rotation, pageOrientations };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function persistDocumentRotations(rotations: Record<string, DocumentRotationState>) {
+  if (typeof window !== 'undefined') {
+    try {
+      if (Object.keys(rotations).length === 0) {
+        localStorage.removeItem(DOCUMENT_ROTATIONS_STORAGE_KEY);
+      } else {
+        localStorage.setItem(DOCUMENT_ROTATIONS_STORAGE_KEY, JSON.stringify(rotations));
+      }
+    } catch (e) {
+      console.warn('Failed to persist document rotations:', e);
+    }
+  }
+}
+
+export function resolveDocumentRotation(
+  rotations: Record<string, DocumentRotationState>,
+  docId?: string | null
+): DocumentRotationState {
+  if (!docId) return EMPTY_DOCUMENT_ROTATION;
+  const entry = rotations[String(docId).trim().toLowerCase()];
+  if (!entry) return EMPTY_DOCUMENT_ROTATION;
+  return {
+    rotation: normalizeRotationAngle(entry.rotation),
+    pageOrientations: { ...entry.pageOrientations },
+  };
+}
+
+export function resolveEffectivePageRotation(
+  rotation: number,
+  pageOrientations: Record<number, number> | undefined,
+  pageNumber: number
+): number {
+  if (pageOrientations && Object.prototype.hasOwnProperty.call(pageOrientations, pageNumber)) {
+    return normalizeRotationAngle(pageOrientations[pageNumber]);
+  }
+  return normalizeRotationAngle(rotation);
+}
+
+export function setDocumentRotationEntry(
+  rotations: Record<string, DocumentRotationState>,
+  docId: string | null | undefined,
+  entry: DocumentRotationState
+): Record<string, DocumentRotationState> {
+  if (!docId) return rotations;
+  const normalizedId = String(docId).trim().toLowerCase();
+  if (!normalizedId) return rotations;
+  const rotation = normalizeRotationAngle(entry.rotation);
+  const pageOrientations = normalizePageOrientations(entry.pageOrientations);
+  const next = { ...rotations };
+  if (rotation === 0 && Object.keys(pageOrientations).length === 0) {
+    delete next[normalizedId];
+  } else {
+    next[normalizedId] = { rotation, pageOrientations };
+  }
+  return next;
+}
+
+export function deleteDocumentRotationEntries(
+  rotations: Record<string, DocumentRotationState>,
+  docIds: string[]
+): Record<string, DocumentRotationState> {
+  if (docIds.length === 0) return rotations;
+  const next = { ...rotations };
+  let changed = false;
+  for (const docId of docIds) {
+    const normalizedId = String(docId).trim().toLowerCase();
+    if (normalizedId && Object.prototype.hasOwnProperty.call(next, normalizedId)) {
+      delete next[normalizedId];
+      changed = true;
+    }
+  }
+  return changed ? next : rotations;
+}
 
 export function computeBatchMetrics(items: BatchUploadItem[]) {
   let completedCount = 0;

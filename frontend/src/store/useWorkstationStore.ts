@@ -38,16 +38,23 @@ import {
   PANE_LAYOUT_STORAGE_KEY,
   buildExcludedIndicesFromMarkups,
   computeBatchMetrics,
+  deleteDocumentRotationEntries,
   getInitialAttachedMarkups,
+  getInitialDocumentRotations,
   getInitialPreviewDpi,
   getInitialWorkpackSheets,
   isSameSearchHit,
   makeAttachedMarkupId,
+  normalizePageOrientations,
+  normalizeRotationAngle,
   persistAttachedMarkups,
+  persistDocumentRotations,
   persistPaneLayout,
   persistWorkpackSheets,
+  resolveDocumentRotation,
   resolveHitIndexForDocPage,
   sameDocId,
+  setDocumentRotationEntry,
   toAttachedMarkupRecord,
 } from './workstationHelpers';
 import type {
@@ -85,6 +92,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   zoom: 100,
   rotation: 0,
   pageOrientations: {},
+  documentRotations: getInitialDocumentRotations(),
   previewDpi: getInitialPreviewDpi(),
   searchQuery: '',
   searchScope: 'ACTIVE_DOC',
@@ -511,9 +519,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
           )
         : stateBefore.activeHitIndex;
 
+      const savedRotation = resolveDocumentRotation(stateBefore.documentRotations, docId);
+
       set({
         document: doc,
         activePageNumber: targetPage,
+        rotation: savedRotation.rotation,
+        pageOrientations: savedRotation.pageOrientations,
         activeHitIndex: nextActiveHitIndex,
         selectedPages: matchingPages,
         uploadProgress: isExtracting ? initialPct : 100,
@@ -619,9 +631,37 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
 
   rotateClockwise: () =>
-    set((state) => ({
-      rotation: (state.rotation + 90) % 360,
-    })),
+    set((state) => {
+      const activePage = state.activePageNumber;
+      const hasPageOverride = Object.prototype.hasOwnProperty.call(
+        state.pageOrientations,
+        activePage
+      );
+      const nextRotation = hasPageOverride
+        ? state.rotation
+        : normalizeRotationAngle(state.rotation + 90);
+      const nextPageOrientations = hasPageOverride
+        ? {
+            ...state.pageOrientations,
+            [activePage]: normalizeRotationAngle(state.pageOrientations[activePage] + 90),
+          }
+        : state.pageOrientations;
+      const docId = state.document?.document_id;
+      const nextDocumentRotations = docId
+        ? setDocumentRotationEntry(state.documentRotations, docId, {
+            rotation: nextRotation,
+            pageOrientations: nextPageOrientations,
+          })
+        : state.documentRotations;
+      if (docId) {
+        persistDocumentRotations(nextDocumentRotations);
+      }
+      return {
+        rotation: nextRotation,
+        pageOrientations: nextPageOrientations,
+        documentRotations: nextDocumentRotations,
+      };
+    }),
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setSearchScope: (scope) => {
@@ -1081,17 +1121,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   ) => {
     const file = get().pendingUploadFile;
     if (!file) return;
+    const normalizedOrientation = normalizeRotationAngle(orientation);
+    const normalizedOverrides = normalizePageOrientations(pageOrientations);
     set({
       pendingUploadFile: null,
       isOrientationModalOpen: false,
-      rotation: orientation,
-      pageOrientations: { ...pageOrientations },
+      rotation: normalizedOrientation,
+      pageOrientations: normalizedOverrides,
     });
     await get().uploadFile(file, {
-      orientation,
+      orientation: normalizedOrientation,
       isEngineeringDrawing,
       skipIndexing,
-      pageOrientations,
+      pageOrientations: normalizedOverrides,
     });
   },
 
@@ -1200,6 +1242,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     });
 
     try {
+      let didSeedRotation = false;
+      const seededEntry = {
+        rotation: normalizeRotationAngle(options.orientation),
+        pageOrientations: normalizePageOrientations(options.pageOrientations),
+      };
+
       const newDoc = await uploadDocument(
         file,
         (percent, stage, details) => {
@@ -1212,9 +1260,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         (earlyMeta) => {
           // Method 2: Progressive Viewer Unlock!
           // As soon as inventory completes (~300ms), unlock viewer and let user work immediately!
+          const nextDocumentRotations = setDocumentRotationEntry(
+            get().documentRotations,
+            earlyMeta.document_id,
+            seededEntry
+          );
+          didSeedRotation = true;
+          persistDocumentRotations(nextDocumentRotations);
           set({
             document: earlyMeta,
             activePageNumber: 1,
+            rotation: seededEntry.rotation,
+            pageOrientations: { ...seededEntry.pageOrientations },
+            documentRotations: nextDocumentRotations,
             isUploading: false,
             isBackgroundIndexing: true,
             uploadStage: 'INDEXING_IN_BACKGROUND',
@@ -1231,9 +1289,23 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       );
 
       // Full extraction completed
+      const nextDocumentRotations = didSeedRotation
+        ? get().documentRotations
+        : setDocumentRotationEntry(
+            get().documentRotations,
+            newDoc.document_id,
+            seededEntry
+          );
+      if (!didSeedRotation) {
+        persistDocumentRotations(nextDocumentRotations);
+      }
+      const activeRotation = resolveDocumentRotation(nextDocumentRotations, newDoc.document_id);
       set({
         document: newDoc,
         activePageNumber: get().activePageNumber || 1,
+        rotation: activeRotation.rotation,
+        pageOrientations: activeRotation.pageOrientations,
+        documentRotations: nextDocumentRotations,
         selectedPages: get().workpackSheets
           .filter((s) => s.documentId === newDoc.document_id)
           .map((s) => s.pageNumber),
@@ -1787,6 +1859,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({
       document: null,
       activePageNumber: 1,
+      rotation: 0,
+      pageOrientations: {},
       selectedPages: [],
       searchQuery: '',
       lastSearchQuery: '',
@@ -1801,7 +1875,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       uploadStage: '',
       uploadDetails: null,
       indexingModalOpen: false,
-      // NOTE: workpackSheets is PRESERVED! User workpack is never wiped on file close.
+      // NOTE: workpackSheets and documentRotations are PRESERVED!
     });
   },
   offloadActiveDocument: async (purgeVault: boolean = false) => {
@@ -1820,10 +1894,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     try {
       await offloadDocument(doc.document_id, purgeVault);
       if (purgeVault) {
-        // If purged from vault, purge its constituent sheets from workpackSheets
+        // If purged from vault, purge its constituent sheets and saved rotation
         const remaining = get().workpackSheets.filter((s) => s.documentId !== doc.document_id);
+        const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, [
+          doc.document_id,
+        ]);
         persistWorkpackSheets(remaining);
-        set({ workpackSheets: remaining });
+        persistDocumentRotations(remainingRotations);
+        set({ workpackSheets: remaining, documentRotations: remainingRotations });
       }
     } catch (err) {
       console.warn('Offload error:', err);
@@ -1882,11 +1960,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const remainingMarkups = get().attachedMarkups.filter(
         (m) => !sameDocId(m.documentId, docId)
       );
+      const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, [docId]);
       persistWorkpackSheets(remaining);
       persistAttachedMarkups(remainingMarkups);
+      persistDocumentRotations(remainingRotations);
       set((state) => ({
         workpackSheets: remaining,
         attachedMarkups: remainingMarkups,
+        documentRotations: remainingRotations,
         vaultDocuments: state.vaultDocuments.filter((d) => d.document_id !== docId),
       }));
       if (get().searchScope === 'ALL_VAULT' && get().searchQuery.trim()) {
@@ -1911,11 +1992,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const remainingMarkups = get().attachedMarkups.filter(
         (m) => !docIds.some((id) => sameDocId(m.documentId, id))
       );
+      const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, docIds);
       persistWorkpackSheets(remaining);
       persistAttachedMarkups(remainingMarkups);
+      persistDocumentRotations(remainingRotations);
       set((state) => ({
         workpackSheets: remaining,
         attachedMarkups: remainingMarkups,
+        documentRotations: remainingRotations,
         vaultDocuments: state.vaultDocuments.filter((d) => !docIds.includes(d.document_id)),
       }));
       if (get().searchScope === 'ALL_VAULT' && get().searchQuery.trim()) {
@@ -1937,9 +2021,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       get().resetDocument();
       persistWorkpackSheets([]);
       persistAttachedMarkups([]);
+      persistDocumentRotations({});
       set({
         workpackSheets: [],
         attachedMarkups: [],
+        documentRotations: {},
+        rotation: 0,
+        pageOrientations: {},
         selectedPages: [],
         vaultDocuments: [],
       });
@@ -1962,6 +2050,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({
       document: null,
       activePageNumber: 1,
+      rotation: 0,
+      pageOrientations: {},
+      documentRotations: {},
       selectedPages: [],
       searchQuery: '',
       lastSearchQuery: '',

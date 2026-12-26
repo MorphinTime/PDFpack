@@ -30,7 +30,7 @@ import { SlidingPill } from './SlidingIndicator';
 import { RollingNumber } from './RollingNumber';
 import { PREVIEW_RESOLUTIONS } from './viewport/constants';
 import { ViewportEmptyState } from './viewport/ViewportEmptyState';
-import { sameDocId } from '../store/workstationHelpers';
+import { resolveEffectivePageRotation, sameDocId } from '../store/workstationHelpers';
 
 export const PdfViewport: React.FC = () => {
   const {
@@ -41,6 +41,7 @@ export const PdfViewport: React.FC = () => {
     zoom,
     setZoom,
     rotation,
+    pageOrientations,
     rotateClockwise,
     searchResponse,
     activeHitIndex,
@@ -86,6 +87,7 @@ export const PdfViewport: React.FC = () => {
     zoom: s.zoom,
     setZoom: s.setZoom,
     rotation: s.rotation,
+    pageOrientations: s.pageOrientations,
     rotateClockwise: s.rotateClockwise,
     searchResponse: s.searchResponse,
     activeHitIndex: s.activeHitIndex,
@@ -395,8 +397,19 @@ export const PdfViewport: React.FC = () => {
   const canvasWidth = currentPage.width_points * scale;
   const canvasHeight = currentPage.height_points * scale;
 
+  // Resolve active sheet rotation (per-page override takes precedence over document rotation)
+  const hasPageRotationOverride = Object.prototype.hasOwnProperty.call(
+    pageOrientations,
+    activePageNumber
+  );
+  const effectiveRotation = resolveEffectivePageRotation(
+    rotation,
+    pageOrientations,
+    activePageNumber
+  );
+
   // Geometry calculations for rotation (90 / 270 swap visual aspect ratio)
-  const isRotated90or270 = rotation % 180 !== 0;
+  const isRotated90or270 = effectiveRotation % 180 !== 0;
   const visualWidth = isRotated90or270 ? canvasHeight : canvasWidth;
   const visualHeight = isRotated90or270 ? canvasWidth : canvasHeight;
 
@@ -519,7 +532,7 @@ export const PdfViewport: React.FC = () => {
     badgeGlobalIdx,
     updateHitBadgePosition,
     zoom,
-    rotation,
+    effectiveRotation,
     exportMarkupStyle,
     imageLoaded,
     activePageNumber,
@@ -783,7 +796,7 @@ export const PdfViewport: React.FC = () => {
     activePageNumber,
     document,
     zoom,
-    rotation,
+    effectiveRotation,
     animateScrollTo,
   ]);
 
@@ -1256,28 +1269,37 @@ export const PdfViewport: React.FC = () => {
                 padding: '0 8px',
                 borderRadius: 'var(--radius-sm)',
                 fontSize: '12px',
-                fontWeight: rotation !== 0 ? 600 : 500,
+                fontWeight: effectiveRotation !== 0 ? 600 : 500,
                 gap: '5px',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: rotation !== 0 ? 'var(--danger-surface)' : 'var(--canvas)',
-                border: rotation !== 0 ? '1px solid var(--danger-border)' : '1px solid var(--neutral-1)',
-                color: rotation !== 0 ? 'var(--primary)' : 'var(--ink)',
+                backgroundColor: effectiveRotation !== 0 ? 'var(--danger-surface)' : 'var(--canvas)',
+                border: effectiveRotation !== 0 ? '1px solid var(--danger-border)' : '1px solid var(--neutral-1)',
+                color: effectiveRotation !== 0 ? 'var(--primary)' : 'var(--ink)',
                 cursor: 'pointer',
                 flexShrink: 0,
               }}
               onMouseEnter={(e) => {
-                if (rotation === 0) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
+                if (effectiveRotation === 0) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
               }}
               onMouseLeave={(e) => {
-                if (rotation === 0) e.currentTarget.style.backgroundColor = 'var(--canvas)';
+                if (effectiveRotation === 0) e.currentTarget.style.backgroundColor = 'var(--canvas)';
               }}
-              title="Rotate Clockwise (90°)"
+              title={
+                hasPageRotationOverride
+                  ? `Rotate Sheet ${activePageNumber} 90° clockwise (${effectiveRotation}° page override)`
+                  : `Rotate document 90° clockwise (${effectiveRotation}°)`
+              }
+              aria-label={
+                hasPageRotationOverride
+                  ? `Rotate Sheet ${activePageNumber} clockwise. Current rotation ${effectiveRotation} degrees.`
+                  : `Rotate document clockwise. Current rotation ${effectiveRotation} degrees.`
+              }
             >
-              <RotateCw key={rotation} size={13} className="motion-rotate-90" />
+              <RotateCw key={effectiveRotation} size={13} className="motion-rotate-90" />
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <RollingNumber value={rotation} suffix="°" ariaLive="off" />
+                <RollingNumber value={effectiveRotation} suffix="°" ariaLive="off" />
               </span>
             </button>
           </div>
@@ -1707,7 +1729,7 @@ export const PdfViewport: React.FC = () => {
                 position: 'absolute',
                 left: '50%',
                 top: '50%',
-                transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+                transform: `translate(-50%, -50%) rotate(${effectiveRotation}deg)`,
                 transformOrigin: 'center center',
                 overflow: 'hidden',
               }}
