@@ -14,7 +14,6 @@ import { buildZeroResultTips, SEARCH_MODES } from './searchGuide';
 import {
   formatHitOriginLabel,
   formatHitSourceLabel,
-  formatSearchTypeLabel,
   getMatchTierExplanation,
 } from '../lib/searchOptions';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
@@ -46,15 +45,9 @@ export const EvidenceMatrix: React.FC = () => {
     setSearchScope,
     exactOnly,
     includeFuzzy,
-    searchSortBy,
-    sourceFilter,
-    tierFilter,
     searchError,
     loadMoreError,
     isLoadingMoreHits,
-    setSearchSortBy,
-    setSourceFilter,
-    setTierFilter,
     loadMoreHits,
     loadAllRemainingHits,
     enableFuzzyAndSearch,
@@ -88,15 +81,9 @@ export const EvidenceMatrix: React.FC = () => {
     setSearchScope: s.setSearchScope,
     exactOnly: s.exactOnly,
     includeFuzzy: s.includeFuzzy,
-    searchSortBy: s.searchSortBy,
-    sourceFilter: s.sourceFilter,
-    tierFilter: s.tierFilter,
     searchError: s.searchError,
     loadMoreError: s.loadMoreError,
     isLoadingMoreHits: s.isLoadingMoreHits,
-    setSearchSortBy: s.setSearchSortBy,
-    setSourceFilter: s.setSourceFilter,
-    setTierFilter: s.setTierFilter,
     loadMoreHits: s.loadMoreHits,
     loadAllRemainingHits: s.loadAllRemainingHits,
     enableFuzzyAndSearch: s.enableFuzzyAndSearch,
@@ -466,9 +453,6 @@ export const EvidenceMatrix: React.FC = () => {
   const workpackPageSet = new Set(
     workpackSheets.map((s) => `${s.documentId}::${s.pageNumber}`)
   );
-  const appliedModeLabel = searchResponse.search_type_applied
-    ? formatSearchTypeLabel(searchResponse.search_type_applied)
-    : null;
 
   return (
     <section
@@ -599,67 +583,6 @@ export const EvidenceMatrix: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Facet & sort strip when results or active filters exist */}
-      {(searchResponse.hits.length > 0 || sourceFilter !== 'ALL' || tierFilter !== 'ALL') && !searchError && (
-        <div className="search-facet-bar" role="region" aria-label="Filter and sort results">
-          <div className="search-facet-chips">
-            {searchResponse.facets?.by_source_type &&
-              Object.entries(searchResponse.facets.by_source_type).map(([src, count]) => {
-                const isActive = sourceFilter === src;
-                const label = src === 'OCR' ? 'OCR' : 'Native';
-                return (
-                  <button
-                    key={src}
-                    type="button"
-                    className="header-search-opt-pill search-facet-chip"
-                    aria-pressed={isActive}
-                    data-active={isActive ? 'true' : 'false'}
-                    onClick={() => setSourceFilter(isActive ? 'ALL' : (src as 'NATIVE' | 'OCR'))}
-                  >
-                    <span>{label}</span>
-                    <span className="search-facet-count">{count}</span>
-                  </button>
-                );
-              })}
-            {tierFilter !== 'ALL' && (
-              <button
-                type="button"
-                className="header-search-opt-pill search-facet-chip"
-                aria-pressed={true}
-                data-active="true"
-                onClick={() => setTierFilter('ALL')}
-              >
-                <span>{getTierBadge(tierFilter).label}</span>
-                <X size={10} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          <div className="search-facet-right">
-            {searchResponse.hits.length > 0 && appliedModeLabel && (
-              <span
-                className="search-mode-label"
-                title={`Applied search mode for all results in this run: ${appliedModeLabel}`}
-              >
-                Mode: {appliedModeLabel}
-              </span>
-            )}
-            <button
-              type="button"
-              className="search-sort-cycle-btn"
-              onClick={() => {
-                const order = ['PAGE', 'RELEVANCE', 'CONFIDENCE'] as const;
-                const next = order[(order.indexOf(searchSortBy) + 1) % order.length];
-                setSearchSortBy(next);
-              }}
-              title="Cycle result sort order"
-              aria-label={`Sort order: ${searchSortBy}. Click to change.`}
-            >
-              Sort: {searchSortBy === 'PAGE' ? 'Page' : searchSortBy === 'RELEVANCE' ? 'Relevance' : 'Confidence'}
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Export Markup Batch Actions Bar */}
       {searchResponse.hits.length > 0 && exportMarkupStyle !== 'NONE' && (
