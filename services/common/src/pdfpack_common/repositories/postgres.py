@@ -943,7 +943,16 @@ class AsyncPostgresRepository:
         if not await self.has_complete_lexicon(document_ids):
             return None
         doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
-        sk_ph, sk_params = _in_clause("sk", skels)
+        sk_clauses: list[str] = []
+        sk_params: dict[str, Any] = {}
+        for idx, sk in enumerate(skels):
+            eq_key = f"sk_eq_{idx}"
+            sk_clauses.append(f"st.term_skeleton = :{eq_key}")
+            sk_params[eq_key] = sk
+            if len(sk) >= 3:
+                like_key = f"sk_lk_{idx}"
+                sk_clauses.append(f"st.term_skeleton LIKE :{like_key} ESCAPE '\\'")
+                sk_params[like_key] = f"%{escape_like(sk)}%"
         result: dict[UUID, set[int]] = {}
         async with self._session() as session:
             res = await session.execute(
@@ -952,12 +961,60 @@ class AsyncPostgresRepository:
                     "FROM search_terms st "
                     "JOIN search_term_pages stp "
                     "  ON stp.document_id = st.document_id AND stp.term_norm = st.term_norm "
-                    f"WHERE st.document_id IN ({doc_ph}) AND st.term_skeleton IN ({sk_ph})"
+                    f"WHERE st.document_id IN ({doc_ph}) AND ({' OR '.join(sk_clauses)})"
                 ),
                 {**doc_params, **sk_params},
             )
             for row in res.mappings().all():
                 result.setdefault(UUID(str(row["document_id"])), set()).add(int(row["page_number"]))
+        return result
+
+    async def get_regex_term_candidate_pages(
+        self,
+        document_ids: list[UUID],
+        patterns: list[re.Pattern[str]],
+    ) -> dict[UUID, set[int]] | None:
+        """
+        Matches pre-compiled wildcard/confusion regexes against persisted search_terms,
+        returning exact candidate page numbers without hydrating text_regions.
+        """
+        from sqlalchemy import text
+
+        if not document_ids or not patterns:
+            return None
+        if not await self.has_complete_lexicon(document_ids):
+            return None
+        doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
+        result: dict[UUID, set[int]] = {}
+        async with self._session() as session:
+            res = await session.execute(
+                text(f"SELECT document_id, term_norm FROM search_terms WHERE document_id IN ({doc_ph})"),
+                doc_params,
+            )
+            matched_by_doc: dict[str, set[str]] = {}
+            for row in res.mappings().all():
+                t_norm = row["term_norm"]
+                if not t_norm:
+                    continue
+                t_folded = TagNormalizer.fold_punctuation(t_norm)
+                if any(pat.search(t_folded) for pat in patterns):
+                    matched_by_doc.setdefault(str(row["document_id"]), set()).add(t_norm)
+
+            for d_str, terms in matched_by_doc.items():
+                d_uuid = UUID(d_str)
+                term_list = list(terms)
+                for i in range(0, len(term_list), 400):
+                    chunk = term_list[i : i + 400]
+                    t_ph, t_params = _in_clause("t", chunk)
+                    p_res = await session.execute(
+                        text(
+                            f"SELECT DISTINCT page_number FROM search_term_pages "
+                            f"WHERE document_id = :doc_id AND term_norm IN ({t_ph})"
+                        ),
+                        {"doc_id": d_str, **t_params},
+                    )
+                    for row in p_res.mappings().all():
+                        result.setdefault(d_uuid, set()).add(int(row["page_number"]))
         return result
 
     async def search_fts_literal_pages(
@@ -1410,14 +1467,23 @@ class AsyncPostgresRepository:
 
                 skels = sorted({s for s in (skeleton_tokens or set()) if s and len(s) >= 2})
                 if skels:
-                    sk_ph, sk_params = _in_clause("sk", skels)
+                    sk_clauses: list[str] = []
+                    sk_params: dict[str, Any] = {}
+                    for idx, sk in enumerate(skels):
+                        eq_key = f"sk_eq_{idx}"
+                        sk_clauses.append(f"st.term_skeleton = :{eq_key}")
+                        sk_params[eq_key] = sk
+                        if len(sk) >= 4:
+                            like_key = f"sk_lk_{idx}"
+                            sk_clauses.append(f"st.term_skeleton LIKE :{like_key} ESCAPE '\\'")
+                            sk_params[like_key] = f"%{escape_like(sk)}%"
                     sk_res = await session.execute(
                         text(
                             "SELECT stp.document_id, stp.page_number "
                             "FROM search_terms st "
                             "JOIN search_term_pages stp "
                             "  ON stp.document_id = st.document_id AND stp.term_norm = st.term_norm "
-                            f"WHERE st.document_id IN ({doc_ph}) AND st.term_skeleton IN ({sk_ph})"
+                            f"WHERE st.document_id IN ({doc_ph}) AND ({' OR '.join(sk_clauses)})"
                         ),
                         {**doc_params, **sk_params},
                     )

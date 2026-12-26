@@ -110,14 +110,37 @@ class NativeExtractionEngine:
                         height=round(float(t_rect.height), 2),
                     )
 
-                    for row in table.extract():
+                    table_rows_meta = getattr(table, "rows", None)
+                    for row_idx, row in enumerate(table.extract()):
+                        row_cells_rects = (
+                            table_rows_meta[row_idx].cells
+                            if (table_rows_meta and row_idx < len(table_rows_meta))
+                            else None
+                        )
                         row_cells = []
-                        for cell_text in row:
+                        row_valid_rects: List[pymupdf.Rect] = []
+                        for col_idx, cell_text in enumerate(row):
                             if cell_text and len(cell_text.strip()) > 1:
                                 raw_cell = cell_text.strip()
                                 clean_cell = " ".join(raw_cell.split())
                                 norm_cell = TagNormalizer.normalize_text(clean_cell)
                                 row_cells.append(clean_cell)
+
+                                cell_bbox = t_bbox
+                                if row_cells_rects and col_idx < len(row_cells_rects) and row_cells_rects[col_idx]:
+                                    try:
+                                        c_rect = pymupdf.Rect(row_cells_rects[col_idx])
+                                        if has_rotation:
+                                            c_rect = c_rect * rot_mat
+                                        row_valid_rects.append(c_rect)
+                                        cell_bbox = BoundingBox(
+                                            x=round(float(c_rect.x0), 2),
+                                            y=round(page_height - float(c_rect.y1), 2),
+                                            width=round(max(1.0, float(c_rect.width)), 2),
+                                            height=round(max(1.0, float(c_rect.height)), 2),
+                                        )
+                                    except Exception:
+                                        cell_bbox = t_bbox
 
                                 regions.append(
                                     PageTextRegion(
@@ -127,7 +150,7 @@ class NativeExtractionEngine:
                                         source_type="NATIVE",
                                         raw_text=clean_cell,
                                         normalized_text=norm_cell,
-                                        bbox=t_bbox,
+                                        bbox=cell_bbox,
                                         confidence=1.00,
                                         reading_order=next_order,
                                         region_kind="TABLE_CELL",
@@ -137,6 +160,19 @@ class NativeExtractionEngine:
 
                         # Composite row entry for cross-column schedule searches (e.g. Tag + Spec + Size)
                         if len(row_cells) > 1:
+                            if row_valid_rects:
+                                r_x0 = min(float(cr.x0) for cr in row_valid_rects)
+                                r_y0 = min(float(cr.y0) for cr in row_valid_rects)
+                                r_x1 = max(float(cr.x1) for cr in row_valid_rects)
+                                r_y1 = max(float(cr.y1) for cr in row_valid_rects)
+                                row_bbox = BoundingBox(
+                                    x=round(r_x0, 2),
+                                    y=round(page_height - r_y1, 2),
+                                    width=round(max(1.0, r_x1 - r_x0), 2),
+                                    height=round(max(1.0, r_y1 - r_y0), 2),
+                                )
+                            else:
+                                row_bbox = t_bbox
                             composite_row = " ".join(row_cells)
                             norm_composite = TagNormalizer.normalize_text(composite_row)
                             regions.append(
@@ -147,7 +183,7 @@ class NativeExtractionEngine:
                                     source_type="NATIVE",
                                     raw_text=composite_row,
                                     normalized_text=norm_composite,
-                                    bbox=t_bbox,
+                                    bbox=row_bbox,
                                     confidence=1.00,
                                     reading_order=next_order,
                                     region_kind="TABLE_ROW",
@@ -289,7 +325,7 @@ class NativeExtractionEngine:
                         for idx in range(n_boxes):
                             raw_w = data["text"][idx].strip()
                             conf = float(data.get("conf", [0])[idx])
-                            if not raw_w or conf < 30.0:
+                            if not raw_w or conf < 20.0:
                                 continue
 
                             norm_w = TagNormalizer.normalize_text(raw_w)
@@ -313,8 +349,8 @@ class NativeExtractionEngine:
                             bbox = BoundingBox(
                                 x=round(float(w_rect.x0), 2),
                                 y=round(page_height - float(w_rect.y1), 2),
-                                width=round(float(max(w_rect.width, 4.0)), 2),
-                                height=round(float(max(w_rect.height, 4.0)), 2),
+                                width=round(max(float(w_rect.width), 4.0), 2),
+                                height=round(max(float(w_rect.height), 4.0), 2),
                             )
 
                             regions.append(
@@ -322,7 +358,7 @@ class NativeExtractionEngine:
                                     id=uuid4(),
                                     page_id=page_id,
                                     document_id=document_id,
-                                    source_type="NATIVE",
+                                    source_type="OCR",
                                     raw_text=raw_w,
                                     normalized_text=norm_w,
                                     bbox=bbox,

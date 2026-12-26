@@ -978,7 +978,7 @@ class DurableRepository:
                             fts_data,
                         )
                 except Exception as fts_insert_err:
-                    logger.debug("fts_insert_skipped", info=str(fts_insert_err))
+                    logger.warning("fts_insert_skipped", document_id=str(doc_id), error=str(fts_insert_err))
 
                 # Resolve missing page_id -> page_number mappings from SQLite if cache was cold
                 missing_pids = {str(r.page_id) for r in new_regions if r.page_id not in page_meta_map}
@@ -1792,7 +1792,13 @@ class DurableRepository:
                     if skeleton_tokens:
                         skels = [s for s in skeleton_tokens if s and len(s) >= 2]
                         if skels:
-                            sk_placeholders = ",".join("?" for _ in skels)
+                            sk_clauses = ["st.term_skeleton COLLATE BINARY = ?"] * len(skels)
+                            sk_params: List[Any] = list(skels)
+                            for s in skels:
+                                if len(s) >= 3:
+                                    esc = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                                    sk_clauses.append("st.term_skeleton LIKE ? ESCAPE '\\'")
+                                    sk_params.append(f"%{esc}%")
                             cur.execute(
                                 f"""
                                 SELECT stp.document_id, stp.page_number
@@ -1800,9 +1806,9 @@ class DurableRepository:
                                 CROSS JOIN search_term_pages stp
                                   ON stp.document_id = st.document_id AND stp.term_norm = st.term_norm
                                 WHERE st.document_id IN ({doc_placeholders})
-                                  AND st.term_skeleton COLLATE BINARY IN ({sk_placeholders})
+                                  AND ({' OR '.join(sk_clauses)})
                                 """,
-                                (*doc_strs, *skels),
+                                (*doc_strs, *sk_params),
                             )
                             for row in cur.fetchall():
                                 d_uuid = UUID(str(row["document_id"]))
@@ -2053,7 +2059,13 @@ class DurableRepository:
         if not skels:
             return None
         doc_ph = ",".join("?" for _ in doc_strs)
-        sk_ph = ",".join("?" for _ in skels)
+        sk_clauses = ["st.term_skeleton COLLATE BINARY = ?"] * len(skels)
+        sk_params: List[Any] = list(skels)
+        for s in skels:
+            if len(s) >= 3:
+                esc = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                sk_clauses.append("st.term_skeleton LIKE ? ESCAPE '\\'")
+                sk_params.append(f"%{esc}%")
         result: Dict[UUID, Set[int]] = {}
         try:
             with self._get_connection() as conn:
@@ -2065,9 +2077,9 @@ class DurableRepository:
                     CROSS JOIN search_term_pages stp
                       ON stp.document_id = st.document_id AND stp.term_norm = st.term_norm
                     WHERE st.document_id IN ({doc_ph})
-                      AND st.term_skeleton COLLATE BINARY IN ({sk_ph})
+                      AND ({' OR '.join(sk_clauses)})
                     """,
-                    (*doc_strs, *skels),
+                    (*doc_strs, *sk_params),
                 )
                 for row in cur.fetchall():
                     result.setdefault(UUID(str(row["document_id"])), set()).add(int(row["page_number"]))
@@ -2091,6 +2103,89 @@ class DurableRepository:
             logger.debug("skeleton_candidate_pages_fallback", error=str(e))
             return None
 
+    def has_complete_fts_index(self, document_ids: List[UUID]) -> bool:
+        """True iff every document with text_regions also has rows in text_regions_fts."""
+        if not document_ids:
+            return True
+        doc_strs = [str(d) for d in document_ids]
+        ph = ",".join("?" for _ in doc_strs)
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    f"""
+                    SELECT d.id
+                    FROM documents d
+                    WHERE d.id IN ({ph})
+                      AND EXISTS (SELECT 1 FROM text_regions tr WHERE tr.document_id = d.id LIMIT 1)
+                      AND NOT EXISTS (SELECT 1 FROM text_regions_fts f WHERE f.document_id = d.id LIMIT 1)
+                    LIMIT 1
+                    """,
+                    (*doc_strs,),
+                )
+                return cur.fetchone() is None
+        except Exception:
+            return False
+
+    def get_regex_term_candidate_pages(
+        self,
+        document_ids: List[UUID],
+        patterns: List[re.Pattern[str]],
+    ) -> Optional[Dict[UUID, Set[int]]]:
+        """
+        Matches pre-compiled regexes (e.g. wildcard, confusion wildcard, or confusion boundary
+        for compound tags like NAO331/U16/001) against persisted search_terms, returning exact
+        candidate page numbers without hydrating text_regions.
+        Returns None if any document lacks a complete lexicon (safe FULL_SCAN fallback).
+        """
+        if not document_ids or not patterns:
+            return None
+        if not self.has_complete_lexicon(document_ids):
+            return None
+        doc_strs = [str(d) for d in document_ids]
+        doc_ph = ",".join("?" for _ in doc_strs)
+        result: Dict[UUID, Set[int]] = {}
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    f"""
+                    SELECT document_id, term_norm
+                    FROM search_terms
+                    WHERE document_id IN ({doc_ph})
+                    """,
+                    (*doc_strs,),
+                )
+                matched_by_doc: Dict[str, Set[str]] = {}
+                for row in cur.fetchall():
+                    t_norm = row["term_norm"]
+                    if not t_norm:
+                        continue
+                    t_folded = TagNormalizer.fold_punctuation(t_norm)
+                    if any(pat.search(t_folded) for pat in patterns):
+                        matched_by_doc.setdefault(str(row["document_id"]), set()).add(t_norm)
+
+                for d_str, terms in matched_by_doc.items():
+                    d_uuid = UUID(d_str)
+                    term_list = list(terms)
+                    for i in range(0, len(term_list), 400):
+                        chunk = term_list[i : i + 400]
+                        t_ph = ",".join("?" for _ in chunk)
+                        cur.execute(
+                            f"""
+                            SELECT DISTINCT page_number
+                            FROM search_term_pages
+                            WHERE document_id = ? AND term_norm IN ({t_ph})
+                            """,
+                            (d_str, *chunk),
+                        )
+                        for row in cur.fetchall():
+                            result.setdefault(d_uuid, set()).add(int(row["page_number"]))
+            return result
+        except Exception as e:
+            logger.debug("regex_term_candidate_pages_fallback", error=str(e))
+            return None
+
     def search_fts_literal_pages(
         self,
         document_ids: List[UUID],
@@ -2106,6 +2201,21 @@ class DurableRepository:
         try:
             with self._get_connection() as conn:
                 cur = conn.cursor()
+                # Fail-safe: never trust FTS5 as proof of zero hits if any indexed doc lacks FTS rows
+                cur.execute(
+                    f"""
+                    SELECT d.id
+                    FROM documents d
+                    WHERE d.id IN ({doc_ph})
+                      AND EXISTS (SELECT 1 FROM text_regions tr WHERE tr.document_id = d.id LIMIT 1)
+                      AND NOT EXISTS (SELECT 1 FROM text_regions_fts f WHERE f.document_id = d.id LIMIT 1)
+                    LIMIT 1
+                    """,
+                    (*doc_strs,),
+                )
+                if cur.fetchone() is not None:
+                    return None
+
                 per_doc_sets: Optional[Dict[UUID, Set[int]]] = None if not match_any else {}
                 for lit in clean_lits:
                     safe = lit.replace('"', '""')

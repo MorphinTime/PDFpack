@@ -199,6 +199,7 @@ class SearchService:
                 allowed_modes=plan.allowed_modes,
                 case_sensitive=plan.case_sensitive,
                 compiled_wildcard=plan.wildcard_regex,
+                confusion_wildcard=plan.confusion_wildcard_regex,
             )
         elif detected_mode == "REGEX" and plan.compiled_regex is not None:
             hits, timed_out = cls._execute_regex_search(
@@ -381,8 +382,39 @@ class SearchService:
                     return res.get(doc_id, set()), "TRIGRAM"
             return None, "FULL_SCAN"
 
-        if mode == "WILDCARD" and hasattr(repo, "search_fts_literal_pages"):
-            if plan.wildcard_literals:
+        if mode == "WILDCARD":
+            # Never prune away pages with OCR lookalikes (e.g. NAO331/U16/001 for NA033*)
+            # or split tokens across delimiters (e.g. 'NA0331' + '/U16/001').
+            if any(ch in plan.raw_query for ch in " \t-_/."):
+                return None, "FULL_SCAN"
+            if plan.confusion_wildcard_regex is not None:
+                # For multi-literal wildcards like 'NA033*001', split OCR tokens may put
+                # literals in separate search_terms rows, so prune at the PAGE level via
+                # skeleton substring matching per literal instead of single-term regex matching.
+                if len(plan.wildcard_literals) >= 2 and hasattr(repo, "get_skeleton_candidate_pages"):
+                    if not (hasattr(repo, "has_complete_lexicon") and repo.has_complete_lexicon([doc_id])):
+                        return None, "FULL_SCAN"
+                    page_sets: Optional[Set[int]] = None
+                    for lit in plan.wildcard_literals:
+                        sk = TagNormalizer.ocr_skeleton(lit)
+                        if len(sk) < 2:
+                            return None, "FULL_SCAN"
+                        sr = repo.get_skeleton_candidate_pages([doc_id], {sk})
+                        if sr is None:
+                            return None, "FULL_SCAN"
+                        lp = sr.get(doc_id, set())
+                        page_sets = lp if page_sets is None else (page_sets & lp)
+                        if not page_sets:
+                            break
+                    return (page_sets if page_sets is not None else set()), "SKELETON"
+                if hasattr(repo, "get_regex_term_candidate_pages") and plan.wildcard_regex is not None:
+                    res = repo.get_regex_term_candidate_pages(
+                        [doc_id], [plan.wildcard_regex, plan.confusion_wildcard_regex]
+                    )
+                    if res is not None:
+                        return res.get(doc_id, set()), "SKELETON"
+                return None, "FULL_SCAN"
+            if hasattr(repo, "search_fts_literal_pages") and plan.wildcard_literals:
                 res = repo.search_fts_literal_pages([doc_id], plan.wildcard_literals, match_any=False)
                 if res is not None:
                     return res.get(doc_id, set()), "TRIGRAM"
@@ -390,6 +422,10 @@ class SearchService:
 
         if mode == "PHRASE":
             if plan.has_special_symbols:
+                return None, "FULL_SCAN"
+            # When OCR confusion is allowed, exact bigram/posting pruning would drop
+            # pages with lookalike OCR words (e.g. FEEDWA1ER C0NTROL).
+            if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes:
                 return None, "FULL_SCAN"
             if not plan.include_fuzzy and plan.phrase_bigrams and hasattr(repo, "get_bigram_candidate_pages"):
                 res = repo.get_bigram_candidate_pages([doc_id], plan.phrase_bigrams)
@@ -417,16 +453,31 @@ class SearchService:
                         )
                         return None if r is None else r.get(doc_id, set())
                     return None
-                if isinstance(leaf, WildcardNode) and hasattr(repo, "search_fts_literal_pages"):
-                    from pdfpack_common.search_lexicon import extract_wildcard_literals
-                    lits = extract_wildcard_literals(leaf.pattern)
-                    if lits:
-                        r = repo.search_fts_literal_pages([doc_id], lits, match_any=False)
-                        return None if r is None else r.get(doc_id, set())
+                if isinstance(leaf, WildcardNode):
+                    if any(ch in leaf.pattern for ch in " \t-_/."):
+                        return None
+                    conf_wc = plan.leaf_confusion_wildcards.get(leaf.pattern)
+                    wc_rx = plan.leaf_wildcards.get(leaf.pattern)
+                    if conf_wc is not None and wc_rx is not None:
+                        if hasattr(repo, "get_regex_term_candidate_pages"):
+                            r = repo.get_regex_term_candidate_pages([doc_id], [wc_rx, conf_wc])
+                            return None if r is None else r.get(doc_id, set())
+                        return None
+                    if hasattr(repo, "search_fts_literal_pages"):
+                        from pdfpack_common.search_lexicon import extract_wildcard_literals
+                        lits = extract_wildcard_literals(leaf.pattern)
+                        if lits:
+                            r = repo.search_fts_literal_pages([doc_id], lits, match_any=False)
+                            return None if r is None else r.get(doc_id, set())
                     return None
                 if isinstance(leaf, PhraseNode):
                     toks = {t.upper() for t in TagNormalizer.parse_phrase_tokens(leaf.text)}
-                    if not toks or plan.include_fuzzy or any(re.search(r'["#%+/&°\'±]', t) for t in toks):
+                    if (
+                        not toks
+                        or plan.include_fuzzy
+                        or (not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes)
+                        or any(re.search(r'["#%+/&°\'±]', t) for t in toks)
+                    ):
                         return None
                     return repo.get_candidate_pages(doc_id, toks, match_any=False)
                 if isinstance(leaf, TermNode):
@@ -728,8 +779,42 @@ class SearchService:
                     return res, "TRIGRAM"
             return None, "FULL_SCAN"
 
-        if mode == "WILDCARD" and hasattr(repo, "search_fts_literal_pages"):
-            if plan.wildcard_literals:
+        if mode == "WILDCARD":
+            if any(ch in plan.raw_query for ch in " \t-_/."):
+                return None, "FULL_SCAN"
+            if plan.confusion_wildcard_regex is not None:
+                if len(plan.wildcard_literals) >= 2 and hasattr(repo, "get_skeleton_candidate_pages"):
+                    if not (hasattr(repo, "has_complete_lexicon") and repo.has_complete_lexicon(doc_ids)):
+                        return None, "FULL_SCAN"
+                    merged_map: Optional[Dict[UUID, Set[int]]] = None
+                    for lit in plan.wildcard_literals:
+                        sk = TagNormalizer.ocr_skeleton(lit)
+                        if len(sk) < 2:
+                            return None, "FULL_SCAN"
+                        sr = repo.get_skeleton_candidate_pages(doc_ids, {sk})
+                        if sr is None:
+                            return None, "FULL_SCAN"
+                        if merged_map is None:
+                            merged_map = sr
+                        else:
+                            for d_u in list(merged_map.keys()):
+                                if d_u not in sr:
+                                    del merged_map[d_u]
+                                else:
+                                    merged_map[d_u].intersection_update(sr[d_u])
+                                    if not merged_map[d_u]:
+                                        del merged_map[d_u]
+                            if not merged_map:
+                                break
+                    return (merged_map or {}), "SKELETON"
+                if hasattr(repo, "get_regex_term_candidate_pages") and plan.wildcard_regex is not None:
+                    res = repo.get_regex_term_candidate_pages(
+                        doc_ids, [plan.wildcard_regex, plan.confusion_wildcard_regex]
+                    )
+                    if res is not None:
+                        return res, "SKELETON"
+                return None, "FULL_SCAN"
+            if hasattr(repo, "search_fts_literal_pages") and plan.wildcard_literals:
                 res = repo.search_fts_literal_pages(doc_ids, plan.wildcard_literals, match_any=False)
                 if res is not None:
                     return res, "TRIGRAM"
@@ -737,6 +822,8 @@ class SearchService:
 
         if mode == "PHRASE":
             if plan.has_special_symbols:
+                return None, "FULL_SCAN"
+            if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes:
                 return None, "FULL_SCAN"
             if not plan.include_fuzzy and plan.phrase_bigrams and hasattr(repo, "get_bigram_candidate_pages"):
                 res = repo.get_bigram_candidate_pages(doc_ids, plan.phrase_bigrams)
@@ -794,33 +881,41 @@ class SearchService:
         allowed_modes: Set[MatchTier],
         case_sensitive: bool = False,
     ) -> List[SearchHit]:
-        clean_q = query.strip()
+        clean_q = TagNormalizer.fold_punctuation(query).strip()
         exact_rx = TagNormalizer.build_exact_word_regex(clean_q, case_sensitive=case_sensitive)
         hits: List[SearchHit] = []
         for p_num, regions in regions_by_page.items():
             for region in regions:
-                match = exact_rx.search(region.raw_text or "")
-                if not match:
+                raw_folded = TagNormalizer.fold_punctuation(region.raw_text or "")
+                matches = list(exact_rx.finditer(raw_folded))
+                if not matches:
                     continue
                 is_native = region.source_type.upper() == "NATIVE"
                 tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
                 if tier not in allowed_modes:
                     continue
-                span = match.group(0)
                 conf = MatchTierConfidence.EXACT_NATIVE if is_native else MatchTierConfidence.EXACT_OCR
-                hits.append(
-                    SearchHit(
-                        page_number=p_num,
-                        match_tier=tier,
-                        matched_text=region.raw_text if len(region.raw_text) <= len(span) + 8 else span,
-                        confidence=conf,
-                        bbox=region.bbox,
-                        context_snippet="",
-                        source_type="NATIVE" if is_native else "OCR",
-                        region_kind=region.region_kind,
-                        edit_distance=0,
+                is_composite = region.region_kind in ("BLOCK", "TABLE_ROW", "TABLE_CELL")
+                for match in matches:
+                    span = match.group(0)
+                    display_match = (
+                        region.raw_text
+                        if (len(matches) == 1 and not is_composite and len(region.raw_text) <= len(span) + 8)
+                        else span
                     )
-                )
+                    hits.append(
+                        SearchHit(
+                            page_number=p_num,
+                            match_tier=tier,
+                            matched_text=display_match,
+                            confidence=conf,
+                            bbox=region.bbox,
+                            context_snippet="",
+                            source_type="NATIVE" if is_native else "OCR",
+                            region_kind=region.region_kind,
+                            edit_distance=0,
+                        )
+                    )
         return hits
 
     @classmethod
@@ -897,7 +992,7 @@ class SearchService:
         strict_tag_regex = TagNormalizer.build_strict_boundary_regex(clean_q, case_sensitive=case_sensitive)
         confusion_regex = None
         if not case_sensitive and (MatchTier.OCR_CONFUSION in allowed_modes or include_fuzzy):
-            confusion_regex = TagNormalizer.build_confusion_boundary_regex(clean_q)
+            confusion_regex = TagNormalizer.build_confusion_universal_regex(clean_q)
 
         hits: List[SearchHit] = []
         for p_num, regions in regions_by_page.items():
@@ -939,83 +1034,108 @@ class SearchService:
                 )
             )
 
-            # 3. Single-region matching
+            # 3. Single-region matching (finditer ensures multiple hits in one region are never dropped)
             q_cmp = clean_q if case_sensitive else clean_q.upper()
             q_compact = TagNormalizer.compact_suggest_term(q_cmp)
             for region in regions:
                 target_str = region.raw_text or ""
-                target_norm = region.normalized_text or ""
+                target_folded = TagNormalizer.fold_punctuation(target_str)
+                target_norm = TagNormalizer.fold_punctuation(region.normalized_text or "")
                 is_native = region.source_type.upper() == "NATIVE"
                 source_label = "NATIVE" if is_native else "OCR"
+                is_composite = region.region_kind in ("BLOCK", "TABLE_ROW", "TABLE_CELL")
 
-                match = universal_regex.search(target_str)
-                if not match and not case_sensitive and target_norm:
-                    match = universal_regex.search(target_norm)
+                region_matches: List[Tuple[int, int, str, bool]] = []
+                matched_spans: Set[Tuple[int, int]] = set()
 
-                if not match:
-                    match = strict_tag_regex.search(target_str)
-                    if not match and not case_sensitive and target_norm:
-                        match = strict_tag_regex.search(target_norm)
+                for rx in (universal_regex, strict_tag_regex):
+                    found = list(rx.finditer(target_folded))
+                    if not found and not case_sensitive and target_norm:
+                        found = list(rx.finditer(target_norm))
+                    if found:
+                        for m in found:
+                            span_key = (m.start(), m.end())
+                            if span_key not in matched_spans:
+                                matched_spans.add(span_key)
+                                region_matches.append((m.start(), m.end(), m.group(0), False))
+                        break
 
-                is_confusion = False
-                if not match and confusion_regex:
-                    match = confusion_regex.search(target_str)
-                    if not match and not case_sensitive and target_norm:
-                        match = confusion_regex.search(target_norm)
-                    if match:
-                        is_confusion = True
-
-                fallback_span: Optional[str] = None
-                if not match:
-                    t_cmp = target_str if case_sensitive else target_str.upper()
-                    if q_cmp in t_cmp:
-                        idx = t_cmp.find(q_cmp)
-                        valid_before = idx == 0 or not t_cmp[idx - 1].isalnum()
-                        end_idx = idx + len(q_cmp)
-                        valid_after = end_idx == len(t_cmp) or not t_cmp[end_idx].isalnum()
-                        if valid_before and valid_after:
-                            fallback_span = target_str[idx:end_idx]
-
-                if match is not None or fallback_span is not None:
-                    matched_text = match.group(0) if match is not None else (fallback_span or clean_q)
-                    if is_confusion:
-                        tier = MatchTier.OCR_CONFUSION
-                        conf = MatchTierConfidence.OCR_CONFUSION
-                        edit_d = 0
-                    else:
-                        detailed = MatchClassifier.classify_detailed(
-                            query=clean_q,
-                            matched_text=matched_text,
-                            source_type=source_label,
-                            max_fuzzy_distance=eff_fuzzy_max,
-                            case_sensitive=case_sensitive,
+                # For composite regions, also catch OCR lookalike hits at distinct spans
+                if confusion_regex and (not region_matches or is_composite):
+                    c_found = list(confusion_regex.finditer(target_folded))
+                    if not c_found and not case_sensitive and target_norm:
+                        c_found = list(confusion_regex.finditer(target_norm))
+                    for m in c_found:
+                        span_key = (m.start(), m.end())
+                        overlaps_exact = any(
+                            not (span_key[1] <= s0 or span_key[0] >= s1)
+                            for s0, s1, _, is_c in region_matches
+                            if not is_c
                         )
-                        if detailed:
-                            tier, conf, edit_d = detailed
-                        else:
-                            m_cmp = matched_text if case_sensitive else matched_text.upper()
-                            if q_cmp == m_cmp:
-                                tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
-                                conf = MatchTierConfidence.EXACT_NATIVE if is_native else MatchTierConfidence.EXACT_OCR
-                            else:
-                                tier = MatchTier.NORMALIZED_VARIANT
-                                conf = MatchTierConfidence.NORMALIZED_VARIANT
+                        if not overlaps_exact and span_key not in matched_spans:
+                            matched_spans.add(span_key)
+                            region_matches.append((m.start(), m.end(), m.group(0), True))
+
+                if not region_matches:
+                    t_cmp = target_folded if case_sensitive else target_folded.upper()
+                    if q_cmp and q_cmp in t_cmp:
+                        start_pos = 0
+                        while True:
+                            idx = t_cmp.find(q_cmp, start_pos)
+                            if idx < 0:
+                                break
+                            end_idx = idx + len(q_cmp)
+                            valid_before = idx == 0 or not t_cmp[idx - 1].isalnum()
+                            valid_after = end_idx == len(t_cmp) or not t_cmp[end_idx].isalnum()
+                            if valid_before and valid_after:
+                                region_matches.append((idx, end_idx, target_folded[idx:end_idx], False))
+                            start_pos = end_idx
+
+                if region_matches:
+                    single_atomic = len(region_matches) == 1 and not is_composite
+                    for _s0, _s1, matched_text, is_confusion in region_matches:
+                        if is_confusion:
+                            tier = MatchTier.OCR_CONFUSION
+                            conf = MatchTierConfidence.OCR_CONFUSION
                             edit_d = 0
-
-                    if tier in allowed_modes:
-                        page_hits.append(
-                            SearchHit(
-                                page_number=p_num,
-                                match_tier=tier,
-                                matched_text=target_str if len(target_str) <= len(matched_text) + 12 else matched_text,
-                                confidence=round(conf, 2),
-                                bbox=region.bbox,
-                                context_snippet="",
+                        else:
+                            detailed = MatchClassifier.classify_detailed(
+                                query=clean_q,
+                                matched_text=matched_text,
                                 source_type=source_label,
-                                region_kind=region.region_kind,
-                                edit_distance=edit_d,
+                                max_fuzzy_distance=eff_fuzzy_max,
+                                case_sensitive=case_sensitive,
                             )
-                        )
+                            if detailed:
+                                tier, conf, edit_d = detailed
+                            else:
+                                m_cmp = matched_text if case_sensitive else matched_text.upper()
+                                if q_cmp == m_cmp:
+                                    tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
+                                    conf = MatchTierConfidence.EXACT_NATIVE if is_native else MatchTierConfidence.EXACT_OCR
+                                else:
+                                    tier = MatchTier.NORMALIZED_VARIANT
+                                    conf = MatchTierConfidence.NORMALIZED_VARIANT
+                                edit_d = 0
+
+                        if tier in allowed_modes:
+                            page_hits.append(
+                                SearchHit(
+                                    page_number=p_num,
+                                    match_tier=tier,
+                                    matched_text=(
+                                        target_str
+                                        if (single_atomic and len(target_str) <= len(matched_text) + 12)
+                                        else matched_text
+                                    ),
+                                    confidence=round(conf, 2),
+                                    bbox=region.bbox,
+                                    context_snippet="",
+                                    source_type=source_label,
+                                    region_kind=region.region_kind,
+                                    edit_distance=edit_d,
+                                )
+                            )
                 elif include_fuzzy and MatchTier.FUZZY_CANDIDATE in allowed_modes:
                     best_d: Optional[int] = None
                     t_cmp = target_str if case_sensitive else target_str.upper()
@@ -1053,6 +1173,21 @@ class SearchService:
                                 edit_distance=best_d,
                             )
                         )
+
+            # 4. Split-token horizontal reassembly for OCR/CAD-split tags (e.g. 'NA0331' + '/U16/001')
+            if len(tokens) == 1 and any(ch in clean_q for ch in "-_/.") or (
+                len(tokens) == 1 and len(clean_q) >= 4
+            ):
+                page_hits.extend(
+                    cls._find_split_token_pattern_hits(
+                        page_number=p_num,
+                        regions=regions,
+                        primary_rx=universal_regex,
+                        confusion_rx=confusion_regex,
+                        allowed_modes=allowed_modes,
+                        is_wildcard=False,
+                    )
+                )
 
             deduped, _counts = cls._fuse_and_deduplicate_hits_with_consensus(page_hits, query=clean_q)
             hits.extend(deduped)
@@ -1100,40 +1235,64 @@ class SearchService:
                     consensus_by_id[id(h)] = 1
                 continue
 
-            def hit_sort_key(h: SearchHit) -> Tuple[int, int, float, int, float]:
+            _COMPOSITE_NMS_KINDS = {"BLOCK", "TABLE_ROW", "TABLE_CELL"}
+
+            def hit_sort_key(h: SearchHit) -> Tuple[int, int, int, float, int, float]:
                 h_text = h.matched_text.strip().upper()
+                is_atomic = 0 if (h.region_kind or "") in _COMPOSITE_NMS_KINDS else 1
                 exact_score = 100 if (clean_query and h_text == clean_query) else 0
                 t_score = _TIER_WEIGHTS.get(h.match_tier, 0)
                 c_score = round(h.confidence, 2)
                 kind_score = _REGION_KIND_PRIORITY.get(h.region_kind or "", 2)
                 area = h.bbox.width * h.bbox.height
                 compactness = -area if not is_multi_word else area
-                return (exact_score, t_score, c_score, kind_score, compactness)
+                return (is_atomic, exact_score, t_score, c_score, kind_score, compactness)
 
             sorted_candidates = sorted(p_hits, key=hit_sort_key, reverse=True)
             accepted: List[SearchHit] = []
             counts: List[int] = []
 
             for cand in sorted_candidates:
-                cand_area = cand.bbox.width * cand.bbox.height
+                cand_area = max(1e-6, cand.bbox.width * cand.bbox.height)
                 cand_text = cand.matched_text.strip().upper()
+                cand_is_composite = (cand.region_kind or "") in _COMPOSITE_NMS_KINDS
                 matched_idx = -1
 
                 for i, survivor in enumerate(accepted):
                     iou = calculate_iou(cand.bbox, survivor.bbox)
                     iomin = calculate_intersection_over_min(cand.bbox, survivor.bbox)
-                    same_text = cand_text == survivor.matched_text.strip().upper()
-                    is_collision = (
-                        iou >= 0.40
-                        or iomin >= 0.65
-                        or (same_text and iomin >= 0.35)
-                        or (
-                            clean_query
-                            and clean_query in cand_text
-                            and clean_query in survivor.matched_text.upper()
-                            and iomin >= 0.50
+                    surv_area = max(1e-6, survivor.bbox.width * survivor.bbox.height)
+                    surv_text = survivor.matched_text.strip().upper()
+                    surv_is_composite = (survivor.region_kind or "") in _COMPOSITE_NMS_KINDS
+                    same_text = cand_text == surv_text
+                    area_ratio = max(cand_area, surv_area) / min(cand_area, surv_area)
+
+                    # Never allow a broad composite region (BLOCK / TABLE_ROW / TABLE_CELL)
+                    # to collapse distinct atomic hits that happen to sit inside the same block/table.
+                    if cand_is_composite and not surv_is_composite and area_ratio > 4.0:
+                        is_collision = (
+                            (same_text and iomin >= 0.65)
+                            or (cand_text in surv_text and iomin >= 0.70)
+                            or (surv_text in cand_text and iomin >= 0.70)
                         )
-                    )
+                    elif surv_is_composite and not cand_is_composite and area_ratio > 4.0:
+                        is_collision = (
+                            (same_text and iomin >= 0.65)
+                            or (cand_text in surv_text and iomin >= 0.70)
+                        )
+                    else:
+                        is_collision = (
+                            iou >= 0.40
+                            or (iomin >= 0.65 and area_ratio <= 4.0)
+                            or (same_text and iomin >= 0.35)
+                            or (
+                                clean_query
+                                and clean_query in cand_text
+                                and clean_query in surv_text
+                                and iomin >= 0.50
+                                and area_ratio <= 4.0
+                            )
+                        )
                     if is_collision:
                         matched_idx = i
                         break
@@ -1213,6 +1372,152 @@ class SearchService:
         return hits
 
     @classmethod
+    def _find_split_token_pattern_hits(
+        cls,
+        *,
+        page_number: int,
+        regions: List[PageTextRegion],
+        primary_rx: re.Pattern[str],
+        confusion_rx: Optional[re.Pattern[str]],
+        allowed_modes: Set[MatchTier],
+        is_wildcard: bool = False,
+    ) -> List[SearchHit]:
+        """
+        Reassembles tightly adjacent horizontal atomic tokens (2-4 tokens) on the same
+        baseline so OCR/CAD-split drawing numbers (e.g. 'NA0331' + '/U16/001',
+        'NAO331/' + 'U16/001', 'NA0331' + '/' + 'U16' + '/' + '001') still match.
+        Only emits hits whose match genuinely crosses a token boundary.
+        """
+        from pdfpack_common.models import BoundingBox
+
+        atomic = [
+            r
+            for r in regions
+            if r.region_kind not in ("BLOCK", "TABLE_ROW", "TABLE_CELL", "BUBBLE")
+            and (r.raw_text or "").strip()
+        ]
+        if len(atomic) < 2:
+            return []
+
+        # Group into horizontal baselines
+        ordered = sorted(atomic, key=lambda r: (-(r.bbox.y + r.bbox.height / 2.0), r.bbox.x))
+        lines: List[List[PageTextRegion]] = []
+        for reg in ordered:
+            cy = reg.bbox.y + reg.bbox.height / 2.0
+            placed = False
+            if lines:
+                last = lines[-1][-1]
+                last_cy = last.bbox.y + last.bbox.height / 2.0
+                max_h = max(reg.bbox.height, last.bbox.height, 4.0)
+                if abs(cy - last_cy) <= max_h * 0.65:
+                    lines[-1].append(reg)
+                    placed = True
+            if not placed:
+                lines.append([reg])
+
+        hits: List[SearchHit] = []
+        seen_keys: Set[Tuple[str, float, float]] = set()
+        for line in lines:
+            line.sort(key=lambda r: r.bbox.x)
+            n = len(line)
+            for i in range(n):
+                chain = [line[i]]
+                parts_folded = [TagNormalizer.fold_punctuation((line[i].raw_text or "").strip())]
+                offsets: List[Tuple[int, int]] = [(0, len(parts_folded[0]))]
+                joined = parts_folded[0]
+                for j in range(i + 1, min(i + 4, n)):
+                    prev = chain[-1]
+                    curr = line[j]
+                    max_h = max(prev.bbox.height, curr.bbox.height, 4.0)
+                    gap_x = curr.bbox.x - (prev.bbox.x + prev.bbox.width)
+                    if not (-max_h * 0.4 <= gap_x <= max_h * 1.4):
+                        break
+                    prev_txt = parts_folded[-1]
+                    curr_txt = TagNormalizer.fold_punctuation((curr.raw_text or "").strip())
+                    if not curr_txt:
+                        break
+                    # Require a true delimiter-boundary split so two distinct adjacent tags
+                    # (e.g. 'VALVE-1-0' and 'VALVE-1-1') are NEVER merged together.
+                    is_delimiter_split = (
+                        prev_txt[-1] in "-_/."
+                        or curr_txt[0] in "-_/."
+                    )
+                    if not is_delimiter_split:
+                        break
+                    chain.append(curr)
+                    parts_folded.append(curr_txt)
+                    start_off = len(joined)
+                    joined += curr_txt
+                    offsets.append((start_off, len(joined)))
+                    if len(joined) > 64:
+                        break
+
+                    # Only accept when joined form contains a tag delimiter or crosses into a continuation
+                    if not any(ch in joined for ch in "-_/."):
+                        continue
+
+                    m = primary_rx.search(joined)
+                    is_conf = False
+                    if not m and confusion_rx is not None:
+                        m = confusion_rx.search(joined)
+                        if m:
+                            is_conf = True
+                    if not m:
+                        continue
+
+                    # Require match to span at least 2 distinct tokens (avoid duplicating single-token hits)
+                    ms, me = m.start(), m.end()
+                    touched_tokens = sum(1 for os0, oe0 in offsets if oe0 > ms and os0 < me)
+                    if touched_tokens < 2:
+                        continue
+
+                    used_regs = [chain[k] for k, (os0, oe0) in enumerate(offsets) if oe0 > ms and os0 < me]
+                    all_native = all(r.source_type.upper() == "NATIVE" for r in used_regs)
+                    if is_conf:
+                        tier = MatchTier.OCR_CONFUSION
+                        conf = MatchTierConfidence.OCR_CONFUSION
+                    else:
+                        tier = MatchTier.EXACT_NATIVE if all_native else MatchTier.EXACT_OCR
+                        if tier not in allowed_modes:
+                            tier = MatchTier.NORMALIZED_VARIANT
+                        conf = (
+                            0.95
+                            if (is_wildcard and all_native)
+                            else (0.90 if is_wildcard else (MatchTierConfidence.EXACT_NATIVE if all_native else MatchTierConfidence.EXACT_OCR))
+                        )
+                    if tier not in allowed_modes:
+                        continue
+
+                    min_x = min(r.bbox.x for r in used_regs)
+                    min_y = min(r.bbox.y for r in used_regs)
+                    max_x = max(r.bbox.x + r.bbox.width for r in used_regs)
+                    max_y = max(r.bbox.y + r.bbox.height for r in used_regs)
+                    span = m.group(0)
+                    dedup_key = (span.upper(), round(min_x, 1), round(min_y, 1))
+                    if dedup_key in seen_keys:
+                        continue
+                    seen_keys.add(dedup_key)
+
+                    hits.append(
+                        SearchHit(
+                            page_number=page_number,
+                            match_tier=tier,
+                            matched_text=span,
+                            confidence=round(conf, 2),
+                            bbox=BoundingBox(
+                                x=round(min_x, 2),
+                                y=round(min_y, 2),
+                                width=round(max(0.1, max_x - min_x), 2),
+                                height=round(max(0.1, max_y - min_y), 2),
+                            ),
+                            context_snippet="",
+                            source_type="NATIVE" if all_native else "OCR",
+                            region_kind="TAG_STITCHED",
+                        )
+                    )
+        return hits
+
+    @classmethod
     def _execute_wildcard_search(
         cls,
         regions_by_page: Dict[int, List[PageTextRegion]],
@@ -1220,42 +1525,90 @@ class SearchService:
         allowed_modes: Set[MatchTier],
         case_sensitive: bool = False,
         compiled_wildcard: Optional[re.Pattern[str]] = None,
+        confusion_wildcard: Optional[re.Pattern[str]] = None,
     ) -> List[SearchHit]:
+        folded_q = TagNormalizer.fold_punctuation(wildcard_query).strip()
         wildcard_regex = compiled_wildcard or TagNormalizer.build_wildcard_regex(
-            wildcard_query, case_sensitive=case_sensitive
+            folded_q, case_sensitive=case_sensitive
         )
+        eff_confusion_rx = confusion_wildcard
+        if eff_confusion_rx is None and not case_sensitive and MatchTier.OCR_CONFUSION in allowed_modes:
+            eff_confusion_rx = TagNormalizer.build_confusion_wildcard_regex(folded_q)
+
         hits: List[SearchHit] = []
 
         for p_num, regions in regions_by_page.items():
             for region in regions:
                 target_str = region.raw_text or ""
-                match = wildcard_regex.search(target_str)
-                if not match and not case_sensitive and region.normalized_text:
-                    match = wildcard_regex.search(region.normalized_text)
-                if not match:
-                    continue
-
+                target_folded = TagNormalizer.fold_punctuation(target_str)
+                target_norm = TagNormalizer.fold_punctuation(region.normalized_text or "")
                 is_native = region.source_type.upper() == "NATIVE"
-                tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
-                if tier not in allowed_modes:
-                    tier = MatchTier.NORMALIZED_VARIANT
-                if tier not in allowed_modes:
+                is_composite = region.region_kind in ("BLOCK", "TABLE_ROW", "TABLE_CELL")
+
+                exact_matches = list(wildcard_regex.finditer(target_folded))
+                if not exact_matches and not case_sensitive and target_norm:
+                    exact_matches = list(wildcard_regex.finditer(target_norm))
+
+                emitted: List[Tuple[int, int, str, bool]] = [
+                    (m.start(), m.end(), m.group(0), False) for m in exact_matches
+                ]
+
+                if eff_confusion_rx is not None and (not emitted or is_composite):
+                    conf_matches = list(eff_confusion_rx.finditer(target_folded))
+                    if not conf_matches and not case_sensitive and target_norm:
+                        conf_matches = list(eff_confusion_rx.finditer(target_norm))
+                    for m in conf_matches:
+                        ms, me = m.start(), m.end()
+                        overlaps_exact = any(
+                            not (me <= s0 or ms >= s1) for s0, s1, _, is_c in emitted if not is_c
+                        )
+                        if not overlaps_exact:
+                            emitted.append((ms, me, m.group(0), True))
+
+                if not emitted:
                     continue
 
-                span = match.group(0)
-                conf = 0.95 if is_native else 0.90
-                hits.append(
-                    SearchHit(
-                        page_number=p_num,
-                        match_tier=tier,
-                        matched_text=target_str if len(target_str) <= len(span) + 12 else span,
-                        confidence=round(conf, 2),
-                        bbox=region.bbox,
-                        context_snippet="",
-                        source_type="NATIVE" if is_native else "OCR",
-                        region_kind=region.region_kind,
+                single_atomic = len(emitted) == 1 and not is_composite
+                for _s0, _s1, span, is_conf in emitted:
+                    if is_conf:
+                        tier = MatchTier.OCR_CONFUSION
+                        conf = MatchTierConfidence.OCR_CONFUSION
+                    else:
+                        tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
+                        if tier not in allowed_modes:
+                            tier = MatchTier.NORMALIZED_VARIANT
+                        conf = 0.95 if is_native else 0.90
+                    if tier not in allowed_modes:
+                        continue
+
+                    hits.append(
+                        SearchHit(
+                            page_number=p_num,
+                            match_tier=tier,
+                            matched_text=(
+                                target_str
+                                if (single_atomic and len(target_str) <= len(span) + 12)
+                                else span
+                            ),
+                            confidence=round(conf, 2),
+                            bbox=region.bbox,
+                            context_snippet="",
+                            source_type="NATIVE" if is_native else "OCR",
+                            region_kind=region.region_kind,
+                        )
                     )
+
+            # Reassemble OCR/CAD-split compound drawing numbers & tags across adjacent tokens
+            hits.extend(
+                cls._find_split_token_pattern_hits(
+                    page_number=p_num,
+                    regions=regions,
+                    primary_rx=wildcard_regex,
+                    confusion_rx=eff_confusion_rx,
+                    allowed_modes=allowed_modes,
+                    is_wildcard=True,
                 )
+            )
         return hits
 
     @classmethod
@@ -1290,11 +1643,12 @@ class SearchService:
                     logger.warning("regex_search_budget_exceeded", page=p_num)
                     break
 
-                raw_slice = (region.raw_text or "")[:MAX_REGEX_REGION_CHARS]
-                match = pattern.search(raw_slice)
-                if not match and not case_sensitive and region.normalized_text:
-                    match = pattern.search(region.normalized_text[:MAX_REGEX_REGION_CHARS])
-                if not match:
+                raw_slice = TagNormalizer.fold_punctuation(region.raw_text or "")[:MAX_REGEX_REGION_CHARS]
+                matches = list(pattern.finditer(raw_slice))
+                if not matches and not case_sensitive and region.normalized_text:
+                    norm_slice = TagNormalizer.fold_punctuation(region.normalized_text)[:MAX_REGEX_REGION_CHARS]
+                    matches = list(pattern.finditer(norm_slice))
+                if not matches:
                     continue
 
                 is_native = region.source_type.upper() == "NATIVE"
@@ -1304,20 +1658,27 @@ class SearchService:
                 if tier not in allowed_modes:
                     continue
 
-                span = match.group(0)
+                is_composite = region.region_kind in ("BLOCK", "TABLE_ROW", "TABLE_CELL")
+                single_atomic = len(matches) == 1 and not is_composite
                 conf = 0.95 if is_native else 0.90
-                hits.append(
-                    SearchHit(
-                        page_number=p_num,
-                        match_tier=tier,
-                        matched_text=raw_slice if len(raw_slice) <= len(span) + 12 else span,
-                        confidence=round(conf, 2),
-                        bbox=region.bbox,
-                        context_snippet="",
-                        source_type="NATIVE" if is_native else "OCR",
-                        region_kind=region.region_kind,
+                for match in matches:
+                    span = match.group(0)
+                    hits.append(
+                        SearchHit(
+                            page_number=p_num,
+                            match_tier=tier,
+                            matched_text=(
+                                raw_slice
+                                if (single_atomic and len(raw_slice) <= len(span) + 12)
+                                else span
+                            ),
+                            confidence=round(conf, 2),
+                            bbox=region.bbox,
+                            context_snippet="",
+                            source_type="NATIVE" if is_native else "OCR",
+                            region_kind=region.region_kind,
+                        )
                     )
-                )
 
         return hits, timed_out
 
@@ -1360,6 +1721,7 @@ class SearchService:
                         allowed_modes=plan.allowed_modes,
                         case_sensitive=plan.case_sensitive,
                         compiled_wildcard=plan.leaf_wildcards.get(leaf.pattern),
+                        confusion_wildcard=plan.leaf_confusion_wildcards.get(leaf.pattern),
                     )
                 if isinstance(leaf, RegexNode):
                     r_hits, r_to = cls._execute_regex_search(

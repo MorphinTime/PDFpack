@@ -14,6 +14,36 @@ from typing import List, Set, Tuple, Optional
 TAG_DELIMITERS_PATTERN = r"[\s\-_/.]"
 TAG_SPLIT_REGEX = re.compile(r"[\s\-_/.]+")
 
+# Typographic / OCR punctuation folding table (not handled by NFKC alone)
+_PUNCT_FOLD_TABLE = str.maketrans({
+    "\u2010": "-",  # hyphen
+    "\u2011": "-",  # non-breaking hyphen
+    "\u2012": "-",  # figure dash
+    "\u2013": "-",  # en dash
+    "\u2014": "-",  # em dash
+    "\u2015": "-",  # horizontal bar
+    "\u2212": "-",  # minus sign
+    "\u2044": "/",  # fraction slash
+    "\u2215": "/",  # division slash
+    "\uff0f": "/",  # fullwidth solidus
+    "\u201c": '"',  # left double quote
+    "\u201d": '"',  # right double quote
+    "\u201e": '"',  # double low-9 quote
+    "\u201f": '"',  # double high-reversed-9 quote
+    "\u2018": "'",  # left single quote
+    "\u2019": "'",  # right single quote
+    "\u201a": "'",  # single low-9 quote
+    "\u201b": "'",  # single high-reversed-9 quote
+    "\u00a0": " ",  # non-breaking space
+    "\u2007": " ",  # figure space
+    "\u202f": " ",  # narrow no-break space
+    "\u00ad": "",   # soft hyphen
+    "\u200b": "",   # zero-width space
+    "\u200c": "",   # zero-width non-joiner
+    "\u200d": "",   # zero-width joiner
+    "\ufeff": "",   # BOM / ZWNBSP
+})
+
 
 class TagNormalizer:
     """
@@ -22,19 +52,29 @@ class TagNormalizer:
     """
 
     @staticmethod
+    def fold_punctuation(text: str) -> str:
+        """
+        Normalizes Unicode compatibility characters (NFKC) and folds typographic dashes,
+        slashes, quotes, non-breaking spaces, and invisible characters to ASCII equivalents.
+        """
+        if not text:
+            return ""
+        return unicodedata.normalize("NFKC", text).translate(_PUNCT_FOLD_TABLE)
+
+    @staticmethod
     def normalize_text(text: str) -> str:
         """
-        Unicode NFKC normalization, strip surrounding punctuation, case fold to uppercase.
+        Unicode NFKC + punctuation folding, strip surrounding punctuation, case fold to uppercase.
         Preserves internal hyphens, underscores, slashes, and periods.
         """
         if not text:
             return ""
 
-        # Step 1: Unicode NFKC normalization
-        nfkc = unicodedata.normalize("NFKC", text)
+        # Step 1: Unicode NFKC & typographic punctuation folding
+        folded = TagNormalizer.fold_punctuation(text)
 
         # Step 2: Uppercase folding
-        upper = nfkc.upper().strip()
+        upper = folded.upper().strip()
 
         # Step 3: Strip leading and trailing punctuation except alphanumeric
         cleaned = re.sub(r"^[^\w]+|[^\w]+$", "", upper)
@@ -217,6 +257,7 @@ class TagNormalizer:
         sep_pattern = r"[\s\-_]?"
         inner_pattern = sep_pattern.join(expanded_parts)
 
+        # Strict ISA-5.1 sub-tag boundary assertions (matches Section 3.4 & test contract)
         pattern = (
             r"(?<![A-Z0-9])"
             r"(?<![A-Z0-9][\-_/])"
@@ -225,6 +266,37 @@ class TagNormalizer:
             r"(?![\-_/][A-Z0-9])"
         )
         return re.compile(pattern, re.IGNORECASE)
+
+    @staticmethod
+    def build_confusion_universal_regex(tag_query: str) -> re.Pattern:
+        """
+        Builds a confusion-tolerant regex with alphanumeric-only word boundaries so
+        OCR lookalikes embedded inside compound drawing numbers or slash-delimited
+        tags (e.g. 'NAO331/U16/001' when querying 'NA0331') are still detected.
+        """
+        from pdfpack_common.matching import CONFUSION_MAP
+
+        norm = TagNormalizer.normalize_text(tag_query)
+        raw_parts = [p for p in TAG_SPLIT_REGEX.split(norm) if p]
+        if not raw_parts:
+            raw_parts = [TagNormalizer.fold_punctuation(tag_query).strip()]
+
+        expanded_parts = []
+        for p in raw_parts:
+            part_regex = []
+            for ch in p.upper():
+                alts = CONFUSION_MAP.get(ch, set())
+                if alts:
+                    all_chars = sorted({ch, *alts})
+                    escaped_chars = "".join(re.escape(c) for c in all_chars)
+                    part_regex.append(f"[{escaped_chars}]")
+                else:
+                    part_regex.append(re.escape(ch))
+            expanded_parts.append("".join(part_regex))
+
+        sep_pattern = r"[\s\-_/.]?"
+        inner_pattern = sep_pattern.join(expanded_parts)
+        return re.compile(rf"(?<![A-Z0-9])(?:{inner_pattern})(?![A-Z0-9])", re.IGNORECASE)
 
     @staticmethod
     def classify_query_type(query: str) -> str:
@@ -290,6 +362,76 @@ class TagNormalizer:
             return "WORD"
 
     @staticmethod
+    def build_wildcard_regex(wildcard_query: str, case_sensitive: bool = False) -> re.Pattern:
+        """
+        Converts wildcard expressions like 'PT-*', '*001A', 'NA033*', 'NA033*001', 'TI-?001'
+        into compiled regex with strict alphanumeric boundary protections.
+        Allows '*' and '?' to span internal drawing/tag delimiters ('_', '-', '.', '/')
+        and collapses consecutive '*' to avoid redundant backtracking.
+        """
+        q = re.sub(r"\*{2,}", "*", TagNormalizer.fold_punctuation(wildcard_query).strip())
+        parts = []
+        for char in q:
+            if char == "*":
+                parts.append(r"[A-Za-z0-9_\-./]*")
+            elif char == "?":
+                parts.append(r"[A-Za-z0-9_\-./]")
+            else:
+                parts.append(re.escape(char))
+
+        inner = "".join(parts)
+        prefix = r"(?<![A-Za-z0-9])" if q and (q[0].isalnum() or q[0] in "*?") else ""
+        suffix = r"(?![A-Za-z0-9])" if q and (q[-1].isalnum() or q[-1] in "*?") else ""
+        pattern = f"{prefix}{inner}{suffix}"
+        flags = 0 if case_sensitive else re.IGNORECASE
+        return re.compile(pattern, flags)
+
+    @staticmethod
+    def build_confusion_wildcard_regex(wildcard_query: str) -> re.Pattern:
+        """
+        Compiles a wildcard regex tolerant of common OCR lookalike characters
+        (e.g. '0'<->'O'/'D'/'Q', '1'<->'I'/'L'/'T'/'|', '5'<->'S', '8'<->'B')
+        and optional delimiters at letter/digit boundaries (e.g. 'NA033*' matches
+        'NAO331/U16/001' and 'NA-0331/U16/001').
+        """
+        from pdfpack_common.matching import CONFUSION_MAP
+
+        q = re.sub(r"\*{2,}", "*", TagNormalizer.fold_punctuation(wildcard_query).strip())
+        parts: List[str] = []
+        prev_alnum_type: Optional[str] = None
+        for char in q:
+            if char == "*":
+                parts.append(r"[A-Za-z0-9_\-./]*")
+                prev_alnum_type = None
+            elif char == "?":
+                parts.append(r"[A-Za-z0-9_\-./]")
+                prev_alnum_type = None
+            else:
+                cur_type: Optional[str] = None
+                if char.isalpha():
+                    cur_type = "A"
+                elif char.isdigit():
+                    cur_type = "D"
+
+                if prev_alnum_type is not None and cur_type is not None and prev_alnum_type != cur_type:
+                    parts.append(r"[\s\-_/.]?")
+
+                up = char.upper()
+                alts = CONFUSION_MAP.get(up, set())
+                if alts:
+                    all_chars = sorted({up, *alts})
+                    escaped_chars = "".join(re.escape(c) for c in all_chars)
+                    parts.append(f"[{escaped_chars}]")
+                else:
+                    parts.append(re.escape(char))
+                prev_alnum_type = cur_type
+
+        inner = "".join(parts)
+        prefix = r"(?<![A-Za-z0-9])" if q and (q[0].isalnum() or q[0] in "*?") else ""
+        suffix = r"(?![A-Za-z0-9])" if q and (q[-1].isalnum() or q[-1] in "*?") else ""
+        return re.compile(f"{prefix}{inner}{suffix}", re.IGNORECASE)
+
+    @staticmethod
     def build_universal_regex(query: str, case_sensitive: bool = False) -> re.Pattern:
         """
         Builds a high-precision boundary-aware regex that works for:
@@ -301,7 +443,7 @@ class TagNormalizer:
         Enforces alphanumeric boundary assertions only when tokens begin or end with alphanumeric chars,
         allowing symbols/signs to match without boundary failure.
         """
-        clean_q = query.strip()
+        clean_q = TagNormalizer.fold_punctuation(query).strip()
         tokens = clean_q.split()
         if not tokens:
             return re.compile(re.escape(clean_q))
@@ -324,7 +466,7 @@ class TagNormalizer:
         Strict boundary-safe regex matching the literal query without separator rewriting
         or OCR lookalikes (used by explicit SearchType.EXACT).
         """
-        clean_q = query.strip()
+        clean_q = TagNormalizer.fold_punctuation(query).strip()
         tokens = clean_q.split()
         if not tokens:
             return re.compile(re.escape(clean_q), 0 if case_sensitive else re.IGNORECASE)
@@ -378,30 +520,6 @@ class TagNormalizer:
 
         tokens = [t.strip() for t in cleaned.split() if t.strip()]
         return tokens
-
-    @staticmethod
-    def build_wildcard_regex(wildcard_query: str, case_sensitive: bool = False) -> re.Pattern:
-        """
-        Converts wildcard expressions like 'PT-*', '*001A', 'TI-?001' into compiled regex
-        with strict alphanumeric boundary protections. Collapses consecutive '*' to avoid
-        redundant backtracking.
-        """
-        q = re.sub(r"\*{2,}", "*", wildcard_query.strip())
-        parts = []
-        for char in q:
-            if char == "*":
-                parts.append(r"[A-Za-z0-9_\-]*")
-            elif char == "?":
-                parts.append(r"[A-Za-z0-9_\-]")
-            else:
-                parts.append(re.escape(char))
-
-        inner = "".join(parts)
-        prefix = r"(?<![A-Za-z0-9])" if q and (q[0].isalnum() or q[0] in "*?") else ""
-        suffix = r"(?![A-Za-z0-9])" if q and (q[-1].isalnum() or q[-1] in "*?") else ""
-        pattern = f"{prefix}{inner}{suffix}"
-        flags = 0 if case_sensitive else re.IGNORECASE
-        return re.compile(pattern, flags)
 
     DANGEROUS_REDOS_PATTERNS = [
         # Nested quantifiers e.g. (a+)+, (a|b+)+, (.*)*, (a+){2,}

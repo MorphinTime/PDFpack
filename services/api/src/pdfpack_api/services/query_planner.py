@@ -38,10 +38,12 @@ class SearchPlan:
     proximity_metric: str
     compiled_regex: Optional[CompiledSafeRegex] = None
     wildcard_regex: Optional[re.Pattern[str]] = None
+    confusion_wildcard_regex: Optional[re.Pattern[str]] = None
     wildcard_literals: List[str] = field(default_factory=list)
     boolean_ast: Optional[BooleanExpr] = None
     leaf_regexes: dict[str, CompiledSafeRegex] = field(default_factory=dict)
     leaf_wildcards: dict[str, re.Pattern[str]] = field(default_factory=dict)
+    leaf_confusion_wildcards: dict[str, re.Pattern[str]] = field(default_factory=dict)
     spec_query: Optional[SpecQuery] = None
     symspell_keys: Set[str] = field(default_factory=set)
     phrase_tokens: List[str] = field(default_factory=list)
@@ -131,8 +133,11 @@ class QueryPlanner:
             plan.bm25_terms = {lit.upper() for lit in plan.compiled_regex.required_literals}
 
         elif effective_mode == "WILDCARD":
-            plan.wildcard_regex = TagNormalizer.build_wildcard_regex(raw_query, case_sensitive=plan.case_sensitive)
-            plan.wildcard_literals = extract_wildcard_literals(raw_query)
+            folded_q = TagNormalizer.fold_punctuation(raw_query).strip()
+            plan.wildcard_regex = TagNormalizer.build_wildcard_regex(folded_q, case_sensitive=plan.case_sensitive)
+            if not plan.case_sensitive and (MatchTier.OCR_CONFUSION in allowed_modes or include_fuzzy):
+                plan.confusion_wildcard_regex = TagNormalizer.build_confusion_wildcard_regex(folded_q)
+            plan.wildcard_literals = extract_wildcard_literals(folded_q)
             plan.bm25_terms = {lit.upper() for lit in plan.wildcard_literals}
 
         elif effective_mode in ("BOOLEAN", "PROXIMITY"):
@@ -150,6 +155,10 @@ class QueryPlanner:
                     plan.leaf_wildcards[leaf.pattern] = TagNormalizer.build_wildcard_regex(
                         leaf.pattern, case_sensitive=plan.case_sensitive
                     )
+                    if not plan.case_sensitive and (MatchTier.OCR_CONFUSION in allowed_modes or include_fuzzy):
+                        plan.leaf_confusion_wildcards[leaf.pattern] = (
+                            TagNormalizer.build_confusion_wildcard_regex(leaf.pattern)
+                        )
                 else:
                     raw_leaf = getattr(leaf, "text", None) or getattr(leaf, "raw", "")
                     if raw_leaf:

@@ -30,6 +30,7 @@ import { SlidingPill } from './SlidingIndicator';
 import { RollingNumber } from './RollingNumber';
 import { PREVIEW_RESOLUTIONS } from './viewport/constants';
 import { ViewportEmptyState } from './viewport/ViewportEmptyState';
+import { sameDocId } from '../store/workstationHelpers';
 
 export const PdfViewport: React.FC = () => {
   const {
@@ -372,9 +373,9 @@ export const PdfViewport: React.FC = () => {
     setImageError(false);
   }
 
-  // Find hits on this active page (matching active document in vault search mode)
+  // Find hits on this active page (case-insensitive doc ID match in vault search mode)
   const pageHits = (searchResponse?.hits || []).filter((h) => {
-    if (h.document_id && document && h.document_id !== document.document_id) {
+    if (h.document_id && document && !sameDocId(h.document_id, document.document_id)) {
       return false;
     }
     return h.page_number === activePageNumber;
@@ -385,7 +386,7 @@ export const PdfViewport: React.FC = () => {
   const pageManualAnnotations = (manualAnnotations || []).filter(
     (a) =>
       a.page_number === activePageNumber &&
-      (!document || !a.document_id || a.document_id === document.document_id)
+      (!document || !a.document_id || sameDocId(a.document_id, document.document_id))
   );
   const selectedAnnotation = pageManualAnnotations.find((a) => a.id === selectedAnnotationId);
 
@@ -422,12 +423,12 @@ export const PdfViewport: React.FC = () => {
   const isHoveredOnActivePage =
     Boolean(hoveredHit) &&
     hoveredHit!.page_number === activePageNumber &&
-    (!hoveredHit!.document_id || !document || hoveredHit!.document_id === document.document_id);
+    (!hoveredHit!.document_id || !document || sameDocId(hoveredHit!.document_id, document.document_id));
   const isActiveOnActivePage =
     activeHitIndex >= 0 &&
     Boolean(activeHit) &&
     activeHit!.page_number === activePageNumber &&
-    (!activeHit!.document_id || !document || activeHit!.document_id === document.document_id);
+    (!activeHit!.document_id || !document || sameDocId(activeHit!.document_id, document.document_id));
   const badgeGlobalIdx = isHoveredOnActivePage
     ? hoveredGlobalHitIdx
     : isActiveOnActivePage
@@ -1889,7 +1890,7 @@ export const PdfViewport: React.FC = () => {
                   attachedMarkups
                     .filter((m) => {
                       if (!document) return false;
-                      if (m.documentId.toLowerCase() !== document.document_id.toLowerCase()) return false;
+                      if (!sameDocId(m.documentId, document.document_id)) return false;
                       if (m.pageNumber !== activePageNumber) return false;
                       // Skip if the exact same box is already drawn by the live search pass above
                       const alreadyDrawn = pageHits.some(
