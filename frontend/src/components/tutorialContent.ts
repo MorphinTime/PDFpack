@@ -1,4 +1,4 @@
-import { SEARCH_MODES } from './searchGuide';
+import { SEARCH_MODES, type SearchModeId } from './searchGuide';
 
 export type TutorialStepId =
   | 'overview'
@@ -38,10 +38,9 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   {
     id: 'search',
     shortTitle: 'Search modes',
-    navSubtitle: `${SEARCH_MODES.length} query types`,
-    title: `${SEARCH_MODES.length} ways to search`,
-    summary:
-      'Pick a mode based on what you know. Case is ignored and OCR lookalikes are checked by default. Adjust rules anytime from the filter menu in the search bar.',
+    navSubtitle: `${SEARCH_MODES.length} auto modes`,
+    title: 'Just type. PDFpack auto-detects.',
+    summary: 'Click any row to test a query and copy its syntax.',
   },
   {
     id: 'tiers',
@@ -80,6 +79,60 @@ export const SEARCH_EXAMPLES: SearchExample[] = SEARCH_MODES.map((m) => ({
   query: m.example,
   description: m.whenToUse,
 }));
+
+export interface SearchRowCopy {
+  goal: string;
+  finds: string;
+  rule: string;
+}
+
+export const SEARCH_MODE_ROWS: Record<SearchModeId, SearchRowCopy> = {
+  word: {
+    goal: 'Exact word or symbol',
+    finds: 'VALVE, 3/4", +24V',
+    rule: 'Matches whole words and keeps symbols intact.',
+  },
+  tag: {
+    goal: 'Equipment tag',
+    finds: 'PT-001A, PT 001A, PT_001A',
+    rule: 'Ignores separators and skips sub-tags like PT-001AB.',
+  },
+  phrase: {
+    goal: 'Words together',
+    finds: 'FEEDWATER CONTROL',
+    rule: 'Matches adjacent words and line-break hyphens.',
+  },
+  spec_range: {
+    goal: 'Pressure, size, or unit',
+    finds: '150 PSI, 10 bar, DN50 ≈ 2"',
+    rule: 'Converts compatible units before comparing.',
+  },
+  wildcard: {
+    goal: 'Partial tag or code',
+    finds: 'PT-001A, PT-002B',
+    rule: '* matches many chars; ? matches one. No spaces.',
+  },
+  boolean: {
+    goal: 'Combine or exclude',
+    finds: 'Same page matches',
+    rule: 'Evaluates per page; supports ( ) grouping.',
+  },
+  proximity: {
+    goal: 'Two nearby words',
+    finds: 'Within N pt (72 pt = 1 in)',
+    rule: 'Works across lines and in either order.',
+  },
+  fuzzy: {
+    goal: 'Scan typo or swap',
+    finds: 'VAVLE → VALVE',
+    rule: 'Catches missing, extra, or swapped letters.',
+  },
+  regex: {
+    goal: 'Strict pattern',
+    finds: 'PID-101, PID-204',
+    rule: 'Up to 128 chars, 1.5s limit.',
+  },
+};
 
 export interface TierLegendItem {
   tier: number;

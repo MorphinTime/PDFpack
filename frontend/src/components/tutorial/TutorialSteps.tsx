@@ -24,14 +24,13 @@ import { SlidingPill } from '../SlidingIndicator';
 import {
   MATCH_TIERS,
   OVERVIEW_PANES,
+  SEARCH_MODE_ROWS,
   SHORTCUT_ITEMS,
   type OverviewPaneInfo,
 } from '../tutorialContent';
 import {
   classifyQueryClient,
-  SEARCH_DEFAULT_NOTES,
   SEARCH_MODES,
-  SEARCH_MODE_GROUPS,
   type SearchModeGroup,
 } from '../searchGuide';
 
@@ -233,7 +232,7 @@ export const VaultStep: React.FC = () => (
 );
 
 /* ==========================================================================
-   Step 3: Search Modes — Live Query Classifier + 2-Column Mode Grid
+   Step 3: Search — Live tester + compact Goal → Syntax → Matches table
    ========================================================================== */
 
 interface SearchStepProps {
@@ -243,7 +242,8 @@ interface SearchStepProps {
 
 export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery }) => {
   const [groupFilter, setGroupFilter] = useState<'all' | SearchModeGroup>('all');
-  const [testerQuery, setTesterQuery] = useState('PT-001A AND VALVE NOT SPARE');
+  const [testerQuery, setTesterQuery] = useState('PT-001A');
+  const [selectedModeId, setSelectedModeId] = useState<string>('tag');
   const filterTrackRef = useRef<HTMLDivElement>(null);
 
   const groupCounts = useMemo(() => {
@@ -253,9 +253,16 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
   }, []);
 
   const detected = useMemo(() => classifyQueryClient(testerQuery), [testerQuery]);
-  const matchedMode = useMemo(
-    () => SEARCH_MODES.find((m) => m.id === detected.modeId),
-    [detected.modeId]
+  const activeRuleId = testerQuery.trim() ? detected.modeId : selectedModeId;
+  const activeRule =
+    SEARCH_MODE_ROWS[activeRuleId as keyof typeof SEARCH_MODE_ROWS] ?? SEARCH_MODE_ROWS.word;
+
+  const visibleModes = useMemo(
+    () =>
+      SEARCH_MODES.filter(
+        (m) => groupFilter === 'all' || m.group === groupFilter
+      ),
+    [groupFilter]
   );
 
   const isTesterCopied = testerQuery.trim().length > 0 && copiedQuery === testerQuery.trim();
@@ -263,70 +270,54 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
   const filterOptions: ReadonlyArray<{ id: 'all' | SearchModeGroup; label: string }> = [
     { id: 'all', label: `All (${groupCounts.all})` },
     { id: 'basic', label: `Basic (${groupCounts.basic})` },
-    { id: 'advanced', label: `Advanced (${groupCounts.advanced})` },
+    { id: 'advanced', label: `Power (${groupCounts.advanced})` },
   ];
 
   return (
-    <div className="tut-stack-md">
-      {/* Live Query Detector */}
-      <div className="tut-search-tester">
-        <div className="tut-search-tester-head">
-          <label htmlFor="tut-query-tester" className="tut-search-tester-label">
-            Try the query detector
-          </label>
-          <span className="tut-scope-legend" aria-label="Search scope options">
-            <span className="tut-scope-chip tut-scope-chip--doc">Active PDF</span>
-            <span className="tut-scope-chip tut-scope-chip--vault">All vault</span>
-            <span className="tut-scope-legend-text">toggle in header</span>
-          </span>
+    <div className="tut-stack-sm">
+      <div className="tut-search-bar">
+        <div className="tut-search-input-wrap">
+          <Search size={14} strokeWidth={1.75} className="tut-search-input-icon" aria-hidden="true" />
+          <input
+            id="tut-query-tester"
+            type="text"
+            aria-label="Test a search query"
+            className="tut-search-input"
+            value={testerQuery}
+            onChange={(e) => setTesterQuery(e.target.value)}
+            placeholder="Try PT-001A, >=150 PSI, or PT-*"
+            spellCheck={false}
+          />
+          {testerQuery.trim() && (
+            <span className="tut-detected-badge" aria-live="polite">
+              {detected.label}
+            </span>
+          )}
         </div>
 
-        <div className="tut-search-tester-row">
-          <div className="tut-search-input-wrap">
-            <Search size={14} strokeWidth={1.75} className="tut-search-input-icon" aria-hidden="true" />
-            <input
-              id="tut-query-tester"
-              type="text"
-              className="tut-search-input"
-              value={testerQuery}
-              onChange={(e) => setTesterQuery(e.target.value)}
-              placeholder="Type a tag, phrase, wildcard, or spec range"
-              spellCheck={false}
-            />
-            {testerQuery.trim() && (
-              <span className="tut-detected-badge" aria-live="polite">
-                {detected.label}
-              </span>
+        <SpringWidth>
+          <button
+            type="button"
+            className="btn-ghost tut-copy-btn"
+            data-copied={isTesterCopied ? 'true' : undefined}
+            disabled={!testerQuery.trim()}
+            onClick={() => onCopyQuery(testerQuery.trim())}
+          >
+            {isTesterCopied ? (
+              <Check size={12} className="motion-pop-check" aria-hidden="true" />
+            ) : (
+              <Copy size={12} aria-hidden="true" />
             )}
-          </div>
-
-          <SpringWidth>
-            <button
-              type="button"
-              className="btn-ghost tut-copy-btn"
-              data-copied={isTesterCopied ? 'true' : undefined}
-              disabled={!testerQuery.trim()}
-              onClick={() => onCopyQuery(testerQuery.trim())}
-            >
-              {isTesterCopied ? (
-                <Check size={12} className="motion-pop-check" aria-hidden="true" />
-              ) : (
-                <Copy size={12} aria-hidden="true" />
-              )}
-              <span>{isTesterCopied ? 'Copied' : 'Copy'}</span>
-            </button>
-          </SpringWidth>
-        </div>
-
-        <p className="tut-search-tester-hint" aria-live="polite">
-          {testerQuery.trim() && matchedMode
-            ? `Detected as ${detected.label}. ${matchedMode.whenToUse}`
-            : 'Click any example chip below or type your own query to see how PDFpack classifies it.'}
-        </p>
+            <span>{isTesterCopied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </SpringWidth>
       </div>
 
-      {/* Filter Bar with Gliding Pill */}
-      <div className="tut-search-toolbar">
+      <div className="tut-search-meta-row">
+        <span className="tut-search-rule-line" aria-live="polite">
+          {activeRule.rule}
+        </span>
+
         <div
           ref={filterTrackRef}
           className="search-seg-track search-seg-track--compact tut-filter-track"
@@ -356,97 +347,72 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
             );
           })}
         </div>
-
-        <span className="tut-search-toolbar-note">Click any example to test and copy</span>
       </div>
 
-      {/* Grouped 2-Column Mode Grid */}
-      <div className="tut-stack-md">
-        {SEARCH_MODE_GROUPS.filter(
-          (g) => groupFilter === 'all' || groupFilter === g.id
-        ).map((group) => {
-          const modes = SEARCH_MODES.filter((m) => m.group === group.id);
-          return (
-            <section key={group.id} className="tut-mode-section">
-              <div className="tut-mode-group-head">
-                <h4 className="tut-mode-group-title">{group.label}</h4>
-                <span className="tut-mode-group-count">{modes.length} modes</span>
-              </div>
+      <div className="tut-cheat-table" role="table" aria-label="Search syntax cheat sheet">
+        <div className="tut-cheat-head" role="row">
+          <span role="columnheader">If you want</span>
+          <span role="columnheader">Type this</span>
+          <span role="columnheader">Example matches</span>
+          <span role="columnheader" className="tut-cheat-col-action">Try</span>
+        </div>
 
-              <div className="tut-mode-grid">
-                {modes.map((mode) => {
-                  const isCopied = copiedQuery === mode.example;
-                  return (
-                    <article key={mode.id} className="tut-mode-card">
-                      <div className="tut-mode-card-head">
-                        <div className="tut-mode-title-wrap">
-                          <h5 className="tut-mode-title">{mode.title}</h5>
-                          <span className="header-search-suggest-kind">{mode.syntax}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setTesterQuery(mode.example);
-                            onCopyQuery(mode.example);
-                          }}
-                          className="tut-mode-copy-icon"
-                          data-copied={isCopied ? 'true' : undefined}
-                          aria-label={
-                            isCopied
-                              ? `Copied ${mode.example}`
-                              : `Copy ${mode.title} example ${mode.example}`
-                          }
-                          title={`Copy ${mode.example}`}
-                        >
-                          {isCopied ? (
-                            <Check size={12} className="motion-pop-check" aria-hidden="true" />
-                          ) : (
-                            <Copy size={12} aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-
-                      <p className="tut-mode-when">{mode.whenToUse}</p>
-                      <p className="tut-mode-how">{mode.howItWorks}</p>
-
-                      <div className="tut-mode-chips">
-                        {mode.extraExamples.map((ex) => {
-                          const exCopied = copiedQuery === ex;
-                          return (
-                            <button
-                              key={ex}
-                              type="button"
-                              onClick={() => {
-                                setTesterQuery(ex);
-                                onCopyQuery(ex);
-                              }}
-                              className="tutorial-example-chip"
-                              data-copied={exCopied ? 'true' : 'false'}
-                              aria-label={exCopied ? `Copied ${ex}` : `Test and copy ${ex}`}
-                              title={`Test and copy ${ex}`}
-                            >
-                              {exCopied && (
-                                <Check size={10} className="motion-pop-check" aria-hidden="true" />
-                              )}
-                              <span>{ex}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
+        <div className="tut-cheat-body" role="rowgroup">
+          {visibleModes.map((mode) => {
+            const copy = SEARCH_MODE_ROWS[mode.id];
+            const isActive = detected.modeId === mode.id && testerQuery.trim().length > 0;
+            const isCopied = copiedQuery === mode.example;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                role="row"
+                className="tut-cheat-row"
+                data-active={isActive ? 'true' : undefined}
+                onClick={() => {
+                  setSelectedModeId(mode.id);
+                  setTesterQuery(mode.example);
+                  onCopyQuery(mode.example);
+                }}
+              >
+                <span role="cell" className="tut-cheat-goal">
+                  <span className="tut-cheat-goal-label">{copy.goal}</span>
+                  <span className="tut-cheat-group-tag">
+                    {mode.group === 'basic' ? 'Basic' : 'Power'}
+                  </span>
+                </span>
+                <span role="cell" className="tut-cheat-syntax">
+                  <code>{mode.example}</code>
+                </span>
+                <span role="cell" className="tut-cheat-finds">
+                  {copy.finds}
+                </span>
+                <span role="cell" className="tut-cheat-col-action">
+                  <span className="tut-cheat-action-pill" data-copied={isCopied ? 'true' : undefined}>
+                    {isCopied ? (
+                      <>
+                        <Check size={11} className="motion-pop-check" aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={11} aria-hidden="true" />
+                        <span>Try</span>
+                      </>
+                    )}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      <ul className="tut-notes-bar" aria-label="Search default behavior">
-        {SEARCH_DEFAULT_NOTES.map((note) => (
-          <li key={note}>{note}</li>
-        ))}
-      </ul>
+      <div className="tut-inline-notes">
+        <span>Ignores case by default</span>
+        <span>Checks OCR lookalikes automatically</span>
+        <span>Fuzzy &amp; scope toggles live in header</span>
+      </div>
     </div>
   );
 };
