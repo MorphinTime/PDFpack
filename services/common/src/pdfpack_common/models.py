@@ -240,7 +240,7 @@ class SearchHit(BaseModel):
     matched_tokens: Optional[List[str]] = None
     is_phrase: bool = False
     requires_verification: bool = False
-    verification_status: Optional[str] = "UNVERIFIED"
+    verification_status: Optional[str] = "ACCEPTED"
     color: Optional[str] = None
     style: Optional[str] = None
     document_id: Optional[UUID] = None

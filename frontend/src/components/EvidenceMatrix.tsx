@@ -54,7 +54,6 @@ export const EvidenceMatrix: React.FC = () => {
     searchResponse,
     activeHitIndex,
     setActiveHit,
-    markHitVerified,
     clearSearch,
     exportMarkupStyle,
     excludedHitIndicesForExport,
@@ -90,7 +89,6 @@ export const EvidenceMatrix: React.FC = () => {
     searchResponse: s.searchResponse,
     activeHitIndex: s.activeHitIndex,
     setActiveHit: s.setActiveHit,
-    markHitVerified: s.markHitVerified,
     clearSearch: s.clearSearch,
     exportMarkupStyle: s.exportMarkupStyle,
     excludedHitIndicesForExport: s.excludedHitIndicesForExport,
@@ -1557,61 +1555,6 @@ export const EvidenceMatrix: React.FC = () => {
                   </div>
                 )}
 
-                {/* Optical Lookalike Disambiguation & Verification Gate */}
-                {hit.requires_verification && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '4px 8px',
-                      marginTop: '2px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: '#FEF9E7',
-                      border: '1px solid rgba(217, 119, 6, 0.35)',
-                    }}
-                  >
-                    <span style={{ fontSize: '11px', color: '#B45309', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <AlertCircle size={12} color="#D97706" />
-                      <span>Verify OCR match</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        const targetDocId = hit.document_id || document?.document_id;
-                        if (targetDocId) {
-                          try {
-                            const { verifySearchHit } = await import('../lib/api');
-                            await verifySearchHit(
-                              targetDocId,
-                              hit.page_number,
-                              hit.matched_text,
-                              'ACCEPTED',
-                              'Lead Engineer'
-                            );
-                            markHitVerified(idx);
-                            setActiveHit(idx);
-                          } catch (err) {
-                            console.error('Failed to verify hit:', err);
-                          }
-                        }
-                      }}
-                      style={{
-                        padding: '2px 8px',
-                        borderRadius: 'var(--radius-xs)',
-                        fontSize: '11px',
-                        fontWeight: 500,
-                        backgroundColor: 'var(--success-text)',
-                        color: '#ffffff',
-                        border: 'none',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {hit.verification_status === 'ACCEPTED' ? 'Verified' : 'Verify'}
-                    </button>
-                  </div>
-                )}
                 </div>
               </div>
             );

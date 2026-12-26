@@ -391,7 +391,7 @@ class PhraseMatcher:
                         source_type="NATIVE" if all_native else "OCR",
                         region_kind=matched_regions[0].region_kind,
                         edit_distance=max_edit if used_fuzzy else 0,
-                        requires_verification=tier in (MatchTier.OCR_CONFUSION, MatchTier.FUZZY_CANDIDATE),
+                        requires_verification=False,
                     )
                 )
 
@@ -495,7 +495,7 @@ class PhraseMatcher:
                         matched_tokens=parts,
                         source_type="NATIVE" if all_native else "OCR",
                         region_kind="BUBBLE",
-                        requires_verification=has_confusion,
+                        requires_verification=False,
                     )
                 )
                 return

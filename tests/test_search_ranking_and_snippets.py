@@ -205,11 +205,13 @@ def test_single_word_is_phrase_false_and_requires_verification_honored(tmp_path)
     assert res_word.total_hits == 1
     assert res_word.hits[0].is_phrase is False
     assert res_word.hits[0].requires_verification is False
+    assert res_word.hits[0].verification_status == "ACCEPTED"
 
     res_conf = SearchService.execute_search(doc_id, SearchQueryRequest(query="PT-001A"))
     assert res_conf.total_hits == 1
     assert res_conf.hits[0].match_tier == MatchTier.OCR_CONFUSION
-    assert res_conf.hits[0].requires_verification is True
+    assert res_conf.hits[0].requires_verification is False
+    assert res_conf.hits[0].verification_status == "ACCEPTED"
 
 
 def test_context_snippet_splits_columns_and_preserves_truncated_fallback_highlight():

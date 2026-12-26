@@ -1939,13 +1939,10 @@ class SearchService:
                 h.context_snippet = h.matched_text
                 h.highlight_offsets = [(0, len(h.matched_text))]
 
-            # Flag optical lookalikes and fuzzy candidates for reviewer verification
-            # unless already explicitly accepted.
-            is_accepted = (h.verification_status or "").upper() == "ACCEPTED"
-            h.requires_verification = (
-                not is_accepted
-                and h.match_tier in (MatchTier.OCR_CONFUSION, MatchTier.FUZZY_CANDIDATE)
-            )
+            # Default hits to verified/accepted unless explicitly rejected.
+            if not h.verification_status or h.verification_status.upper() == "UNVERIFIED":
+                h.verification_status = "ACCEPTED"
+            h.requires_verification = False
 
     @classmethod
     def _sort_hits(cls, hits: List[SearchHit], sort_by: SearchSortBy, include_filename: bool) -> None:
