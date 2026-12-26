@@ -33,6 +33,73 @@ import { PREVIEW_RESOLUTIONS } from './viewport/constants';
 import { ViewportEmptyState } from './viewport/ViewportEmptyState';
 import { resolveEffectivePageRotation, sameDocId } from '../store/workstationHelpers';
 
+const VIEWPORT_MAT_PAD = 32;
+const ZOOM_MIN = 25;
+const ZOOM_MAX = 500;
+const ZOOM_LAMBDA_BUTTON = 20; // ~150ms to 95%, ~230ms to 99% (no overshoot)
+const ZOOM_LAMBDA_WHEEL = 16;  // ~188ms to 95%, ~288ms to 99% (smooth notch glide)
+const ZOOM_LAMBDA_PINCH = 28;  // ~107ms to 95%, ~164ms to 99% (tight trackpad tracking)
+
+const clampZoom = (value: number): number => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, value));
+
+interface ZoomReadoutHandle {
+  setPreview: (baseZoom: number, value: number) => void;
+  clear: () => void;
+}
+
+const ZoomReadout = React.memo(
+  React.forwardRef<ZoomReadoutHandle, { zoom: number }>(function ZoomReadout({ zoom }, ref) {
+    const [preview, setPreview] = useState<{ baseZoom: number; value: number } | null>(null);
+
+    React.useImperativeHandle(
+      ref,
+      () => ({
+        setPreview: (baseZoom: number, value: number) => {
+          setPreview((prev) =>
+            prev && prev.baseZoom === baseZoom && prev.value === value
+              ? prev
+              : { baseZoom, value }
+          );
+        },
+        clear: () => {
+          setPreview((prev) => (prev === null ? prev : null));
+        },
+      }),
+      []
+    );
+
+    const displayed = preview && preview.baseZoom === zoom ? preview.value : zoom;
+    return <RollingNumber value={displayed} suffix="%" ariaLive="off" />;
+  })
+);
+
+interface ZoomAnchor {
+  pointerX: number;
+  pointerY: number;
+  fracX: number;
+  fracY: number;
+}
+
+interface ActiveZoomMotion {
+  rafId: number | null;
+  lastNow: number;
+  liveZoom: number;
+  targetZoom: number;
+  baseZoom: number;
+  baseW: number;
+  baseH: number;
+  baseCx: number;
+  baseCy: number;
+  viewW: number;
+  viewH: number;
+  rotation: number;
+  anchor: ZoomAnchor;
+  lambda: number;
+  tx: number;
+  ty: number;
+  lastReadoutInt: number;
+}
+
 export const PdfViewport: React.FC = () => {
   const {
     document,
@@ -130,14 +197,13 @@ export const PdfViewport: React.FC = () => {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasOuterRef = useRef<HTMLDivElement>(null);
+  const canvasInnerRef = useRef<HTMLDivElement>(null);
+  const zoomReadoutRef = useRef<ZoomReadoutHandle>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const pendingZoomAnchorRef = useRef<{
-    pointerX: number;
-    pointerY: number;
-    fracX: number;
-    fracY: number;
-  } | null>(null);
-  const [isZoomAnimating, setIsZoomAnimating] = useState(false);
+  const pendingZoomAnchorRef = useRef<ZoomAnchor | null>(null);
+  const zoomMotionRef = useRef<ActiveZoomMotion | null>(null);
+  const latestZoomRef = useRef(zoom);
+  const latestEffectiveRotationRef = useRef(0);
   const [actionFlashes, setActionFlashes] = useState<
     Partial<Record<'zoomOut' | 'zoomReset' | 'zoomIn' | 'fitWindow', 'a' | 'b'>>
   >({});
@@ -169,8 +235,8 @@ export const PdfViewport: React.FC = () => {
       },
     []
   );
-  const zoomAnimTimerRef = useRef<number | null>(null);
   const scrollAnimRafRef = useRef<number | null>(null);
+  const clearZoomTransitionRafRef = useRef<number | null>(null);
   const [pageSwitchState, setPageSwitchState] = useState<{
     page: number;
     dir: 'next' | 'prev';
@@ -241,28 +307,308 @@ export const PdfViewport: React.FC = () => {
     [cancelScrollAnim]
   );
 
+  const resetInnerTransform = useCallback((rotationDeg: number) => {
+    const innerEl = canvasInnerRef.current;
+    if (!innerEl) return;
+    innerEl.removeAttribute('data-zooming');
+    innerEl.style.transition = 'none';
+    innerEl.style.transform = `translate(-50%, -50%) rotate(${rotationDeg}deg)`;
+    if (clearZoomTransitionRafRef.current !== null) {
+      window.cancelAnimationFrame(clearZoomTransitionRafRef.current);
+    }
+    clearZoomTransitionRafRef.current = window.requestAnimationFrame(() => {
+      clearZoomTransitionRafRef.current = null;
+      if (canvasInnerRef.current && !zoomMotionRef.current) {
+        canvasInnerRef.current.style.transition = '';
+      }
+    });
+  }, []);
+
+  const settleZoomMotion = useCallback(
+    (commitMode: 'target' | 'live' | 'none') => {
+      const m = zoomMotionRef.current;
+      if (!m) return;
+      if (m.rafId !== null) {
+        window.cancelAnimationFrame(m.rafId);
+        m.rafId = null;
+      }
+      zoomMotionRef.current = null;
+
+      if (commitMode === 'none') {
+        zoomReadoutRef.current?.clear();
+        resetInnerTransform(latestEffectiveRotationRef.current);
+        if (hitBadgeRef.current) {
+          hitBadgeRef.current.style.opacity = '1';
+        }
+        return;
+      }
+
+      const rawZoom = commitMode === 'target' ? m.targetZoom : m.liveZoom;
+      const finalZoom = Math.round(clampZoom(rawZoom));
+
+      if (finalZoom === m.baseZoom) {
+        pendingZoomAnchorRef.current = null;
+        zoomReadoutRef.current?.clear();
+        resetInnerTransform(m.rotation);
+        if (hitBadgeRef.current) {
+          hitBadgeRef.current.style.opacity = '1';
+        }
+        return;
+      }
+
+      pendingZoomAnchorRef.current = {
+        pointerX: m.anchor.pointerX,
+        pointerY: m.anchor.pointerY,
+        fracX: m.anchor.fracX,
+        fracY: m.anchor.fracY,
+      };
+      setZoom(finalZoom);
+    },
+    [setZoom, resetInnerTransform]
+  );
+
+  const stepZoomMotion = useCallback(
+    function step(now: number) {
+      const m = zoomMotionRef.current;
+      const innerEl = canvasInnerRef.current;
+      if (!m || !innerEl) {
+        if (m) {
+          m.rafId = null;
+          zoomMotionRef.current = null;
+        }
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0, (now - m.lastNow) / 1000));
+      m.lastNow = now;
+
+      const alpha = 1 - Math.exp(-m.lambda * dt);
+      const nextLive = m.liveZoom + (m.targetZoom - m.liveZoom) * alpha;
+      const settled = Math.abs(m.targetZoom - nextLive) < 0.08;
+      m.liveZoom = settled ? m.targetZoom : nextLive;
+
+      const scaleRatio = m.liveZoom / m.baseZoom;
+      const halfW = (m.baseW * scaleRatio) / 2;
+      const halfH = (m.baseH * scaleRatio) / 2;
+      const dx0 = (m.anchor.fracX - 0.5) * m.baseW;
+      const dy0 = (m.anchor.fracY - 0.5) * m.baseH;
+
+      const contentW = halfW * 2 + VIEWPORT_MAT_PAD * 2;
+      const contentH = halfH * 2 + VIEWPORT_MAT_PAD * 2;
+
+      const desiredCx =
+        contentW <= m.viewW
+          ? m.viewW / 2
+          : Math.max(
+              m.viewW - VIEWPORT_MAT_PAD - halfW,
+              Math.min(VIEWPORT_MAT_PAD + halfW, m.anchor.pointerX - dx0 * scaleRatio)
+            );
+
+      const desiredCy =
+        contentH <= m.viewH
+          ? m.viewH / 2
+          : Math.max(
+              m.viewH - VIEWPORT_MAT_PAD - halfH,
+              Math.min(VIEWPORT_MAT_PAD + halfH, m.anchor.pointerY - dy0 * scaleRatio)
+            );
+
+      const tx = desiredCx - m.baseCx;
+      const ty = desiredCy - m.baseCy;
+      m.tx = tx;
+      m.ty = ty;
+
+      innerEl.style.transform = `translate(-50%, -50%) translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scaleRatio.toFixed(5)}) rotate(${m.rotation}deg)`;
+
+      const readoutInt = Math.round(m.liveZoom);
+      if (readoutInt !== m.lastReadoutInt) {
+        m.lastReadoutInt = readoutInt;
+        zoomReadoutRef.current?.setPreview(m.baseZoom, readoutInt);
+      }
+
+      if (settled) {
+        settleZoomMotion('target');
+        return;
+      }
+
+      m.rafId = window.requestAnimationFrame(step);
+    },
+    [settleZoomMotion]
+  );
+
+  const startZoomMotion = useCallback(
+    (
+      nextZoomOrUpdater: number | ((prev: number) => number),
+      options: {
+        lambda: number;
+        pointerClientX?: number;
+        pointerClientY?: number;
+        immediateReadout?: boolean;
+      }
+    ) => {
+      cancelScrollAnim();
+      const container = containerRef.current;
+      const canvasOuter = canvasOuterRef.current;
+      const innerEl = canvasInnerRef.current;
+      const existing = zoomMotionRef.current;
+
+      const currentRefZoom = existing ? existing.targetZoom : latestZoomRef.current;
+      const rawTarget =
+        typeof nextZoomOrUpdater === 'function'
+          ? nextZoomOrUpdater(currentRefZoom)
+          : nextZoomOrUpdater;
+      const clampedTarget = clampZoom(rawTarget);
+
+      // Instant cursor/center-anchored snap under prefers-reduced-motion
+      if (prefersReducedMotion() || !container || !canvasOuter || !innerEl) {
+        if (existing) {
+          settleZoomMotion('none');
+        }
+        const finalZoom = Math.round(clampedTarget);
+        if (container && canvasOuter) {
+          const containerRect = container.getBoundingClientRect();
+          const outerRect = canvasOuter.getBoundingClientRect();
+          const pointerX =
+            options.pointerClientX !== undefined
+              ? options.pointerClientX - containerRect.left
+              : container.clientWidth / 2;
+          const pointerY =
+            options.pointerClientY !== undefined
+              ? options.pointerClientY - containerRect.top
+              : container.clientHeight / 2;
+          pendingZoomAnchorRef.current = {
+            pointerX,
+            pointerY,
+            fracX:
+              outerRect.width > 0
+                ? Math.max(0, Math.min(1, (pointerX - (outerRect.left - containerRect.left)) / outerRect.width))
+                : 0.5,
+            fracY:
+              outerRect.height > 0
+                ? Math.max(0, Math.min(1, (pointerY - (outerRect.top - containerRect.top)) / outerRect.height))
+                : 0.5,
+          };
+        }
+        zoomReadoutRef.current?.clear();
+        setZoom(finalZoom);
+        return;
+      }
+
+      if (existing) {
+        const containerRect = container.getBoundingClientRect();
+        const curScale = existing.liveZoom / existing.baseZoom;
+        const curW = existing.baseW * curScale;
+        const curH = existing.baseH * curScale;
+        const curLeft = existing.baseCx + existing.tx - curW / 2;
+        const curTop = existing.baseCy + existing.ty - curH / 2;
+        const pointerX =
+          options.pointerClientX !== undefined
+            ? options.pointerClientX - containerRect.left
+            : existing.viewW / 2;
+        const pointerY =
+          options.pointerClientY !== undefined
+            ? options.pointerClientY - containerRect.top
+            : existing.viewH / 2;
+
+        existing.anchor = {
+          pointerX,
+          pointerY,
+          fracX: curW > 0 ? Math.max(0, Math.min(1, (pointerX - curLeft) / curW)) : 0.5,
+          fracY: curH > 0 ? Math.max(0, Math.min(1, (pointerY - curTop) / curH)) : 0.5,
+        };
+        existing.targetZoom = clampedTarget;
+        existing.lambda = options.lambda;
+        if (options.immediateReadout) {
+          const roundedTarget = Math.round(clampedTarget);
+          existing.lastReadoutInt = roundedTarget;
+          zoomReadoutRef.current?.setPreview(existing.baseZoom, roundedTarget);
+        }
+        if (existing.rafId === null) {
+          existing.lastNow = performance.now();
+          existing.rafId = window.requestAnimationFrame(stepZoomMotion);
+        }
+        return;
+      }
+
+      // Fresh motion from rest — measure layout rects ONCE before entering rAF loop
+      const baseZoom = latestZoomRef.current;
+      if (Math.abs(clampedTarget - baseZoom) < 0.05) return;
+
+      const containerRect = container.getBoundingClientRect();
+      const outerRect = canvasOuter.getBoundingClientRect();
+      const viewW = container.clientWidth;
+      const viewH = container.clientHeight;
+      const baseW = outerRect.width;
+      const baseH = outerRect.height;
+      const baseCx = outerRect.left - containerRect.left + baseW / 2;
+      const baseCy = outerRect.top - containerRect.top + baseH / 2;
+      const pointerX =
+        options.pointerClientX !== undefined ? options.pointerClientX - containerRect.left : viewW / 2;
+      const pointerY =
+        options.pointerClientY !== undefined ? options.pointerClientY - containerRect.top : viewH / 2;
+      const fracX =
+        baseW > 0 ? Math.max(0, Math.min(1, (pointerX - (outerRect.left - containerRect.left)) / baseW)) : 0.5;
+      const fracY =
+        baseH > 0 ? Math.max(0, Math.min(1, (pointerY - (outerRect.top - containerRect.top)) / baseH)) : 0.5;
+
+      innerEl.setAttribute('data-zooming', 'true');
+      innerEl.style.transition = 'none';
+      if (hitBadgeRef.current) {
+        hitBadgeRef.current.style.opacity = '0';
+      }
+
+      const initialReadout = options.immediateReadout ? Math.round(clampedTarget) : baseZoom;
+      if (options.immediateReadout) {
+        zoomReadoutRef.current?.setPreview(baseZoom, initialReadout);
+      }
+
+      const motion: ActiveZoomMotion = {
+        rafId: null,
+        lastNow: performance.now(),
+        liveZoom: baseZoom,
+        targetZoom: clampedTarget,
+        baseZoom,
+        baseW,
+        baseH,
+        baseCx,
+        baseCy,
+        viewW,
+        viewH,
+        rotation: latestEffectiveRotationRef.current,
+        anchor: { pointerX, pointerY, fracX, fracY },
+        lambda: options.lambda,
+        tx: 0,
+        ty: 0,
+        lastReadoutInt: initialReadout,
+      };
+      zoomMotionRef.current = motion;
+      motion.rafId = window.requestAnimationFrame(stepZoomMotion);
+    },
+    [cancelScrollAnim, setZoom, settleZoomMotion, stepZoomMotion]
+  );
+
   const triggerAnimatedZoom = useCallback(
     (nextZoom: number | ((prev: number) => number)) => {
-      cancelScrollAnim();
-      if (zoomAnimTimerRef.current !== null) {
-        window.clearTimeout(zoomAnimTimerRef.current);
-      }
-      setIsZoomAnimating(true);
-      setZoom(nextZoom);
-      zoomAnimTimerRef.current = window.setTimeout(() => {
-        zoomAnimTimerRef.current = null;
-        setIsZoomAnimating(false);
-      }, 300);
+      startZoomMotion(
+        (cur) => {
+          const base = Math.round(cur);
+          return typeof nextZoom === 'function' ? nextZoom(base) : nextZoom;
+        },
+        { lambda: ZOOM_LAMBDA_BUTTON, immediateReadout: true }
+      );
     },
-    [setZoom, cancelScrollAnim]
+    [startZoomMotion]
   );
 
   useEffect(() => {
     return () => {
       cancelScrollAnim();
-      if (zoomAnimTimerRef.current !== null) {
-        window.clearTimeout(zoomAnimTimerRef.current);
+      if (clearZoomTransitionRafRef.current !== null) {
+        window.cancelAnimationFrame(clearZoomTransitionRafRef.current);
       }
+      if (zoomMotionRef.current?.rafId !== null && zoomMotionRef.current?.rafId !== undefined) {
+        window.cancelAnimationFrame(zoomMotionRef.current.rafId);
+      }
+      zoomMotionRef.current = null;
     };
   }, [cancelScrollAnim]);
   const singleFileInputRef = useRef<HTMLInputElement>(null);
@@ -420,6 +766,18 @@ export const PdfViewport: React.FC = () => {
   const visualWidth = isRotated90or270 ? canvasHeight : canvasWidth;
   const visualHeight = isRotated90or270 ? canvasWidth : canvasHeight;
 
+  useLayoutEffect(() => {
+    latestZoomRef.current = zoom;
+    latestEffectiveRotationRef.current = effectiveRotation;
+  }, [zoom, effectiveRotation]);
+
+  // Cancel any in-flight zoom motion when switching pages, documents, or preview DPI
+  useLayoutEffect(() => {
+    if (zoomMotionRef.current) {
+      settleZoomMotion('none');
+    }
+  }, [activePageNumber, document?.document_id, previewDpi, settleZoomMotion]);
+
   const getTierLabel = (tier: MatchTier): string => {
     switch (tier) {
       case 'EXACT_NATIVE':
@@ -512,6 +870,9 @@ export const PdfViewport: React.FC = () => {
       rafId = window.requestAnimationFrame(() => {
         rafId = null;
         updateHitBadgePosition();
+        if (hitBadgeRef.current && !zoomMotionRef.current) {
+          hitBadgeRef.current.style.opacity = '1';
+        }
       });
     };
 
@@ -699,17 +1060,12 @@ export const PdfViewport: React.FC = () => {
       if (e.deltaY === 0) return;
 
       // Allow pure horizontal trackpad panning when not pinching
-      if (!isPinchOrMod && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (!isPinchOrMod && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        if (zoomMotionRef.current) settleZoomMotion('live');
+        return;
+      }
 
       e.preventDefault();
-
-      // Cancel any button-triggered zoom or hit-focus scroll animation so wheel/pinch stays crisp
-      cancelScrollAnim();
-      if (zoomAnimTimerRef.current !== null) {
-        window.clearTimeout(zoomAnimTimerRef.current);
-        zoomAnimTimerRef.current = null;
-        setIsZoomAnimating(false);
-      }
 
       // Normalize line/page scroll modes to pixel-like deltas
       let deltaY = e.deltaY;
@@ -717,40 +1073,39 @@ export const PdfViewport: React.FC = () => {
       else if (e.deltaMode === 2) deltaY *= 100;
 
       const clampedDelta = Math.max(-120, Math.min(120, deltaY));
-      const sensitivity = isPinchOrMod ? 0.01 : 0.0015;
+      const sensitivity = isPinchOrMod ? 0.01 : 0.0018;
       const factor = Math.exp(-clampedDelta * sensitivity);
 
-      // Capture cursor anchor relative to the rendered sheet before zooming
-      const canvasOuter = canvasOuterRef.current;
-      if (canvasOuter) {
-        const containerRect = container.getBoundingClientRect();
-        const canvasRect = canvasOuter.getBoundingClientRect();
-        pendingZoomAnchorRef.current = {
-          pointerX: e.clientX - containerRect.left,
-          pointerY: e.clientY - containerRect.top,
-          fracX: canvasRect.width > 0 ? (e.clientX - canvasRect.left) / canvasRect.width : 0.5,
-          fracY: canvasRect.height > 0 ? (e.clientY - canvasRect.top) / canvasRect.height : 0.5,
-        };
-      }
-
-      setZoom((z) => {
-        const scaled = Math.round(z * factor);
-        if (scaled === z && Math.abs(clampedDelta) >= 4) {
-          return Math.max(25, Math.min(500, z + (clampedDelta < 0 ? 1 : -1)));
+      startZoomMotion(
+        (cur) => {
+          const scaled = cur * factor;
+          if (Math.round(scaled) === Math.round(cur) && Math.abs(clampedDelta) >= 4) {
+            return cur + (clampedDelta < 0 ? 1 : -1);
+          }
+          return scaled;
+        },
+        {
+          lambda: isPinchOrMod ? ZOOM_LAMBDA_PINCH : ZOOM_LAMBDA_WHEEL,
+          pointerClientX: e.clientX,
+          pointerClientY: e.clientY,
+          immediateReadout: false,
         }
-        return Math.max(25, Math.min(500, scaled));
-      });
+      );
     };
 
     container.addEventListener('wheel', handleWheel, { passive: false });
     return () => container.removeEventListener('wheel', handleWheel);
-  }, [setZoom, document?.document_id, cancelScrollAnim]);
+  }, [document?.document_id, startZoomMotion, settleZoomMotion]);
 
-  // Keep the zoomed point anchored directly under the pointer
+  // Keep the zoomed point anchored directly under the pointer when zoom commits
   useLayoutEffect(() => {
     const anchor = pendingZoomAnchorRef.current;
     const container = containerRef.current;
     const canvasOuter = canvasOuterRef.current;
+
+    zoomReadoutRef.current?.clear();
+    resetInnerTransform(latestEffectiveRotationRef.current);
+
     if (!anchor || !container || !canvasOuter) return;
 
     pendingZoomAnchorRef.current = null;
@@ -763,7 +1118,7 @@ export const PdfViewport: React.FC = () => {
 
     container.scrollLeft = canvasOffsetLeft + anchor.fracX * canvasRect.width - anchor.pointerX;
     container.scrollTop = canvasOffsetTop + anchor.fracY * canvasRect.height - anchor.pointerY;
-  }, [zoom]);
+  }, [zoom, resetInnerTransform]);
 
   // Auto-center active search hit in viewport with smooth eased scroll glide
   useEffect(() => {
@@ -867,6 +1222,9 @@ export const PdfViewport: React.FC = () => {
   // Mouse drag panning handlers & canvas tool integration
   const handleMouseDown = (e: React.MouseEvent) => {
     cancelScrollAnim();
+    if (zoomMotionRef.current) {
+      settleZoomMotion('live');
+    }
     if (canvasTool === 'box' && e.button === 0) {
       e.preventDefault();
       const pt = getSvgCoordinates(e.clientX, e.clientY);
@@ -1224,7 +1582,7 @@ export const PdfViewport: React.FC = () => {
               title="Current Zoom Level (Click to reset 100%)"
             >
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <RollingNumber value={zoom} suffix="%" ariaLive="off" />
+                <ZoomReadout ref={zoomReadoutRef} zoom={zoom} />
               </span>
             </button>
 
@@ -1270,7 +1628,10 @@ export const PdfViewport: React.FC = () => {
             <button
               type="button"
               className="btn-press btn-rotate-cw"
-              onClick={rotateClockwise}
+              onClick={() => {
+                if (zoomMotionRef.current) settleZoomMotion('target');
+                rotateClockwise();
+              }}
               style={{
                 height: '28px',
                 padding: '0 8px',
@@ -1676,7 +2037,7 @@ export const PdfViewport: React.FC = () => {
           position: 'relative',
           display: 'flex',
           backgroundColor: '#E5E5EB',
-          padding: '32px',
+          padding: `${VIEWPORT_MAT_PAD}px`,
           cursor:
             canvasTool === 'box'
               ? 'crosshair'
@@ -1702,20 +2063,17 @@ export const PdfViewport: React.FC = () => {
             position: 'relative',
           }}
         >
-          {/* Outer Visual Boundary (animates directional slide-in on page switch & spring size on zoom) */}
+          {/* Outer Visual Boundary (committed layout size; animates opacity fade on page switch) */}
           <div
             key={`page-sheet-${document?.document_id || 'none'}-${pageSwitchKey}`}
             ref={canvasOuterRef}
-            className={[
-              isZoomAnimating ? 'pdf-zoom-outer--animating' : '',
+            className={
               pageSwitchKey > 0
                 ? pageSwitchDir === 'next'
                   ? 'pdf-page-switch-next'
                   : 'pdf-page-switch-prev'
-                : '',
-            ]
-              .filter(Boolean)
-              .join(' ') || undefined}
+                : undefined
+            }
             style={{
               width: `${visualWidth}px`,
               height: `${visualHeight}px`,
@@ -1723,9 +2081,10 @@ export const PdfViewport: React.FC = () => {
               flexShrink: 0,
             }}
           >
-            {/* Inner Transformed Page Container */}
+            {/* Inner Transformed Page Container (GPU-composited zoom scale + rotation) */}
             <div
-              className={`pdf-zoom-inner${isZoomAnimating ? ' pdf-zoom-inner--animating' : ''}`}
+              ref={canvasInnerRef}
+              className="pdf-zoom-inner"
               style={{
                 width: `${canvasWidth}px`,
                 height: `${canvasHeight}px`,

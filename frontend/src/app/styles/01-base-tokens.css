@@ -890,6 +890,10 @@ body {
     translate: none !important;
   }
 
+  .pdf-zoom-inner {
+    transition: none !important;
+  }
+
   .block-hop-dot {
     animation: block-hop-fade 900ms var(--ease-standard) infinite !important;
   }

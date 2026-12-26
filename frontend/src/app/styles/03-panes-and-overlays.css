@@ -256,21 +256,12 @@
   box-shadow: var(--focus-ring-primary);
 }
 
-.pdf-zoom-outer--animating {
-  transition:
-    width 280ms var(--ease-spring-soft),
-    height 280ms var(--ease-spring-soft);
-}
-
 .pdf-zoom-inner {
-  transition: transform 200ms var(--ease-standard);
+  transition: transform var(--dur-normal) var(--ease-standard);
 }
 
-.pdf-zoom-inner--animating {
-  transition:
-    width 280ms var(--ease-spring-soft),
-    height 280ms var(--ease-spring-soft),
-    transform 280ms var(--ease-spring-soft);
+.pdf-zoom-inner[data-zooming='true'] {
+  transition: none;
   will-change: transform;
 }
 
