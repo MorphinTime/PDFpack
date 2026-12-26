@@ -1,0 +1,2166 @@
+/* ==========================================================================
+   CENTRALIZED UI CONTROL & WIDGET SYSTEM (23 Control Families)
+   Single source of truth for consistent states, tokens, focus rings, and
+   GPU-composited motion across PDFpack. Follows Docs/DESIGN.md strictly.
+   ========================================================================== */
+
+/* Shared hit-area expander for compact desktop controls (keeps visual size) */
+.ui-hit-expand {
+  position: relative;
+}
+
+.ui-hit-expand::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+/* Shared inline helper / error line (reserves height to avoid layout shift) */
+.ui-field-helper {
+  min-height: 1lh;
+  margin: 4px 0 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.ui-field-helper--error {
+  color: var(--danger-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@keyframes ui-skeleton-pulse {
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 0.92; }
+}
+
+.ui-skeleton {
+  background-color: var(--bg-surface-active);
+  border-radius: var(--radius-xs);
+  animation: ui-skeleton-pulse 1.2s var(--ease-standard) infinite;
+}
+
+/* ==========================================================================
+   1. CHECKBOX (Default, Hover, Focus, Checked, Indeterminate, Error, Disabled, Read-only)
+   ========================================================================== */
+
+.ui-check-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ui-check-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--body);
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.ui-check-label--compact {
+  font-size: var(--text-sm);
+  gap: 7px;
+}
+
+.ui-check-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ui-check-box {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--border-control);
+  background-color: var(--surface);
+  color: var(--on-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-standard);
+}
+
+.ui-check-box::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-check-label:hover:not([data-disabled='true']):not([data-readonly='true']) {
+    color: var(--ink);
+  }
+  .ui-check-label:hover:not([data-disabled='true']):not([data-readonly='true']) .ui-check-box {
+    border-color: var(--primary);
+  }
+}
+
+.ui-check-label:active:not([data-disabled='true']):not([data-readonly='true']) .ui-check-box {
+  scale: var(--press-scale-control);
+  transition-duration: var(--dur-instant);
+}
+
+.ui-check-native:focus-visible + .ui-check-box {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-check-native:checked + .ui-check-box,
+.ui-check-box[data-indeterminate='true'] {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.ui-check-tick {
+  stroke-dasharray: 14;
+  stroke-dashoffset: 14;
+  opacity: 0;
+  transition:
+    stroke-dashoffset var(--dur-instant) var(--ease-exit),
+    opacity var(--dur-instant) var(--ease-exit);
+}
+
+.ui-check-native:checked + .ui-check-box .ui-check-tick {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset var(--dur-normal) var(--ease-standard) 30ms,
+    opacity var(--dur-instant) var(--ease-standard) 20ms;
+}
+
+.ui-check-minus {
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background-color: var(--on-primary);
+  transform: scaleX(0.6);
+  opacity: 0;
+  transition:
+    transform var(--dur-fast) var(--ease-standard),
+    opacity var(--dur-fast) var(--ease-standard);
+}
+
+.ui-check-box[data-indeterminate='true'] .ui-check-minus {
+  transform: scaleX(1);
+  opacity: 1;
+}
+
+.ui-check-label[data-error='true'] .ui-check-box {
+  border-color: var(--danger-text);
+  background-color: var(--danger-surface-tint);
+}
+
+.ui-check-label[data-error='true'] .ui-check-native:checked + .ui-check-box,
+.ui-check-label[data-error='true'] .ui-check-box[data-indeterminate='true'] {
+  background-color: var(--danger-text);
+  border-color: var(--danger-text);
+}
+
+.ui-check-label[data-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  color: var(--text-disabled);
+}
+
+.ui-check-label[data-readonly='true'] {
+  cursor: default;
+  color: var(--muted);
+}
+
+.ui-check-label[data-readonly='true'] .ui-check-box {
+  background-color: var(--bg-readonly);
+  border-color: var(--border-readonly);
+  border-style: dashed;
+  color: var(--body);
+}
+
+.ui-check-label[data-readonly='true'] .ui-check-native:checked + .ui-check-box,
+.ui-check-label[data-readonly='true'] .ui-check-box[data-indeterminate='true'] {
+  background-color: var(--bg-surface-active);
+  border-color: var(--border-control);
+  border-style: solid;
+  color: var(--ink);
+}
+
+.ui-check-label[data-readonly='true'] .ui-check-minus {
+  background-color: var(--ink);
+}
+
+/* ==========================================================================
+   2. RADIO BUTTON (Default, Hover, Focus, Selected, Error, Disabled, Read-only)
+   ========================================================================== */
+
+.ui-radio-group {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ui-radio-group--row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ui-radio-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--body);
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.ui-radio-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ui-radio-dot {
+  position: relative;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  border: 1.5px solid var(--border-control);
+  background-color: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-fast) var(--ease-standard);
+}
+
+.ui-radio-dot::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.ui-radio-dot-inner {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  opacity: 0;
+  transform: scale(0.65);
+  transition:
+    transform var(--dur-fast) var(--ease-standard),
+    opacity var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-radio-label:hover:not([data-disabled='true']):not([data-readonly='true']) {
+    color: var(--ink);
+  }
+  .ui-radio-label:hover:not([data-disabled='true']):not([data-readonly='true']) .ui-radio-dot {
+    border-color: var(--primary);
+  }
+}
+
+.ui-radio-label:active:not([data-disabled='true']):not([data-readonly='true']) .ui-radio-dot {
+  scale: var(--press-scale-control);
+  transition-duration: var(--dur-instant);
+}
+
+.ui-radio-native:focus-visible + .ui-radio-dot {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-radio-native:checked + .ui-radio-dot {
+  border-color: var(--primary);
+}
+
+.ui-radio-native:checked + .ui-radio-dot .ui-radio-dot-inner {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.ui-radio-label[data-error='true'] .ui-radio-dot {
+  border-color: var(--danger-text);
+  background-color: var(--danger-surface-tint);
+}
+
+.ui-radio-label[data-error='true'] .ui-radio-dot-inner {
+  background-color: var(--danger-text);
+}
+
+.ui-radio-label[data-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  color: var(--text-disabled);
+}
+
+.ui-radio-label[data-readonly='true'] {
+  cursor: default;
+  color: var(--muted);
+}
+
+.ui-radio-label[data-readonly='true'] .ui-radio-dot {
+  background-color: var(--bg-readonly);
+  border-color: var(--border-control);
+  border-style: dashed;
+}
+
+.ui-radio-label[data-readonly='true'] .ui-radio-dot-inner {
+  background-color: var(--body);
+}
+
+/* Segmented radio track / pill focus consistency */
+.ui-seg-radio-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -1px;
+}
+
+.ui-seg-radio-btn[aria-disabled='true'],
+.ui-seg-radio-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ui-seg-radio-btn[data-readonly='true'] {
+  cursor: default;
+}
+
+/* ==========================================================================
+   3. TOGGLE / SWITCH (Default, Hover, Focus, On, Off, Loading, Disabled)
+   Single ON color: --status-success emerald | GPU scale squash only
+   ========================================================================== */
+
+.ui-switch-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px;
+  margin: -3px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-full);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+.ui-switch-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-switch-btn:disabled,
+.ui-switch-btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ui-switch-btn[aria-busy='true'] {
+  cursor: progress;
+}
+
+.ui-switch-status {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+  min-width: 44px;
+  text-align: right;
+  transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.ui-switch-status--on {
+  color: var(--success-text);
+}
+
+.ui-switch-track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background-color: var(--switch-track-off);
+  box-shadow: inset 0 1px 2px rgba(22, 22, 22, 0.16);
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-normal) var(--ease-standard),
+    box-shadow var(--dur-normal) var(--ease-standard);
+}
+
+.ui-switch-track--sm {
+  width: 30px;
+  height: 17px;
+}
+
+.ui-switch-track--lg {
+  width: 40px;
+  height: 22px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-switch-btn:hover:not(:disabled):not([aria-busy='true']) .ui-switch-track {
+    background-color: var(--switch-track-off-hover);
+  }
+  .ui-switch-btn[aria-checked='true']:hover:not(:disabled):not([aria-busy='true']) .ui-switch-track {
+    background-color: #036649;
+  }
+}
+
+.ui-switch-btn[aria-checked='true'] .ui-switch-track {
+  background-color: var(--status-success);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+.ui-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  background-color: var(--surface);
+  box-shadow: 0 1px 3px rgba(22, 22, 22, 0.24), 0 1px 1px rgba(22, 22, 22, 0.08);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  translate: 0 0;
+  transform-origin: center center;
+  transition:
+    translate var(--dur-normal) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+.ui-switch-track--sm .ui-switch-thumb {
+  width: 13px;
+  height: 13px;
+}
+
+.ui-switch-track--lg .ui-switch-thumb {
+  width: 18px;
+  height: 18px;
+}
+
+.ui-switch-btn[aria-checked='true'] .ui-switch-thumb {
+  translate: 16px 0;
+}
+
+.ui-switch-btn[aria-checked='true'] .ui-switch-track--sm .ui-switch-thumb {
+  translate: 13px 0;
+}
+
+.ui-switch-btn[aria-checked='true'] .ui-switch-track--lg .ui-switch-thumb {
+  translate: 18px 0;
+}
+
+.ui-switch-btn:active:not(:disabled):not([aria-busy='true']) .ui-switch-thumb {
+  scale: 1.18 0.88;
+}
+
+@keyframes ui-switch-squash {
+  0% { scale: 1 1; }
+  35% { scale: 1.24 0.86; }
+  70% { scale: 0.95 1.05; }
+  100% { scale: 1 1; }
+}
+
+.ui-switch-thumb--squash {
+  animation: ui-switch-squash var(--dur-normal) var(--ease-standard) both;
+}
+
+/* ==========================================================================
+   4. DROPDOWN / SELECT (Default, Hover, Focus, Open, Selected, Error, Disabled, Read-only)
+   ========================================================================== */
+
+.ui-select-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ui-select-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--body);
+  line-height: 1.25;
+}
+
+.ui-select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ui-select {
+  width: 100%;
+  height: 36px;
+  padding: 0 32px 0 10px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 500;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-select:hover:not(:disabled):not([aria-readonly='true']) {
+    border-color: var(--border-control-hover);
+    background-color: var(--surface-subtle);
+  }
+}
+
+.ui-select:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -2px;
+  border-color: var(--primary);
+}
+
+.ui-select[aria-invalid='true'] {
+  border-color: var(--danger-text);
+  background-color: var(--danger-surface-tint);
+}
+
+.ui-select:disabled {
+  background-color: var(--bg-disabled);
+  border-color: var(--border-disabled);
+  color: var(--text-disabled);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+.ui-select[aria-readonly='true'] {
+  background-color: var(--bg-readonly);
+  border-color: var(--border-readonly);
+  border-style: dashed;
+  color: var(--body);
+  cursor: default;
+  pointer-events: none;
+}
+
+.ui-select-chevron {
+  position: absolute;
+  right: 10px;
+  color: var(--muted);
+  pointer-events: none;
+  transition: rotate var(--dur-normal) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+
+.ui-select-wrap[data-open='true'] .ui-select-chevron {
+  rotate: 180deg;
+  color: var(--primary);
+}
+
+/* ==========================================================================
+   5. SLIDER / RANGE (Default, Hover, Focus, Dragging, Disabled)
+   ========================================================================== */
+
+.ui-slider-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ui-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ui-slider-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--body);
+}
+
+.ui-slider-value {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.ui-slider-control {
+  position: relative;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  touch-action: none;
+}
+
+.ui-slider-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background-color: var(--neutral-1);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ui-slider-fill {
+  position: absolute;
+  inset: 0;
+  background-color: var(--primary);
+  transform-origin: left center;
+}
+
+.ui-slider-input {
+  position: relative;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.ui-slider-input::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  background-color: var(--surface);
+  border: 2px solid var(--primary);
+  box-shadow: var(--shadow-sm);
+  transition: scale var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+.ui-slider-input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  background-color: var(--surface);
+  border: 2px solid var(--primary);
+  box-shadow: var(--shadow-sm);
+  transition: scale var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-slider-input:hover:not(:disabled)::-webkit-slider-thumb {
+    scale: 1.08;
+    box-shadow: var(--shadow-hover);
+  }
+  .ui-slider-input:hover:not(:disabled)::-moz-range-thumb {
+    scale: 1.08;
+    box-shadow: var(--shadow-hover);
+  }
+}
+
+.ui-slider-control[data-dragging='true'] .ui-slider-input::-webkit-slider-thumb,
+.ui-slider-input:active:not(:disabled)::-webkit-slider-thumb {
+  scale: 1.14;
+  background-color: var(--primary);
+  transition: none;
+}
+
+.ui-slider-control[data-dragging='true'] .ui-slider-input::-moz-range-thumb,
+.ui-slider-input:active:not(:disabled)::-moz-range-thumb {
+  scale: 1.14;
+  background-color: var(--primary);
+  transition: none;
+}
+
+.ui-slider-input:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.ui-slider-control[data-disabled='true'] {
+  opacity: 0.55;
+}
+
+.ui-slider-input:disabled {
+  cursor: not-allowed;
+}
+
+.ui-slider-control[data-disabled='true'] .ui-slider-fill {
+  background-color: var(--border-control);
+}
+
+/* ==========================================================================
+   6. FILE UPLOAD / DROPZONE (Default, Hover, Focus, Drag-over, Uploading, Success, Error, Disabled)
+   ========================================================================== */
+
+.ui-dropzone {
+  position: relative;
+  border: 1.5px dashed var(--border-control);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-dropzone:hover:not([data-disabled='true']) {
+    border-color: var(--border-control-hover);
+    background-color: var(--surface-subtle);
+  }
+}
+
+.ui-dropzone:focus-within:not([data-disabled='true']) {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-dropzone[data-state='drag-over'] {
+  border-color: var(--primary);
+  background-color: var(--danger-surface-tint);
+  box-shadow: var(--shadow-hover);
+}
+
+.ui-dropzone[data-state='uploading'] {
+  border-style: solid;
+  border-color: var(--border-control);
+  background-color: var(--surface);
+}
+
+.ui-dropzone[data-state='success'] {
+  border-style: solid;
+  border-color: var(--success-border);
+  background-color: var(--success-surface);
+}
+
+.ui-dropzone[data-state='error'] {
+  border-style: solid;
+  border-color: var(--danger-border-strong);
+  background-color: var(--danger-surface-tint);
+}
+
+.ui-dropzone[data-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background-color: var(--bg-disabled);
+  border-color: var(--border-disabled);
+}
+
+.ui-dropzone-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface-active);
+  overflow: hidden;
+}
+
+.ui-dropzone-progress-fill {
+  width: 100%;
+  height: 100%;
+  background-color: var(--primary);
+  transform-origin: left center;
+  transition: transform var(--dur-normal) var(--ease-standard);
+}
+
+.ui-dropzone-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--danger-surface);
+  border: 1px solid var(--danger-border-strong);
+  color: var(--danger-text);
+  font-size: var(--text-base);
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+   7. LINK (Default, Hover, Focus, Active, Visited, Disabled)
+   ========================================================================== */
+
+.ui-link {
+  color: var(--link-color);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  font-family: var(--font-sans);
+  font-weight: 500;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.ui-link:visited {
+  color: var(--link-visited);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-link:hover:not([aria-disabled='true']) {
+    color: var(--link-hover);
+    text-decoration-thickness: 1.5px;
+  }
+}
+
+.ui-link:active:not([aria-disabled='true']) {
+  color: var(--ink);
+}
+
+.ui-link:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-link[aria-disabled='true'] {
+  color: var(--text-disabled);
+  opacity: 0.65;
+  text-decoration: none;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   8. TAB (Default, Hover, Focus, Active, Selected, Disabled)
+   ========================================================================== */
+
+.ui-tablist {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+}
+
+.ui-tab {
+  position: relative;
+  z-index: 1;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-tab:hover:not(:disabled):not([aria-selected='true']) {
+    color: var(--ink);
+  }
+}
+
+.ui-tab:active:not(:disabled) {
+  scale: var(--press-scale-soft);
+}
+
+.ui-tab[aria-selected='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ui-tab:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -1px;
+}
+
+.ui-tab:disabled,
+.ui-tab[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   9. MENU / DROPDOWN ITEM (Default, Hover, Focus, Active, Selected, Disabled)
+   One entrance on container, zero per-item stagger
+   ========================================================================== */
+
+.ui-menu-item {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-instant) var(--ease-standard),
+    border-color var(--dur-instant) var(--ease-standard),
+    color var(--dur-instant) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-menu-item:hover:not(:disabled),
+  .ui-menu-item[data-highlighted='true']:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+  }
+}
+
+.ui-menu-item:active:not(:disabled) {
+  background-color: var(--bg-surface-active);
+  scale: var(--press-scale-soft);
+}
+
+.ui-menu-item:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -2px;
+  background-color: var(--bg-surface-hover);
+}
+
+.ui-menu-item[data-selected='true'],
+.ui-menu-item[aria-selected='true'] {
+  background-color: var(--danger-surface);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--primary);
+}
+
+.ui-menu-item--danger {
+  color: var(--danger-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-menu-item--danger:hover:not(:disabled),
+  .ui-menu-item--danger[data-highlighted='true']:not(:disabled) {
+    background-color: var(--danger-surface-soft);
+    color: var(--danger-text-strong);
+  }
+}
+
+.ui-menu-item:disabled,
+.ui-menu-item[aria-disabled='true'] {
+  opacity: 0.55;
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   10. PAGINATION ITEM (Default, Hover, Focus, Active, Current, Disabled)
+   ========================================================================== */
+
+.ui-pagination {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ui-page-item {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  color: var(--body);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-page-item:hover:not(:disabled):not([aria-current='page']) {
+    background-color: var(--bg-surface-hover);
+    border-color: var(--border-control);
+    color: var(--ink);
+  }
+}
+
+.ui-page-item:active:not(:disabled) {
+  scale: var(--press-scale);
+}
+
+.ui-page-item:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-page-item[aria-current='page'],
+.ui-page-item[data-current='true'] {
+  background-color: var(--danger-surface);
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.ui-page-item:disabled,
+.ui-page-item[aria-disabled='true'] {
+  opacity: 0.45;
+  background-color: var(--bg-disabled);
+  border-color: var(--border-disabled);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   11. ACCORDION / COLLAPSIBLE (Default, Hover, Focus, Expanded, Collapsed, Disabled)
+   Unified 260ms grid-row reveal + delayed inner fade
+   ========================================================================== */
+
+.ui-accordion {
+  display: flex;
+  flex-direction: column;
+}
+
+.ui-accordion-trigger {
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-accordion-trigger:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+  }
+}
+
+.ui-accordion-trigger:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -2px;
+}
+
+.ui-accordion-trigger:disabled {
+  opacity: 0.55;
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.ui-accordion-chevron {
+  color: var(--muted);
+  flex-shrink: 0;
+  rotate: 0deg;
+  transition: rotate var(--dur-emphasis) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+
+.ui-accordion-chevron[data-open='true'] {
+  rotate: 180deg;
+}
+
+.ui-accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-emphasis) var(--ease-standard);
+}
+
+.ui-accordion-panel[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.ui-accordion-clip {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.ui-accordion-inner {
+  opacity: 0;
+  translate: 0 -4px;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    translate var(--dur-exit) var(--ease-exit),
+    visibility 0s linear var(--dur-normal);
+}
+
+.ui-accordion-panel[data-open='true'] .ui-accordion-inner {
+  opacity: 1;
+  translate: 0 0;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity var(--dur-normal) var(--ease-standard) 50ms,
+    translate var(--dur-normal) var(--ease-standard) 40ms,
+    visibility 0s linear 0ms;
+}
+
+/* ==========================================================================
+   12. INTERACTIVE CARD (Default, Hover, Focus, Active, Selected, Dragged, Disabled)
+   ========================================================================== */
+
+.ui-card {
+  position: relative;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface-card-quiet);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    opacity var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-card:hover:not([data-disabled='true']):not([data-selected='true']) {
+    background-color: var(--surface);
+    border-color: var(--border-control);
+    box-shadow: var(--shadow-hover);
+  }
+}
+
+.ui-card:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-card:active:not([data-disabled='true']):not([data-dragging='true']) {
+  scale: var(--press-scale-soft);
+  transition-duration: var(--dur-instant);
+}
+
+.ui-card[data-selected='true'] {
+  background-color: var(--surface);
+  border-color: var(--danger-border-strong);
+  box-shadow: inset 3px 0 0 var(--primary), var(--shadow-card);
+}
+
+.ui-card[data-dragging='true'] {
+  scale: 1.02;
+  opacity: 0.92;
+  border-color: var(--primary);
+  box-shadow: var(--shadow-popover);
+  z-index: 10;
+}
+
+.ui-card[data-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background-color: var(--bg-disabled);
+}
+
+/* ==========================================================================
+   13. CHIP / TAG (Default, Hover, Focus, Selected, Dismissed, Disabled)
+   ========================================================================== */
+
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  color: var(--body);
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 1;
+  scale: 1;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    opacity var(--dur-exit) var(--ease-exit),
+    scale var(--dur-exit) var(--ease-exit);
+}
+
+.ui-chip--sm { height: 20px; padding: 0 6px; }
+.ui-chip--lg { height: 28px; padding: 0 10px; font-size: var(--text-sm); }
+.ui-chip--interactive { cursor: pointer; }
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-chip--interactive:hover:not(:disabled):not([data-selected='true']) {
+    border-color: var(--border-control);
+    background-color: var(--bg-surface-hover);
+    color: var(--ink);
+  }
+}
+
+.ui-chip--interactive:focus-visible,
+.ui-chip-dismiss:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-chip[data-selected='true'],
+.ui-chip[aria-pressed='true'] {
+  background-color: var(--danger-surface);
+  border-color: var(--danger-border-strong);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.ui-chip[data-dismissing='true'] {
+  opacity: 0;
+  scale: 0.9;
+  pointer-events: none;
+}
+
+.ui-chip:disabled,
+.ui-chip[data-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  color: var(--text-disabled);
+}
+
+.ui-chip-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -3px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: currentColor;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-chip-dismiss:hover:not(:disabled) {
+    background-color: rgba(22, 22, 22, 0.08);
+  }
+}
+
+/* ==========================================================================
+   14. TABLE ROW & 23. DATA TABLE WIDGET
+   (Default, Hover, Focus, Selected, Expanded, Disabled | Loading, Empty, Sorting, Filtering, Error)
+   ========================================================================== */
+
+.ui-datatable {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+}
+
+.ui-datatable thead tr {
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--neutral-1);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.ui-datatable th {
+  padding: 10px 14px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.ui-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-sort-btn:hover {
+    color: var(--ink);
+    background-color: var(--bg-surface-hover);
+  }
+}
+
+.ui-sort-btn[data-active='true'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.ui-sort-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-tr {
+  border-bottom: 1px solid var(--neutral-1);
+  background-color: transparent;
+  transition: background-color var(--dur-instant) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-tr:hover:not([data-disabled='true']):not([data-selected='true']) {
+    background-color: var(--surface);
+  }
+}
+
+.ui-tr:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -2px;
+}
+
+.ui-tr[data-current='true'] {
+  background-color: var(--surface-card-quiet);
+}
+
+.ui-tr[data-selected='true'] {
+  background-color: var(--danger-surface-tint);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.ui-tr[data-expanded='true'] {
+  background-color: var(--surface);
+}
+
+.ui-tr[data-disabled='true'] {
+  opacity: 0.55;
+  color: var(--text-disabled);
+}
+
+.ui-datatable-state {
+  padding: 56px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.ui-datatable-error {
+  margin: 16px 24px;
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger-border-strong);
+  background-color: var(--danger-surface);
+  color: var(--danger-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--text-base);
+}
+
+/* ==========================================================================
+   15. TOOLTIP & POPOVER TRIGGER (Default, Hover, Focus, Open)
+   ========================================================================== */
+
+.ui-popover-trigger {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+.ui-popover-trigger:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-popover-trigger[aria-expanded='true'],
+.ui-popover-trigger[data-open='true'] {
+  border-color: var(--primary);
+  background-color: var(--danger-surface-tint);
+  color: var(--primary);
+}
+
+.ui-popover-trigger:active:not(:disabled) {
+  scale: var(--press-scale-soft);
+}
+
+.ui-tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ui-tooltip {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  max-width: 260px;
+  padding: 6px 9px;
+  border-radius: var(--radius-xs);
+  background-color: var(--toast-bg);
+  border: 1px solid var(--toast-border);
+  color: var(--toast-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: var(--shadow-popover);
+  pointer-events: none;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    opacity var(--dur-fast) var(--ease-standard),
+    transform var(--dur-fast) var(--ease-standard);
+}
+
+@starting-style {
+  .ui-tooltip {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.ui-tooltip[data-instant='true'] {
+  transition-duration: 0ms;
+}
+
+.ui-tooltip[data-placement='top'] { transform-origin: bottom center; }
+.ui-tooltip[data-placement='bottom'] { transform-origin: top center; }
+.ui-tooltip[data-placement='left'] { transform-origin: right center; }
+.ui-tooltip[data-placement='right'] { transform-origin: left center; }
+
+/* ==========================================================================
+   16. SEARCH BAR / AUTOCOMPLETE
+   ========================================================================== */
+
+.ui-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ui-search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 30px 0 30px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
+}
+
+.ui-search-input::placeholder {
+  color: var(--faint);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-search-input:hover:not(:disabled) {
+    border-color: var(--border-control-hover);
+  }
+}
+
+.ui-search-input:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -2px;
+  border-color: var(--primary);
+}
+
+.ui-search-input:disabled {
+  background-color: var(--bg-disabled);
+  border-color: var(--border-disabled);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.ui-search-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.ui-search-clear {
+  position: absolute;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-search-clear:hover {
+    background-color: var(--bg-surface-hover);
+    color: var(--ink);
+  }
+}
+
+.ui-search-clear:active { scale: var(--press-scale-control); }
+
+.ui-search-clear:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 1px;
+}
+
+.ui-search-error {
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: var(--danger-text);
+  background-color: var(--danger-surface-tint);
+  border-radius: var(--radius-xs);
+}
+
+/* ==========================================================================
+   17. MULTI-SELECT / COMBOBOX
+   ========================================================================== */
+
+.ui-multiselect {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ui-multiselect-trigger {
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  cursor: text;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-multiselect-trigger:hover:not([data-disabled='true']) {
+    border-color: var(--border-control-hover);
+  }
+}
+
+.ui-multiselect-trigger:focus-within:not([data-disabled='true']) {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -2px;
+  border-color: var(--primary);
+}
+
+.ui-multiselect-trigger[data-error='true'] {
+  border-color: var(--danger-text);
+  background-color: var(--danger-surface-tint);
+}
+
+.ui-multiselect-trigger[data-disabled='true'] {
+  opacity: 0.55;
+  background-color: var(--bg-disabled);
+  cursor: not-allowed;
+}
+
+.ui-multiselect-input {
+  flex: 1 1 80px;
+  min-width: 60px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+}
+
+.ui-multiselect-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: var(--z-popover);
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 4px;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popover);
+  transform-origin: top center;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity var(--dur-fast) var(--ease-standard), transform var(--dur-fast) var(--ease-standard);
+}
+
+@starting-style {
+  .ui-multiselect-menu {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* ==========================================================================
+   18. MODAL / DIALOG HELPERS (Closed, Opening, Open, Scrolling, Loading, Error, Closing)
+   ========================================================================== */
+
+.ui-modal-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.ui-modal-loading {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(255, 255, 255, 0.78);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  z-index: 30;
+  font-size: var(--text-base);
+  color: var(--body);
+}
+
+.ui-modal-error {
+  margin: 0;
+  padding: 10px 14px;
+  background-color: var(--danger-surface);
+  border-bottom: 1px solid var(--danger-border-strong);
+  color: var(--danger-text);
+  font-size: var(--text-base);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Single canonical header close button across ALL modals (keeps 90deg hover rotate) */
+.ui-modal-close {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-standard);
+}
+
+.ui-modal-close::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+
+.ui-modal-close svg {
+  transition: rotate var(--dur-normal) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-modal-close:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+    border-color: var(--border-disabled);
+    color: var(--ink);
+  }
+  .ui-modal-close:hover:not(:disabled) svg {
+    rotate: 90deg;
+  }
+}
+
+.ui-modal-close:active:not(:disabled) {
+  scale: var(--press-scale-control);
+  transition-duration: var(--dur-instant);
+}
+
+.ui-modal-close:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-modal-close:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   19. DRAWER / SIDE SHEET (Closed, Opening, Open, Dragging, Closing)
+   ========================================================================== */
+
+.ui-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background-color: rgba(22, 22, 22, 0.42);
+  opacity: 1;
+  transition: opacity var(--dur-normal) var(--ease-standard);
+}
+
+@starting-style {
+  .ui-drawer-backdrop { opacity: 0; }
+}
+
+.ui-drawer-backdrop--exiting {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-exit) var(--ease-exit);
+}
+
+.ui-drawer {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: min(440px, 94vw);
+  background-color: var(--surface);
+  border-left: 1px solid var(--neutral-1);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  z-index: calc(var(--z-modal) + 1);
+  transform: translateX(0);
+  transition: transform var(--dur-emphasis) var(--ease-drawer);
+}
+
+.ui-drawer--left {
+  right: auto;
+  left: 0;
+  border-left: none;
+  border-right: 1px solid var(--neutral-1);
+}
+
+@starting-style {
+  .ui-drawer { transform: translateX(100%); }
+  .ui-drawer--left { transform: translateX(-100%); }
+}
+
+.ui-drawer--exiting {
+  transform: translateX(100%);
+  pointer-events: none;
+  transition: transform var(--dur-exit) var(--ease-exit);
+}
+
+.ui-drawer--left.ui-drawer--exiting {
+  transform: translateX(-100%);
+}
+
+.ui-drawer[data-dragging='true'] {
+  transition: none;
+  user-select: none;
+}
+
+/* ==========================================================================
+   20. TOAST / SNACKBAR (Entering, Visible, Hover Paused, Action Clicked, Dismissing, Dismissed)
+   Interruptible CSS transitions (no keyframes restart), hover/focus pause
+   ========================================================================== */
+
+.ui-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: var(--z-toast);
+  max-width: min(400px, calc(100vw - 32px));
+  padding: 9px 12px 9px 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--toast-bg);
+  border: 1px solid var(--toast-border);
+  color: var(--toast-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: var(--shadow-popover);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--dur-normal) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard);
+}
+
+@starting-style {
+  .ui-toast {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+}
+
+.ui-toast--scoped {
+  position: absolute;
+  bottom: 56px;
+  right: 20px;
+}
+
+.ui-toast--exiting {
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+  pointer-events: none;
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    transform var(--dur-exit) var(--ease-exit);
+}
+
+.ui-toast-icon--success { color: var(--toast-success); flex-shrink: 0; }
+.ui-toast-icon--error { color: var(--accent); flex-shrink: 0; }
+
+@keyframes ui-toast-ring-drain {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 50.265; }
+}
+
+.ui-toast-ring {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  rotate: -90deg;
+}
+
+.ui-toast-ring-track {
+  stroke: rgba(248, 250, 252, 0.24);
+}
+
+.ui-toast-ring-progress {
+  stroke: var(--accent);
+  stroke-dasharray: 50.265;
+  stroke-dashoffset: 0;
+  animation: ui-toast-ring-drain var(--toast-duration, 5000ms) linear forwards;
+}
+
+.ui-toast[data-paused='true'] .ui-toast-ring-progress {
+  animation-play-state: paused;
+}
+
+.ui-toast-action {
+  margin-left: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-xs);
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: var(--on-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-toast-action:hover { background-color: rgba(255, 255, 255, 0.24); }
+}
+
+.ui-toast-action:active,
+.ui-toast-action[data-clicked='true'] {
+  scale: var(--press-scale);
+  background-color: rgba(255, 255, 255, 0.3);
+}
+
+.ui-toast-action:focus-visible,
+.ui-toast-dismiss:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ui-toast-dismiss {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: rgba(248, 250, 252, 0.72);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color var(--dur-fast) var(--ease-standard), background-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-toast-dismiss:hover {
+    color: var(--on-primary);
+    background-color: rgba(255, 255, 255, 0.12);
+  }
+}
+
+/* ==========================================================================
+   21. STEPPER / PROGRESS WIZARD (Upcoming, Current, Hover, Focus, Completed, Error, Disabled)
+   ========================================================================== */
+
+.ui-stepper {
+  display: grid;
+  align-items: start;
+  gap: 0;
+}
+
+.ui-stepper--vertical {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ui-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 5px;
+}
+
+.ui-step-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-step-btn:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+  }
+}
+
+.ui-step-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-step-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ui-step-node {
+  position: relative;
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-full);
+  background-color: var(--surface);
+  border: 2px solid var(--neutral-1);
+  color: var(--faint);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color var(--dur-normal) var(--ease-standard),
+    border-color var(--dur-normal) var(--ease-standard),
+    color var(--dur-normal) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-standard);
+}
+
+.ui-step[data-state='completed'] .ui-step-node {
+  background-color: var(--status-success);
+  border-color: var(--status-success);
+  color: var(--on-primary);
+}
+
+.ui-step[data-state='current'] .ui-step-node {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.ui-step[data-state='error'] .ui-step-node {
+  background-color: var(--danger-surface);
+  border-color: var(--danger-text);
+  color: var(--danger-text);
+}
+
+.ui-step[data-state='disabled'] {
+  opacity: 0.5;
+}
+
+.ui-step-label {
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1.2;
+}
+
+.ui-step[data-state='current'] .ui-step-label { color: var(--ink); font-weight: 600; }
+.ui-step[data-state='completed'] .ui-step-label { color: var(--ink); }
+.ui-step[data-state='error'] .ui-step-label { color: var(--danger-text); font-weight: 600; }
+
+/* ==========================================================================
+   22. CAROUSEL / SLIDER (Idle, Hover, Dragging, Transitioning, Paused, Start/End Reached)
+   ========================================================================== */
+
+.ui-carousel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ui-carousel-track-wrap {
+  position: relative;
+  overflow: hidden;
+}
+
+.ui-carousel-track {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+  cursor: grab;
+  padding-bottom: 4px;
+}
+
+.ui-carousel-track[data-dragging='true'] {
+  scroll-snap-type: none;
+  scroll-behavior: auto;
+  cursor: grabbing;
+  user-select: none;
+}
+
+.ui-carousel-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 28px;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 1;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+.ui-carousel-fade--left {
+  left: 0;
+  background: linear-gradient(to right, var(--surface), transparent);
+}
+
+.ui-carousel-fade--right {
+  right: 0;
+  background: linear-gradient(to left, var(--surface), transparent);
+}
+
+.ui-carousel-fade[data-hidden='true'] {
+  opacity: 0;
+}

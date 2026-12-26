@@ -9,6 +9,7 @@ import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOver
 import { RollingNumber } from './RollingNumber';
 import { prefersReducedMotion } from '../lib/motion';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
+import { Switch } from './ui/Switch';
 import {
   Download,
   Trash2,
@@ -427,7 +428,7 @@ export const WorkPackManifest: React.FC = () => {
                 style={{
                   height: '24px',
                   padding: '0 7px',
-                  fontSize: '10.5px',
+                  fontSize: '11px',
                   fontWeight: 600,
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -459,7 +460,7 @@ export const WorkPackManifest: React.FC = () => {
                 style={{
                   height: '24px',
                   padding: '0 7px',
-                  fontSize: '10.5px',
+                  fontSize: '11px',
                   fontWeight: 600,
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -618,7 +619,10 @@ export const WorkPackManifest: React.FC = () => {
                 }
               >
                 <div
-                  className={`pane-card-item${isCurrentActivePage ? ' pane-card-item--active' : ''}${landedSheetId === sheet.id ? ' workpack-sheet-landed' : ''}`}
+                  className={`pane-card-item ui-card${isCurrentActivePage ? ' pane-card-item--active' : ''}${landedSheetId === sheet.id ? ' workpack-sheet-landed' : ''}`}
+                  tabIndex={0}
+                  data-selected={isCurrentActivePage ? 'true' : undefined}
+                  data-dragging={isDraggingThis ? 'true' : undefined}
                   draggable
                   onDragStart={(e) => handleDragStart(e, idx)}
                   onDragOver={(e) => handleDragOver(e, idx)}
@@ -626,6 +630,12 @@ export const WorkPackManifest: React.FC = () => {
                   onDrop={(e) => handleDrop(e, idx)}
                   onDragEnd={handleDragEnd}
                   onClick={() => switchDocumentAndPage(sheet.documentId, sheet.pageNumber)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      switchDocumentAndPage(sheet.documentId, sheet.pageNumber);
+                    }
+                  }}
                   title={
                     isCurrentActiveDoc
                       ? `${sheet.documentName} · Sheet ${sheet.pageNumber}`
@@ -633,36 +643,18 @@ export const WorkPackManifest: React.FC = () => {
                   }
                   style={{
                     position: 'relative',
-                    borderRadius: '6px',
+                    borderRadius: 'var(--radius-sm)',
                     padding: '8px 10px 8px 8px',
-                    backgroundColor: isCurrentActivePage ? '#FFFFFF' : '#FAFAFC',
-                    border: isCurrentActivePage
-                      ? '1px solid rgba(229, 50, 45, 0.35)'
-                      : '1px solid var(--neutral-1)',
                     boxShadow: isCurrentActivePage
-                      ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
+                      ? undefined
                       : isCurrentActiveDoc
-                        ? 'inset 2px 0 0 rgba(229, 50, 45, 0.35)'
-                        : 'none',
-                    opacity: isDraggingThis ? 0.3 : 1,
-                    transform: isDraggingThis ? 'scale(0.98)' : 'none',
+                        ? 'inset 2px 0 0 var(--danger-border)'
+                        : undefined,
                     display: 'flex',
                     flexDirection: 'column',
                     cursor: 'pointer',
                   }}
-                onMouseEnter={(e) => {
-                  if (!isCurrentActivePage) {
-                    e.currentTarget.style.backgroundColor = '#FFFFFF';
-                    e.currentTarget.style.borderColor = '#C4C4D0';
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  if (!isCurrentActivePage) {
-                    e.currentTarget.style.backgroundColor = '#FAFAFC';
-                    e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                  }
-                }}
-              >
+                >
                 {/* Visual Drop Line Indicator (zero layout shift) */}
                 {isDropTarget && dropPosition === 'before' && (
                   <div
@@ -715,7 +707,7 @@ export const WorkPackManifest: React.FC = () => {
                       width: '12px',
                       flexShrink: 0,
                       opacity: 0.5,
-                      transition: 'opacity 0.12s ease, color 0.12s ease',
+                      transition: 'opacity var(--dur-instant) var(--ease-standard), color var(--dur-instant) var(--ease-standard)',
                     }}
                     onMouseEnter={(e) => {
                       e.currentTarget.style.opacity = '1';
@@ -820,7 +812,7 @@ export const WorkPackManifest: React.FC = () => {
 
                         <span
                           style={{
-                            fontSize: '12.5px',
+                            fontSize: '13px',
                             fontWeight: 600,
                             lineHeight: 1.2,
                             color: 'var(--ink)',
@@ -885,7 +877,7 @@ export const WorkPackManifest: React.FC = () => {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: '11px',
                               fontWeight: 500,
                               color: 'var(--faint)',
                               lineHeight: 1.2,
@@ -917,7 +909,7 @@ export const WorkPackManifest: React.FC = () => {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: '11px',
                               fontWeight: 500,
                               color: 'var(--faint)',
                               lineHeight: 1.2,
@@ -956,7 +948,7 @@ export const WorkPackManifest: React.FC = () => {
                         >
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: '11px',
                               fontWeight: 500,
                               color: 'var(--faint)',
                               lineHeight: 1.2,
@@ -1147,7 +1139,7 @@ export const WorkPackManifest: React.FC = () => {
                             border: '1px solid var(--neutral-1)',
                             borderRadius: '6px',
                             color: 'var(--muted)',
-                            fontSize: '11.5px',
+                            fontSize: '12px',
                             fontWeight: 600,
                             cursor: 'pointer',
                             display: 'inline-flex',
@@ -1204,7 +1196,7 @@ export const WorkPackManifest: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              fontSize: '11.5px',
+              fontSize: '12px',
               fontWeight: 600,
               cursor: 'pointer',
             }}
@@ -1225,65 +1217,29 @@ export const WorkPackManifest: React.FC = () => {
             <Maximize2 size={12} color="var(--muted)" />
           </button>
 
-          {/* Quick Cover Page Toggle Switch (without label) */}
-          <button
-            type="button"
-            role="switch"
-            id="toggle-cover-page-btn"
-            className="btn-press"
-            aria-checked={coverPageConfig.enabled}
-            aria-label={coverPageConfig.enabled ? 'Disable Cover Page' : 'Enable Cover Page'}
-            title={coverPageConfig.enabled ? 'Cover Page: ON (Click to turn off)' : 'Cover Page: OFF (Click to turn on)'}
-            onClick={() => setCoverPageConfig({ ...coverPageConfig, enabled: !coverPageConfig.enabled })}
+          {/* Quick Cover Page Toggle Switch (unified ui-switch primitive) */}
+          <div
             style={{
               height: '36px',
-              width: '44px',
-              padding: 0,
+              width: '48px',
               borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--canvas)',
               border: `1px solid ${coverPageConfig.enabled ? 'var(--success-border)' : 'var(--neutral-1)'}`,
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
-              cursor: 'pointer',
               flexShrink: 0,
             }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-              e.currentTarget.style.borderColor = coverPageConfig.enabled ? 'var(--status-success)' : 'var(--primary)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'var(--canvas)';
-              e.currentTarget.style.borderColor = coverPageConfig.enabled ? 'var(--success-border)' : 'var(--neutral-1)';
-            }}
           >
-            <div
-              className="switch-track"
-              style={{
-                width: '28px',
-                height: '16px',
-                borderRadius: 'var(--radius-full)',
-                backgroundColor: coverPageConfig.enabled ? 'var(--status-success)' : 'var(--switch-track-off)',
-                position: 'relative',
-                boxShadow: coverPageConfig.enabled ? 'inset 0 1px 2px rgba(0, 0, 0, 0.12)' : 'inset 0 1px 2px rgba(0, 0, 0, 0.08)',
-              }}
-            >
-              <div
-                className="switch-thumb"
-                style={{
-                  width: '12px',
-                  height: '12px',
-                  borderRadius: 'var(--radius-full)',
-                  backgroundColor: 'var(--surface)',
-                  position: 'absolute',
-                  top: '2px',
-                  left: '2px',
-                  transform: coverPageConfig.enabled ? 'translateX(12px)' : 'translateX(0px)',
-                  boxShadow: '0 1px 2.5px rgba(0, 0, 0, 0.25)',
-                }}
-              />
-            </div>
-          </button>
+            <Switch
+              id="toggle-cover-page-btn"
+              size="sm"
+              checked={coverPageConfig.enabled}
+              ariaLabel={coverPageConfig.enabled ? 'Disable Cover Page' : 'Enable Cover Page'}
+              title={coverPageConfig.enabled ? 'Cover Page: ON (Click to turn off)' : 'Cover Page: OFF (Click to turn on)'}
+              onToggle={() => setCoverPageConfig({ ...coverPageConfig, enabled: !coverPageConfig.enabled })}
+            />
+          </div>
         </div>
 
         {/* Primary Export CTA Button: Red per DESIGN.md */}

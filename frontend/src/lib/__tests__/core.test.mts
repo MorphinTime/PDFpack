@@ -31,6 +31,11 @@ import {
   resolveEffectivePageRotation,
   setDocumentRotationEntry,
 } from '../../store/workstationHelpers.ts';
+import {
+  cycleSortDirection,
+  getNextRovingIndex,
+  getSelectAllState,
+} from '../../components/ui/helpers.ts';
 import type { DocumentMeta } from '../../types/index.ts';
 
 function toBase64Url(input: string | Uint8Array): string {
@@ -456,5 +461,33 @@ describe('document rotation persistence helpers', () => {
     assert.equal(resolveEffectivePageRotation(90, { 2: 180 }, 1), 90);
     assert.equal(resolveEffectivePageRotation(90, { 2: 180 }, 2), 180);
     assert.equal(resolveEffectivePageRotation(90, { 2: 0 }, 2), 0);
+  });
+});
+
+describe('UI control helpers', () => {
+  it('computes checkbox select-all unchecked, indeterminate, and checked states', () => {
+    assert.equal(getSelectAllState(0, 0), 'unchecked');
+    assert.equal(getSelectAllState(0, 5), 'unchecked');
+    assert.equal(getSelectAllState(1, 5), 'indeterminate');
+    assert.equal(getSelectAllState(4, 5), 'indeterminate');
+    assert.equal(getSelectAllState(5, 5), 'checked');
+  });
+
+  it('wraps roving tabindex focus cleanly across orientations', () => {
+    assert.equal(getNextRovingIndex(0, 'ArrowRight', 3, 'horizontal'), 1);
+    assert.equal(getNextRovingIndex(2, 'ArrowRight', 3, 'horizontal'), 0);
+    assert.equal(getNextRovingIndex(0, 'ArrowLeft', 3, 'horizontal'), 2);
+    assert.equal(getNextRovingIndex(1, 'Home', 3, 'horizontal'), 0);
+    assert.equal(getNextRovingIndex(1, 'End', 3, 'horizontal'), 2);
+    assert.equal(getNextRovingIndex(0, 'ArrowDown', 3, 'horizontal'), null);
+    assert.equal(getNextRovingIndex(0, 'ArrowDown', 3, 'vertical'), 1);
+    assert.equal(getNextRovingIndex(0, 'ArrowUp', 3, 'vertical'), 2);
+    assert.equal(getNextRovingIndex(0, 'ArrowRight', 0, 'both'), null);
+  });
+
+  it('cycles table sort direction none -> ascending -> descending -> none', () => {
+    assert.equal(cycleSortDirection('none'), 'ascending');
+    assert.equal(cycleSortDirection('ascending'), 'descending');
+    assert.equal(cycleSortDirection('descending'), 'none');
   });
 });

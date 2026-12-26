@@ -5,6 +5,7 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
+import { getNextRovingIndex } from './ui/helpers';
 import { RollingNumber } from './RollingNumber';
 import {
   createQuickPreviewSession,
@@ -129,6 +130,11 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
   const [pageOverrides, setPageOverrides] = useState<Record<number, number>>({});
   const [stripFilter, setStripFilter] = useState<'all' | 'mixed'>('all');
   const [visibleThumbPages, setVisibleThumbPages] = useState<Record<number, boolean>>({});
+  const [filmstripBounds, setFilmstripBounds] = useState<{ atStart: boolean; atEnd: boolean; canScroll: boolean }>({
+    atStart: true,
+    atEnd: true,
+    canScroll: false,
+  });
   const thumbTrackRef = useRef<HTMLDivElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
   const panLatestRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -311,6 +317,35 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  const updateFilmstripBounds = useCallback(() => {
+    const track = thumbTrackRef.current;
+    if (!track) return;
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    const canScroll = maxScroll > 2;
+    const atStart = !canScroll || track.scrollLeft <= 2;
+    const atEnd = !canScroll || track.scrollLeft >= maxScroll - 2;
+    setFilmstripBounds((prev) =>
+      prev.atStart === atStart && prev.atEnd === atEnd && prev.canScroll === canScroll
+        ? prev
+        : { atStart, atEnd, canScroll }
+    );
+  }, []);
+
+  useEffect(() => {
+    const track = thumbTrackRef.current;
+    if (!track) return;
+    updateFilmstripBounds();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateFilmstripBounds) : null;
+    ro?.observe(track);
+    return () => ro?.disconnect();
+  }, [updateFilmstripBounds, stripPages.length]);
+
+  const scrollFilmstripBy = useCallback((delta: number) => {
+    const track = thumbTrackRef.current;
+    if (!track) return;
+    track.scrollBy({ left: delta, behavior: 'smooth' });
   }, []);
 
   // Focus dialog on open for keyboard accessibility
@@ -698,11 +733,11 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="orient-close-btn"
+            className="ui-modal-close"
             aria-label="Cancel upload"
             title="Cancel upload (Esc)"
           >
-            <X size={18} strokeWidth={1.75} />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </header>
 
@@ -772,7 +807,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
 
             {previewError ? (
               <div className="orient-error-card">
-                <p style={{ fontSize: '13.5px', color: 'var(--primary)', marginBottom: '6px', fontWeight: 600 }}>
+                <p style={{ fontSize: '14px', color: 'var(--primary)', marginBottom: '6px', fontWeight: 600 }}>
                   Preview unavailable
                 </p>
                 <p style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '10px', lineHeight: 1.45 }}>
@@ -965,11 +1000,33 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                 </span>
 
                 {mixedPages.length > 0 && (
-                  <div className="orient-filter-group" role="tablist" aria-label="Filter pages">
+                  <div
+                    className="orient-filter-group"
+                    role="tablist"
+                    aria-label="Filter pages"
+                    onKeyDown={(e) => {
+                      const currentIdx = stripFilter === 'all' ? 0 : 1;
+                      const nextIdx = getNextRovingIndex(currentIdx, e.key, 2, 'horizontal');
+                      if (nextIdx === null) return;
+                      e.preventDefault();
+                      if (nextIdx === 0) {
+                        setStripFilter('all');
+                      } else {
+                        setStripFilter('mixed');
+                        if (!mixedPageSet.has(currentPage) && mixedPages.length > 0) {
+                          setRotationScope('page');
+                          goToPage(mixedPages[0]);
+                        }
+                      }
+                      const tabs = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                      tabs[nextIdx]?.focus();
+                    }}
+                  >
                     <button
                       type="button"
                       role="tab"
                       aria-selected={stripFilter === 'all'}
+                      tabIndex={stripFilter === 'all' ? 0 : -1}
                       className={`orient-filter-btn${stripFilter === 'all' ? ' orient-filter-btn--active' : ''}`}
                       onClick={() => setStripFilter('all')}
                     >
@@ -979,6 +1036,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                       type="button"
                       role="tab"
                       aria-selected={stripFilter === 'mixed'}
+                      tabIndex={stripFilter === 'mixed' ? 0 : -1}
                       className={`orient-filter-btn orient-filter-btn--mixed${
                         stripFilter === 'mixed' ? ' orient-filter-btn--active' : ''
                       }`}
@@ -996,7 +1054,30 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                 )}
               </div>
 
-              <div ref={thumbTrackRef} className="orient-filmstrip-track">
+              <div className="orient-filmstrip-viewport">
+                {filmstripBounds.canScroll && (
+                  <button
+                    type="button"
+                    className="orient-filmstrip-nav"
+                    disabled={filmstripBounds.atStart}
+                    onClick={() => scrollFilmstripBy(-220)}
+                    aria-label="Scroll thumbnails left"
+                    title="Scroll thumbnails left"
+                  >
+                    <ChevronLeft size={14} aria-hidden="true" />
+                  </button>
+                )}
+
+                <div
+                  className="orient-filmstrip-track-wrap"
+                  data-at-start={filmstripBounds.atStart ? 'true' : 'false'}
+                  data-at-end={filmstripBounds.atEnd ? 'true' : 'false'}
+                >
+                  <div
+                    ref={thumbTrackRef}
+                    className="orient-filmstrip-track"
+                    onScroll={updateFilmstripBounds}
+                  >
                 {stripPages.map((p) => {
                   const isActive = p.page === currentPage;
                   const isMixed = mixedPageSet.has(p.page);
@@ -1046,6 +1127,21 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                     </button>
                   );
                 })}
+                  </div>
+                </div>
+
+                {filmstripBounds.canScroll && (
+                  <button
+                    type="button"
+                    className="orient-filmstrip-nav"
+                    disabled={filmstripBounds.atEnd}
+                    onClick={() => scrollFilmstripBy(220)}
+                    aria-label="Scroll thumbnails right"
+                    title="Scroll thumbnails right"
+                  >
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -1095,7 +1191,31 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
               </div>
 
               {pageCount > 1 && (
-                <div className="orient-scope-track" role="radiogroup" aria-label="Apply rotation to">
+                <div
+                  className="orient-scope-track"
+                  role="radiogroup"
+                  aria-label="Apply rotation to"
+                  onKeyDown={(e) => {
+                    const currentIdx = rotationScope === 'all' ? 0 : 1;
+                    const nextIdx = getNextRovingIndex(currentIdx, e.key, 2, 'horizontal');
+                    if (nextIdx === null) return;
+                    e.preventDefault();
+                    if (nextIdx === 0) {
+                      setRotationScope('all');
+                      setZoomMode('rotate');
+                      setVisualAngle(defaultAngle);
+                    } else {
+                      setRotationScope('page');
+                      const target = Object.prototype.hasOwnProperty.call(pageOverrides, currentPage)
+                        ? pageOverrides[currentPage]
+                        : defaultAngle;
+                      setZoomMode('rotate');
+                      setVisualAngle(target);
+                    }
+                    const radios = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+                    radios[nextIdx]?.focus();
+                  }}
+                >
                   <span
                     className="orient-segment-pill"
                     style={{
@@ -1110,7 +1230,8 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                     type="button"
                     role="radio"
                     aria-checked={rotationScope === 'all'}
-                    className={`orient-scope-btn${rotationScope === 'all' ? ' orient-scope-btn--active' : ''}`}
+                    tabIndex={rotationScope === 'all' ? 0 : -1}
+                    className={`orient-scope-btn ui-seg-radio-btn${rotationScope === 'all' ? ' orient-scope-btn--active' : ''}`}
                     onClick={() => {
                       setRotationScope('all');
                       setZoomMode('rotate');
@@ -1123,7 +1244,8 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                     type="button"
                     role="radio"
                     aria-checked={rotationScope === 'page'}
-                    className={`orient-scope-btn${rotationScope === 'page' ? ' orient-scope-btn--active' : ''}`}
+                    tabIndex={rotationScope === 'page' ? 0 : -1}
+                    className={`orient-scope-btn ui-seg-radio-btn${rotationScope === 'page' ? ' orient-scope-btn--active' : ''}`}
                     onClick={() => {
                       setRotationScope('page');
                       const target = Object.prototype.hasOwnProperty.call(pageOverrides, currentPage)
@@ -1171,18 +1293,33 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
               </div>
 
               {/* Quick Angle Selector with Tap Pill Glide */}
-              <div className="orient-segment-track" role="radiogroup" aria-label="Select exact rotation angle">
+              <div
+                className="orient-segment-track"
+                role="radiogroup"
+                aria-label="Select exact rotation angle"
+                onKeyDown={(e) => {
+                  const currentIdx = Math.max(0, activeSegmentIdx);
+                  const nextIdx = getNextRovingIndex(currentIdx, e.key, ANGLE_OPTIONS.length, 'horizontal');
+                  if (nextIdx === null) return;
+                  e.preventDefault();
+                  selectAngle(ANGLE_OPTIONS[nextIdx]);
+                  const radios = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+                  radios[nextIdx]?.focus();
+                }}
+              >
                 <span className="orient-segment-pill" style={pillStyle} aria-hidden="true" />
-                {ANGLE_OPTIONS.map((angle) => {
+                {ANGLE_OPTIONS.map((angle, idx) => {
                   const isActive = normalizedRotation === angle;
+                  const isTabStop = isActive || (activeSegmentIdx < 0 && idx === 0);
                   return (
                     <button
                       key={angle}
                       type="button"
                       role="radio"
                       aria-checked={isActive}
+                      tabIndex={isTabStop ? 0 : -1}
                       onClick={() => selectAngle(angle)}
-                      className={`orient-segment-btn${isActive ? ' orient-segment-btn--active' : ''}`}
+                      className={`orient-segment-btn ui-seg-radio-btn${isActive ? ' orient-segment-btn--active' : ''}`}
                     >
                       {angle}°
                     </button>
@@ -1217,7 +1354,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   {overrideEntries.map(([pageNum, deg]) => (
                     <span
                       key={pageNum}
-                      className={`orient-override-chip${
+                      className={`ui-chip ui-chip--sm orient-override-chip${
                         pageNum === currentPage ? ' orient-override-chip--active' : ''
                       }`}
                     >

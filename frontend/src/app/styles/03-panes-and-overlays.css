@@ -9,15 +9,15 @@
   overflow: hidden;
   user-select: none;
   transition:
-    width 340ms var(--ease-spring-soft),
-    min-width 340ms var(--ease-spring-soft),
+    width var(--dur-emphasis) var(--ease-spring-soft),
+    min-width var(--dur-emphasis) var(--ease-spring-soft),
     background-color var(--dur-normal) var(--ease-standard);
 }
 
 .side-pane--collapsed {
   transition:
-    width 300ms var(--ease-standard) 90ms,
-    min-width 300ms var(--ease-standard) 90ms,
+    width var(--dur-emphasis) var(--ease-standard) 90ms,
+    min-width var(--dur-emphasis) var(--ease-standard) 90ms,
     background-color var(--dur-normal) var(--ease-standard);
 }
 
@@ -30,16 +30,16 @@
   opacity: 1;
   transform: translateX(0) scale(1);
   transition:
-    opacity 160ms var(--ease-standard) 40ms,
-    transform 300ms var(--ease-spring-soft) 20ms;
+    opacity var(--dur-fast) var(--ease-standard) 40ms,
+    transform var(--dur-emphasis) var(--ease-spring-soft) 20ms;
 }
 
 .side-pane--collapsed .side-pane-inner {
   opacity: 0;
   pointer-events: none;
   transition:
-    opacity 180ms var(--ease-exit) 120ms,
-    transform 240ms var(--ease-exit) 80ms;
+    opacity var(--dur-exit) var(--ease-exit) 120ms,
+    transform var(--dur-exit) var(--ease-exit) 80ms;
 }
 
 /* Staggered card load (top -> bottom) & offload (bottom -> top) wrapper.
@@ -60,12 +60,12 @@
 
 .pane-card-slot {
   transform-origin: center top;
-  animation: pane-card-enter 300ms var(--ease-spring-soft) backwards;
+  animation: pane-card-enter var(--dur-emphasis) var(--ease-spring-soft) backwards;
   animation-delay: calc(var(--card-i, 0) * 32ms);
   transition:
-    opacity 220ms var(--ease-standard) calc(var(--card-i, 0) * 28ms + 40ms),
-    translate 300ms var(--ease-spring-soft) calc(var(--card-i, 0) * 28ms + 40ms),
-    scale 300ms var(--ease-spring-soft) calc(var(--card-i, 0) * 28ms + 40ms);
+    opacity var(--dur-normal) var(--ease-standard) calc(var(--card-i, 0) * 28ms + 40ms),
+    translate var(--dur-emphasis) var(--ease-spring-soft) calc(var(--card-i, 0) * 28ms + 40ms),
+    scale var(--dur-emphasis) var(--ease-spring-soft) calc(var(--card-i, 0) * 28ms + 40ms);
 }
 
 .side-pane--collapsed .pane-card-slot {
@@ -73,17 +73,17 @@
   translate: 0 -10px;
   scale: 0.96;
   transition:
-    opacity 140ms var(--ease-exit) calc(var(--card-rev-i, 0) * 20ms),
-    translate 180ms var(--ease-exit) calc(var(--card-rev-i, 0) * 20ms),
-    scale 180ms var(--ease-exit) calc(var(--card-rev-i, 0) * 20ms);
+    opacity var(--dur-exit) var(--ease-exit) calc(var(--card-rev-i, 0) * 20ms),
+    translate var(--dur-exit) var(--ease-exit) calc(var(--card-rev-i, 0) * 20ms),
+    scale var(--dur-exit) var(--ease-exit) calc(var(--card-rev-i, 0) * 20ms);
 }
 
 /* Tactile card hover, press, and selection pop (never triggers on deselect) */
 .pane-card-item {
   transform-origin: center center;
   transition:
-    translate 200ms var(--ease-standard),
-    scale 260ms var(--ease-spring),
+    translate var(--dur-normal) var(--ease-standard),
+    scale var(--dur-emphasis) var(--ease-spring),
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard);
@@ -97,7 +97,7 @@
 
 .side-pane:not(.side-pane--collapsed) .pane-card-item:active {
   translate: 0 1px;
-  scale: 0.968;
+  scale: var(--press-scale);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -119,7 +119,7 @@
 .pane-card-item--active {
   position: relative;
   z-index: 1;
-  animation: pane-card-select-pop 340ms var(--ease-spring) backwards;
+  animation: pane-card-select-pop var(--dur-emphasis) var(--ease-spring) backwards;
 }
 
 .side-pane--left.side-pane--collapsed .side-pane-inner {
@@ -146,7 +146,7 @@
   opacity: 0;
   pointer-events: none;
   transition:
-    opacity 160ms var(--ease-standard),
+    opacity var(--dur-fast) var(--ease-standard),
     background-color var(--dur-fast) var(--ease-standard);
 }
 
@@ -154,7 +154,7 @@
   opacity: 1;
   pointer-events: auto;
   transition:
-    opacity 200ms var(--ease-standard) 80ms,
+    opacity var(--dur-normal) var(--ease-standard) 80ms,
     background-color var(--dur-fast) var(--ease-standard);
 }
 
@@ -163,7 +163,7 @@
 }
 
 .side-pane-strip:focus-visible {
-  outline: 2px solid var(--danger-border-strong);
+  outline: 2px solid var(--focus-outline-color);
   outline-offset: -2px;
 }
 
@@ -176,7 +176,7 @@
 }
 
 .side-pane-strip:active .pane-expand-icon {
-  transform: scale(0.92);
+  transform: scale(var(--press-scale-control));
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -246,7 +246,7 @@
 .pane-collapse-btn:active {
   background-color: var(--bg-surface-active);
   box-shadow: none;
-  transform: scale(0.92);
+  transform: scale(var(--press-scale-control));
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -505,7 +505,7 @@
 }
 
 .btn-zoom-reset:active:not(:disabled) span {
-  transform: scale(0.9);
+  transform: scale(var(--press-scale-control));
   transition-duration: var(--dur-instant);
 }
 
@@ -519,7 +519,7 @@
 }
 
 .motion-rotate-90 {
-  animation: icon-spin-90 300ms var(--ease-spring) both;
+  animation: icon-spin-90 var(--dur-emphasis) var(--ease-spring) both;
 }
 
 .btn-dpi-trigger:hover:not(:disabled) svg:first-child {
@@ -542,7 +542,7 @@
 }
 
 .motion-eye-blink {
-  animation: icon-eye-blink 260ms var(--ease-spring) both;
+  animation: icon-eye-blink var(--dur-emphasis) var(--ease-spring) both;
 }
 
 @keyframes chip-swap-pop {
@@ -559,7 +559,7 @@
 }
 
 .motion-chip-swap {
-  animation: chip-swap-pop 240ms var(--ease-spring) both;
+  animation: chip-swap-pop var(--dur-normal) var(--ease-spring) both;
 }
 
 @keyframes icon-pop-in {
@@ -574,7 +574,7 @@
 }
 
 .motion-icon-pop {
-  animation: icon-pop-in 260ms var(--ease-spring) both;
+  animation: icon-pop-in var(--dur-emphasis) var(--ease-spring) both;
 }
 
 .spring-width {
@@ -613,7 +613,7 @@
 .spring-width-content {
   display: inline-flex;
   align-items: center;
-  animation: spring-width-swap 240ms var(--ease-spring-soft) both;
+  animation: spring-width-swap var(--dur-normal) var(--ease-spring-soft) both;
 }
 
 /* Global reduced-motion guard lives in 01-base-tokens.css */
@@ -635,7 +635,7 @@
   --check-accent: var(--primary);
   --check-tint: rgba(229, 50, 45, 0.1);
   transition:
-    scale 220ms var(--ease-spring),
+    scale var(--dur-normal) var(--ease-spring),
     background-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard);
 }
@@ -659,7 +659,7 @@
 }
 
 .export-check-btn:active {
-  scale: 0.95;
+  scale: var(--press-scale);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -668,8 +668,8 @@
   fill: transparent;
   stroke: #B8B8C6;
   transition:
-    fill 180ms var(--ease-standard),
-    stroke 180ms var(--ease-standard);
+    fill var(--dur-normal) var(--ease-standard),
+    stroke var(--dur-normal) var(--ease-standard);
 }
 
 .export-check-btn:hover .export-check-box {
@@ -682,8 +682,8 @@
   stroke-dashoffset: 16;
   opacity: 0;
   transition:
-    stroke-dashoffset 140ms var(--ease-exit) 0ms,
-    opacity 100ms var(--ease-exit) 0ms;
+    stroke-dashoffset var(--dur-exit) var(--ease-exit) 0ms,
+    opacity var(--dur-instant) var(--ease-exit) 0ms;
 }
 
 .export-check-btn[aria-pressed='true'] .export-check-box {
@@ -699,8 +699,8 @@
   stroke-dashoffset: 0;
   opacity: 1;
   transition:
-    stroke-dashoffset 380ms var(--ease-standard) 90ms,
-    opacity 90ms var(--ease-standard) 90ms;
+    stroke-dashoffset 380ms var(--ease-standard) var(--dur-instant),
+    opacity var(--dur-instant) var(--ease-standard) 90ms;
 }
 
 /* EvidenceMatrix card expand: Card Expand (350ms ease-out) + Accordion Reveal (delayed inner fade) */
@@ -730,8 +730,8 @@
   opacity: 0;
   translate: 0 -4px;
   transition:
-    opacity 180ms var(--ease-standard) 0ms,
-    translate 220ms var(--ease-standard) 0ms;
+    opacity var(--dur-normal) var(--ease-standard) 0ms,
+    translate var(--dur-normal) var(--ease-standard) 0ms;
 }
 
 .hit-card-meta-grid {
@@ -816,7 +816,7 @@
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
-    scale 180ms var(--ease-spring);
+    scale var(--dur-normal) var(--ease-spring);
 }
 
 .workpack-toggle-btn:hover {
@@ -826,7 +826,7 @@
 }
 
 .workpack-toggle-btn:active {
-  scale: 0.96;
+  scale: var(--press-scale);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -867,7 +867,7 @@
   --check-accent: var(--primary);
   --check-tint: rgba(229, 50, 45, 0.1);
   transition:
-    scale 180ms var(--ease-spring),
+    scale var(--dur-normal) var(--ease-spring),
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard);
@@ -885,7 +885,7 @@
 }
 
 .hit-card-markup-btn:active {
-  scale: 0.94;
+  scale: var(--press-scale);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -951,8 +951,8 @@
   fill: transparent;
   stroke: #B8B8C6;
   transition:
-    fill 180ms var(--ease-standard),
-    stroke 180ms var(--ease-standard);
+    fill var(--dur-normal) var(--ease-standard),
+    stroke var(--dur-normal) var(--ease-standard);
 }
 
 .hit-card-markup-btn:hover .export-check-box {
@@ -965,8 +965,8 @@
   stroke-dashoffset: 16;
   opacity: 0;
   transition:
-    stroke-dashoffset 140ms var(--ease-exit) 0ms,
-    opacity 100ms var(--ease-exit) 0ms;
+    stroke-dashoffset var(--dur-exit) var(--ease-exit) 0ms,
+    opacity var(--dur-instant) var(--ease-exit) 0ms;
 }
 
 .hit-card-markup-btn[aria-pressed='true'] {
@@ -990,16 +990,16 @@
   stroke-dashoffset: 0;
   opacity: 1;
   transition:
-    stroke-dashoffset 380ms var(--ease-standard) 90ms,
-    opacity 90ms var(--ease-standard) 90ms;
+    stroke-dashoffset 380ms var(--ease-standard) var(--dur-instant),
+    opacity var(--dur-instant) var(--ease-standard) 90ms;
 }
 
 .hit-card-expand[data-open='true'] .hit-card-expand-inner {
   opacity: 1;
   translate: 0 0;
   transition:
-    opacity 240ms var(--ease-standard) 110ms,
-    translate 280ms var(--ease-standard) 70ms;
+    opacity var(--dur-normal) var(--ease-standard) 110ms,
+    translate var(--dur-emphasis) var(--ease-standard) 70ms;
 }
 
 /* EvidenceMatrix ready-to-search empty state:
@@ -1106,7 +1106,7 @@
   border: 1.5px solid rgba(229, 50, 45, 0.28);
   opacity: 0;
   pointer-events: none;
-  animation: ready-search-ripple 620ms var(--ease-standard) 110ms 1 both;
+  animation: ready-search-ripple 620ms var(--ease-standard) var(--dur-instant) 1 both;
 }
 
 .ready-search-icon-badge {
@@ -1153,7 +1153,7 @@
   color: var(--ink);
   letter-spacing: 0;
   line-height: 1.3;
-  animation: ready-search-rise 300ms var(--ease-standard) 50ms both;
+  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 50ms both;
 }
 
 .ready-search-divider {
@@ -1162,7 +1162,7 @@
   border-radius: var(--radius-full);
   background-color: var(--neutral-1);
   transform-origin: center;
-  animation: ready-search-line-draw 340ms var(--ease-standard) 95ms both;
+  animation: ready-search-line-draw var(--dur-emphasis) var(--ease-standard) 95ms both;
 }
 
 .ready-search-subtitle {
@@ -1171,7 +1171,7 @@
   line-height: 1.5;
   max-width: 224px;
   text-wrap: balance;
-  animation: ready-search-rise 320ms var(--ease-standard) 100ms both;
+  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 100ms both;
 }
 
 .ready-search-cta {
@@ -1183,12 +1183,12 @@
   margin-top: 4px;
   border-radius: var(--radius-full);
   border: 1px solid transparent;
-  animation: ready-search-rise 320ms var(--ease-standard) 150ms both;
+  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 150ms both;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
-    scale 220ms var(--ease-spring);
+    scale var(--dur-normal) var(--ease-spring);
 }
 
 .ready-search-cta:hover:not(:disabled) {
@@ -1198,7 +1198,7 @@
 }
 
 .ready-search-cta:active:not(:disabled) {
-  scale: 0.95;
+  scale: var(--press-scale);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
@@ -1287,7 +1287,7 @@
   line-height: 1.25;
   color: var(--ink);
   margin: 10px 0 0;
-  animation: ready-search-rise 300ms var(--ease-standard) 50ms both;
+  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 50ms both;
 }
 
 .viewport-empty-divider {
@@ -1297,7 +1297,7 @@
   border-radius: var(--radius-full);
   background-color: var(--neutral-1);
   transform-origin: center;
-  animation: ready-search-line-draw 340ms var(--ease-standard) 95ms both;
+  animation: ready-search-line-draw var(--dur-emphasis) var(--ease-standard) 95ms both;
 }
 
 .viewport-empty-subtitle {
@@ -1307,7 +1307,7 @@
   line-height: 1.5;
   margin: 0 0 22px;
   text-wrap: balance;
-  animation: ready-search-rise 320ms var(--ease-standard) 100ms both;
+  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 100ms both;
 }
 
 .viewport-empty-actions {
@@ -1317,7 +1317,7 @@
   gap: 10px;
   flex-wrap: wrap;
   width: 100%;
-  animation: ready-search-rise 320ms var(--ease-standard) 150ms both;
+  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 150ms both;
 }
 
 .viewport-empty-meta {
@@ -1325,7 +1325,7 @@
   color: var(--faint);
   margin-top: 12px;
   display: block;
-  animation: ready-search-rise 300ms var(--ease-standard) 190ms both;
+  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 190ms both;
 }
 
 .viewport-empty-privacy {
@@ -1340,7 +1340,7 @@
   width: 100%;
   box-sizing: border-box;
   text-align: left;
-  animation: ready-search-rise 320ms var(--ease-standard) 220ms both;
+  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 220ms both;
 }
 
 /* ==========================================================================
@@ -1665,7 +1665,7 @@
   display: flex;
   flex-direction: column;
   will-change: transform;
-  transition: transform 280ms var(--ease-standard);
+  transition: transform var(--dur-emphasis) var(--ease-standard);
 }
 
 .rolling-number-digit {
@@ -1756,7 +1756,7 @@
   will-change: opacity, scale, background-color;
   transition:
     opacity var(--dur-fast) var(--ease-standard),
-    scale 220ms var(--ease-spring-soft),
+    scale var(--dur-normal) var(--ease-spring-soft),
     background-color var(--dur-normal) var(--ease-standard),
     box-shadow var(--dur-normal) var(--ease-standard);
 }
@@ -1786,7 +1786,7 @@
   scale: 0.9;
   transition:
     opacity var(--dur-fast) var(--ease-exit),
-    scale 180ms var(--ease-exit),
+    scale var(--dur-exit) var(--ease-exit),
     background-color var(--dur-fast) var(--ease-standard);
 }
 
@@ -1822,7 +1822,7 @@
 }
 
 .export-batch-pill[data-motion='pop'] {
-  animation: export-batch-pill-pop 240ms var(--ease-spring-soft) backwards;
+  animation: export-batch-pill-pop var(--dur-normal) var(--ease-spring-soft) backwards;
 }
 
 /* Sink-then-spring on the active pill when pressed */
@@ -1926,13 +1926,13 @@
 }
 
 .export-batch-btn:active {
-  scale: 0.95;
+  scale: var(--press-scale);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
 
 .export-batch-btn:focus-visible {
-  outline: 2px solid var(--danger-border-strong);
+  outline: 2px solid var(--focus-outline-color);
   outline-offset: 2px;
 }
 
@@ -1957,7 +1957,7 @@
   stroke: currentColor;
   opacity: 0.85;
   transition:
-    fill 90ms var(--ease-standard),
+    fill var(--dur-instant) var(--ease-standard),
     stroke var(--dur-fast) var(--ease-standard),
     opacity var(--dur-fast) var(--ease-standard);
 }
@@ -1969,7 +1969,7 @@
   scale: 0.4 1;
   transition:
     opacity var(--dur-fast) var(--ease-standard),
-    scale 180ms var(--ease-spring-soft);
+    scale var(--dur-normal) var(--ease-spring-soft);
 }
 
 .export-batch-check-tick {
@@ -1978,8 +1978,8 @@
   stroke-dashoffset: 12;
   opacity: 0;
   transition:
-    stroke-dashoffset 130ms var(--ease-exit) 0ms,
-    opacity 90ms var(--ease-exit) 0ms;
+    stroke-dashoffset var(--dur-exit) var(--ease-exit) 0ms,
+    opacity var(--dur-instant) var(--ease-exit) 0ms;
 }
 
 .export-batch-check[data-state='all'] .export-batch-check-box {
@@ -1991,8 +1991,8 @@
   stroke-dashoffset: 0;
   opacity: 1;
   transition:
-    stroke-dashoffset 380ms var(--ease-standard) 90ms,
-    opacity 90ms var(--ease-standard) 90ms;
+    stroke-dashoffset 380ms var(--ease-standard) var(--dur-instant),
+    opacity var(--dur-instant) var(--ease-standard) 90ms;
 }
 
 .export-batch-check[data-state='partial'] .export-batch-check-dash {
@@ -2035,7 +2035,7 @@
   transform-origin: left center;
   pointer-events: none;
   transition:
-    transform 320ms var(--ease-standard),
+    transform var(--dur-emphasis) var(--ease-standard),
     background-color var(--dur-normal) var(--ease-standard);
 }
 

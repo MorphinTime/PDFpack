@@ -11,6 +11,7 @@ import {
   Upload,
   UploadCloud,
 } from 'lucide-react';
+import { Dropzone } from '../ui/Dropzone';
 
 interface ViewportEmptyStateProps {
   isDragOver: boolean;
@@ -72,8 +73,8 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
             width: '56px',
             height: '56px',
             borderRadius: 'var(--radius-md)',
-            backgroundColor: '#FDF2F2',
-            border: '1px solid rgba(229, 50, 45, 0.25)',
+            backgroundColor: 'var(--danger-surface)',
+            border: '1px solid var(--danger-border)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -109,7 +110,10 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
       onChange={onBatchFileInputChange}
     />
 
-    <div className={`viewport-empty-card${isDragOver ? ' viewport-empty-card--drag' : ''}`}>
+    <Dropzone
+      state={isUploading ? 'uploading' : isDragOver ? 'drag-over' : uploadError ? 'error' : 'default'}
+      className={`viewport-empty-card${isDragOver ? ' viewport-empty-card--drag' : ''}`}
+    >
       {isUploading ? (
         <div
           style={{
@@ -149,9 +153,9 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
           <div
             className="badge-secondary"
             style={{
-              backgroundColor: '#F0FDF4',
-              borderColor: 'rgba(5, 150, 105, 0.3)',
-              color: '#059669',
+              backgroundColor: 'var(--success-surface)',
+              borderColor: 'var(--success-border)',
+              color: 'var(--success-text)',
               fontWeight: 600,
               fontSize: '12px',
               padding: '6px 16px',
@@ -267,6 +271,7 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
 
           {uploadError && (
             <div
+              role="alert"
               style={{
                 marginTop: '16px',
                 display: 'flex',
@@ -274,18 +279,18 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
                 gap: '8px',
                 padding: '8px 14px',
                 borderRadius: 'var(--radius-sm)',
-                backgroundColor: '#FDF2F2',
-                border: '1px solid rgba(229, 50, 45, 0.3)',
-                color: 'var(--primary)',
+                backgroundColor: 'var(--danger-surface)',
+                border: '1px solid var(--danger-border-strong)',
+                color: 'var(--danger-text)',
                 fontSize: '13px',
               }}
             >
-              <AlertCircle size={15} />
+              <AlertCircle size={15} aria-hidden="true" />
               <span>{uploadError}</span>
             </div>
           )}
         </>
       )}
-    </div>
+    </Dropzone>
   </main>
 );

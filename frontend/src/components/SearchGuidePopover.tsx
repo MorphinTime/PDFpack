@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown, RotateCcw, X } from 'lucide-react';
+import { Check, RotateCcw } from 'lucide-react';
+import { Accordion, Chip, Select, Switch } from './ui';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import type { MatchTier, SearchType } from '../types';
@@ -431,21 +432,23 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
         </div>
 
         {/* Case sensitivity toggle switch */}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={caseSensitive}
+        <div
           className="search-opts-switch-row"
           onClick={toggleCaseSensitive}
         >
           <span className="search-opts-switch-text">
-            <span className="search-opts-switch-title">Case sensitive</span>
+            <span id="search-case-switch-label" className="search-opts-switch-title">Case sensitive</span>
             <span className="search-opts-switch-desc">Match uppercase and lowercase letters</span>
           </span>
-          <span className="search-opts-switch-track" aria-hidden="true">
-            <span className="search-opts-switch-thumb" />
-          </span>
-        </button>
+          <div onClick={(e) => e.stopPropagation()}>
+            <Switch
+              checked={caseSensitive}
+              onToggle={toggleCaseSensitive}
+              labelledBy="search-case-switch-label"
+              size="md"
+            />
+          </div>
+        </div>
 
         {/* Source & Sort */}
         <div className="search-opts-divider" />
@@ -482,86 +485,62 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
         {tierFilter !== 'ALL' && (
           <div className="search-opts-tier-row" role="group" aria-label="Active tier filter">
             <span className="search-opts-field-label">Match tier</span>
-            <button
-              type="button"
-              className="header-search-opt-pill search-facet-chip"
-              aria-pressed={true}
-              data-active="true"
-              onClick={() => setTierFilter('ALL')}
+            <Chip
+              selected
+              onDismiss={() => setTierFilter('ALL')}
+              dismissLabel="Clear tier filter"
               title="Clear tier filter"
             >
-              <span>{TIER_FILTER_LABELS[tierFilter]}</span>
-              <X size={11} aria-hidden="true" />
-            </button>
+              {TIER_FILTER_LABELS[tierFilter]}
+            </Chip>
           </div>
         )}
       </div>
 
       {/* Collapsible advanced filters */}
       <div className="search-opts-more">
-        <button
-          type="button"
-          className="search-opts-more-toggle"
-          aria-expanded={moreOpen}
-          aria-controls={moreBodyId}
-          onClick={() => setMoreOpen((prev) => !prev)}
-        >
-          <span>More filters</span>
-          <span className="search-opts-more-right">
-            {moreActiveCount > 0 && (
+        <Accordion
+          title="More filters"
+          open={moreOpen}
+          onToggle={() => setMoreOpen((prev) => !prev)}
+          panelId={moreBodyId}
+          triggerClassName="search-opts-more-toggle"
+          badge={
+            moreActiveCount > 0 ? (
               <span className="cp-tmpl-menu-count header-search-filter-count">
                 {moreActiveCount}
               </span>
-            )}
-            <ChevronDown
-              size={14}
-              strokeWidth={1.75}
-              aria-hidden="true"
-              className={`search-opts-more-chevron${moreOpen ? ' search-opts-more-chevron--open' : ''}`}
-            />
-          </span>
-        </button>
-
-        {moreOpen && (
-          <div id={moreBodyId} className="search-opts-more-body">
+            ) : undefined
+          }
+        >
+          <div className="search-opts-more-body">
             {/* Query mode select */}
             <div className="search-opts-field">
-              <label htmlFor={modeSelectId} className="search-opts-field-label">
-                Query mode
-              </label>
-              <div className="search-opts-select-wrap">
-                <select
-                  id={modeSelectId}
-                  className="search-opts-select"
-                  value={syntaxMode}
-                  onChange={(e) =>
-                    handleSyntaxModeChange(
-                      e.target.value as Exclude<SearchType, 'EXACT' | 'FUZZY'>
-                    )
-                  }
-                >
-                  <option value="AUTO">Auto (detect from query)</option>
-                  <optgroup label="Basic">
-                    <option value="WORD">Word</option>
-                    <option value="TAG">Tag</option>
-                    <option value="PHRASE">Phrase</option>
-                  </optgroup>
-                  <optgroup label="Advanced">
-                    <option value="WILDCARD">Wildcard</option>
-                    <option value="BOOLEAN">Boolean</option>
-                    <option value="PROXIMITY">Proximity</option>
-                    <option value="SPEC_RANGE">Spec range</option>
-                    <option value="REGEX">Regex</option>
-                  </optgroup>
-                </select>
-                <ChevronDown
-                  size={14}
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                  className="search-opts-select-chevron"
-                />
-              </div>
-              <p className="search-opts-hint">{SYNTAX_MODE_DESCRIPTIONS[syntaxMode]}</p>
+              <Select
+                id={modeSelectId}
+                label="Query mode"
+                value={syntaxMode}
+                helperText={SYNTAX_MODE_DESCRIPTIONS[syntaxMode]}
+                onChange={(e) =>
+                  handleSyntaxModeChange(
+                    e.target.value as Exclude<SearchType, 'EXACT' | 'FUZZY'>
+                  )
+                }
+              >
+                <option value="AUTO">Auto (detect from query)</option>
+                <optgroup label="Basic">
+                  <option value="WORD">Word</option>
+                  <option value="TAG">Tag</option>
+                  <option value="PHRASE">Phrase</option>
+                </optgroup>
+                <optgroup label="Advanced">
+                  <option value="WILDCARD">Wildcard</option>
+                  <option value="BOOLEAN">Boolean</option>
+                  <option value="PROXIMITY">Proximity</option>
+                  <option value="SPEC_RANGE">Spec range</option>
+                  <option value="REGEX">Regex</option>
+                </optgroup>
+              </Select>
 
               {showProximityControls && syntaxMode !== 'AUTO' && proximityControls}
             </div>
@@ -610,7 +589,7 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
               />
             </div>
           </div>
-        )}
+        </Accordion>
       </div>
 
       {/* Footer */}

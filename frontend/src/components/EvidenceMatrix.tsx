@@ -480,7 +480,7 @@ export const EvidenceMatrix: React.FC = () => {
         <span
           style={{
             writingMode: 'vertical-rl',
-            fontSize: '11.5px',
+            fontSize: '12px',
             fontWeight: 600,
             color: 'var(--ink)',
           }}
@@ -799,7 +799,7 @@ export const EvidenceMatrix: React.FC = () => {
                     {/* Subtitle / scope description */}
                     <p
                       style={{
-                        fontSize: '11.5px',
+                        fontSize: '12px',
                         color: 'var(--muted)',
                         lineHeight: '1.5',
                         textAlign: 'center',
@@ -816,7 +816,7 @@ export const EvidenceMatrix: React.FC = () => {
                           display: 'flex',
                           alignItems: 'center',
                           gap: '8px',
-                          fontSize: '10px',
+                          fontSize: '11px',
                           color: 'var(--faint)',
                           fontFamily: 'var(--font-mono)',
                           flexWrap: 'wrap',
@@ -1117,38 +1117,26 @@ export const EvidenceMatrix: React.FC = () => {
                 }
               >
                 <div
-                  className={`pane-card-item${isTarget ? ' pane-card-item--active' : ''}`}
+                  className={`pane-card-item ui-card${isTarget ? ' pane-card-item--active' : ''}`}
+                  tabIndex={0}
+                  data-selected={isTarget ? 'true' : undefined}
                   onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveHit(globalIndex >= 0 ? globalIndex : idx);
+                    }
+                  }}
                   style={{
-                    borderRadius: '6px',
+                    borderRadius: 'var(--radius-sm)',
                     padding: '9px 10px 9px 12px',
-                    backgroundColor: isTarget ? '#FFFFFF' : '#FAFAFC',
-                    border: isTarget
-                      ? '1px solid rgba(229, 50, 45, 0.35)'
-                      : '1px solid var(--neutral-1)',
-                    boxShadow: isTarget
-                      ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
-                      : 'none',
-                    opacity: 1,
-                    cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '4px',
+                    cursor: 'pointer',
                     position: 'relative',
                   }}
-                onMouseEnter={(e) => {
-                  if (!isTarget) {
-                    e.currentTarget.style.backgroundColor = '#FFFFFF';
-                    e.currentTarget.style.borderColor = '#C4C4D0';
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  if (!isTarget) {
-                    e.currentTarget.style.backgroundColor = '#FAFAFC';
-                    e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                  }
-                }}
-              >
+                >
                 {/* Row 1: Matched text (+ non-native dot) and read-only status chips when collapsed */}
                 <div
                   style={{
@@ -1170,7 +1158,7 @@ export const EvidenceMatrix: React.FC = () => {
                   >
                     <span
                       style={{
-                        fontSize: '13.5px',
+                        fontSize: '14px',
                         fontWeight: 600,
                         color: 'var(--ink)',
                         textDecoration: 'none',
@@ -1270,7 +1258,7 @@ export const EvidenceMatrix: React.FC = () => {
                   <span
                     style={{
                       fontFamily: 'var(--font-mono)',
-                      fontSize: '10.5px',
+                      fontSize: '11px',
                       fontWeight: 500,
                       color: isTarget ? 'var(--ink)' : 'var(--muted)',
                       whiteSpace: 'nowrap',

@@ -32,6 +32,8 @@ import {
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
+import { Checkbox, Toast } from './ui';
 import { RollingNumber } from './RollingNumber';
 import {
   CoverPageConfig,
@@ -237,7 +239,7 @@ export const CoverPageStudioModal: React.FC = () => {
   const templatesTriggerRef = useRef<HTMLButtonElement | null>(null);
   const dropdownSearchRef = useRef<HTMLInputElement | null>(null);
   const dropdownItemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const presetMenuPresence = useModalPresence(presetMenuOpen, 150);
+  const presetMenuPresence = useModalPresence(presetMenuOpen);
   const studioTabsRef = useRef<HTMLDivElement | null>(null);
   const auditGroupRef = useRef<HTMLDivElement | null>(null);
   const auditSortRef = useRef<HTMLDivElement | null>(null);
@@ -250,16 +252,15 @@ export const CoverPageStudioModal: React.FC = () => {
   const [quickSaveName, setQuickSaveName] = useState('');
   const [quickSaveBadge, setQuickSaveBadge] = useState('Custom');
 
-  // Studio Toast state
-  const [studioToast, setStudioToast] = useState<string | null>(null);
-  const studioToastTimer = useRef<NodeJS.Timeout | null>(null);
+  // Studio Toast state (shared Toast handles auto-dismiss, hover-pause, exit & unmount cleanup)
+  const [studioToast, setStudioToast] = useState<{ id: number; message: string } | null>(null);
+  const studioToastSeqRef = useRef(0);
+  const studioDialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(coverPageModalOpen && !templateManagerOpen && !quickSaveModalOpen, studioDialogRef, { autoFocus: false });
 
   const showStudioToast = (msg: string) => {
-    if (studioToastTimer.current) clearTimeout(studioToastTimer.current);
-    setStudioToast(msg);
-    studioToastTimer.current = setTimeout(() => {
-      setStudioToast(null);
-    }, 3000);
+    studioToastSeqRef.current += 1;
+    setStudioToast({ id: studioToastSeqRef.current, message: msg });
   };
 
   // Sync templates on mount and storage events
@@ -688,13 +689,14 @@ export const CoverPageStudioModal: React.FC = () => {
 
   return (
     <div
+      ref={studioDialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="cp-studio-title"
       className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       style={{
         zIndex: 1050,
-        backgroundColor: 'rgba(22, 22, 22, 0.56)',
         padding: '16px',
         fontFamily: 'var(--font-sans)',
       }}
@@ -710,7 +712,6 @@ export const CoverPageStudioModal: React.FC = () => {
           backgroundColor: 'var(--surface-alt)',
           borderRadius: 'var(--radius-md)',
           border: '1px solid var(--neutral-1)',
-          boxShadow: 'var(--shadow-popover)',
           overflow: 'hidden',
         }}
       >
@@ -934,10 +935,7 @@ export const CoverPageStudioModal: React.FC = () => {
                                   Presets
                                 </div>
                               )}
-                              <div
-                                className="cp-tmpl-item-slot"
-                                style={{ animationDelay: `${Math.min(flatIdx, 6) * 45}ms` }}
-                              >
+                              <div className="cp-tmpl-item-slot">
                                 <button
                                   ref={(el) => {
                                     dropdownItemRefs.current[tmpl.id] = el;
@@ -1065,12 +1063,12 @@ export const CoverPageStudioModal: React.FC = () => {
             <button
               type="button"
               id="cover-page-studio-close-btn"
-              className="cp-hdr-close-btn btn-hit-expand"
+              className="ui-modal-close"
               onClick={() => setCoverPageModal(false)}
               aria-label="Close Cover Page Studio"
               title="Close (Esc)"
             >
-              <X size={18} aria-hidden="true" />
+              <X size={18} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -1541,7 +1539,7 @@ export const CoverPageStudioModal: React.FC = () => {
                                   <Check key="sel" size={11} strokeWidth={3} className="cp-swatch-check" />
                                 )}
                               </span>
-                              <span style={{ fontSize: '11.5px', fontWeight: isSelected ? 600 : 500, color: 'var(--ink)', lineHeight: 1.25 }}>
+                              <span style={{ fontSize: '12px', fontWeight: isSelected ? 600 : 500, color: 'var(--ink)', lineHeight: 1.25 }}>
                                 {opt.name}
                               </span>
                             </button>
@@ -1944,59 +1942,23 @@ export const CoverPageStudioModal: React.FC = () => {
                                         </div>
                                       </div>
 
-                                      <div className="cp-signoff-options">
-                                        <label
-                                          className="cp-check-label"
-                                          data-disabled={!coverPageConfig.show_signoff_grid ? 'true' : undefined}
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            className="cp-check-native"
-                                            checked={box.include_signature_line}
-                                            disabled={!coverPageConfig.show_signoff_grid}
-                                            onChange={(e) => patchSignoff(idx, { include_signature_line: e.target.checked })}
-                                          />
-                                          <span className="cp-check-box" aria-hidden="true">
-                                            <svg viewBox="0 0 12 12" width="10" height="10" fill="none">
-                                              <path
-                                                className="cp-check-tick"
-                                                d="M2.2 6.3L4.8 8.9L9.8 3.4"
-                                                stroke="currentColor"
-                                                strokeWidth="2"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                              />
-                                            </svg>
-                                          </span>
-                                          <span>Signature line</span>
-                                        </label>
+      <div className="cp-signoff-options">
+        <Checkbox
+          compact
+          checked={box.include_signature_line}
+          disabled={!coverPageConfig.show_signoff_grid}
+          onChange={(checked) => patchSignoff(idx, { include_signature_line: checked })}
+          label="Signature line"
+        />
 
-                                        <label
-                                          className="cp-check-label"
-                                          data-disabled={!coverPageConfig.show_signoff_grid ? 'true' : undefined}
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            className="cp-check-native"
-                                            checked={box.include_date}
-                                            disabled={!coverPageConfig.show_signoff_grid}
-                                            onChange={(e) => patchSignoff(idx, { include_date: e.target.checked })}
-                                          />
-                                          <span className="cp-check-box" aria-hidden="true">
-                                            <svg viewBox="0 0 12 12" width="10" height="10" fill="none">
-                                              <path
-                                                className="cp-check-tick"
-                                                d="M2.2 6.3L4.8 8.9L9.8 3.4"
-                                                stroke="currentColor"
-                                                strokeWidth="2"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                              />
-                                            </svg>
-                                          </span>
-                                          <span>Date stamp</span>
-                                        </label>
-                                      </div>
+        <Checkbox
+          compact
+          checked={box.include_date}
+          disabled={!coverPageConfig.show_signoff_grid}
+          onChange={(checked) => patchSignoff(idx, { include_date: checked })}
+          label="Date stamp"
+        />
+      </div>
                                     </div>
                                   </div>
                                 );
@@ -2626,34 +2588,16 @@ export const CoverPageStudioModal: React.FC = () => {
         onSubmit={handleQuickSaveTemplate}
       />
 
-      {/* Floating Studio Toast Feedback */}
-      {studioToast && (
-        <div
-          className="cp-toast"
-          role="status"
-          aria-live="polite"
-          style={{
-            position: 'absolute',
-            bottom: '74px',
-            right: '28px',
-            backgroundColor: '#161616',
-            color: '#FFFFFF',
-            border: '1px solid #33333B',
-            borderRadius: 'var(--radius-sm)',
-            padding: '10px 16px',
-            fontSize: '12px',
-            fontWeight: 500,
-            boxShadow: 'var(--shadow-popover)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            zIndex: 100,
-          }}
-        >
-          <Check size={14} color="#10B981" aria-hidden="true" />
-          <span>{studioToast}</span>
-        </div>
-      )}
+      {/* Floating Studio Toast Feedback (shared Toast primitive) */}
+      <Toast
+        open={Boolean(studioToast)}
+        toastKey={studioToast?.id}
+        message={studioToast?.message ?? ''}
+        kind="success"
+        durationMs={3000}
+        scoped
+        onDismiss={() => setStudioToast(null)}
+      />
     </div>
   );
 };

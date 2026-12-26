@@ -1,5 +1,6 @@
 /* PDFpack global stylesheet manifest — preserve import order for cascade fidelity. */
 @import "./styles/01-base-tokens.css";
+@import "./styles/06-ui-controls.css";
 @import "./styles/02-header-and-status.css";
 @import "./styles/03-panes-and-overlays.css";
 @import "./styles/04-cover-page-studio.css";

@@ -339,7 +339,9 @@ export const ThumbnailRail: React.FC = () => {
                 }
               >
                 <div
-                  className={`pane-card-item${isActive ? ' pane-card-item--active' : ''}${returnedItemId === `${document.document_id}_p${pg.page_number}` ? ' rail-sheet-returned' : ''}`}
+                  className={`pane-card-item ui-card${isActive ? ' pane-card-item--active' : ''}${returnedItemId === `${document.document_id}_p${pg.page_number}` ? ' rail-sheet-returned' : ''}`}
+                  tabIndex={0}
+                  data-selected={isActive ? 'true' : undefined}
                   ref={(el) => {
                     if (el) {
                       pageCardRefs.current.set(pg.page_number, el);
@@ -348,19 +350,21 @@ export const ThumbnailRail: React.FC = () => {
                     }
                   }}
                   onClick={() => setActivePage(pg.page_number)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActivePage(pg.page_number);
+                    }
+                  }}
                   style={{
                     position: 'relative',
                     borderRadius: 'var(--radius-sm)',
                     padding: '8px',
-                    backgroundColor: 'var(--surface-alt)',
-                    border: isActive
-                      ? '1px solid var(--primary)'
+                    borderColor: isActive
+                      ? 'var(--primary)'
                       : hasWarning
-                      ? '1px solid rgba(217, 119, 6, 0.5)'
-                      : '1px solid var(--neutral-1)',
-                    boxShadow: isActive
-                      ? 'inset 0 0 0 0.5px var(--primary), var(--shadow-card)'
-                      : 'none',
+                      ? 'var(--warning-border)'
+                      : undefined,
                     cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
@@ -485,7 +489,7 @@ export const ThumbnailRail: React.FC = () => {
                       maxHeight: isSideways ? '190px' : '100%',
                       objectFit: 'contain',
                       transform: effectiveRotation !== 0 ? `rotate(${effectiveRotation}deg)` : undefined,
-                      transition: `transform 240ms ${MOTION_EASE.standard}`,
+                      transition: `transform var(--dur-normal) ${MOTION_EASE.standard}`,
                     }}
                   />
                   {effectiveRotation !== 0 && (

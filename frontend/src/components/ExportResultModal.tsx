@@ -19,6 +19,7 @@ import {
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
 import { RollingNumber } from './RollingNumber';
 import {
   downloadWorkPackBlob,
@@ -144,7 +145,7 @@ export const ExportResultModal: React.FC = () => {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const downloadBtnRef = useRef<HTMLButtonElement>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const renameMsgId = useId();
   const isEditingRef = useRef(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -236,63 +237,21 @@ export const ExportResultModal: React.FC = () => {
 
   const { shouldRender, isExiting } = useModalPresence(exportModalOpen);
 
-  // Focus management: move focus into modal, trap Tab, restore on close
+  // Shared focus trap: traps Tab inside modal, marks background inert, focuses Download, restores focus on close
+  useModalFocusTrap(exportModalOpen, surfaceRef, { initialFocusRef: downloadBtnRef });
+
+  // Escape closes the modal unless inline filename rename is active
   useEffect(() => {
     if (!exportModalOpen) return;
-
-    previousFocusRef.current =
-      typeof window !== 'undefined' && window.document.activeElement instanceof HTMLElement
-        ? window.document.activeElement
-        : null;
-
-    const raf = requestAnimationFrame(() => {
-      downloadBtnRef.current?.focus();
-    });
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (isEditingRef.current) return;
         e.preventDefault();
         setExportModal(false);
-        return;
-      }
-
-      if (e.key === 'Tab' && surfaceRef.current) {
-        const focusable = Array.from(
-          surfaceRef.current.querySelectorAll<HTMLElement>(
-            'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
-          )
-        ).filter((el) => {
-          if (el.offsetParent === null) return false;
-          const style = window.getComputedStyle(el);
-          return style.visibility !== 'hidden';
-        });
-
-        if (focusable.length === 0) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        const active = window.document.activeElement;
-
-        if (e.shiftKey) {
-          if (active === first || !surfaceRef.current.contains(active)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (active === last || !surfaceRef.current.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        }
       }
     };
-
     window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('keydown', handleKeyDown);
-      if (previousFocusRef.current && window.document.contains(previousFocusRef.current)) {
-        previousFocusRef.current.focus();
-      }
-    };
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [exportModalOpen, setExportModal]);
 
   const rawSheetCount =
@@ -513,13 +472,14 @@ export const ExportResultModal: React.FC = () => {
     <div
       className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onClick={() => setExportModal(false)}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={descId}
     >
       <div
         ref={surfaceRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
         className={`modal-surface erm-surface${isExiting ? ' modal-surface--exiting' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -545,11 +505,11 @@ export const ExportResultModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setExportModal(false)}
-            className="btn-ghost erm-close-btn"
+            className="ui-modal-close"
             aria-label="Close modal"
             title="Close (Esc)"
           >
-            <X size={17} strokeWidth={1.5} aria-hidden="true" />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
@@ -597,6 +557,7 @@ export const ExportResultModal: React.FC = () => {
                           className="erm-rename-input"
                           aria-label="Rename export file"
                           aria-invalid={editError ? true : undefined}
+                          aria-describedby={renameMsgId}
                         />
                         <span className="erm-rename-ext">.pdf</span>
                       </div>
@@ -626,12 +587,12 @@ export const ExportResultModal: React.FC = () => {
                     </div>
 
                     {editError ? (
-                      <span className="erm-rename-error" role="alert">
+                      <span id={renameMsgId} className="erm-rename-error ui-field-helper ui-field-helper--error" role="alert">
                         <AlertCircle size={12} aria-hidden="true" />
                         {editError}
                       </span>
                     ) : (
-                      <span className="erm-rename-hint">
+                      <span id={renameMsgId} className="erm-rename-hint ui-field-helper">
                         Enter to save, Esc to cancel. Invalid path characters become underscores.
                       </span>
                     )}

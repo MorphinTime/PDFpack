@@ -4,6 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
+import { Accordion } from './ui/Accordion';
+import { getNextRovingIndex } from './ui/helpers';
 import { RollingNumber } from './RollingNumber';
 import { SlidingPill } from './SlidingIndicator';
 import { SpringWidth } from './SpringWidth';
@@ -17,7 +20,6 @@ import type { DocumentPage } from '../types';
 import {
   AlertTriangle,
   Check,
-  ChevronDown,
   ChevronRight,
   Copy,
   FileText,
@@ -180,6 +182,7 @@ export const IndexingStatusModal: React.FC = () => {
   };
 
   const { shouldRender, isExiting } = useModalPresence(indexingModalOpen);
+  useModalFocusTrap(indexingModalOpen, dialogRef, { autoFocus: false });
   const showConfirmCancel = confirmCancel && indexingModalOpen && isBackgroundIndexing;
 
   const closeModal = () => {
@@ -535,6 +538,7 @@ export const IndexingStatusModal: React.FC = () => {
     >
       <div
         ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="indexing-status-title"
@@ -594,20 +598,11 @@ export const IndexingStatusModal: React.FC = () => {
             ref={closeButtonRef}
             type="button"
             onClick={closeModal}
-            className="btn-ghost"
-            style={{
-              height: '32px',
-              width: '32px',
-              padding: 0,
-              borderRadius: 'var(--radius-sm)',
-              border: 'none',
-              color: 'var(--muted)',
-              flexShrink: 0,
-            }}
+            className="ui-modal-close"
             aria-label="Close indexing status"
-            title={isActive ? 'Close (indexing keeps running in the background)' : 'Close'}
+            title={isActive ? 'Close (Esc) — indexing keeps running in the background' : 'Close (Esc)'}
           >
-            <X size={18} aria-hidden="true" />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
@@ -652,7 +647,7 @@ export const IndexingStatusModal: React.FC = () => {
                             <span className="idx-meta-sep" aria-hidden="true">·</span>
                           ) : null}
                           {document?.sha256 ? (
-                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10.5px' }}>
+                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
                               SHA-256 verified
                             </span>
                           ) : null}
@@ -944,34 +939,17 @@ export const IndexingStatusModal: React.FC = () => {
                   )}
                 </div>
 
-                {/* Collapsible File Details Accordion */}
+                {/* Collapsible File Details Accordion (unified ui-accordion) */}
                 {document && (
                   <div className="idx-card idx-card--delay-3 idx-accordion">
-                    <button
-                      type="button"
-                      className="idx-accordion-trigger"
-                      onClick={() => setDetailsOpen((open) => !open)}
-                      aria-expanded={detailsOpen}
-                      aria-controls="idx-file-details-panel"
+                    <Accordion
+                      title="File details"
+                      open={detailsOpen}
+                      onToggle={() => setDetailsOpen((open) => !open)}
+                      panelId="idx-file-details-panel"
+                      triggerClassName="idx-accordion-trigger"
                     >
-                      <span>File details</span>
-                      <ChevronDown
-                        size={15}
-                        className={`idx-accordion-chevron${
-                          detailsOpen ? ' idx-accordion-chevron--open' : ''
-                        }`}
-                        aria-hidden="true"
-                      />
-                    </button>
-
-                    <div
-                      id="idx-file-details-panel"
-                      className={`idx-accordion-collapse${
-                        detailsOpen ? ' idx-accordion-collapse--open' : ''
-                      }`}
-                    >
-                      <div className="idx-accordion-clip">
-                        <div className="idx-accordion-content">
+                      <div className="idx-accordion-content" style={{ opacity: 1, transform: 'none' }}>
                           {document.document_id && (
                             <div className="idx-detail-row">
                               <span className="idx-detail-label">Document ID</span>
@@ -1046,8 +1024,7 @@ export const IndexingStatusModal: React.FC = () => {
                             </div>
                           )}
                         </div>
-                      </div>
-                    </div>
+                    </Accordion>
                   </div>
                 )}
               </div>
@@ -1106,7 +1083,7 @@ export const IndexingStatusModal: React.FC = () => {
                           variant="fast"
                           borderRadius="var(--radius-xs)"
                         />
-                        {filterOptions.map((opt) => {
+                        {filterOptions.map((opt, idx) => {
                           const isSelected = effectiveFilter === opt.key;
                           return (
                             <button
@@ -1114,12 +1091,24 @@ export const IndexingStatusModal: React.FC = () => {
                               type="button"
                               role="tab"
                               aria-selected={isSelected}
+                              tabIndex={isSelected ? 0 : -1}
                               data-sliding-active={isSelected ? 'true' : undefined}
                               className="idx-filter-tab"
                               onClick={() => {
                                 setActiveFilter(opt.key);
                                 setFilterAnimKey((k) => k + 1);
                                 setHoveredPage(null);
+                              }}
+                              onKeyDown={(e) => {
+                                const nextIdx = getNextRovingIndex(idx, e.key, filterOptions.length, 'horizontal');
+                                if (nextIdx === null) return;
+                                e.preventDefault();
+                                const nextOpt = filterOptions[nextIdx];
+                                setActiveFilter(nextOpt.key);
+                                setFilterAnimKey((k) => k + 1);
+                                setHoveredPage(null);
+                                const buttons = filterBarRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                                buttons?.[nextIdx]?.focus();
                               }}
                             >
                               <span>{opt.label}</span>
@@ -1135,7 +1124,7 @@ export const IndexingStatusModal: React.FC = () => {
                       <div className="idx-warning-banner">
                         <AlertTriangle
                           size={14}
-                          color="#92400E"
+                          color="var(--warning-text)"
                           style={{ marginTop: '2px', flexShrink: 0 }}
                           aria-hidden="true"
                         />
@@ -1150,7 +1139,7 @@ export const IndexingStatusModal: React.FC = () => {
                               <button
                                 key={pNum}
                                 type="button"
-                                className="idx-warning-jump-chip"
+                                className="ui-chip ui-chip--sm idx-warning-jump-chip"
                                 onClick={() => handleOpenPage(pNum)}
                                 title={`Open page ${pNum}`}
                               >
@@ -1160,7 +1149,7 @@ export const IndexingStatusModal: React.FC = () => {
                             {hiddenWarningCount > 0 && (
                               <button
                                 type="button"
-                                className="idx-warning-jump-chip"
+                                className="ui-chip ui-chip--sm idx-warning-jump-chip"
                                 onClick={() => setShowAllWarnings(true)}
                               >
                                 +{hiddenWarningCount} more
@@ -1173,7 +1162,7 @@ export const IndexingStatusModal: React.FC = () => {
 
                     {/* Page range selector for large PDFs (>100 pages) */}
                     {showRanges && (
-                      <div className="idx-range-row" role="tablist" aria-label="Page range">
+                      <nav className="idx-range-row" aria-label="Page range">
                         {Array.from({ length: totalRanges }).map((_, rIdx) => {
                           const startItem = filteredEntries[rIdx * PAGE_RANGE_SIZE];
                           const endItem =
@@ -1184,14 +1173,14 @@ export const IndexingStatusModal: React.FC = () => {
                             startItem && endItem
                               ? `${startItem.pageNumber}–${endItem.pageNumber}`
                               : `${rIdx * PAGE_RANGE_SIZE + 1}`;
+                          const isCurrent = safeRangeIndex === rIdx;
                           return (
                             <button
                               key={rIdx}
                               type="button"
-                              role="tab"
-                              aria-selected={safeRangeIndex === rIdx}
-                              className={`idx-range-pill${
-                                safeRangeIndex === rIdx ? ' idx-range-pill--active' : ''
+                              aria-current={isCurrent ? 'page' : undefined}
+                              className={`ui-page-item idx-range-pill${
+                                isCurrent ? ' idx-range-pill--active' : ''
                               }`}
                               onClick={() => {
                                 setRangeIndex(rIdx);
@@ -1203,7 +1192,7 @@ export const IndexingStatusModal: React.FC = () => {
                             </button>
                           );
                         })}
-                      </div>
+                      </nav>
                     )}
 
                     {/* Dedicated scrollable page grid */}
@@ -1253,7 +1242,7 @@ export const IndexingStatusModal: React.FC = () => {
                           <button
                             type="button"
                             className="btn-ghost btn-press"
-                            style={{ height: '28px', padding: '0 10px', fontSize: '11.5px' }}
+                            style={{ height: '28px', padding: '0 10px', fontSize: '12px' }}
                             onClick={() => {
                               setActiveFilter('all');
                               setFilterAnimKey((k) => k + 1);

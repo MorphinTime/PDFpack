@@ -58,7 +58,7 @@ Fonts are bundled locally in `frontend/public/fonts/` (`woff2`, zero outbound CD
 - **Interface:** `Geist`, system-ui fallbacks (`--font-sans`).
 - **Figures, tags, hashes, shortcuts:** `Geist Mono`, ui-monospace fallbacks (`--font-mono`).
 - **Weights:** `400` and `500` by default; `600` for key titles/active marks only.
-- **Scale:** `11px` floor (UI), `12px` meta/captions, `13–14px` body/controls, `16px` modal/header titles, `20px` empty-state headings, `28px` login title.
+- **Scale:** `11px` floor (`--text-micro`: chips, badges, keycaps), `12px` (`--text-sm`: meta, captions, field labels), `13px` (`--text-base`: dense controls, menu items), `14px` (`--text-md`: primary inputs, buttons, body), `16px` (`--text-lg`: modal/header titles), `20px` (`--text-xl`: empty-state headings), `28px` (`--text-display`: login title). Never use sub-`11px` text in real UI chrome (scaled A4 print previews and miniature illustrations are exempt).
 - **Rules:** Sentence case everywhere, zero negative tracking below `16px`, no italic emphasis in chrome, `tabular-nums` for changing counts and coordinates.
 
 ## Spacing, Shell & Radii
@@ -82,8 +82,10 @@ Three semantic curves live in `01-base-tokens.css` and `src/lib/motion.ts`:
 - **Exit:** `cubic-bezier(0.4, 0, 1, 1)` (`--ease-exit`) for closing modals, menus, and popovers.
 - **Celebrate (rare only):** `cubic-bezier(0.34, 1.56, 0.64, 1)` (`--ease-celebrate`) reserved strictly for rare moments (export success, sheet landing).
 
-- **Durations:** `120ms` press, `150ms` hover/toggles, `200ms` menus/popovers, `280ms` panel/modal transitions.
+- **Durations:** `--dur-instant` `120ms` (press snap), `--dur-fast` `150ms` (hover/border/color/chip dismiss), `--dur-exit` `180ms` (all modal/drawer/popover/menu/toast exits, synced with `useModalPresence`), `--dur-normal` `200ms` (switches/tabs/chevrons/menus/popovers/backdrops), `--dur-emphasis` `280ms` (modals/drawers/accordions/reveals).
+- **Press scales:** `--press-scale-control` `0.92` (compact checkboxes/radios/swatches/dots), `--press-scale` `0.96` (standard buttons/chips/pills/thumbnails), `--press-scale-soft` `0.98` (wide cards/rows/tabs/menu items).
 - **Rules:** No decorative hover lifts/rotations on buttons or icons, animate only `transform` and `opacity` (progress bars use `scaleX`, holds use `clip-path`). Single consolidated `prefers-reduced-motion: reduce` guard (keeps short opacity fades, removes movement) and `prefers-contrast: more` guard live in `01-base-tokens.css`. Wrap hover-only motion in `@media (hover: hover) and (pointer: fine)`.
 - **Destructive actions:** Use `HoldToConfirmButton` (`clip-path` linear fill, fast ease-out reset) on Wipe Data and Reset Cover Page.
 - **Interruptibility:** Modals and menus use CSS transitions with `@starting-style` so closing mid-open reverses smoothly.
-- **Keyboard focus:** Visible focus rings (`:focus-visible`) on every interactive control; all modals support `Escape` and trap focus.
+- **Keyboard focus:** Solid `2px solid var(--primary)` (`5.55:1` on white; `var(--ink)` on solid-red primary buttons) with `outline-offset: 2px` on every interactive control (`:focus-visible`, instant); all modals use `useModalFocusTrap` + `useModalPresence`, support `Escape`, mark background siblings `inert`, and use `.ui-modal-close` (`34px × 34px`, `90deg` hover rotate) for their header close button.
+- **Controls & states:** Centralized in `src/app/styles/06-ui-controls.css` and `src/components/ui/`. Switches use `--status-success` emerald when ON and `--switch-track-off` (`#8C8C99`, `3.31:1`) when OFF; control edges use `--border-control` (`#8C8C99`, `3.31:1`). Disabled uses `opacity: 0.55`, `cursor: not-allowed`, and native `disabled` (or `aria-disabled="true"`). Read-only uses `--bg-readonly`, dashed `--border-readonly`, `cursor: default`, and stays focusable (`aria-readonly="true"`).

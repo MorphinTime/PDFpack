@@ -23,6 +23,9 @@ import {
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
+import { Checkbox } from './ui/Checkbox';
+import { getNextRovingIndex } from './ui/helpers';
 import { SpringWidth } from './SpringWidth';
 import { RollingNumber } from './RollingNumber';
 import {
@@ -127,6 +130,8 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
   const lastFocusedRef = useRef<HTMLElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const wasOpenRef = useRef(false);
+
+  useModalFocusTrap(tutorialModalOpen, dialogRef, { autoFocus: false });
 
   // Focus management when modal opens/closes (no synchronous setState in effect)
   useEffect(() => {
@@ -267,6 +272,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
     >
       <div
         ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="tutorial-modal-title"
@@ -310,7 +316,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
             <div>
               <h2
                 id="tutorial-modal-title"
-                style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}
+                style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}
               >
                 PDFpack Guide
               </h2>
@@ -340,18 +346,11 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
             <button
               type="button"
               onClick={handleClose}
-              className="btn-ghost"
+              className="ui-modal-close"
               aria-label="Close guide"
-              title="Close guide (Esc)"
-              style={{
-                height: '32px',
-                width: '32px',
-                padding: 0,
-                border: 'none',
-                color: 'var(--muted)',
-              }}
+              title="Close (Esc)"
             >
-              <X size={18} aria-hidden="true" />
+              <X size={18} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -373,7 +372,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
               transform: `scaleX(${Math.max(0, Math.min(1, progressPercent / 100))})`,
               transformOrigin: 'left center',
               backgroundColor: 'var(--primary)',
-              transition: 'transform 200ms var(--ease-standard)',
+              transition: 'transform var(--dur-normal) var(--ease-standard)',
             }}
           />
         </div>
@@ -385,6 +384,16 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
             role="tablist"
             aria-label="Guide steps"
             aria-orientation="vertical"
+            onKeyDown={(e) => {
+              const nextIdx = getNextRovingIndex(stepIndex, e.key, TUTORIAL_STEPS.length, 'vertical');
+              if (nextIdx === null) return;
+              e.preventDefault();
+              goToStep(nextIdx);
+              const target = e.currentTarget.querySelector<HTMLButtonElement>(
+                `#tutorial-tab-${TUTORIAL_STEPS[nextIdx].id}`
+              );
+              target?.focus();
+            }}
             style={{
               width: '214px',
               minWidth: '214px',
@@ -496,7 +505,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
               </h3>
               <p
                 style={{
-                  fontSize: '13.5px',
+                  fontSize: '14px',
                   color: 'var(--body)',
                   lineHeight: 1.55,
                   margin: 0,
@@ -574,7 +583,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                           Pane {pane.num}
                         </span>
                         <div>
-                          <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--ink)' }}>
+                          <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
                             {pane.label}
                           </div>
                           <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px', lineHeight: 1.35 }}>
@@ -657,7 +666,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                       borderRadius: 'var(--radius-sm)',
                       backgroundColor: 'var(--canvas)',
                       border: '1px solid var(--neutral-1)',
-                      fontSize: '11.5px',
+                      fontSize: '12px',
                       color: 'var(--muted)',
                     }}
                   >
@@ -762,7 +771,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                                 <div style={{ fontSize: '12px', color: 'var(--body)', lineHeight: 1.4 }}>
                                   {mode.whenToUse}
                                 </div>
-                                <div style={{ fontSize: '11.5px', color: 'var(--muted)', lineHeight: 1.4 }}>
+                                <div style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: 1.4 }}>
                                   {mode.howItWorks}
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', marginTop: '2px' }}>
@@ -800,7 +809,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                                   style={{
                                     height: '28px',
                                     padding: '0 10px',
-                                    fontSize: '11.5px',
+                                    fontSize: '12px',
                                     color: isCopied ? 'var(--success-text)' : 'var(--ink)',
                                     borderColor: isCopied ? 'var(--success-border)' : 'var(--neutral-1)',
                                     backgroundColor: isCopied ? 'var(--success-surface)' : 'var(--surface-alt)',
@@ -834,7 +843,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                     borderRadius: 'var(--radius-sm)',
                     backgroundColor: 'var(--canvas)',
                     border: '1px solid var(--neutral-1)',
-                    fontSize: '11.5px',
+                    fontSize: '12px',
                     color: 'var(--muted)',
                     lineHeight: 1.5,
                     display: 'flex',
@@ -874,7 +883,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                         borderRadius: 'var(--radius-full)',
                         backgroundColor: item.glowVar,
                         color: item.colorVar,
-                        fontSize: '11.5px',
+                        fontSize: '12px',
                         fontWeight: 700,
                         border: `1px solid ${item.colorVar}`,
                       }}
@@ -890,7 +899,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                       />
                       Tier {item.tier}: {item.label}
                     </span>
-                    <span style={{ fontSize: '12.5px', color: 'var(--body)', lineHeight: 1.4 }}>
+                    <span style={{ fontSize: '13px', color: 'var(--body)', lineHeight: 1.4 }}>
                       {item.description}
                     </span>
                   </div>
@@ -986,7 +995,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                             </kbd>
                           ))}
                         </div>
-                        <span style={{ fontSize: '11.5px', color: 'var(--body)', lineHeight: 1.3 }}>
+                        <span style={{ fontSize: '12px', color: 'var(--body)', lineHeight: 1.3 }}>
                           {item.action}
                         </span>
                       </div>
@@ -1011,25 +1020,12 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
             flexShrink: 0,
           }}
         >
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              fontSize: '12.5px',
-              color: 'var(--muted)',
-              cursor: 'pointer',
-              userSelect: 'none',
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={dontShowAgain}
-              onChange={(e) => handleDontShowChange(e.target.checked)}
-              style={{ width: '15px', height: '15px', accentColor: 'var(--primary)', cursor: 'pointer' }}
-            />
-            <span>Don&apos;t show on startup</span>
-          </label>
+          <Checkbox
+            checked={dontShowAgain}
+            onChange={handleDontShowChange}
+            label="Don't show on startup"
+            compact
+          />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             {!isLast && (
@@ -1143,7 +1139,7 @@ const StepRow: React.FC<{
     </div>
     <div>
       <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>{title}</div>
-      <div style={{ fontSize: '12.5px', color: 'var(--muted)', lineHeight: 1.45, marginTop: '2px' }}>
+      <div style={{ fontSize: '13px', color: 'var(--muted)', lineHeight: 1.45, marginTop: '2px' }}>
         {body}
       </div>
     </div>

@@ -15,6 +15,7 @@ import { prefersReducedMotion } from '../../lib/motion';
 import packageJson from '../../../package.json';
 import { BrandMark } from './BrandMark';
 import { WorkstationTheatre } from './WorkstationTheatre';
+import { Checkbox } from '../../components/ui/Checkbox';
 import styles from './login.module.css';
 
 function sanitizeReturnUrl(from: string | null): string {
@@ -299,17 +300,13 @@ export default function LoginPage() {
             </div>
 
             <div className={styles.rememberRow}>
-              <label htmlFor="remember-me" className={styles.rememberLabel}>
-                <input
-                  id="remember-me"
-                  type="checkbox"
-                  checked={rememberMe}
-                  disabled={loading}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className={styles.checkbox}
-                />
-                <span>Keep me signed in (7 days)</span>
-              </label>
+              <Checkbox
+                id="remember-me"
+                checked={rememberMe}
+                disabled={loading}
+                onChange={setRememberMe}
+                label="Keep me signed in (7 days)"
+              />
             </div>
 
             <button

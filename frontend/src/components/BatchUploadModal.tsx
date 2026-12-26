@@ -5,6 +5,8 @@ import { useWorkstationStore, type BatchUploadItem } from '../store/useWorkstati
 import { useShallow } from 'zustand/react/shallow';
 import { formatBytes } from '../lib/format';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
+import { getNextRovingIndex } from './ui/helpers';
 import { RollingNumber } from './RollingNumber';
 import { SlidingPill } from './SlidingIndicator';
 import { SpringWidth } from './SpringWidth';
@@ -138,6 +140,7 @@ export const BatchUploadModal: React.FC = () => {
   });
 
   const { shouldRender, isExiting } = useModalPresence(batchModalOpen);
+  useModalFocusTrap(batchModalOpen, dialogRef, { autoFocus: false });
   const isActive = Boolean(batchUploadState?.isActive);
   const showConfirmStop = confirmStopAll && batchModalOpen && isActive;
 
@@ -441,6 +444,7 @@ export const BatchUploadModal: React.FC = () => {
 
       <div
         ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="batch-modal-title"
@@ -525,26 +529,15 @@ export const BatchUploadModal: React.FC = () => {
               ref={closeButtonRef}
               type="button"
               onClick={handleClose}
-              className="btn-ghost btn-press"
+              className="ui-modal-close"
               aria-label="Close batch dialog"
               title={
                 batchUploadState.isActive
                   ? 'Close (Esc) — uploads keep running in the background'
                   : 'Close (Esc)'
               }
-              style={{
-                height: '32px',
-                width: '32px',
-                padding: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--muted)',
-                borderRadius: 'var(--radius-sm)',
-                border: 'none',
-              }}
             >
-              <X size={18} aria-hidden="true" />
+              <X size={18} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -585,7 +578,7 @@ export const BatchUploadModal: React.FC = () => {
               variant="default"
               borderRadius="var(--radius-xs)"
             />
-            {filterTabs.map((tab) => {
+            {filterTabs.map((tab, idx) => {
               const isSelected = tab.key === effectiveFilter;
               return (
                 <button
@@ -593,8 +586,18 @@ export const BatchUploadModal: React.FC = () => {
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
+                  tabIndex={isSelected ? 0 : -1}
                   data-sliding-active={isSelected ? 'true' : undefined}
                   onClick={() => setActiveFilter(tab.key)}
+                  onKeyDown={(e) => {
+                    const nextIdx = getNextRovingIndex(idx, e.key, filterTabs.length, 'horizontal');
+                    if (nextIdx === null) return;
+                    e.preventDefault();
+                    const nextTab = filterTabs[nextIdx];
+                    setActiveFilter(nextTab.key);
+                    const buttons = filterBarRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                    buttons?.[nextIdx]?.focus();
+                  }}
                   className="batch-filter-btn"
                 >
                   {tab.dotColor && (
@@ -772,7 +775,7 @@ export const BatchUploadModal: React.FC = () => {
 
                     {isPending && (
                       <>
-                        <span className="batch-status-chip batch-status-chip--queued">Queued</span>
+                        <span className="ui-chip ui-chip--sm batch-status-chip batch-status-chip--queued">Queued</span>
                         <button
                           type="button"
                           onClick={() => handleSkipItem(item.id)}
@@ -805,11 +808,11 @@ export const BatchUploadModal: React.FC = () => {
                     )}
 
                     {isError && (
-                      <span className="batch-status-chip batch-status-chip--failed">Failed</span>
+                      <span className="ui-chip ui-chip--sm batch-status-chip batch-status-chip--failed">Failed</span>
                     )}
 
                     {isCancelled && (
-                      <span className="batch-status-chip batch-status-chip--skipped">
+                      <span className="ui-chip ui-chip--sm batch-status-chip batch-status-chip--skipped">
                         {item.stage === 'Stopped' ? 'Stopped' : 'Skipped'}
                       </span>
                     )}
@@ -865,12 +868,7 @@ export const BatchUploadModal: React.FC = () => {
                       height: '34px',
                       padding: '0 13px',
                       fontSize: '12px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
                       gap: '5px',
-                      color: 'var(--danger-text)',
-                      borderColor: 'var(--danger-border)',
-                      backgroundColor: 'var(--danger-surface-tint)',
                     }}
                     title="Stop the current file and remaining queue"
                   >
@@ -918,7 +916,7 @@ export const BatchUploadModal: React.FC = () => {
                 style={{
                   height: '34px',
                   padding: '0 16px',
-                  fontSize: '12.5px',
+                  fontSize: '13px',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '5px',

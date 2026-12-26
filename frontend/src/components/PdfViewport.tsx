@@ -1680,31 +1680,25 @@ export const PdfViewport: React.FC = () => {
             <button
               ref={resolutionButtonRef}
               type="button"
-              className="btn-press btn-dpi-trigger"
+              className="btn-press btn-dpi-trigger ui-popover-trigger"
               onClick={() => setResolutionDropdownOpen((v) => !v)}
               style={{
                 height: '28px',
                 padding: '0 8px',
                 borderRadius: 'var(--radius-sm)',
-                fontSize: '11px',
-                fontWeight: 600,
+                fontSize: '12px',
+                fontWeight: 500,
                 gap: '5px',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: resolutionDropdownOpen ? 'var(--danger-surface)' : 'var(--canvas)',
                 border: resolutionDropdownOpen
-                  ? '1px solid var(--danger-border-strong)'
+                  ? '1px solid var(--primary)'
                   : '1px solid var(--neutral-1)',
                 color: resolutionDropdownOpen ? 'var(--primary)' : 'var(--ink)',
                 cursor: 'pointer',
                 flexShrink: 0,
-              }}
-              onMouseEnter={(e) => {
-                if (!resolutionDropdownOpen) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-              }}
-              onMouseLeave={(e) => {
-                if (!resolutionDropdownOpen) e.currentTarget.style.backgroundColor = 'var(--canvas)';
               }}
               title={`Preview Resolution: ${previewDpi} DPI (Click to adjust viewport raster quality)`}
               aria-expanded={resolutionDropdownOpen}
@@ -1779,28 +1773,13 @@ export const PdfViewport: React.FC = () => {
                           type="button"
                           role="option"
                           aria-selected={isSelected}
+                          className="ui-menu-item"
                           onClick={() => {
                             setPreviewDpi(opt.dpi);
                             setResolutionDropdownOpen(false);
                           }}
                           style={{
-                            width: '100%',
                             padding: '7px 10px',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            borderRadius: 'var(--radius-xs)',
-                            border: 'none',
-                            backgroundColor: isSelected ? 'rgba(229, 50, 45, 0.08)' : 'transparent',
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            transition: 'background-color 0.12s ease',
-                          }}
-                          onMouseEnter={(e) => {
-                            if (!isSelected) e.currentTarget.style.backgroundColor = 'var(--bg-surface-hover)';
-                          }}
-                          onMouseLeave={(e) => {
-                            if (!isSelected) e.currentTarget.style.backgroundColor = 'transparent';
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1848,9 +1827,9 @@ export const PdfViewport: React.FC = () => {
                   <div
                     style={{
                       padding: '7px 12px',
-                      backgroundColor: '#FAF9FB',
+                      backgroundColor: 'var(--surface-subtle)',
                       borderTop: '1px solid var(--neutral-1)',
-                      fontSize: '10.5px',
+                      fontSize: '11px',
                       color: 'var(--muted)',
                     }}
                   >

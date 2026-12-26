@@ -178,10 +178,11 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
             type="button"
             onClick={() => onClose(true)}
             disabled={isBusy}
-            className="btn-ghost wipe-modal-close"
+            className="ui-modal-close"
+            title="Close (Esc)"
             aria-label="Close dialog"
           >
-            <X size={16} aria-hidden="true" />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 

@@ -15,6 +15,7 @@ export interface SearchSuggestDropdownProps {
   activeIndex: number;
   isLoading: boolean;
   hasFetched: boolean;
+  errorMessage?: string | null;
   sourceFilter?: 'ALL' | 'NATIVE' | 'OCR';
   onHighlight: (index: number) => void;
   onSelect: (item: SuggestItem) => void;
@@ -193,6 +194,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
   activeIndex,
   isLoading,
   hasFetched,
+  errorMessage,
   sourceFilter = 'ALL',
   onHighlight,
   onSelect,
@@ -391,7 +393,11 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
         )}
       </div>
 
-      {showSkeleton ? (
+      {errorMessage ? (
+        <div role="alert" className="ui-search-error">
+          <span>{errorMessage}</span>
+        </div>
+      ) : showSkeleton ? (
         <div className="header-search-suggest-skeletons" aria-hidden="true">
           {SKELETON_ROWS.map((row) => (
             <div key={row} className="header-search-suggest-skeleton-row">

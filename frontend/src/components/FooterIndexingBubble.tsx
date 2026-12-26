@@ -81,7 +81,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
     bottom: 48,
     caretLeft: 24,
   });
-  const { shouldRender, isExiting } = useModalPresence(isOpen, 155);
+  const { shouldRender, isExiting } = useModalPresence(isOpen);
   const showConfirmStop = confirmStop && isOpen && health === 'indexing';
   const showConfirmBatchStop = confirmBatchStop && isOpen && Boolean(batchUploadState?.isActive);
 

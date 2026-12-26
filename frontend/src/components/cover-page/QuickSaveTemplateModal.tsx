@@ -68,7 +68,7 @@ export const QuickSaveTemplateModal: React.FC<QuickSaveTemplateModalProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <BookmarkPlus size={16} strokeWidth={1.5} color="var(--muted)" aria-hidden="true" />
-            <h4 id={titleId} style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--ink)' }}>
+            <h4 id={titleId} style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--ink)' }}>
               Save cover page template
             </h4>
           </div>
@@ -76,10 +76,10 @@ export const QuickSaveTemplateModal: React.FC<QuickSaveTemplateModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close save dialog"
-            className="btn-muted"
-            style={{ width: '28px', height: '28px', padding: 0 }}
+            title="Close (Esc)"
+            className="ui-modal-close"
           >
-            <X size={16} strokeWidth={1.5} aria-hidden="true" />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 

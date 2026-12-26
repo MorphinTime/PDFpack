@@ -133,42 +133,30 @@ export const StudioGlidePill: React.FC<{
   );
 };
 
+import { Switch } from '../ui/Switch';
+
 export const StudioSwitch: React.FC<{
   checked: boolean;
   onToggle: () => void;
   labelledBy?: string;
   ariaLabel?: string;
   showStatus?: boolean;
-}> = ({ checked, onToggle, labelledBy, ariaLabel, showStatus = true }) => {
-  const [squashSeq, setSquashSeq] = useState(0);
-
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-labelledby={labelledBy}
-      aria-label={labelledBy ? undefined : ariaLabel}
-      className="cp-switch-btn"
-      onClick={() => {
-        setSquashSeq((s) => s + 1);
-        onToggle();
-      }}
-    >
-      {showStatus && (
-        <span className={`cp-master-status${checked ? ' cp-master-status--on' : ''}`}>
-          {checked ? 'Shown' : 'Hidden'}
-        </span>
-      )}
-      <span className="cp-switch-track" aria-hidden="true">
-        <span
-          key={squashSeq}
-          className={`cp-switch-thumb${squashSeq > 0 ? ' cp-switch-thumb--squash' : ''}`}
-        />
-      </span>
-    </button>
-  );
-};
+  loading?: boolean;
+  disabled?: boolean;
+}> = ({ checked, onToggle, labelledBy, ariaLabel, showStatus = true, loading = false, disabled = false }) => (
+  <Switch
+    checked={checked}
+    onToggle={onToggle}
+    labelledBy={labelledBy}
+    ariaLabel={ariaLabel}
+    showStatus={showStatus}
+    onLabel="Shown"
+    offLabel="Hidden"
+    size="lg"
+    loading={loading}
+    disabled={disabled}
+  />
+);
 
 export const AuditDocTypeInput: React.FC<{
   value: string;

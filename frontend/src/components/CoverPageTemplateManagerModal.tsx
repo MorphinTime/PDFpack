@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Search,
@@ -17,7 +18,6 @@ import {
   BookmarkPlus,
   ArrowUp,
   ArrowDown,
-  ChevronDown,
   PenLine,
   Calendar,
 } from 'lucide-react';
@@ -37,6 +37,9 @@ import {
 } from '../utils/coverPageTemplateStorage';
 import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
+import { Accordion } from './ui/Accordion';
+import { Toast } from './ui/Toast';
 import { RollingNumber } from './RollingNumber';
 
 type FilterCategory = 'all' | 'custom' | 'builtin';
@@ -130,17 +133,26 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
 
   // Focus & sliding indicator refs
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const saveDialogRef = useRef<HTMLDivElement | null>(null);
+  const editDialogRef = useRef<HTMLDivElement | null>(null);
+  const overwriteDialogRef = useRef<HTMLDivElement | null>(null);
+  const deleteDialogRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const categoryGroupRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const openerRef = useRef<HTMLElement | null>(null);
 
   // Presence hooks for smooth enter/exit transitions
-  const mainPresence = useModalPresence(isOpen, 185);
-  const savePresence = useModalPresence(saveModalOpen, 150);
-  const editPresence = useModalPresence(Boolean(editTarget), 150);
-  const overwritePresence = useModalPresence(Boolean(overwriteTarget), 150);
-  const deletePresence = useModalPresence(Boolean(deleteTarget), 150);
+  const mainPresence = useModalPresence(isOpen);
+  useModalFocusTrap(isOpen && !saveModalOpen && !editTarget && !overwriteTarget && !deleteTarget, dialogRef, { autoFocus: false });
+  useModalFocusTrap(saveModalOpen, saveDialogRef, { autoFocus: false });
+  useModalFocusTrap(Boolean(editTarget), editDialogRef, { autoFocus: false });
+  useModalFocusTrap(Boolean(overwriteTarget), overwriteDialogRef, { autoFocus: true });
+  useModalFocusTrap(Boolean(deleteTarget), deleteDialogRef, { autoFocus: true });
+  const savePresence = useModalPresence(saveModalOpen);
+  const editPresence = useModalPresence(Boolean(editTarget));
+  const overwritePresence = useModalPresence(Boolean(overwriteTarget));
+  const deletePresence = useModalPresence(Boolean(deleteTarget));
 
   useEffect(() => {
     return () => {
@@ -152,9 +164,11 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
 
   const showToast = useCallback(
     (message: string, opts?: { kind?: 'success' | 'undo'; undoData?: ToastState['undoData'] }) => {
-      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+      if (toastTimeoutRef.current) {
+        clearTimeout(toastTimeoutRef.current);
+        toastTimeoutRef.current = null;
+      }
       const kind = opts?.kind ?? 'success';
-      const duration = kind === 'undo' ? UNDO_WINDOW_MS : 3000;
       toastSeqRef.current += 1;
       setToast({
         id: toastSeqRef.current,
@@ -162,10 +176,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
         kind,
         undoData: opts?.undoData,
       });
-      toastTimeoutRef.current = setTimeout(() => {
-        setToast(null);
-        toastTimeoutRef.current = null;
-      }, duration);
     },
     []
   );
@@ -223,38 +233,6 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
           onClose();
         }
         return;
-      }
-
-      if (e.key === 'Tab') {
-        const subOpen = Boolean(saveModalOpen || editTarget || deleteTarget || overwriteTarget);
-        const container = subOpen
-          ? dialogRef.current?.querySelector<HTMLElement>(
-              '.cp-tm-sub-dialog:not(.cp-tm-sub-dialog--exiting)'
-            )
-          : dialogRef.current;
-        if (!container) return;
-
-        const focusables = Array.from(
-          container.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-          )
-        ).filter((el) => el.offsetParent !== null);
-
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement as HTMLElement | null;
-
-        if (!active || !container.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        } else if (e.shiftKey && active === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && active === last) {
-          e.preventDefault();
-          first.focus();
-        }
       }
     };
 
@@ -526,6 +504,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
 
   return (
     <div
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="cp-tm-title"
@@ -568,11 +547,11 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
             <button
               type="button"
               onClick={onClose}
-              className="cp-hdr-close-btn cp-tm-close-icon"
+              className="ui-modal-close"
               aria-label="Close template library"
               title="Close (Esc)"
             >
-              <X size={17} aria-hidden="true" />
+              <X size={18} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -1001,51 +980,36 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     </div>
                   )}
 
-                  {/* Tertiary Sub-Section: Accordion Reveal for Header Fields */}
+                  {/* Tertiary Sub-Section: Shared Accordion for Header Fields */}
                   <div className="cp-tm-section">
-                    <button
-                      type="button"
-                      className="cp-tm-accordion-trigger"
-                      aria-expanded={fieldsExpanded}
-                      aria-controls="cp-tm-fields-panel"
-                      onClick={() => setFieldsExpanded((prev) => !prev)}
+                    <Accordion
+                      open={fieldsExpanded}
+                      onToggle={() => setFieldsExpanded((prev) => !prev)}
+                      panelId="cp-tm-fields-panel"
+                      title={
+                        <span className="cp-tm-accordion-title">
+                          Header fields
+                          <span className="cp-tm-section-count">{visibleFields.length}</span>
+                        </span>
+                      }
                     >
-                      <span className="cp-tm-accordion-title">
-                        Header fields
-                        <span className="cp-tm-section-count">{visibleFields.length}</span>
-                      </span>
-                      <ChevronDown
-                        size={15}
-                        className="cp-tm-accordion-chevron"
-                        data-open={fieldsExpanded ? 'true' : 'false'}
-                        aria-hidden="true"
-                      />
-                    </button>
-
-                    <div
-                      id="cp-tm-fields-panel"
-                      className="cp-tm-accordion-body"
-                      data-open={fieldsExpanded ? 'true' : 'false'}
-                    >
-                      <div className="cp-tm-accordion-clip">
-                        <div className="cp-tm-kv-card cp-tm-kv-card--nested">
-                          {visibleFields.length === 0 ? (
-                            <div className="cp-tm-kv-empty">All header fields are hidden</div>
-                          ) : (
-                            visibleFields.map((field, i) => (
-                              <div key={`${field.label}-${i}`} className="cp-tm-kv-row">
-                                <span className="cp-tm-kv-lbl">
-                                  {field.label.replace(/:$/, '')}
-                                </span>
-                                <span className="cp-tm-kv-val cp-tm-kv-val--muted">
-                                  {field.value && field.value.trim() ? field.value : 'Auto'}
-                                </span>
-                              </div>
-                            ))
-                          )}
-                        </div>
+                      <div className="cp-tm-kv-card cp-tm-kv-card--nested">
+                        {visibleFields.length === 0 ? (
+                          <div className="cp-tm-kv-empty">All header fields are hidden</div>
+                        ) : (
+                          visibleFields.map((field, i) => (
+                            <div key={`${field.label}-${i}`} className="cp-tm-kv-row">
+                              <span className="cp-tm-kv-lbl">
+                                {field.label.replace(/:$/, '')}
+                              </span>
+                              <span className="cp-tm-kv-val cp-tm-kv-val--muted">
+                                {field.value && field.value.trim() ? field.value : 'Auto'}
+                              </span>
+                            </div>
+                          ))
+                        )}
                       </div>
-                    </div>
+                    </Accordion>
                   </div>
                 </div>
               </div>
@@ -1071,13 +1035,17 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
           </button>
         </footer>
 
-        {/* ─── Sub-Modal: Save current layout ──────────────────────────────── */}
-        {savePresence.shouldRender && (
-          <div
-            className={`cp-tm-sub-backdrop${savePresence.isExiting ? ' cp-tm-sub-backdrop--exiting' : ''}`}
-            onClick={() => setSaveModalOpen(false)}
-          >
+        {/* ─── Sub-Modal: Save current layout (portaled to body) ──────────── */}
+        {savePresence.shouldRender &&
+          typeof window !== 'undefined' &&
+          createPortal(
             <div
+              className={`cp-tm-sub-backdrop${savePresence.isExiting ? ' cp-tm-sub-backdrop--exiting' : ''}`}
+              onClick={() => setSaveModalOpen(false)}
+            >
+            <div
+              ref={saveDialogRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="cp-tm-save-title"
@@ -1096,10 +1064,11 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 <button
                   type="button"
                   onClick={() => setSaveModalOpen(false)}
-                  className="cp-hdr-close-btn cp-tm-close-icon"
+                  className="ui-modal-close"
                   aria-label="Close save dialog"
+                  title="Close (Esc)"
                 >
-                  <X size={16} aria-hidden="true" />
+                  <X size={18} strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </div>
 
@@ -1148,16 +1117,22 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 </div>
               </form>
             </div>
-          </div>
-        )}
+          </div>,
+            window.document.body
+          )}
 
-        {/* ─── Sub-Modal: Edit template ────────────────────────────────────── */}
-        {editPresence.shouldRender && activeEdit && (
-          <div
-            className={`cp-tm-sub-backdrop${editPresence.isExiting ? ' cp-tm-sub-backdrop--exiting' : ''}`}
-            onClick={() => setEditTarget(null)}
-          >
+        {/* ─── Sub-Modal: Edit template (portaled to body) ─────────────────── */}
+        {editPresence.shouldRender &&
+          activeEdit &&
+          typeof window !== 'undefined' &&
+          createPortal(
             <div
+              className={`cp-tm-sub-backdrop${editPresence.isExiting ? ' cp-tm-sub-backdrop--exiting' : ''}`}
+              onClick={() => setEditTarget(null)}
+            >
+            <div
+              ref={editDialogRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="cp-tm-edit-title"
@@ -1176,10 +1151,11 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 <button
                   type="button"
                   onClick={() => setEditTarget(null)}
-                  className="cp-hdr-close-btn cp-tm-close-icon"
+                  className="ui-modal-close"
                   aria-label="Close edit dialog"
+                  title="Close (Esc)"
                 >
-                  <X size={16} aria-hidden="true" />
+                  <X size={18} strokeWidth={1.75} aria-hidden="true" />
                 </button>
               </div>
 
@@ -1226,16 +1202,22 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 </div>
               </form>
             </div>
-          </div>
-        )}
+          </div>,
+            window.document.body
+          )}
 
-        {/* ─── Sub-Modal: Update (Overwrite) template ──────────────────────── */}
-        {overwritePresence.shouldRender && activeOverwrite && (
-          <div
-            className={`cp-tm-sub-backdrop${overwritePresence.isExiting ? ' cp-tm-sub-backdrop--exiting' : ''}`}
-            onClick={() => setOverwriteTarget(null)}
-          >
+        {/* ─── Sub-Modal: Update (Overwrite) template (portaled to body) ───── */}
+        {overwritePresence.shouldRender &&
+          activeOverwrite &&
+          typeof window !== 'undefined' &&
+          createPortal(
             <div
+              className={`cp-tm-sub-backdrop${overwritePresence.isExiting ? ' cp-tm-sub-backdrop--exiting' : ''}`}
+              onClick={() => setOverwriteTarget(null)}
+            >
+            <div
+              ref={overwriteDialogRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="cp-tm-overwrite-title"
@@ -1274,16 +1256,22 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 </button>
               </div>
             </div>
-          </div>
-        )}
+          </div>,
+            window.document.body
+          )}
 
-        {/* ─── Sub-Modal: Delete template ──────────────────────────────────── */}
-        {deletePresence.shouldRender && activeDelete && (
-          <div
-            className={`cp-tm-sub-backdrop${deletePresence.isExiting ? ' cp-tm-sub-backdrop--exiting' : ''}`}
-            onClick={() => setDeleteTarget(null)}
-          >
+        {/* ─── Sub-Modal: Delete template (portaled to body) ───────────────── */}
+        {deletePresence.shouldRender &&
+          activeDelete &&
+          typeof window !== 'undefined' &&
+          createPortal(
             <div
+              className={`cp-tm-sub-backdrop${deletePresence.isExiting ? ' cp-tm-sub-backdrop--exiting' : ''}`}
+              onClick={() => setDeleteTarget(null)}
+            >
+            <div
+              ref={deleteDialogRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby="cp-tm-delete-title"
@@ -1322,69 +1310,22 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                 </button>
               </div>
             </div>
-          </div>
-        )}
+          </div>,
+            window.document.body
+          )}
 
-        {/* ─── Toast Feedback (with Undo Countdown Ring on delete) ─────────── */}
-        {toast && (
-          <div
-            key={toast.id}
-            className="cp-toast"
-            role="status"
-            aria-live="polite"
-            style={{
-              position: 'absolute',
-              bottom: '56px',
-              right: '20px',
-              backgroundColor: '#161616',
-              color: '#F8FAFC',
-              border: '1px solid #33333B',
-              borderRadius: '8px',
-              padding: '9px 14px',
-              fontSize: '12px',
-              fontWeight: 500,
-              boxShadow: '0 10px 26px rgba(22, 22, 22, 0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              zIndex: 160,
-            }}
-          >
-            {toast.kind === 'undo' ? (
-              <svg className="cp-tm-undo-ring" viewBox="0 0 20 20" aria-hidden="true">
-                <circle
-                  className="cp-tm-undo-ring-track"
-                  cx="10"
-                  cy="10"
-                  r="8"
-                  fill="none"
-                  strokeWidth="2.2"
-                />
-                <circle
-                  className="cp-tm-undo-ring-progress"
-                  cx="10"
-                  cy="10"
-                  r="8"
-                  fill="none"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            ) : (
-              <DrawnCheck size={14} strokeWidth={2.6} className="cp-tm-toast-check" />
-            )}
-            <span>{toast.message}</span>
-            {toast.kind === 'undo' && (
-              <button
-                type="button"
-                className="cp-tm-undo-btn"
-                onClick={handleUndoDelete}
-              >
-                Undo
-              </button>
-            )}
-          </div>
-        )}
+        {/* ─── Toast Feedback (shared Toast: hover-pause Undo ring + graceful exit) ─── */}
+        <Toast
+          open={Boolean(toast)}
+          toastKey={toast?.id}
+          message={toast?.message ?? ''}
+          kind={toast?.kind === 'undo' ? 'undo' : 'success'}
+          durationMs={toast?.kind === 'undo' ? UNDO_WINDOW_MS : 3000}
+          scoped
+          actionLabel={toast?.kind === 'undo' ? 'Undo' : undefined}
+          onAction={toast?.kind === 'undo' ? handleUndoDelete : undefined}
+          onDismiss={() => setToast(null)}
+        />
       </div>
     </div>
   );
