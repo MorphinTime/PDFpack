@@ -76,11 +76,33 @@ export function transitionSearchType(
   };
 }
 
+/**
+ * True when the active SearchType executes fuzzy edit-distance matching.
+ * WILDCARD, REGEX, and SPEC_RANGE use exact pattern/unit matchers only.
+ */
+export function doesModeSupportFuzzy(searchType: SearchType): boolean {
+  return searchType !== 'WILDCARD' && searchType !== 'REGEX' && searchType !== 'SPEC_RANGE';
+}
+
+/**
+ * Extracts explicit N from NEAR/N in a search query, or null when absent/bare NEAR.
+ * Explicit NEAR/N in the query overrides the popover's default proximity_distance.
+ */
+export function extractExplicitNearDistance(query: string): number | null {
+  const match = /\bNEAR\/(\d+(?:\.\d+)?)\b/i.exec(query);
+  if (!match) return null;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 export function countActiveSearchFilters(
   state: SearchOptionsSlice,
-  queryIsProximity = false
+  queryIsProximity = false,
+  queryHasExplicitNear = false
 ): number {
-  const showFuzzyDistance = state.includeFuzzy || state.searchType === 'FUZZY';
+  const showFuzzyDistance =
+    (state.includeFuzzy || state.searchType === 'FUZZY') &&
+    doesModeSupportFuzzy(state.searchType);
   const showProximity = state.searchType === 'PROXIMITY' || queryIsProximity;
   return (
     (state.exactOnly ? 1 : 0) +
@@ -89,7 +111,7 @@ export function countActiveSearchFilters(
     (state.searchType !== 'AUTO' ? 1 : 0) +
     (state.searchSortBy !== 'PAGE' ? 1 : 0) +
     (showFuzzyDistance && state.fuzzyMaxDistance === 2 ? 1 : 0) +
-    (showProximity && state.proximityDistance !== null ? 1 : 0) +
+    (showProximity && !queryHasExplicitNear && state.proximityDistance !== null ? 1 : 0) +
     (showProximity && state.proximityMetric !== 'CENTER' ? 1 : 0) +
     (state.sourceFilter !== 'ALL' ? 1 : 0) +
     (state.tierFilter !== 'ALL' ? 1 : 0) +

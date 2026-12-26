@@ -8,6 +8,8 @@ import type { MatchTier, SearchType } from '../types';
 import { classifyQueryClient } from './searchGuide';
 import {
   countActiveSearchFilters,
+  doesModeSupportFuzzy,
+  extractExplicitNearDistance,
   MIN_CONFIDENCE_OPTIONS,
   REGION_KIND_OPTIONS,
 } from '../lib/searchOptions';
@@ -198,6 +200,7 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
 
   const modeSelectId = useId();
   const distanceInputId = useId();
+  const distanceHintId = useId();
   const moreBodyId = useId();
 
   const syntaxMode: Exclude<SearchType, 'EXACT' | 'FUZZY'> =
@@ -205,7 +208,11 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
 
   const queryIsProximity =
     Boolean(searchQuery.trim()) && classifyQueryClient(searchQuery).modeId === 'proximity';
-  const showFuzzyDistance = includeFuzzy || searchType === 'FUZZY';
+  const explicitNearDistance = extractExplicitNearDistance(searchQuery);
+  const hasExplicitNear = explicitNearDistance !== null;
+  const fuzzySupportedByMode = doesModeSupportFuzzy(searchType);
+  const showFuzzyDistance = (includeFuzzy || searchType === 'FUZZY') && fuzzySupportedByMode;
+  const showFuzzyUnsupportedNote = (includeFuzzy || searchType === 'FUZZY') && !fuzzySupportedByMode;
   const showProximityControls = searchType === 'PROXIMITY' || queryIsProximity;
 
   const matchStrictness: MatchStrictness =
@@ -258,7 +265,8 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
       regionKindFilter,
       minConfidence,
     },
-    queryIsProximity
+    queryIsProximity,
+    hasExplicitNear
   );
   const hasCustomOptions = activeCount > 0;
   const moreActiveCount =
@@ -330,7 +338,9 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
             inputMode="numeric"
             className="search-opts-input"
             placeholder="100"
-            value={distanceDraft}
+            disabled={hasExplicitNear}
+            aria-describedby={hasExplicitNear ? distanceHintId : undefined}
+            value={hasExplicitNear ? String(explicitNearDistance) : distanceDraft}
             onChange={(e) => setDistanceDraft(e.target.value)}
             onBlur={commitDistanceDraft}
             onKeyDown={(e) => {
@@ -344,6 +354,11 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
         </div>
         <span className="search-opts-unit-note">72 pt = 1 in</span>
       </div>
+      {hasExplicitNear && (
+        <p id={distanceHintId} className="search-opts-hint">
+          Using /{explicitNearDistance} from your query. Remove it to set a distance here.
+        </p>
+      )}
       <div className="search-opts-inset-row">
         <span className="search-opts-inset-label">Measure from</span>
         <div className="search-opts-inset-seg">
@@ -392,6 +407,12 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
             onChange={handleMatchStrictnessChange}
           />
           <p className="search-opts-hint">{MATCH_DESCRIPTIONS[matchStrictness]}</p>
+
+          {showFuzzyUnsupportedNote && (
+            <p className="search-opts-hint">
+              Typo matching only runs for words, tags, and phrases.
+            </p>
+          )}
 
           {showFuzzyDistance && (
             <div className="search-opts-inset search-opts-inset--inline" role="group" aria-label="Fuzzy edit distance">

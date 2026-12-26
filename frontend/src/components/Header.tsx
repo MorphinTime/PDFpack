@@ -27,7 +27,7 @@ import { SpringWidth } from './SpringWidth';
 import { HeaderMenu } from './HeaderMenu';
 import { RollingNumber } from './RollingNumber';
 import { fetchSearchSuggestions } from '../lib/api';
-import { countActiveSearchFilters } from '../lib/searchOptions';
+import { countActiveSearchFilters, extractExplicitNearDistance } from '../lib/searchOptions';
 import { classifyQueryClient } from './searchGuide';
 import type { SuggestItem } from '../types';
 
@@ -119,6 +119,7 @@ export const Header: React.FC = () => {
 
   const queryIsProximity =
     Boolean(searchQuery.trim()) && classifyQueryClient(searchQuery).modeId === 'proximity';
+  const queryHasExplicitNear = extractExplicitNearDistance(searchQuery) !== null;
   const activeFilterCount = countActiveSearchFilters(
     {
       exactOnly,
@@ -134,7 +135,8 @@ export const Header: React.FC = () => {
       regionKindFilter,
       minConfidence,
     },
-    queryIsProximity
+    queryIsProximity,
+    queryHasExplicitNear
   );
   const hasCustomSearchOptions = activeFilterCount > 0;
 

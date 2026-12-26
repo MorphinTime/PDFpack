@@ -172,6 +172,17 @@ class SearchService:
             active_regions_by_page = repo.get_regions_by_page(document_id)
 
         # 3. Dispatch mode matcher
+        req_src_set: Optional[Set[str]] = (
+            {s.upper() for s in request.filters.source_types}
+            if (request.filters and request.filters.source_types)
+            else None
+        )
+        req_kind_set: Optional[Set[str]] = (
+            {k.upper() for k in request.filters.region_kinds}
+            if (request.filters and request.filters.region_kinds)
+            else None
+        )
+
         timed_out = False
         warning_codes: List[str] = []
         deadline = (
@@ -234,12 +245,19 @@ class SearchService:
                 include_fuzzy=plan.include_fuzzy,
                 case_sensitive=plan.case_sensitive,
                 fuzzy_max_distance=plan.fuzzy_max_distance,
+                source_types_filter=req_src_set,
+                region_kinds_filter=req_kind_set,
             )
 
-        # 4. Consensus & spatial NMS (strictly preserves tier confidence ceilings)
+        # 4. Pre-NMS source/region filtering so overlapping WORD hits cannot drop
+        #    matching OCR_WORD, TABLE_CELL, or ANNOTATION hits before filters apply.
+        if req_src_set is not None or req_kind_set is not None:
+            hits = cls._filter_by_source_and_kind(hits, req_src_set, req_kind_set)
+
+        # 5. Consensus & spatial NMS (strictly preserves tier confidence ceilings)
         hits, consensus_counts = cls._fuse_and_deduplicate_hits_with_consensus(hits, query=plan.raw_query)
 
-        # 5. Apply post-NMS attribute filters
+        # 6. Apply post-NMS attribute filters (min_confidence)
         hits = cls._apply_attribute_filters(hits, request)
 
         # 6. Attach provenance, compute BM25 relevance score & build real context snippets
@@ -998,13 +1016,11 @@ class SearchService:
                 is_native = reg.source_type.upper() == "NATIVE"
                 tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
                 if tier not in allowed_modes:
-                    tier = MatchTier.NORMALIZED_VARIANT
-                if tier not in allowed_modes:
                     continue
                 conf = (
                     MatchTierConfidence.EXACT_NATIVE
                     if tier == MatchTier.EXACT_NATIVE
-                    else (MatchTierConfidence.EXACT_OCR if tier == MatchTier.EXACT_OCR else MatchTierConfidence.NORMALIZED_VARIANT)
+                    else MatchTierConfidence.EXACT_OCR
                 )
                 hits.append(
                     SearchHit(
@@ -1032,10 +1048,12 @@ class SearchService:
         include_fuzzy: bool,
         case_sensitive: bool = False,
         fuzzy_max_distance: int = 1,
+        source_types_filter: Optional[Set[str]] = None,
+        region_kinds_filter: Optional[Set[str]] = None,
     ) -> List[SearchHit]:
         clean_q = query.strip()
         tokens = clean_q.split()
-        eff_fuzzy_max = max(1, min(2, int(fuzzy_max_distance)))
+        eff_fuzzy_max = max(1, min(2, fuzzy_max_distance))
 
         universal_regex = TagNormalizer.build_universal_regex(clean_q, case_sensitive=case_sensitive)
         strict_tag_regex = TagNormalizer.build_strict_boundary_regex(clean_q, case_sensitive=case_sensitive)
@@ -1085,7 +1103,11 @@ class SearchService:
 
             # 3. Single-region matching (finditer ensures multiple hits in one region are never dropped)
             q_cmp = clean_q if case_sensitive else clean_q.upper()
-            q_compact = TagNormalizer.compact_suggest_term(q_cmp)
+            q_compact = (
+                re.sub(r"[\s\-_/.]+", "", q_cmp)
+                if case_sensitive
+                else TagNormalizer.compact_suggest_term(q_cmp)
+            )
             for region in regions:
                 target_str = region.raw_text or ""
                 target_folded = TagNormalizer.fold_punctuation(target_str)
@@ -1188,7 +1210,11 @@ class SearchService:
                 elif include_fuzzy and MatchTier.FUZZY_CANDIDATE in allowed_modes:
                     best_d: Optional[int] = None
                     t_cmp = target_str if case_sensitive else target_str.upper()
-                    t_compact = TagNormalizer.compact_suggest_term(t_cmp)
+                    t_compact = (
+                        re.sub(r"[\s\-_/.]+", "", t_cmp)
+                        if case_sensitive
+                        else TagNormalizer.compact_suggest_term(t_cmp)
+                    )
                     if len(q_compact) >= 3:
                         token_max = 1 if len(q_compact) <= 4 else eff_fuzzy_max
                         if abs(len(t_compact) - len(q_compact)) <= token_max:
@@ -1197,7 +1223,11 @@ class SearchService:
                                 best_d = d
                         if best_d is None and (" " in t_cmp or "\t" in t_cmp):
                             for tok in re.split(r"[\s,;()\[\]{}]+", t_cmp):
-                                tc = TagNormalizer.compact_suggest_term(tok)
+                                tc = (
+                                    re.sub(r"[\s\-_/.]+", "", tok)
+                                    if case_sensitive
+                                    else TagNormalizer.compact_suggest_term(tok)
+                                )
                                 if not tc or abs(len(tc) - len(q_compact)) > token_max:
                                     continue
                                 d = damerau_levenshtein_distance(q_compact, tc, max_dist=token_max)
@@ -1238,6 +1268,10 @@ class SearchService:
                     )
                 )
 
+            if source_types_filter is not None or region_kinds_filter is not None:
+                page_hits = cls._filter_by_source_and_kind(
+                    page_hits, source_types_filter, region_kinds_filter
+                )
             deduped, _counts = cls._fuse_and_deduplicate_hits_with_consensus(page_hits, query=clean_q)
             hits.extend(deduped)
 
@@ -1528,8 +1562,6 @@ class SearchService:
                         conf = MatchTierConfidence.OCR_CONFUSION
                     else:
                         tier = MatchTier.EXACT_NATIVE if all_native else MatchTier.EXACT_OCR
-                        if tier not in allowed_modes:
-                            tier = MatchTier.NORMALIZED_VARIANT
                         conf = (
                             0.95
                             if (is_wildcard and all_native)
@@ -1625,8 +1657,6 @@ class SearchService:
                         conf = MatchTierConfidence.OCR_CONFUSION
                     else:
                         tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
-                        if tier not in allowed_modes:
-                            tier = MatchTier.NORMALIZED_VARIANT
                         conf = 0.95 if is_native else 0.90
                     if tier not in allowed_modes:
                         continue
@@ -1703,8 +1733,6 @@ class SearchService:
 
                 is_native = region.source_type.upper() == "NATIVE"
                 tier = MatchTier.EXACT_NATIVE if is_native else MatchTier.EXACT_OCR
-                if tier not in allowed_modes:
-                    tier = MatchTier.NORMALIZED_VARIANT
                 if tier not in allowed_modes:
                     continue
 
@@ -1817,6 +1845,26 @@ class SearchService:
     # --------------------------------------------------------------------------
 
     @classmethod
+    def _filter_by_source_and_kind(
+        cls,
+        hits: List[SearchHit],
+        source_types: Optional[Set[str]],
+        region_kinds: Optional[Set[str]],
+    ) -> List[SearchHit]:
+        if source_types is None and region_kinds is None:
+            return hits
+        out: List[SearchHit] = []
+        for h in hits:
+            if source_types is not None:
+                h_src = (h.source_type or ("OCR" if h.match_tier == MatchTier.EXACT_OCR else "NATIVE")).upper()
+                if h_src not in source_types:
+                    continue
+            if region_kinds is not None and (h.region_kind or "").upper() not in region_kinds:
+                continue
+            out.append(h)
+        return out
+
+    @classmethod
     def _apply_attribute_filters(cls, hits: List[SearchHit], request: SearchQueryRequest) -> List[SearchHit]:
         flt = request.filters
         if not flt:
@@ -1825,18 +1873,10 @@ class SearchService:
         kind_set = {k.upper() for k in flt.region_kinds} if flt.region_kinds else None
         min_conf = flt.min_confidence
 
-        out: List[SearchHit] = []
-        for h in hits:
-            if src_set is not None:
-                h_src = (h.source_type or ("OCR" if h.match_tier == MatchTier.EXACT_OCR else "NATIVE")).upper()
-                if h_src not in src_set:
-                    continue
-            if kind_set is not None and (h.region_kind or "").upper() not in kind_set:
-                continue
-            if min_conf is not None and h.confidence < min_conf:
-                continue
-            out.append(h)
-        return out
+        filtered = cls._filter_by_source_and_kind(hits, src_set, kind_set)
+        if min_conf is None:
+            return filtered
+        return [h for h in filtered if h.confidence >= min_conf]
 
     @classmethod
     def _enrich_hits(

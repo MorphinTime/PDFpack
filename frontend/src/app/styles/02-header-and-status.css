@@ -1395,6 +1395,11 @@
   box-shadow: var(--focus-ring-primary);
 }
 
+.search-opts-input-wrap:has(.search-opts-input:disabled) {
+  background-color: var(--canvas);
+  border-color: var(--border-disabled);
+}
+
 .search-opts-input {
   width: 52px;
   border: 0;
@@ -1405,6 +1410,11 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink);
   padding: 0;
+}
+
+.search-opts-input:disabled {
+  color: var(--faint);
+  cursor: not-allowed;
 }
 
 .search-opts-unit {

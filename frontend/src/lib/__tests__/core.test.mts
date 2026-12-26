@@ -14,6 +14,8 @@ import {
   buildStoreSearchRequest,
   buildSuggestUrl,
   countActiveSearchFilters,
+  doesModeSupportFuzzy,
+  extractExplicitNearDistance,
   SEARCH_MODE_OPTIONS,
   transitionSearchType,
 } from '../searchOptions.ts';
@@ -293,6 +295,55 @@ describe('searchOptions helpers', () => {
     assert.equal(
       buildSuggestUrl('/api/v1', 'ALL_VAULT', 'pump', undefined, 25, 'NATIVE'),
       '/api/v1/vault/suggest?q=pump&limit=25&source_types=NATIVE'
+    );
+  });
+
+  it('tracks fuzzy mode support and explicit NEAR/N overrides accurately', () => {
+    assert.equal(doesModeSupportFuzzy('AUTO'), true);
+    assert.equal(doesModeSupportFuzzy('WORD'), true);
+    assert.equal(doesModeSupportFuzzy('TAG'), true);
+    assert.equal(doesModeSupportFuzzy('PHRASE'), true);
+    assert.equal(doesModeSupportFuzzy('WILDCARD'), false);
+    assert.equal(doesModeSupportFuzzy('REGEX'), false);
+    assert.equal(doesModeSupportFuzzy('SPEC_RANGE'), false);
+
+    assert.equal(extractExplicitNearDistance('SUCTION NEAR/150 PUMP'), 150);
+    assert.equal(extractExplicitNearDistance('suction near/72.5 pump'), 72.5);
+    assert.equal(extractExplicitNearDistance('SUCTION NEAR PUMP'), null);
+    assert.equal(extractExplicitNearDistance('VALVE'), null);
+
+    // Fuzzy distance=2 is not counted on modes that do not run fuzzy matching
+    assert.equal(
+      countActiveSearchFilters({
+        ...baseState,
+        searchType: 'WILDCARD',
+        includeFuzzy: true,
+        fuzzyMaxDistance: 2,
+      }),
+      2
+    );
+    // proximityDistance is not counted when explicit NEAR/N overrides it
+    assert.equal(
+      countActiveSearchFilters(
+        {
+          ...baseState,
+          proximityDistance: 50,
+        },
+        true,
+        true
+      ),
+      0
+    );
+    assert.equal(
+      countActiveSearchFilters(
+        {
+          ...baseState,
+          proximityDistance: 50,
+        },
+        true,
+        false
+      ),
+      1
     );
   });
 });

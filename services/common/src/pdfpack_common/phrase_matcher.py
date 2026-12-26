@@ -176,15 +176,13 @@ class PhraseMatcher:
             source_is_native = (r.source_type.upper() == "NATIVE")
             tier = MatchTier.EXACT_NATIVE if source_is_native else MatchTier.EXACT_OCR
             if tier not in allowed_modes:
-                tier = MatchTier.NORMALIZED_VARIANT
-            if tier not in allowed_modes:
                 continue
 
             matched_span = match.group(0)
             conf = (
                 MatchTierConfidence.EXACT_NATIVE
                 if tier == MatchTier.EXACT_NATIVE
-                else (MatchTierConfidence.EXACT_OCR if tier == MatchTier.EXACT_OCR else MatchTierConfidence.NORMALIZED_VARIANT)
+                else MatchTierConfidence.EXACT_OCR
             )
             hits.append(
                 SearchHit(
@@ -374,9 +372,6 @@ class PhraseMatcher:
             else:
                 tier = MatchTier.EXACT_NATIVE if all_native else MatchTier.EXACT_OCR
                 conf = MatchTierConfidence.EXACT_NATIVE if all_native else MatchTierConfidence.EXACT_OCR
-                if tier not in allowed_modes:
-                    tier = MatchTier.NORMALIZED_VARIANT
-                    conf = MatchTierConfidence.NORMALIZED_VARIANT
 
             if tier in allowed_modes:
                 matched_str = " ".join(r.raw_text for r in matched_regions)

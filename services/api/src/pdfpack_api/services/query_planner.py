@@ -105,7 +105,7 @@ class QueryPlanner:
         if effective_mode == "EXACT":
             allowed_modes = {
                 m for m in allowed_modes if m in (MatchTier.EXACT_NATIVE, MatchTier.EXACT_OCR)
-            } or {MatchTier.EXACT_NATIVE, MatchTier.EXACT_OCR}
+            }
             include_fuzzy = False
         elif effective_mode == "FUZZY":
             include_fuzzy = True
