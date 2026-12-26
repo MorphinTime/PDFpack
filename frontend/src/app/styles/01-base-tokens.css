@@ -1008,7 +1008,9 @@ body {
   .ready-search-ripple,
   .ready-search-line,
   .orient-skeleton-line::after,
-  .orient-skeleton-block::after {
+  .orient-skeleton-block::after,
+  .tut-panel-enter-next,
+  .tut-panel-enter-prev {
     animation: none !important;
     transform: none !important;
     translate: none !important;
