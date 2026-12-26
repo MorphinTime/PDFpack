@@ -21,6 +21,16 @@ EXPORT_COLUMNS = (
     "organization_id, workstation_id"
 )
 
+REGION_COLUMNS = (
+    "id, document_id, page_id, source_type, raw_text, normalized_text, "
+    "bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order, region_kind"
+)
+
+SEARCH_TERM_COLUMNS = (
+    "document_id, term_norm, term_compact, display_term, term_kind, "
+    "hit_count, page_count, source_mask"
+)
+
 
 class ClosingConnection(sqlite3.Connection):
     """SQLite connection that ALWAYS closes its FD on context-manager exit."""

@@ -10,6 +10,7 @@ import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverla
 import { ExportMarkupBar } from './ExportMarkupBar';
 import { RollingNumber } from './RollingNumber';
 import { buildZeroResultTips } from './searchGuide';
+import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   Target,
   Search,
@@ -95,6 +96,22 @@ export const EvidenceMatrix: React.FC = () => {
 
   const hitListContainerRef = React.useRef<HTMLDivElement>(null);
   const hitCardRefs = React.useRef<Map<number, HTMLDivElement>>(new Map());
+  const {
+    shouldVirtualize: shouldVirtualizeHits,
+    startIdx: hitStartIdx,
+    endIdx: hitEndIdx,
+    topSpacerHeight: hitTopSpacer,
+    bottomSpacerHeight: hitBottomSpacer,
+    onScroll: onHitListScroll,
+    scrollToEstimatedIndex: scrollToHitIndex,
+  } = useVirtualWindow({
+    itemCount: searchResponse.hits.length,
+    containerRef: hitListContainerRef,
+    threshold: 40,
+    rowStridePx: 112,
+    overscanRows: 8,
+    resetKey: `${searchResponse.search_run_id ?? ''}:${isEvidenceMatrixCollapsed}`,
+  });
 
   // Auto-scroll the active match card to the vertical center of the pane
   // whenever activeHitIndex changes (click, Page Rail, PDF Viewport, WorkPack, or keyboard nav).
@@ -104,8 +121,14 @@ export const EvidenceMatrix: React.FC = () => {
     if (isEvidenceMatrixCollapsed || activeHitIndex < 0) return;
 
     const container = hitListContainerRef.current;
+    if (!container) return;
     const card = hitCardRefs.current.get(activeHitIndex);
-    if (!container || !card) return;
+    if (!card) {
+      if (shouldVirtualizeHits && activeHitIndex < searchResponse.hits.length) {
+        scrollToHitIndex(activeHitIndex, 'auto');
+      }
+      return;
+    }
 
     const prefersReduced =
       typeof window !== 'undefined' &&
@@ -234,7 +257,7 @@ export const EvidenceMatrix: React.FC = () => {
       container.removeEventListener('pointerdown', onUserScrollIntent);
       targetDrawer?.removeEventListener('transitionend', onDrawerTransitionEnd);
     };
-  }, [activeHitIndex, searchResponse.search_run_id, isEvidenceMatrixCollapsed]);
+  }, [activeHitIndex, searchResponse.search_run_id, searchResponse.hits.length, isEvidenceMatrixCollapsed, shouldVirtualizeHits, scrollToHitIndex]);
 
   // Smart zero-result diagnostics helper
   const getZeroResultConfig = () => {
@@ -532,6 +555,7 @@ export const EvidenceMatrix: React.FC = () => {
       {/* Hit Cards List */}
       <div
         ref={hitListContainerRef}
+        onScroll={onHitListScroll}
         style={{
           position: 'relative',
           flex: 1,
@@ -969,7 +993,12 @@ export const EvidenceMatrix: React.FC = () => {
             </div>
           )
         ) : (
-          searchResponse.hits.map((hit, idx) => {
+          <>
+          {hitTopSpacer > 0 && (
+            <div aria-hidden="true" style={{ height: `${hitTopSpacer}px`, flexShrink: 0 }} />
+          )}
+          {searchResponse.hits.slice(hitStartIdx, hitEndIdx).map((hit, localIdx) => {
+            const idx = hitStartIdx + localIdx;
             const globalIndex = idx;
             const isTarget = activeHitIndex === idx;
             const badge = getTierBadge(hit.match_tier);
@@ -1508,7 +1537,11 @@ export const EvidenceMatrix: React.FC = () => {
                 </div>
               </div>
             );
-          })
+          })}
+          {hitBottomSpacer > 0 && (
+            <div aria-hidden="true" style={{ height: `${hitBottomSpacer}px`, flexShrink: 0 }} />
+          )}
+          </>
         )}
       </div>
       </div>

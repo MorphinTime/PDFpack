@@ -10,6 +10,7 @@ import {
   subscribeSheetReturned,
 } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
+import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   AlertTriangle,
   CheckSquare,
@@ -59,33 +60,24 @@ export const ThumbnailRail: React.FC = () => {
   const returnedTimerRef = useRef<number | null>(null);
 
   // Zero-dependency window virtualization for large drawing packages (>40 sheets)
-  const VIRTUALIZE_THRESHOLD = 40;
   const ROW_STRIDE_PX = 172;
-  const OVERSCAN_ROWS = 6;
   const allPages = React.useMemo(() => document?.pages ?? [], [document?.pages]);
-  const shouldVirtualize = allPages.length > VIRTUALIZE_THRESHOLD;
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(720);
-
-  useEffect(() => {
-    const el = scrollContainerRef.current;
-    if (!el || !shouldVirtualize) return;
-    const syncSize = () => setViewportHeight(el.clientHeight || 720);
-    syncSize();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
-    ro?.observe(el);
-    return () => ro?.disconnect();
-  }, [shouldVirtualize, document?.document_id, isThumbnailRailCollapsed]);
-
-  const startIdx = shouldVirtualize
-    ? Math.max(0, Math.floor(scrollTop / ROW_STRIDE_PX) - OVERSCAN_ROWS)
-    : 0;
-  const endIdx = shouldVirtualize
-    ? Math.min(allPages.length, Math.ceil((scrollTop + viewportHeight) / ROW_STRIDE_PX) + OVERSCAN_ROWS)
-    : allPages.length;
+  const {
+    shouldVirtualize,
+    startIdx,
+    endIdx,
+    topSpacerHeight,
+    bottomSpacerHeight,
+    onScroll: onRailScroll,
+  } = useVirtualWindow({
+    itemCount: allPages.length,
+    containerRef: scrollContainerRef,
+    threshold: 40,
+    rowStridePx: ROW_STRIDE_PX,
+    overscanRows: 6,
+    resetKey: `${document?.document_id ?? ''}:${isThumbnailRailCollapsed}`,
+  });
   const visiblePages = shouldVirtualize ? allPages.slice(startIdx, endIdx) : allPages;
-  const topSpacerHeight = shouldVirtualize ? startIdx * ROW_STRIDE_PX : 0;
-  const bottomSpacerHeight = shouldVirtualize ? Math.max(0, (allPages.length - endIdx) * ROW_STRIDE_PX) : 0;
 
   useEffect(() => {
     const unsubscribe = subscribeSheetReturned((itemId) => {
@@ -304,7 +296,7 @@ export const ThumbnailRail: React.FC = () => {
         <div
           ref={scrollContainerRef}
           data-pages-drop="list"
-          onScroll={shouldVirtualize ? (e) => setScrollTop(e.currentTarget.scrollTop) : undefined}
+          onScroll={onRailScroll}
           style={{
             position: 'relative',
             flex: 1,

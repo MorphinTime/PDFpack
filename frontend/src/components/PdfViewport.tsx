@@ -11,20 +11,13 @@ import {
   RotateCw,
   Maximize2,
   Square,
-  Upload,
-  FileText,
   Loader2,
-  AlertCircle,
-  ShieldCheck,
   Hand,
   MousePointer,
   Eye,
   EyeOff,
-  Lock,
   Minimize2,
   Highlighter,
-  UploadCloud,
-  Database,
   Trash2,
   Layers,
   ChevronDown,
@@ -36,6 +29,7 @@ import { MatchTier, ManualAnnotation } from '../types';
 import { SlidingPill } from './SlidingIndicator';
 import { RollingNumber } from './RollingNumber';
 import { PREVIEW_RESOLUTIONS } from './viewport/constants';
+import { ViewportEmptyState } from './viewport/ViewportEmptyState';
 
 export const PdfViewport: React.FC = () => {
   const {
@@ -1121,267 +1115,20 @@ export const PdfViewport: React.FC = () => {
   // Empty State: Prompt to upload master PDF or Batch Ingest into Vault
   if (!document) {
     return (
-      <main
-        className="viewport-empty-main"
+      <ViewportEmptyState
+        isDragOver={isDragOver}
+        isUploading={isUploading}
+        uploadError={uploadError}
+        vaultDocCount={vaultDocuments.length}
+        singleFileInputRef={singleFileInputRef}
+        batchFileInputRef={batchFileInputRef}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-      >
-        {/* Full Viewport Drag & Drop Overlay */}
-        {isDragOver && (
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(255, 255, 255, 0.96)',
-              border: '2px dashed var(--primary)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '12px',
-              zIndex: 50,
-              pointerEvents: 'none',
-              animation: 'fadeIn 150ms var(--ease-standard)',
-            }}
-          >
-            <div
-              style={{
-                width: '56px',
-                height: '56px',
-                borderRadius: 'var(--radius-md)',
-                backgroundColor: '#FDF2F2',
-                border: '1px solid rgba(229, 50, 45, 0.25)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--primary)',
-              }}
-            >
-              <UploadCloud size={28} />
-            </div>
-            <div style={{ textAlign: 'center' }}>
-              <h3 style={{ fontSize: '18px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
-                Drop PDF files here
-              </h3>
-              <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '4px', margin: 0 }}>
-                One file opens right away. Multiple files upload to the vault together.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Hidden File Inputs */}
-        <input
-          ref={singleFileInputRef}
-          type="file"
-          accept=".pdf"
-          style={{ display: 'none' }}
-          onChange={handleSingleFileInputChange}
-        />
-        <input
-          ref={batchFileInputRef}
-          type="file"
-          accept=".pdf"
-          multiple
-          style={{ display: 'none' }}
-          onChange={handleBatchFileInputChange}
-        />
-
-        <div
-          className={`viewport-empty-card${isDragOver ? ' viewport-empty-card--drag' : ''}`}
-        >
-          {isUploading ? (
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '16px',
-                padding: '16px 8px',
-                width: '100%',
-                boxSizing: 'border-box',
-              }}
-            >
-              <div
-                style={{
-                  width: '56px',
-                  height: '56px',
-                  borderRadius: 'var(--radius-full)',
-                  background: '#FDF2F2',
-                  border: '1px solid rgba(229, 50, 45, 0.2)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Loader2 size={28} color="var(--primary)" className="spin-slow" />
-              </div>
-
-              <div style={{ textAlign: 'center' }}>
-                <h3 style={{ fontSize: '18px', fontWeight: 500, color: 'var(--ink)', margin: '0 0 6px 0' }}>
-                  Processing in your session
-                </h3>
-                <p style={{ fontSize: '13px', color: 'var(--muted)', margin: 0, lineHeight: 1.5, maxWidth: '380px' }}>
-                  Your PDF stays in your local session and is not sent to any external server.
-                </p>
-              </div>
-
-              {/* In-Upload Security Badge */}
-              <div
-                className="badge-secondary"
-                style={{
-                  backgroundColor: '#F0FDF4',
-                  borderColor: 'rgba(5, 150, 105, 0.3)',
-                  color: '#059669',
-                  fontWeight: 600,
-                  fontSize: '12px',
-                  padding: '6px 16px',
-                }}
-              >
-                <Lock size={12} strokeWidth={1.5} color="var(--success-text)" />
-                <span>Local session only</span>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="ready-search-icon-wrap" aria-hidden="true" style={{ marginBottom: 0 }}>
-                <div className="ready-search-icon-badge viewport-empty-icon-badge">
-                  <Upload size={24} strokeWidth={1.9} />
-                </div>
-              </div>
-
-              <h2 className="viewport-empty-title">
-                Open a PDF
-              </h2>
-              <span className="viewport-empty-divider" aria-hidden="true" />
-              <p className="viewport-empty-subtitle">
-                Drop a file here, or pick one PDF or a batch to upload to the vault
-              </p>
-
-              {/* Action Buttons Bar: Select PDF File + Batch Upload PDFs */}
-              <div className="viewport-empty-actions">
-                {/* Primary Action: Select Single Master PDF */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    singleFileInputRef.current?.click();
-                  }}
-                  className="btn-primary"
-                  style={{
-                    height: '40px',
-                    padding: '0 20px',
-                    fontSize: '14px',
-                    fontWeight: 500,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    borderRadius: 'var(--radius-sm)',
-                    cursor: 'pointer',
-                  }}
-                  title="Select one PDF to open right away"
-                >
-                  <FileText size={16} />
-                  <span>Select PDF</span>
-                </button>
-
-                {/* Batch Action: Batch Upload Multiple PDFs to Vault */}
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    batchFileInputRef.current?.click();
-                  }}
-                  style={{
-                    height: '40px',
-                    padding: '0 20px',
-                    fontSize: '14px',
-                    fontWeight: 500,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    borderRadius: 'var(--radius-sm)',
-                    cursor: 'pointer',
-                  }}
-                  title="Upload multiple PDFs to the vault"
-                >
-                  <UploadCloud size={16} />
-                  <span>Batch upload</span>
-                </button>
-
-                {/* Vault Explorer Trigger (if docs exist) */}
-                {vaultDocuments.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setVaultModal(true);
-                    }}
-                    style={{
-                      height: '40px',
-                      padding: '0 16px',
-                      fontSize: '14px',
-                      fontWeight: 500,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '7px',
-                      borderRadius: 'var(--radius-sm)',
-                      cursor: 'pointer',
-                    }}
-                    title="Open vault"
-                  >
-                    <Database size={15} color="var(--primary)" />
-                    <span>Open vault ({vaultDocuments.length})</span>
-                  </button>
-                )}
-              </div>
-
-              <span className="viewport-empty-meta">
-                PDF only · Up to 500 MB per file
-              </span>
-
-              {/* Local Session Privacy Note */}
-              <div className="viewport-empty-privacy">
-                <ShieldCheck size={16} color="var(--muted)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)' }}>
-                    Processed locally
-                  </span>
-                  <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)', lineHeight: 1.5 }}>
-                    Files stay in your isolated session and are not uploaded to any cloud database or external service.
-                  </p>
-                </div>
-              </div>
-
-              {uploadError && (
-                <div
-                  style={{
-                    marginTop: '16px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '8px 14px',
-                    borderRadius: 'var(--radius-sm)',
-                    backgroundColor: '#FDF2F2',
-                    border: '1px solid rgba(229, 50, 45, 0.3)',
-                    color: 'var(--primary)',
-                    fontSize: '13px',
-                  }}
-                >
-                  <AlertCircle size={15} />
-                  <span>{uploadError}</span>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </main>
+        onSingleFileInputChange={handleSingleFileInputChange}
+        onBatchFileInputChange={handleBatchFileInputChange}
+        onOpenVault={() => setVaultModal(true)}
+      />
     );
   }
 

@@ -7,6 +7,7 @@ import { getPageThumbnailUrl } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
+import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   Download,
   Trash2,
@@ -91,19 +92,42 @@ export const WorkPackManifest: React.FC = () => {
   const sheetListContainerRef = useRef<HTMLDivElement>(null);
   const sheetCardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const landedTimerRef = useRef<number | null>(null);
+  const {
+    shouldVirtualize: shouldVirtualizeSheets,
+    startIdx: sheetStartIdx,
+    endIdx: sheetEndIdx,
+    topSpacerHeight: sheetTopSpacer,
+    bottomSpacerHeight: sheetBottomSpacer,
+    onScroll: onSheetListScroll,
+    scrollToEstimatedIndex: scrollToSheetIndex,
+  } = useVirtualWindow({
+    itemCount: workpackSheets.length,
+    containerRef: sheetListContainerRef,
+    threshold: 40,
+    rowStridePx: 120,
+    overscanRows: 8,
+    resetKey: `${isWorkPackManifestCollapsed}:${workpackSheets.length}`,
+  });
 
   // Auto-scroll the active sheet card to the vertical center of the WorkPack pane
   // whenever the active document or page changes (driven by Page Rail, PDF Viewport, or EvidenceMatrix).
   useEffect(() => {
     const activeDocId = document?.document_id;
     if (!activeDocId) return;
-    const activeSheet = workpackSheets.find(
+    const activeSheetIdx = workpackSheets.findIndex(
       (s) => s.documentId === activeDocId && s.pageNumber === activePageNumber
     );
-    if (!activeSheet) return;
+    if (activeSheetIdx < 0) return;
+    const activeSheet = workpackSheets[activeSheetIdx];
     const container = sheetListContainerRef.current;
+    if (!container) return;
     const card = sheetCardRefs.current.get(activeSheet.id);
-    if (!container || !card) return;
+    if (!card) {
+      if (shouldVirtualizeSheets) {
+        scrollToSheetIndex(activeSheetIdx, 'auto');
+      }
+      return;
+    }
 
     const targetScrollTop =
       card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
@@ -118,7 +142,7 @@ export const WorkPackManifest: React.FC = () => {
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       container.scrollTo({ top: clampedTop, behavior: prefersReduced ? 'auto' : 'smooth' });
     }
-  }, [document?.document_id, activePageNumber, workpackSheets]);
+  }, [document?.document_id, activePageNumber, workpackSheets, shouldVirtualizeSheets, scrollToSheetIndex]);
 
   useEffect(() => {
     const unsubscribe = subscribeSheetLanded((itemId) => {
@@ -469,6 +493,7 @@ export const WorkPackManifest: React.FC = () => {
       <div
         ref={sheetListContainerRef}
         data-workpack-drop="list"
+        onScroll={onSheetListScroll}
         style={{
           position: 'relative',
           flex: 1,
@@ -512,7 +537,12 @@ export const WorkPackManifest: React.FC = () => {
             )}
           </div>
         ) : (
-          workpackSheets.map((sheet, idx) => {
+          <>
+          {sheetTopSpacer > 0 && (
+            <div aria-hidden="true" style={{ height: `${sheetTopSpacer}px`, flexShrink: 0 }} />
+          )}
+          {workpackSheets.slice(sheetStartIdx, sheetEndIdx).map((sheet, localIdx) => {
+            const idx = sheetStartIdx + localIdx;
             const isDraggingThis = draggedIndex === idx;
             const isDropTarget = dropTargetIndex === idx;
             const isFirst = idx === 0;
@@ -1138,7 +1168,11 @@ export const WorkPackManifest: React.FC = () => {
                 </div>
               </div>
             );
-          })
+          })}
+          {sheetBottomSpacer > 0 && (
+            <div aria-hidden="true" style={{ height: `${sheetBottomSpacer}px`, flexShrink: 0 }} />
+          )}
+          </>
         )}
       </div>
 

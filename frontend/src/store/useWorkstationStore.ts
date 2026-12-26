@@ -1,23 +1,15 @@
 import { create } from 'zustand';
 import {
-  DocumentMeta,
-  SearchResponse,
-  ExportResponse,
   MatchTier,
   SearchHit,
   SearchScope,
-  MarkupStyle,
   AttachedMarkupRecord,
   WorkPackSheetItem,
-  VaultStats,
-  CoverPageConfig,
   DEFAULT_COVER_PAGE_CONFIG,
   AuditTableSortBy,
   AuditTableSortOrder,
   AuditTableRowMode,
   inferDocumentType,
-  ManualAnnotation,
-  CanvasToolMode,
 } from '../types';
 import {
   EMPTY_SEARCH_RESPONSE,
@@ -37,11 +29,35 @@ import {
   bulkDeleteVaultDocuments as apiBulkDeleteVaultDocuments,
   emptyVault as apiEmptyVault,
   wipeAllData as apiWipeAllData,
-  UploadProgressDetails,
   UploadOptions,
   triggerDocumentIndexing,
 } from '../lib/api';
 import { getErrorMessage } from '../lib/format';
+import {
+  PANE_LAYOUT_STORAGE_KEY,
+  buildExcludedIndicesFromMarkups,
+  computeBatchMetrics,
+  getInitialAttachedMarkups,
+  getInitialPreviewDpi,
+  getInitialWorkpackSheets,
+  isSameSearchHit,
+  makeAttachedMarkupId,
+  persistAttachedMarkups,
+  persistPaneLayout,
+  persistWorkpackSheets,
+  resolveHitIndexForDocPage,
+  sameDocId,
+  toAttachedMarkupRecord,
+} from './workstationHelpers';
+import type {
+  BatchItemStatus,
+  BatchUploadItem,
+  BatchUploadState,
+  PaneLayoutState,
+  WorkstationState,
+} from './workstationTypes';
+
+export type { BatchItemStatus, BatchUploadItem, BatchUploadState };
 
 let activeDocumentPollTimer: ReturnType<typeof setInterval> | null = null;
 let activeDocumentLoadRequestId = 0;
@@ -53,438 +69,11 @@ let batchActiveItemId: string | null = null;
 let batchActiveAbortController: AbortController | null = null;
 const batchCancelledItemIds = new Set<string>();
 
-function computeBatchMetrics(items: BatchUploadItem[]) {
-  let completedCount = 0;
-  let failedCount = 0;
-  let skippedCount = 0;
-  let effectiveTotalBytes = 0;
-  let effectiveUploadedBytes = 0;
-
-  for (const item of items) {
-    const size = item.size || 0;
-    if (item.status === 'completed') {
-      completedCount += 1;
-      effectiveTotalBytes += size;
-      effectiveUploadedBytes += size;
-    } else if (item.status === 'error') {
-      failedCount += 1;
-      effectiveTotalBytes += size;
-      effectiveUploadedBytes += size;
-    } else if (item.status === 'cancelled') {
-      skippedCount += 1;
-    } else if (item.status === 'uploading' || item.status === 'processing') {
-      effectiveTotalBytes += size;
-      effectiveUploadedBytes += item.uploadedBytes ?? Math.round((item.progressPercent / 100) * size);
-    } else {
-      effectiveTotalBytes += size;
-    }
-  }
-
-  const settledCount = completedCount + failedCount + skippedCount;
-  const total = items.length;
-  let overallPercent = 0;
-  if (total === 0) {
-    overallPercent = 100;
-  } else if (settledCount === total) {
-    overallPercent = 100;
-  } else if (effectiveTotalBytes > 0) {
-    overallPercent = Math.min(99, Math.round((effectiveUploadedBytes / effectiveTotalBytes) * 100));
-  } else {
-    overallPercent = Math.min(99, Math.round((settledCount / total) * 100));
-  }
-
-  return {
-    total,
-    completedCount,
-    failedCount,
-    skippedCount,
-    totalBytes: effectiveTotalBytes,
-    uploadedBytes: effectiveUploadedBytes,
-    overallPercent,
-  };
-}
-
-function sameDocId(a?: string | null, b?: string | null): boolean {
-  if (!a || !b) return false;
-  return String(a).toLowerCase() === String(b).toLowerCase();
-}
-
-function resolveHitIndexForDocPage(
-  hits: SearchHit[],
-  currentHitIndex: number,
-  docId: string | undefined,
-  pageNumber: number
-): number {
-  if (hits.length === 0) return -1;
-  const matches = (h: SearchHit) =>
-    h.page_number === pageNumber &&
-    (!h.document_id || !docId || sameDocId(h.document_id, docId));
-  const currentHit = currentHitIndex >= 0 ? hits[currentHitIndex] : undefined;
-  if (currentHit && matches(currentHit)) {
-    return currentHitIndex;
-  }
-  return hits.findIndex(matches);
-}
-
-function isSameSearchHit(a: SearchHit, b: SearchHit): boolean {
-  return (
-    (a.document_id || '') === (b.document_id || '') &&
-    a.page_number === b.page_number &&
-    a.matched_text === b.matched_text &&
-    Math.abs(a.bbox.x - b.bbox.x) < 0.01 &&
-    Math.abs(a.bbox.y - b.bbox.y) < 0.01 &&
-    Math.abs(a.bbox.width - b.bbox.width) < 0.01 &&
-    Math.abs(a.bbox.height - b.bbox.height) < 0.01
-  );
-}
-
 function clearActiveDocumentPoll() {
   if (activeDocumentPollTimer) {
     clearInterval(activeDocumentPollTimer);
     activeDocumentPollTimer = null;
   }
-}
-
-function getInitialWorkpackSheets(): WorkPackSheetItem[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem('pdfpack_workpack_sheets');
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function getInitialPreviewDpi(): number {
-  if (typeof window === 'undefined') return 150;
-  try {
-    const raw = localStorage.getItem('pdfpack_preview_dpi');
-    if (raw) {
-      const parsed = parseInt(raw, 10);
-      if (parsed >= 36 && parsed <= 300) return parsed;
-    }
-  } catch {
-    return 150;
-  }
-  return 150;
-}
-
-function getInitialAttachedMarkups(): AttachedMarkupRecord[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem('pdfpack_attached_markups');
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function persistAttachedMarkups(records: AttachedMarkupRecord[]) {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem('pdfpack_attached_markups', JSON.stringify(records));
-    } catch (e) {
-      console.warn('Failed to persist attached markups:', e);
-    }
-  }
-}
-
-function makeAttachedMarkupId(
-  docId: string,
-  hit: SearchHit,
-  style: 'CALLOUT_BOX' | 'HIGHLIGHT'
-): string {
-  const b = hit.bbox;
-  const coords = `${b.x.toFixed(1)},${b.y.toFixed(1)},${b.width.toFixed(1)},${b.height.toFixed(1)}`;
-  return `${docId.toLowerCase()}::${hit.page_number}::${hit.matched_text}::${coords}::${style}`;
-}
-
-function buildExcludedIndicesFromMarkups(
-  hits: SearchHit[],
-  activeDocId: string | undefined,
-  exportMarkupStyle: MarkupStyle,
-  markups: AttachedMarkupRecord[]
-): number[] {
-  if (hits.length === 0) return [];
-  if (exportMarkupStyle === 'NONE') return hits.map((_, i) => i);
-  const style = exportMarkupStyle === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX';
-  const idSet = new Set(markups.map((m) => m.id));
-  const excluded: number[] = [];
-  hits.forEach((hit, idx) => {
-    const docId = hit.document_id || activeDocId;
-    if (!docId || !idSet.has(makeAttachedMarkupId(docId, hit, style))) {
-      excluded.push(idx);
-    }
-  });
-  return excluded;
-}
-
-function toAttachedMarkupRecord(
-  hit: SearchHit,
-  docId: string,
-  docName: string | undefined,
-  style: 'CALLOUT_BOX' | 'HIGHLIGHT',
-  query?: string
-): AttachedMarkupRecord {
-  return {
-    id: makeAttachedMarkupId(docId, hit, style),
-    documentId: docId,
-    documentName: hit.filename || docName,
-    pageNumber: hit.page_number,
-    matchedText: hit.matched_text,
-    matchTier: hit.match_tier,
-    confidence: hit.confidence,
-    bbox: hit.bbox,
-    style,
-    query: query?.trim() || undefined,
-    createdAt: Date.now(),
-    hit: {
-      ...hit,
-      document_id: docId,
-      filename: hit.filename || docName,
-      style,
-    },
-  };
-}
-
-function persistWorkpackSheets(sheets: WorkPackSheetItem[]) {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem('pdfpack_workpack_sheets', JSON.stringify(sheets));
-    } catch (e) {
-      console.warn('Failed to persist workpack sheets:', e);
-    }
-  }
-}
-
-const PANE_LAYOUT_STORAGE_KEY = 'pdfpack_pane_layout';
-
-interface PaneLayoutState {
-  isThumbnailRailCollapsed: boolean;
-  isEvidenceMatrixCollapsed: boolean;
-  isWorkPackManifestCollapsed: boolean;
-}
-
-function persistPaneLayout(layout: PaneLayoutState) {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(PANE_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
-    } catch (e) {
-      console.warn('Failed to persist pane layout:', e);
-    }
-  }
-}
-
-export type BatchItemStatus = 'pending' | 'uploading' | 'processing' | 'completed' | 'error' | 'cancelled';
-
-export interface BatchUploadItem {
-  id: string;
-  name: string;
-  size: number;
-  status: BatchItemStatus;
-  progressPercent: number;
-  stage: string;
-  speedMBps?: number;
-  uploadedBytes?: number;
-  totalBytes?: number;
-  error?: string;
-  documentId?: string;
-  totalPages?: number;
-  unindexedPagesCount?: number;
-  startedAt?: number;
-  finishedAt?: number;
-}
-
-export interface BatchUploadState {
-  isActive: boolean;
-  total: number;
-  current: number;
-  currentFilename: string;
-  completedCount: number;
-  failedCount: number;
-  skippedCount?: number;
-  overallPercent: number;
-  totalBytes: number;
-  uploadedBytes: number;
-  speedMBps?: number;
-  currentStage?: string;
-  items: BatchUploadItem[];
-  startedAt: number;
-  finishedAt?: number;
-}
-
-interface WorkstationState {
-  document: DocumentMeta | null;
-  activePageNumber: number;
-  zoom: number; // percentage, e.g. 100, 125
-  rotation: number; // 0, 90, 180, 270
-  pageOrientations: Record<number, number>; // per-page rotation overrides (1-indexed)
-  previewDpi: number; // raster preview DPI, e.g. 72, 100, 150 (default), 200, 300
-  searchQuery: string;
-  searchScope: SearchScope;
-  isSearching: boolean;
-  lastSearchQuery: string;
-  exactOnly: boolean;
-  includeFuzzy: boolean;
-  caseSensitive: boolean;
-  searchResponse: SearchResponse;
-  activeHitIndex: number;
-  selectedPages: number[];
-  workpackSheets: WorkPackSheetItem[];
-  vaultDocuments: DocumentMeta[];
-  vaultModalOpen: boolean;
-  vaultStats: VaultStats | null;
-  batchUploadState: BatchUploadState | null;
-  batchModalOpen: boolean;
-  warningDrawerOpen: boolean;
-  exportModalOpen: boolean;
-  indexingModalOpen: boolean;
-  aboutModalOpen: boolean;
-  tutorialModalOpen: boolean;
-  tutorialInitialStep: number;
-  coverPageModalOpen: boolean;
-  isThumbnailRailCollapsed: boolean;
-  isEvidenceMatrixCollapsed: boolean;
-  isWorkPackManifestCollapsed: boolean;
-  exportResult: ExportResponse | null;
-  isExporting: boolean;
-  isUploading: boolean;
-  uploadProgress: number;
-  uploadStage: string;
-  uploadError: string | null;
-  uploadDetails: UploadProgressDetails | null;
-  isBackgroundIndexing: boolean;
-  showHighlights: boolean;
-
-  // Visual Export Markup State & Controls
-  exportMarkupStyle: MarkupStyle;
-  exportMarkupScope: 'ALL_HITS' | 'VERIFIED_ONLY';
-  excludedHitIndicesForExport: number[];
-  attachedMarkups: AttachedMarkupRecord[];
-  setExportMarkupStyle: (style: MarkupStyle) => void;
-  setExportMarkupScope: (scope: 'ALL_HITS' | 'VERIFIED_ONLY') => void;
-  toggleHitExclusionForExport: (hitIndex: number) => void;
-  removeAttachedMarkup: (id: string) => void;
-  clearAttachedMarkupsForSheet: (documentId: string, pageNumber: number) => void;
-  markHitVerified: (hitIndex: number) => void;
-  includeAllHitsForExport: (targetIndices?: number[]) => void;
-  excludeAllHitsForExport: (targetIndices?: number[]) => void;
-
-  // Manual Vector Annotations & Canvas Viewport Tooling (Separated from Search Hits)
-  manualAnnotations: ManualAnnotation[];
-  selectedAnnotationId: string | null;
-  canvasTool: CanvasToolMode;
-  activeAnnotationColor: string;
-  activeAnnotationStyle: 'BOX' | 'HIGHLIGHT';
-  showManualMarkups: boolean;
-  setCanvasTool: (tool: CanvasToolMode) => void;
-  setSelectedAnnotationId: (id: string | null) => void;
-  setActiveAnnotationColor: (color: string) => void;
-  setActiveAnnotationStyle: (style: 'BOX' | 'HIGHLIGHT') => void;
-  setShowManualMarkups: (show: boolean) => void;
-  toggleManualMarkups: () => void;
-  addManualAnnotation: (annotation: ManualAnnotation) => void;
-  updateManualAnnotation: (id: string, updates: Partial<ManualAnnotation>) => void;
-  deleteManualAnnotation: (id: string) => void;
-  clearManualAnnotations: (pageNumber?: number) => void;
-
-  // Cover Page Customization
-  coverPageConfig: CoverPageConfig;
-  setCoverPageConfig: (config: CoverPageConfig) => void;
-  resetCoverPageConfig: () => void;
-
-  // Visual Orientation Confirmation
-  pendingUploadFile: File | null;
-  isOrientationModalOpen: boolean;
-  setPendingUploadFile: (file: File | null) => void;
-  confirmUploadWithOrientation: (
-    orientation: number,
-    isEngineeringDrawing: boolean,
-    skipIndexing?: boolean,
-    pageOrientations?: Record<number, number>
-  ) => Promise<void>;
-  startIndexingForDocument: () => Promise<void>;
-  cancelPendingUpload: () => void;
-
-  // Actions
-  loadDocumentById: (
-    docId: string,
-    options?: { initialPage?: number; preserveSearch?: boolean }
-  ) => Promise<void>;
-  refreshVaultDocuments: () => Promise<void>;
-  setActivePage: (page: number) => void;
-  setZoom: (zoom: number | ((prev: number) => number)) => void;
-  setPreviewDpi: (dpi: number) => void;
-  rotateClockwise: () => void;
-  setSearchQuery: (query: string) => void;
-  setSearchScope: (scope: SearchScope) => void;
-  clearSearch: () => void;
-  setIsSearching: (searching: boolean) => void;
-  toggleExactOnly: () => void;
-  toggleIncludeFuzzy: () => void;
-  toggleCaseSensitive: () => void;
-  enableFuzzyAndSearch: () => void;
-  toggleHighlights: () => void;
-  setShowHighlights: (show: boolean) => void;
-  runSearch: (
-    scopeOverride?: SearchScope,
-    options?: { preserveActiveHit?: boolean }
-  ) => Promise<void>;
-  uploadFile: (file: File, options?: UploadOptions) => Promise<void>;
-  setActiveHit: (index: number) => Promise<void> | void;
-  jumpToNextHit: () => void;
-  jumpToPrevHit: () => void;
-  togglePageSelection: (page: number) => void;
-  toggleWorkpackSheetForDoc: (
-    docId: string,
-    pageNumber: number,
-    fallback?: { filename?: string; totalPages?: number; sha256?: string }
-  ) => Promise<'added' | 'removed' | null>;
-  removeSelectedPage: (page: number) => void;
-  removeWorkpackSheet: (id: string) => void;
-  updateWorkpackSheet: (id: string, patch: Partial<WorkPackSheetItem>) => void;
-  setSliceName: (id: string, sliceName: string) => void;
-  setDocumentType: (idOrDocId: string, documentType: string) => void;
-  clearSelection: () => void;
-  clearWorkpack: () => void;
-  reorderSelectedPages: (startIndex: number, endIndex: number) => void;
-  moveSelectedPage: (index: number, direction: 'up' | 'down') => void;
-  sortSelectedPages: (direction?: 'asc' | 'desc') => void;
-  sortWorkpackBy: (sortBy: 'idx' | 'doc_type' | 'document_name' | 'slices', direction?: 'asc' | 'desc') => void;
-  setAuditTableSort: (sortBy: AuditTableSortBy, order?: AuditTableSortOrder) => void;
-  setAuditTableRowMode: (mode: AuditTableRowMode) => void;
-  reverseSelectedPages: () => void;
-  setSelectedPages: (pages: number[]) => void;
-  switchDocumentAndPage: (documentId: string, pageNumber: number) => Promise<void>;
-  triggerExport: (overrideOptions?: { reason?: string; authorizedBy?: string }) => Promise<void>;
-  setWarningDrawer: (open: boolean) => void;
-  setExportModal: (open: boolean) => void;
-  updateExportFilename: (filename: string) => void;
-  setIndexingModal: (open: boolean) => void;
-  setAboutModal: (open: boolean) => void;
-  setTutorialModal: (open: boolean, step?: number) => void;
-  setVaultModal: (open: boolean) => void;
-  setBatchModal: (open: boolean) => void;
-  setCoverPageModal: (open: boolean) => void;
-  toggleThumbnailRail: () => void;
-  toggleEvidenceMatrix: () => void;
-  toggleWorkPackManifest: () => void;
-  toggleAllSidePanes: () => void;
-  hydratePaneLayout: () => void;
-  refreshVaultStats: () => Promise<void>;
-  deleteVaultDocument: (docId: string) => Promise<void>;
-  bulkDeleteVaultDocuments: (docIds: string[]) => Promise<void>;
-  emptyEntireVault: () => Promise<void>;
-  wipeAllWorkstationData: (confirmationPhrase: string) => Promise<void>;
-  batchUploadFiles: (files: File[]) => Promise<void>;
-  cancelBatchItem: (itemId: string) => void;
-  cancelBatchUpload: () => void;
-  clearBatchUploadState: () => void;
-  addAllSheetsToWorkPack: (docId: string) => Promise<void>;
-  removeAllSheetsFromWorkPack: (docId: string) => void;
-  resetDocument: () => void;
-  offloadActiveDocument: (purgeVault?: boolean) => Promise<void>;
-  cancelIndexing: () => Promise<void>;
 }
 
 
