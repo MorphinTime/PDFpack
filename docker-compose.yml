@@ -25,8 +25,6 @@ volumes:
     driver: local
   redis_data:
     driver: local
-  vault_data:
-    driver: local
   api_vault:
     driver: local
 
@@ -110,17 +108,20 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
     environment:
-      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - ENVIRONMENT=${ENVIRONMENT:-production}
       - AIRGAP_STRICT_MODE=true
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-pdfpack_admin}:${POSTGRES_PASSWORD:-CHANGE_ME_SECURE_POSTGRES_PASSWORD_998877}@postgres:5432/${POSTGRES_DB:-pdfpack_db}
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-CHANGE_ME_SECURE_REDIS_PASSWORD_112233}@redis:6379/0
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-pdfpack_admin}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-pdfpack_db}
+      - USE_POSTGRES=${USE_POSTGRES:-false}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379/0
       - VAULT_DIR=/data/vault
       - APP_ACCESS_PASSWORD=${APP_ACCESS_PASSWORD:?APP_ACCESS_PASSWORD must be set in .env}
-      - DEFAULT_USER_ROLE=${DEFAULT_USER_ROLE:-admin}
+      - DEFAULT_USER_ROLE=${DEFAULT_USER_ROLE:-engineer}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in .env}
       - REQUIRE_AUTH=${REQUIRE_AUTH:-true}
       - WEB_CONCURRENCY=${WEB_CONCURRENCY:-4}
       - UVICORN_WORKERS=${UVICORN_WORKERS:-4}
+    mem_limit: ${API_MEM_LIMIT:-2g}
+    cpus: ${API_CPUS:-2.0}
     volumes:
       - api_vault:/data/vault
     expose:
@@ -134,7 +135,7 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready')"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -150,12 +151,17 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: ${WORKER_MEM_LIMIT:-4g}
+    cpus: ${WORKER_CPUS:-3.0}
     environment:
-      - REDIS_URL=redis://:${REDIS_PASSWORD:-CHANGE_ME_SECURE_REDIS_PASSWORD_112233}@redis:6379/0
-      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-pdfpack_admin}:${POSTGRES_PASSWORD:-CHANGE_ME_SECURE_POSTGRES_PASSWORD_998877}@postgres:5432/${POSTGRES_DB:-pdfpack_db}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379/0
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-pdfpack_admin}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-pdfpack_db}
       - VAULT_DIR=/data/vault
       - OMP_THREAD_LIMIT=1
       - OMP_NUM_THREADS=1
+      - OCR_PAGE_TIMEOUT_SECONDS=${OCR_PAGE_TIMEOUT_SECONDS:-45}
       - WORKER_OCR_CONCURRENCY=${WORKER_OCR_CONCURRENCY:-3}
     volumes:
       - api_vault:/data/vault
@@ -177,7 +183,8 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-pdfpack_db}
       POSTGRES_USER: ${POSTGRES_USER:-pdfpack_admin}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_SECURE_POSTGRES_PASSWORD_998877}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    mem_limit: ${POSTGRES_MEM_LIMIT:-1g}
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -198,33 +205,17 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-CHANGE_ME_SECURE_REDIS_PASSWORD_112233}", "--appendonly", "yes"]
+    mem_limit: ${REDIS_MEM_LIMIT:-512m}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}", "--appendonly", "yes", "--maxmemory", "384mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis_data:/data
     networks:
       - pdfpack_data_net
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-CHANGE_ME_SECURE_REDIS_PASSWORD_112233}", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}", "ping"]
       interval: 5s
       timeout: 3s
       retries: 5
-
-  # ----------------------------------------------------------------------------
-  # MinIO Private Object Storage Vault
-  # ----------------------------------------------------------------------------
-  minio:
-    image: cgr.dev/chainguard/minio:latest
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pdfpack_storage_admin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_SECURE_MINIO_PASSWORD_445566}
-    volumes:
-      - vault_data:/data
-    networks:
-      - pdfpack_data_net
 
   # ----------------------------------------------------------------------------
   # Cloudflare Tunnel (Optional Remote Ingress — enable with --profile tunnel)

@@ -22,7 +22,8 @@ from pdfpack_common.models import (
     PageInventoryRecord,
     PageTextRegion,
 )
-from pdfpack_common.tasks import get_redis_client, TaskQueue
+from pdfpack_common.tasks import TaskQueue
+from pdfpack_common.redis_pool import get_sync_redis
 from pdfpack_common.repository import repo
 from pdfpack_worker.tasks.inventory import PageInventoryEngine
 from pdfpack_worker.tasks.native import NativeExtractionEngine
@@ -37,7 +38,7 @@ class WorkerPipelineProcessor:
     @classmethod
     async def emit_event(cls, document_id: str, event_type: str, data: dict, redis_client=None) -> None:
         """Publishes progress and page events to Redis Pub/Sub channel for API SSE broadcast."""
-        client = redis_client or get_redis_client()
+        client = redis_client or get_sync_redis(socket_timeout=1.5)
         if client:
             try:
                 payload = json.dumps({"event": event_type, "data": data})
@@ -55,7 +56,7 @@ class WorkerPipelineProcessor:
         page_orientations: dict[int, int] | None = None,
     ) -> None:
         doc_str = str(document_id)
-        redis_client = get_redis_client()
+        redis_client = get_sync_redis(socket_timeout=2.0)
 
         logger.info(
             "worker_pipeline_starting",
@@ -217,8 +218,25 @@ class WorkerPipelineProcessor:
                     },
                     redis_client,
                 )
+                await cls.emit_event(
+                    doc_str,
+                    "progress",
+                    {
+                        "stage": "EXTRACTING",
+                        "pages_total": total_pages,
+                        "pages_completed": done,
+                        "pages_warning": len(unindexed_pages),
+                        "percent": pct,
+                    },
+                    redis_client,
+                )
 
-            tasks = [_process_page_task(inv) for inv in inventory]
+            # Prioritize native digital pages first for instantaneous search availability
+            sorted_inventory = sorted(
+                inventory,
+                key=lambda x: 0 if x.route == PageRoute.NATIVE_DIGITAL else 1,
+            )
+            tasks = [_process_page_task(inv) for inv in sorted_inventory]
             await asyncio.gather(*tasks)
 
             if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
@@ -247,6 +265,9 @@ class WorkerPipelineProcessor:
             )
             logger.info("worker_pipeline_finished", document_id=doc_str, final_status=final_status.value)
 
+        except asyncio.CancelledError:
+            logger.info("worker_pipeline_cancelled", document_id=doc_str)
+            raise
         except Exception as err:
             logger.error("worker_pipeline_failed", document_id=doc_str, error=str(err))
             repo.update_document_status(
@@ -255,3 +276,4 @@ class WorkerPipelineProcessor:
                 details={"error": str(err)},
             )
             await cls.emit_event(doc_str, "error", {"document_id": doc_str, "error": str(err)}, redis_client)
+            raise

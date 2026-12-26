@@ -1,10 +1,12 @@
 """
 PDFpack Deterministic Tag Search Route.
-Strictly implements Docs/Architecture.md Section 6.1 (Endpoint 3).
+Enforces centralized tenant/workstation isolation on every endpoint, non-blocking
+async execution, bounded suggest limits, and zero internal error leaks.
 """
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Optional
 from uuid import UUID
@@ -17,9 +19,10 @@ from pdfpack_common.models import (
     HitVerificationRequest,
 )
 from pdfpack_common.normalizer import TagNormalizer
+from pdfpack_api.config import settings
 from pdfpack_api.services.search_service import SearchService
 from pdfpack_api.repository import repo
-from pdfpack_api.auth import get_current_identity, UserIdentity
+from pdfpack_api.auth import get_current_identity, UserIdentity, assert_resource_access, has_permission
 
 
 router = APIRouter(prefix="/documents", tags=["Search"])
@@ -29,24 +32,15 @@ router = APIRouter(prefix="/documents", tags=["Search"])
 async def suggest_document_terms(
     document_id: UUID,
     q: str = Query(..., min_length=1, max_length=128),
-    limit: Optional[int] = Query(None, ge=1),
+    limit: int = Query(50, ge=1, le=200),
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """
-    Returns ranked autocomplete suggestions from the persistent search_terms lexicon
-    for the active PDF, enforcing tenant and workstation isolation.
-    """
+    """Returns ranked autocomplete suggestions enforcing strict tenant and workstation isolation."""
     t_start = time.perf_counter()
-    doc = repo.get_document(document_id)
+    doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
-
-    doc_org = doc.get("organization_id", "org_default")
-    if identity.role != "admin" and doc_org != identity.organization_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
-    doc_ws = doc.get("workstation_id")
-    if identity.workstation_id and doc_ws and doc_ws != identity.workstation_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    assert_resource_access(doc, identity)
 
     effective_token, _ = TagNormalizer.extract_effective_suggest_token(q)
     if len(effective_token.strip()) < 2:
@@ -60,17 +54,16 @@ async def suggest_document_terms(
             execution_time_ms=round(elapsed_ms, 2),
         )
 
-    repo.ensure_search_terms_indexed(document_id)
-    raw_items, total_candidates = repo.suggest_terms([document_id], effective_token, limit=limit)
-    # Real adjacent phrase suggestions for multi-word input (e.g. "BALL VA" -> "BALL VALVE")
+    await asyncio.to_thread(repo.ensure_search_terms_indexed, document_id)
+    raw_items, total_candidates = await asyncio.to_thread(
+        repo.suggest_terms, [document_id], effective_token, limit
+    )
     if " " in q.strip() and not q.strip().startswith("/") and not q.strip().lower().startswith("regex:"):
-        phrase_items, _ = repo.suggest_phrases([document_id], q, limit=limit)
+        phrase_items, _ = await asyncio.to_thread(repo.suggest_phrases, [document_id], q, limit)
         if phrase_items:
             seen_terms = {it["term"] for it in phrase_items}
-            raw_items = phrase_items + [it for it in raw_items if it["term"] not in seen_terms]
-            total_candidates = len(raw_items)
-            if limit is not None:
-                raw_items = raw_items[:limit]
+            raw_items = (phrase_items + [it for it in raw_items if it["term"] not in seen_terms])[:limit]
+            total_candidates = max(total_candidates, len(raw_items))
     elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
     return SearchSuggestResponse(
@@ -89,28 +82,16 @@ async def search_document_tags(
     request: SearchQueryRequest,
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """
-    Executes deterministic tag search enforcing word boundary lookarounds,
-    5-tier result categorization, and fail-closed coverage auditing.
-    """
-    doc = repo.get_document(document_id)
+    """Executes deterministic tag search with strict ownership check and non-blocking execution."""
+    doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
-
-    # Enforce Tenant Isolation (SEC-04)
-    doc_org = doc.get("organization_id", "org_default")
-    if identity.role != "admin" and doc_org != identity.organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
-        )
+    assert_resource_access(doc, identity)
 
     try:
-        return SearchService.execute_search(document_id, request)
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        return await asyncio.to_thread(SearchService.execute_search, document_id, request)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
 
 
 @router.post("/{document_id}/verify-hit")
@@ -119,32 +100,33 @@ async def verify_search_hit(
     request: HitVerificationRequest,
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """
-    Records an engineer or reviewer verification decision for an OCR lookalike
-    or fuzzy candidate search hit, preventing confirmation bias (Finding F-08 & SEC-09).
-    """
-    doc = repo.get_document(document_id)
+    """Records a reviewer verification decision with strict ownership and audit attribution."""
+    doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    assert_resource_access(doc, identity)
 
-    # Enforce Tenant Isolation (SEC-04)
-    doc_org = doc.get("organization_id", "org_default")
-    if identity.role != "admin" and doc_org != identity.organization_id:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
-        )
-
-    # Enforce Verified Server-Side Audit Attribution (SEC-09)
     verified_reviewer = f"{identity.user_id} ({identity.role})" if identity.role else (identity.email or identity.user_id)
 
-    verif_id = repo.record_hit_verification(
-        document_id=document_id,
-        page_number=request.page_number,
-        hit_text=request.hit_text,
-        decision=request.user_decision,
-        reviewer=verified_reviewer,
-        notes=request.notes,
+    verif_id = await asyncio.to_thread(
+        repo.record_hit_verification,
+        document_id,
+        request.page_number,
+        request.hit_text,
+        request.user_decision,
+        verified_reviewer,
+        request.notes,
+    )
+    await asyncio.to_thread(
+        repo.record_audit_log,
+        identity.user_id,
+        identity.role,
+        identity.organization_id,
+        "search.hit_verified",
+        "document",
+        str(document_id),
+        identity.workstation_id,
+        {"page_number": request.page_number, "decision": request.user_decision},
     )
 
     return {
@@ -158,19 +140,16 @@ async def verify_search_hit(
     }
 
 
-@router.post("/vault-search", response_model=SearchResponse)
-@router.post("/search-vault", response_model=SearchResponse)
+@router.post("/vault-search", response_model=SearchResponse, deprecated=True)
+@router.post("/search-vault", response_model=SearchResponse, deprecated=True)
 async def search_vault_documents_alias(
     request: SearchQueryRequest,
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """
-    Executes multi-document search across all indexed drawings in the tenant vault.
-    Strictly enforces tenant and workstation session isolation (SEC-04).
-    """
-    is_admin = identity.role == "admin"
-    org_id = None if is_admin else identity.organization_id
-    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
-    return SearchService.execute_vault_search(documents, request)
-
-
+    """Deprecated alias — use POST /api/v1/vault/search instead."""
+    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
+    if is_prod and not identity.workstation_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vault scope requires workstation session.")
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
+    return await asyncio.to_thread(SearchService.execute_vault_search, documents, request)

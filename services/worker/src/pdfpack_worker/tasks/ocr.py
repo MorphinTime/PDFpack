@@ -21,6 +21,8 @@ from pdfpack_common.normalizer import TagNormalizer
 DEFAULT_TILE_SIZE = 2048
 DEFAULT_TILE_OVERLAP = 150
 DEFAULT_DPI = 300
+DEFAULT_OCR_TIMEOUT_SECONDS = 45
+MAX_TILES_PER_PAGE = 64
 
 
 class TiledOCREngine:
@@ -93,12 +95,18 @@ class TiledOCREngine:
                 # Tiled sliding window: render only sub-rectangles via PyMuPDF clipping rect
                 step = tile_size - tile_overlap
                 y_offset = 0
+                tiles_processed = 0
 
                 while y_offset < total_px_h:
                     h_current = min(tile_size, total_px_h - y_offset)
                     x_offset = 0
 
                     while x_offset < total_px_w:
+                        tiles_processed += 1
+                        if tiles_processed > MAX_TILES_PER_PAGE:
+                            raise RuntimeError(
+                                f"OCR_TILE_LIMIT_EXCEEDED: page {page_number} exceeded {MAX_TILES_PER_PAGE} tiles"
+                            )
                         w_current = min(tile_size, total_px_w - x_offset)
 
                         # Define sub-rectangle in PDF points
@@ -283,11 +291,17 @@ class TiledOCREngine:
         for cur_img in images_to_test:
             for cfg in ocr_configs:
                 try:
+                    import os
+                    timeout_sec = int(os.getenv("OCR_PAGE_TIMEOUT_SECONDS", str(DEFAULT_OCR_TIMEOUT_SECONDS)))
                     data = pytesseract.image_to_data(
                         cur_img,
                         config=cfg,
                         output_type=pytesseract.Output.DICT,
+                        timeout=max(5, timeout_sec),
                     )
+                except RuntimeError as timeout_err:
+                    # Explicit timeout raised by pytesseract when subprocess exceeds budget
+                    raise RuntimeError(f"OCR_TIMEOUT: {timeout_err}") from timeout_err
                 except Exception:
                     continue
 

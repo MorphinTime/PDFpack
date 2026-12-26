@@ -7,11 +7,12 @@ Shared across API and Worker fleet for unified persistence.
 
 from __future__ import annotations
 
-import gc
 import json
 import os
 import re
 import sqlite3
+import threading
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Any, Set, Tuple
@@ -30,8 +31,20 @@ from pdfpack_common.models import (
 from pdfpack_common.normalizer import TagNormalizer
 
 LEXICON_SCHEMA_VERSION = "3"
+MAX_CACHED_DOCS = int(os.getenv("REPO_MAX_CACHED_DOCS", "12"))
+MAX_TOMBSTONES = 1000
 
 logger = structlog.get_logger("pdfpack_common.repository")
+
+
+class _ClosingConnection(sqlite3.Connection):
+    """SQLite connection that ALWAYS closes its FD on context-manager exit."""
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            return super().__exit__(exc_type, exc_val, exc_tb)
+        finally:
+            self.close()
 
 
 class DurableRepository:
@@ -45,9 +58,10 @@ class DurableRepository:
     """
 
     def __init__(self, db_path: Optional[Path] = None) -> None:
+        self._cas_lock = threading.Lock()
         self.documents: Dict[UUID, dict] = {}
         self.pages: Dict[UUID, List[dict]] = {}
-        self.regions: Dict[UUID, List[PageTextRegion]] = {}
+        self.regions: "OrderedDict[UUID, List[PageTextRegion]]" = OrderedDict()
         self.doc_word_index: Dict[UUID, Dict[str, Set[int]]] = {}
         self.regions_by_page_cache: Dict[UUID, Dict[int, List[PageTextRegion]]] = {}
         self.exports: Dict[UUID, dict] = {}
@@ -71,9 +85,24 @@ class DurableRepository:
         self._init_db()
         self._hydrate_cache()
 
+    def _evict_region_cache_if_needed(self) -> None:
+        while len(self.regions) > MAX_CACHED_DOCS:
+            oldest_id, _ = self.regions.popitem(last=False)
+            self.regions_by_page_cache.pop(oldest_id, None)
+            self.doc_word_index.pop(oldest_id, None)
+
+    def _bound_tombstones(self) -> None:
+        if len(self.cancelled_documents) > MAX_TOMBSTONES:
+            for item in list(self.cancelled_documents)[: len(self.cancelled_documents) - MAX_TOMBSTONES]:
+                self.cancelled_documents.discard(item)
+        if len(self.deleted_documents) > MAX_TOMBSTONES:
+            for item in list(self.deleted_documents)[: len(self.deleted_documents) - MAX_TOMBSTONES]:
+                self.deleted_documents.discard(item)
+
     def cancel_document(self, doc_id: UUID) -> None:
         """Marks a document as cancelled to halt active and pending background pipelines."""
         self.cancelled_documents.add(doc_id)
+        self._bound_tombstones()
         logger.info("repository_document_cancelled", document_id=str(doc_id))
 
     def uncancel_document(self, doc_id: UUID) -> None:
@@ -86,9 +115,10 @@ class DurableRepository:
 
     def _get_connection(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path), timeout=30.0)
+        conn = sqlite3.connect(str(self.db_path), timeout=30.0, factory=_ClosingConnection)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout = 30000;")
+        conn.execute("PRAGMA foreign_keys = ON;")
         return conn
 
     def _init_db(self) -> None:
@@ -151,7 +181,49 @@ class DurableRepository:
                     bbox_width REAL NOT NULL,
                     bbox_height REAL NOT NULL,
                     confidence REAL NOT NULL,
-                    reading_order INTEGER NOT NULL DEFAULT 0
+                    reading_order INTEGER NOT NULL DEFAULT 0,
+                    region_kind TEXT
+                );
+                """)
+                cursor.execute("PRAGMA table_info(text_regions);")
+                tr_cols = {col["name"] if isinstance(col, sqlite3.Row) else col[1] for col in cursor.fetchall()}
+                if "region_kind" not in tr_cols:
+                    cursor.execute("ALTER TABLE text_regions ADD COLUMN region_kind TEXT;")
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS idempotency_keys (
+                    scope_key TEXT PRIMARY KEY,
+                    request_hash TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    response_status INTEGER,
+                    response_body TEXT,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id TEXT PRIMARY KEY,
+                    actor_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    organization_id TEXT NOT NULL,
+                    workstation_id TEXT,
+                    action TEXT NOT NULL,
+                    resource_type TEXT NOT NULL,
+                    resource_id TEXT,
+                    metadata TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS jobs (
+                    id TEXT PRIMARY KEY,
+                    document_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    attempt INTEGER NOT NULL DEFAULT 1,
+                    last_error TEXT,
+                    started_at TEXT,
+                    completed_at TEXT,
+                    created_at TEXT NOT NULL
                 );
                 """)
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc ON text_regions(document_id);")
@@ -737,14 +809,15 @@ class DurableRepository:
                         r.bbox.height,
                         r.confidence if r.confidence is not None else 1.0,
                         r.reading_order,
+                        r.region_kind,
                     )
                     for r in new_regions
                 ]
                 conn.executemany(
                     """
                     INSERT OR REPLACE INTO text_regions
-                    (id, document_id, page_id, source_type, raw_text, normalized_text, bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (id, document_id, page_id, source_type, raw_text, normalized_text, bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order, region_kind)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     data,
                 )
@@ -1741,15 +1814,24 @@ class DurableRepository:
     def get_regions(self, doc_id: UUID) -> List[PageTextRegion]:
         cached = self.regions.get(doc_id)
         if cached:
+            self.regions.move_to_end(doc_id)
             return cached
 
         # Re-hydrate regions on-demand from SQLite
         try:
             with self._get_connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute("SELECT * FROM text_regions WHERE document_id = ?", (str(doc_id),))
+                cursor.execute(
+                    """
+                    SELECT id, page_id, source_type, raw_text, normalized_text,
+                           bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order, region_kind
+                    FROM text_regions WHERE document_id = ?
+                    """,
+                    (str(doc_id),),
+                )
                 regions: List[PageTextRegion] = []
                 for row in cursor.fetchall():
+                    row_keys = row.keys()
                     regions.append(
                         PageTextRegion(
                             id=UUID(row["id"]),
@@ -1766,9 +1848,11 @@ class DurableRepository:
                             ),
                             confidence=row["confidence"],
                             reading_order=row["reading_order"],
+                            region_kind=row["region_kind"] if "region_kind" in row_keys else None,
                         )
                     )
                 self.regions[doc_id] = regions
+                self.regions.move_to_end(doc_id)
 
                 # Populate fast access caches
                 pages_meta = {p["id"]: p.get("page_number", 1) for p in self.pages.get(doc_id, [])}
@@ -1788,6 +1872,7 @@ class DurableRepository:
 
                 self.regions_by_page_cache[doc_id] = p_cache
                 self.doc_word_index[doc_id] = w_index
+                self._evict_region_cache_if_needed()
 
                 return regions
         except Exception as e:
@@ -1972,19 +2057,208 @@ class DurableRepository:
             return rec
         try:
             with self._get_connection() as conn:
-                conn.row_factory = sqlite3.Row
                 cursor = conn.cursor()
-                cursor.execute("SELECT * FROM exports WHERE export_id = ?", (str(export_id),))
+                cursor.execute(
+                    """
+                    SELECT export_id, document_id, file_path, status, output_pages,
+                           source_sha256, output_sha256, integrity_verified, download_url,
+                           filename, expires_at, organization_id, workstation_id
+                    FROM exports WHERE export_id = ?
+                    """,
+                    (str(export_id),),
+                )
                 row = cursor.fetchone()
                 if row:
-                    rec = dict(row)
+                    rec = {
+                        "export_id": UUID(row["export_id"]),
+                        "document_id": UUID(row["document_id"]),
+                        "file_path": row["file_path"],
+                        "status": row["status"],
+                        "output_pages": row["output_pages"],
+                        "source_sha256": row["source_sha256"],
+                        "output_sha256": row["output_sha256"],
+                        "integrity_verified": bool(row["integrity_verified"]),
+                        "download_url": row["download_url"],
+                        "filename": row["filename"],
+                        "expires_at": row["expires_at"],
+                        "organization_id": row["organization_id"],
+                        "workstation_id": row["workstation_id"],
+                    }
                     if uuid_key:
                         self.exports[uuid_key] = rec
-                    self.exports[str(export_id)] = rec
                     return rec
         except Exception as e:
             logger.error("durable_get_export_failed", error=str(e))
         return None
+
+    def mark_expired_exports(self, file_paths: List[str]) -> int:
+        """Marks purged export rows as EXPIRED in SQLite and evicts them from cache."""
+        if not file_paths:
+            return 0
+        updated = 0
+        try:
+            with self._get_connection() as conn:
+                placeholders = ",".join("?" for _ in file_paths)
+                cur = conn.cursor()
+                cur.execute(
+                    f"UPDATE exports SET status = 'EXPIRED' WHERE file_path IN ({placeholders}) AND status != 'EXPIRED'",
+                    tuple(file_paths),
+                )
+                updated = cur.rowcount
+                conn.commit()
+            for exp_id, rec in list(self.exports.items()):
+                if rec.get("file_path") in file_paths:
+                    rec["status"] = "EXPIRED"
+        except Exception as e:
+            logger.error("mark_expired_exports_failed", error=str(e))
+        return updated
+
+    def claim_indexing_lock(self, doc_id: UUID) -> bool:
+        """Atomically transitions a document to VALIDATING only if not already actively indexing."""
+        doc_str = str(doc_id)
+        active = ("VALIDATING", "INVENTORYING", "EXTRACTING", "INDEXING")
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    f"""
+                    UPDATE documents
+                    SET status = ?
+                    WHERE id = ? AND status NOT IN ({",".join("?" for _ in active)})
+                    """,
+                    (DocStatus.VALIDATING.value, doc_str, *active),
+                )
+                won = cur.rowcount == 1
+                conn.commit()
+                if won and doc_id in self.documents:
+                    self.documents[doc_id]["status"] = DocStatus.VALIDATING
+                return won
+        except Exception as e:
+            logger.error("claim_indexing_lock_failed", document_id=doc_str, error=str(e))
+            return False
+
+    def claim_idempotency_key(
+        self,
+        scope_key: str,
+        request_hash: str,
+        ttl_days: int = 14,
+    ) -> Tuple[str, Optional[dict]]:
+        """
+        Atomically claims an idempotency key via PRIMARY KEY uniqueness.
+        Returns one of:
+          ('CLAIMED', None)
+          ('MISMATCH', None)      -- same key reused with a different payload hash
+          ('IN_PROGRESS', None)   -- concurrent duplicate currently running
+          ('COMPLETED', {'status': int, 'body': dict})
+        """
+        from datetime import timedelta
+
+        now = datetime.now(timezone.utc)
+        exp = now + timedelta(days=ttl_days)
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                # Clean expired entry for this exact key if past retention
+                cur.execute(
+                    "DELETE FROM idempotency_keys WHERE scope_key = ? AND expires_at < ?",
+                    (scope_key, now.isoformat()),
+                )
+                cur.execute(
+                    """
+                    INSERT OR IGNORE INTO idempotency_keys
+                    (scope_key, request_hash, status, created_at, expires_at)
+                    VALUES (?, ?, 'IN_PROGRESS', ?, ?)
+                    """,
+                    (scope_key, request_hash, now.isoformat(), exp.isoformat()),
+                )
+                if cur.rowcount == 1:
+                    conn.commit()
+                    return ("CLAIMED", None)
+                cur.execute(
+                    "SELECT request_hash, status, response_status, response_body FROM idempotency_keys WHERE scope_key = ?",
+                    (scope_key,),
+                )
+                row = cur.fetchone()
+                conn.commit()
+                if not row:
+                    return ("IN_PROGRESS", None)
+                if row["request_hash"] != request_hash:
+                    return ("MISMATCH", None)
+                if row["status"] == "COMPLETED" and row["response_body"] is not None:
+                    return (
+                        "COMPLETED",
+                        {
+                            "status": int(row["response_status"] or 200),
+                            "body": json.loads(row["response_body"]),
+                        },
+                    )
+                return ("IN_PROGRESS", None)
+        except Exception as e:
+            logger.error("claim_idempotency_key_failed", scope_key=scope_key, error=str(e))
+            raise
+
+    def complete_idempotency_key(self, scope_key: str, response_status: int, response_body: Any) -> None:
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    UPDATE idempotency_keys
+                    SET status = 'COMPLETED', response_status = ?, response_body = ?
+                    WHERE scope_key = ?
+                    """,
+                    (response_status, json.dumps(response_body, default=str), scope_key),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("complete_idempotency_key_failed", scope_key=scope_key, error=str(e))
+
+    def release_idempotency_key(self, scope_key: str) -> None:
+        """Releases an IN_PROGRESS claim if handler failed before completing."""
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    "DELETE FROM idempotency_keys WHERE scope_key = ? AND status = 'IN_PROGRESS'",
+                    (scope_key,),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.debug("release_idempotency_key_failed", scope_key=scope_key, error=str(e))
+
+    def record_audit_log(
+        self,
+        actor_id: str,
+        role: str,
+        organization_id: str,
+        action: str,
+        resource_type: str,
+        resource_id: Optional[str] = None,
+        workstation_id: Optional[str] = None,
+        metadata: Optional[dict] = None,
+    ) -> None:
+        try:
+            with self._get_connection() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO audit_logs
+                    (id, actor_id, role, organization_id, workstation_id, action, resource_type, resource_id, metadata, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(uuid4()),
+                        actor_id,
+                        role,
+                        organization_id,
+                        workstation_id,
+                        action,
+                        resource_type,
+                        resource_id,
+                        json.dumps(metadata or {}, default=str),
+                        datetime.now(timezone.utc).isoformat(),
+                    ),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("record_audit_log_failed", action=action, error=str(e))
 
     def record_hit_verification(
         self,
@@ -2048,61 +2322,64 @@ class DurableRepository:
         if purge_vault:
             self.deleted_documents.add(doc_uuid)
             self.deleted_documents.add(str(doc_id))
+            self._bound_tombstones()
             self.documents.pop(doc_uuid, None)
             self.documents.pop(str(doc_id), None)
             try:
-                with self._get_connection() as conn:
-                    cursor = conn.cursor()
-                    cursor.execute("SELECT storage_path FROM documents WHERE id = ?", (str(doc_id),))
-                    row = cursor.fetchone()
-                    if row and row["storage_path"]:
-                        storage_path = row["storage_path"]
+                # Atomic CAS ref-count check + delete inside single BEGIN IMMEDIATE transaction
+                should_unlink = False
+                with self._cas_lock:
+                    with self._get_connection() as conn:
+                        conn.isolation_level = None
+                        cursor = conn.cursor()
+                        cursor.execute("BEGIN IMMEDIATE")
+                        try:
+                            cursor.execute("SELECT storage_path FROM documents WHERE id = ?", (str(doc_id),))
+                            row = cursor.fetchone()
+                            if row and row["storage_path"]:
+                                storage_path = row["storage_path"]
 
-                    cursor.execute("DELETE FROM text_regions WHERE document_id = ?", (str(doc_id),))
-                    deleted_records += cursor.rowcount
-                    try:
-                        cursor.execute("DELETE FROM text_regions_fts WHERE document_id = ?", (str(doc_id),))
-                    except Exception:
-                        pass
-                    try:
-                        cursor.execute("DELETE FROM search_term_pages WHERE document_id = ?", (str(doc_id),))
-                        cursor.execute("DELETE FROM search_terms WHERE document_id = ?", (str(doc_id),))
-                        cursor.execute("DELETE FROM search_bigram_pages WHERE document_id = ?", (str(doc_id),))
-                        cursor.execute("DELETE FROM search_bigrams WHERE document_id = ?", (str(doc_id),))
-                    except Exception:
-                        pass
-                    cursor.execute("DELETE FROM pages WHERE document_id = ?", (str(doc_id),))
-                    deleted_records += cursor.rowcount
-                    cursor.execute("DELETE FROM hit_verifications WHERE document_id = ?", (str(doc_id),))
-                    deleted_records += cursor.rowcount
-                    cursor.execute("DELETE FROM documents WHERE id = ?", (str(doc_id),))
-                    deleted_records += cursor.rowcount
-                    conn.commit()
+                            cursor.execute("DELETE FROM text_regions WHERE document_id = ?", (str(doc_id),))
+                            deleted_records += cursor.rowcount
+                            try:
+                                cursor.execute("DELETE FROM text_regions_fts WHERE document_id = ?", (str(doc_id),))
+                            except Exception:
+                                pass
+                            try:
+                                cursor.execute("DELETE FROM search_term_pages WHERE document_id = ?", (str(doc_id),))
+                                cursor.execute("DELETE FROM search_terms WHERE document_id = ?", (str(doc_id),))
+                                cursor.execute("DELETE FROM search_bigram_pages WHERE document_id = ?", (str(doc_id),))
+                                cursor.execute("DELETE FROM search_bigrams WHERE document_id = ?", (str(doc_id),))
+                            except Exception:
+                                pass
+                            cursor.execute("DELETE FROM pages WHERE document_id = ?", (str(doc_id),))
+                            deleted_records += cursor.rowcount
+                            cursor.execute("DELETE FROM hit_verifications WHERE document_id = ?", (str(doc_id),))
+                            deleted_records += cursor.rowcount
+                            cursor.execute("DELETE FROM documents WHERE id = ?", (str(doc_id),))
+                            deleted_records += cursor.rowcount
 
-                if storage_path:
-                    p = Path(storage_path)
-                    # CAS Ref-Count Protection: Only unlink physical PDF if no other document references it
-                    other_refs = 0
-                    try:
-                        with self._get_connection() as check_conn:
-                            check_cur = check_conn.cursor()
-                            check_cur.execute(
-                                "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ? AND id != ?",
-                                (storage_path, str(doc_id)),
-                            )
-                            cnt_row = check_cur.fetchone()
-                            other_refs = cnt_row["cnt"] if cnt_row else 0
-                    except Exception:
-                        other_refs = 0
+                            if storage_path:
+                                cursor.execute(
+                                    "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ? AND id != ?",
+                                    (storage_path, str(doc_id)),
+                                )
+                                cnt_row = cursor.fetchone()
+                                other_refs = cnt_row["cnt"] if cnt_row else 0
+                                should_unlink = other_refs == 0
 
-                    # Safety guard: never unlink permanent test corpus fixtures or files still referenced
-                    if other_refs == 0 and p.exists() and p.is_file() and "tests/corpus" not in str(p):
-                        p.unlink()
-                        purged_file = True
+                            cursor.execute("COMMIT")
+                        except Exception:
+                            cursor.execute("ROLLBACK")
+                            raise
+
+                    if should_unlink and storage_path:
+                        p = Path(storage_path)
+                        if p.exists() and p.is_file() and "tests/corpus" not in str(p):
+                            p.unlink()
+                            purged_file = True
             except Exception as e:
                 logger.error("purge_vault_failed", document_id=str(doc_id), error=str(e))
-
-        gc.collect()
 
         return {
             "document_id": str(doc_id),

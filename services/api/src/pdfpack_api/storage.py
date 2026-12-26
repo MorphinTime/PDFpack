@@ -72,10 +72,9 @@ class StorageVault:
             final_path.parent.mkdir(parents=True, exist_ok=True)
 
             if final_path.exists():
-                # Deduplication: already in vault, remove temp
                 temp_path.unlink(missing_ok=True)
             else:
-                temp_path.rename(final_path)
+                temp_path.replace(final_path)
                 # Enforce read-only permission (0400) per Architecture.md Section 3.1
                 try:
                     os.chmod(final_path, 0o400)
@@ -224,22 +223,28 @@ class StorageVault:
         return purged
 
     def cleanup_expired_exports(self, max_age_days: int = 7) -> int:
-        """Purges old exported work pack PDFs older than max_age_days."""
+        """Purges old exported work pack PDFs older than max_age_days and marks DB records EXPIRED."""
         exports_root = self.base_dir / "exports"
         if not exports_root.exists():
             return 0
 
-        purged = 0
+        purged_paths: list[str] = []
         cutoff = time.time() - (max_age_days * 86400)
         try:
             for exp_file in exports_root.glob("*.pdf"):
                 stat = exp_file.stat()
                 if stat.st_mtime < cutoff:
                     exp_file.unlink(missing_ok=True)
-                    purged += 1
+                    purged_paths.append(str(exp_file))
         except Exception:
             pass
-        return purged
+        if purged_paths:
+            try:
+                from pdfpack_common.repository import repo
+                repo.mark_expired_exports(purged_paths)
+            except Exception:
+                pass
+        return len(purged_paths)
 
     def assemble_chunks(
         self,
@@ -295,7 +300,7 @@ class StorageVault:
             if final_path.exists():
                 temp_path.unlink(missing_ok=True)
             else:
-                temp_path.rename(final_path)
+                temp_path.replace(final_path)
                 try:
                     os.chmod(final_path, 0o400)
                 except OSError:

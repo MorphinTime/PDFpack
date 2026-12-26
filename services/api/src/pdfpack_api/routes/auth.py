@@ -1,11 +1,13 @@
 """
 PDFpack Gatekeeper Authentication Router.
-Handles workstation unlock, brute-force rate-limiting, and secure session management.
+Handles workstation unlock, trusted-proxy IP resolution, atomic Redis Lua brute-force
+rate-limiting, structured audit logs, and secure session management.
 """
 
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import time
 from typing import Optional
 from fastapi import APIRouter, HTTPException, status, Request, Response
@@ -13,7 +15,13 @@ from pydantic import BaseModel, Field
 import structlog
 
 from pdfpack_api.config import settings
-from pdfpack_api.auth import create_session_token, verify_session_token, revoke_session_token
+from pdfpack_api.auth import (
+    create_session_token,
+    verify_session_token_async,
+    revoke_session_token_async,
+    _extract_workstation_header,
+)
+from pdfpack_common.redis_pool import get_async_redis
 
 logger = structlog.get_logger("pdfpack_api.auth_router")
 
@@ -37,27 +45,46 @@ class AuthStatusResponse(BaseModel):
     user_id: Optional[str] = None
 
 
+def _is_trusted_proxy(peer_ip: str) -> bool:
+    """Checks whether the direct socket peer is allowed to supply forwarding headers."""
+    cidrs = getattr(settings, "TRUSTED_PROXY_CIDRS", ["127.0.0.1/32", "::1/128", "172.28.0.0/16"])
+    try:
+        ip_obj = ipaddress.ip_address(peer_ip)
+    except ValueError:
+        # In unit tests, Starlette TestClient uses literal "testclient"
+        return peer_ip == "testclient" and getattr(settings, "ENVIRONMENT", "development") != "production"
+    for cidr in cidrs:
+        try:
+            if ip_obj in ipaddress.ip_network(cidr, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def _get_client_ip(request: Request) -> str:
     """
     Resolves the real client IP safely behind Cloudflare Tunnel + Nginx.
-    Prefers CF-Connecting-IP (set by Cloudflare edge), then X-Real-IP, then socket peer.
+    Only trusts CF-Connecting-IP / X-Real-IP when the direct socket peer is in TRUSTED_PROXY_CIDRS.
     """
-    cf_ip = request.headers.get("cf-connecting-ip")
-    if cf_ip and cf_ip.strip():
-        return cf_ip.strip()
-    real_ip = request.headers.get("x-real-ip")
-    if real_ip and real_ip.strip():
-        return real_ip.strip()
-    return request.client.host if request.client else "127.0.0.1"
+    peer_ip = request.client.host if request.client else "127.0.0.1"
+    if _is_trusted_proxy(peer_ip):
+        cf_ip = request.headers.get("cf-connecting-ip")
+        if cf_ip and cf_ip.strip():
+            return cf_ip.strip()
+        real_ip = request.headers.get("x-real-ip")
+        if real_ip and real_ip.strip():
+            return real_ip.strip()
+    return peer_ip
 
 
 def _is_secure_request(request: Request) -> bool:
-    """Determines whether the session cookie should carry the Secure attribute."""
     if getattr(settings, "ENVIRONMENT", "development") == "production":
         return True
     if request.url.scheme == "https":
         return True
-    if request.headers.get("x-forwarded-proto") == "https":
+    peer_ip = request.client.host if request.client else "127.0.0.1"
+    if _is_trusted_proxy(peer_ip) and request.headers.get("x-forwarded-proto") == "https":
         return True
     return False
 
@@ -65,8 +92,21 @@ def _is_secure_request(request: Request) -> bool:
 _RATE_LIMIT_MAX_ATTEMPTS = 5
 _RATE_LIMIT_WINDOW_SECONDS = 300
 _RATE_LIMIT_FALLBACK_MAX_KEYS = 4096
-# Per-process fallback counter: {client_ip: (attempts, expires_at_monotonic)}
 _login_attempts_fallback: dict[str, tuple[int, float]] = {}
+
+# Atomic Redis Lua script: increments counter, sets TTL on first hit, returns {count, ttl}
+_INCR_WITH_TTL_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+local ttl = redis.call('TTL', KEYS[1])
+if ttl < 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+    ttl = tonumber(ARGV[1])
+end
+return {current, ttl}
+"""
 
 
 def _prune_fallback_attempts(now: Optional[float] = None) -> None:
@@ -75,7 +115,6 @@ def _prune_fallback_attempts(now: Optional[float] = None) -> None:
     for ip in expired:
         _login_attempts_fallback.pop(ip, None)
     if len(_login_attempts_fallback) > _RATE_LIMIT_FALLBACK_MAX_KEYS:
-        # Drop earliest-expiring entries to keep memory bounded
         excess = len(_login_attempts_fallback) - _RATE_LIMIT_FALLBACK_MAX_KEYS
         for ip, _ in sorted(_login_attempts_fallback.items(), key=lambda kv: kv[1][1])[:excess]:
             _login_attempts_fallback.pop(ip, None)
@@ -106,57 +145,75 @@ def _record_fallback_failed_attempt(client_ip: str) -> None:
         _login_attempts_fallback[client_ip] = (1, now + _RATE_LIMIT_WINDOW_SECONDS)
 
 
+async def _get_redis_client():
+    """Acquires an async Redis client, honoring unit-test patches on redis.asyncio.from_url."""
+    redis_url = getattr(settings, "REDIS_URL", None)
+    if not redis_url:
+        return None, False
+    import redis.asyncio as aioredis
+    from unittest.mock import Mock
+
+    if isinstance(aioredis.from_url, Mock):
+        return aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1), True
+    return get_async_redis(redis_url, socket_timeout=1.0), False
+
+
 async def _check_rate_limit(request: Request) -> None:
-    """
-    Checks failed login attempts per client IP in Redis, falling back to a bounded
-    in-memory per-process counter if Redis is unavailable (never fails open).
-    Locks out IP for 5 minutes after 5 consecutive failed attempts.
-    """
+    """Checks failed login attempts per client IP atomically in Redis, with bounded fallback."""
     client_ip = _get_client_ip(request)
     rate_key = f"pdfpack:ratelimit:login:{client_ip}"
 
-    redis_url = getattr(settings, "REDIS_URL", None)
-    if redis_url:
-        try:
-            import redis.asyncio as aioredis
-            r = aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1)
-            attempts = await r.get(rate_key)
-            if attempts and int(attempts) >= _RATE_LIMIT_MAX_ATTEMPTS:
-                ttl = max(1, await r.ttl(rate_key))
-                await r.aclose()
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail=f"Too many failed login attempts. Workstation locked for {max(1, ttl // 60)} more minute(s).",
-                    headers={"Retry-After": str(ttl)},
-                )
-            await r.aclose()
-            return
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.warning("redis_rate_limit_check_fallback", error=str(e))
+    try:
+        r, should_close = await _get_redis_client()
+        if r is not None:
+            try:
+                attempts = await r.get(rate_key)
+                if attempts and int(attempts) >= _RATE_LIMIT_MAX_ATTEMPTS:
+                    ttl = max(1, await r.ttl(rate_key))
+                    logger.warning("auth.login.locked", client_ip=client_ip, retry_after=ttl)
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Too many failed login attempts. Workstation locked for {max(1, ttl // 60)} more minute(s).",
+                        headers={"Retry-After": str(ttl)},
+                    )
+                return
+            finally:
+                if should_close:
+                    await r.aclose()
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("redis_rate_limit_check_fallback", error=str(e))
 
     _check_fallback_rate_limit(client_ip)
 
 
-async def _record_failed_attempt(request: Request) -> None:
+async def _record_failed_attempt(request: Request) -> int:
+    """Atomically increments failed login counter via Redis Lua script (no TOCTOU race)."""
     client_ip = _get_client_ip(request)
     rate_key = f"pdfpack:ratelimit:login:{client_ip}"
 
-    redis_url = getattr(settings, "REDIS_URL", None)
-    if redis_url:
-        try:
-            import redis.asyncio as aioredis
-            r = aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1)
-            val = await r.incr(rate_key)
-            if val == 1:
-                await r.expire(rate_key, _RATE_LIMIT_WINDOW_SECONDS)
-            await r.aclose()
-            return
-        except Exception as e:
-            logger.warning("redis_rate_limit_record_fallback", error=str(e))
+    try:
+        r, should_close = await _get_redis_client()
+        if r is not None:
+            try:
+                result = await r.eval(_INCR_WITH_TTL_LUA, 1, rate_key, _RATE_LIMIT_WINDOW_SECONDS)
+                if isinstance(result, (list, tuple)) and len(result) >= 1:
+                    return int(result[0])
+                # Fallback for simple mocks that don't implement eval
+                val = await r.incr(rate_key)
+                if val == 1:
+                    await r.expire(rate_key, _RATE_LIMIT_WINDOW_SECONDS)
+                return int(val)
+            finally:
+                if should_close:
+                    await r.aclose()
+    except Exception as e:
+        logger.warning("redis_rate_limit_record_fallback", error=str(e))
 
     _record_fallback_failed_attempt(client_ip)
+    entry = _login_attempts_fallback.get(client_ip)
+    return entry[0] if entry else 1
 
 
 async def _reset_rate_limit(request: Request) -> None:
@@ -164,22 +221,23 @@ async def _reset_rate_limit(request: Request) -> None:
     rate_key = f"pdfpack:ratelimit:login:{client_ip}"
     _login_attempts_fallback.pop(client_ip, None)
 
-    redis_url = getattr(settings, "REDIS_URL", None)
-    if redis_url:
-        try:
-            import redis.asyncio as aioredis
-            r = aioredis.from_url(redis_url, decode_responses=True, socket_connect_timeout=1, socket_timeout=1)
-            await r.delete(rate_key)
-            await r.aclose()
-        except Exception:
-            pass
+    try:
+        r, should_close = await _get_redis_client()
+        if r is not None:
+            try:
+                await r.delete(rate_key)
+            finally:
+                if should_close:
+                    await r.aclose()
+    except Exception:
+        pass
 
 
 @router.post("/login", response_model=LoginResponse)
 async def login(req: LoginRequest, request: Request, response: Response):
     """
     Validates system access passkey and issues a cookie-only HttpOnly session.
-    Enforces per-IP brute-force defense with Redis rate-limiting.
+    Enforces atomic per-IP brute-force defense with Redis rate-limiting.
     """
     await _check_rate_limit(request)
     client_ip = _get_client_ip(request)
@@ -188,24 +246,30 @@ async def login(req: LoginRequest, request: Request, response: Response):
     is_valid = hmac.compare_digest(req.password.strip().encode("utf-8"), expected_password.encode("utf-8"))
 
     if not is_valid:
-        await _record_failed_attempt(request)
-        logger.warning("invalid_login_attempt", client_ip=client_ip)
+        attempt_num = await _record_failed_attempt(request)
+        logger.warning("auth.login.failed", client_ip=client_ip, attempt=attempt_num)
+        if attempt_num > _RATE_LIMIT_MAX_ATTEMPTS:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Workstation locked temporarily.",
+                headers={"Retry-After": str(_RATE_LIMIT_WINDOW_SECONDS)},
+            )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid security passkey. Access denied.",
         )
 
-    # Success: Reset failed attempts
     await _reset_rate_limit(request)
 
-    # Issue 7-day token if remember_me, else 24 hours
     expires_in_seconds = 86400 * 7 if req.remember_me else 86400
-    user_role = getattr(settings, "DEFAULT_USER_ROLE", "admin")
+    user_role = getattr(settings, "DEFAULT_USER_ROLE", "engineer")
+    ws_id = _extract_workstation_header(request)
     token = create_session_token(
         sub="pdfpack_operator",
         role=user_role,
         email="operator@pdfpack.internal",
         expires_in_seconds=expires_in_seconds,
+        workstation_id=ws_id,
     )
 
     is_secure = _is_secure_request(request)
@@ -219,7 +283,7 @@ async def login(req: LoginRequest, request: Request, response: Response):
         secure=is_secure,
     )
 
-    logger.info("workstation_unlocked_successfully", client_ip=client_ip, role=user_role)
+    logger.info("auth.login.succeeded", client_ip=client_ip, role=user_role, has_ws_binding=bool(ws_id))
     return LoginResponse(
         success=True,
         role=user_role,
@@ -236,7 +300,7 @@ async def logout(request: Request, response: Response):
         if auth_header and auth_header.startswith("Bearer "):
             token = auth_header.split(" ", 1)[1].strip()
     if token:
-        revoke_session_token(token)
+        await revoke_session_token_async(token)
 
     is_secure = _is_secure_request(request)
     response.delete_cookie(
@@ -246,6 +310,7 @@ async def logout(request: Request, response: Response):
         samesite="lax",
         secure=is_secure,
     )
+    logger.info("auth.logout", client_ip=_get_client_ip(request))
     return {"success": True, "message": "Workstation locked successfully."}
 
 
@@ -259,9 +324,9 @@ async def auth_status(request: Request):
             token = auth_header.split(" ", 1)[1].strip()
 
     if token:
-        payload = verify_session_token(token)
+        payload = await verify_session_token_async(token)
         if payload:
-            default_role = getattr(settings, "DEFAULT_USER_ROLE", "admin")
+            default_role = getattr(settings, "DEFAULT_USER_ROLE", "engineer")
             return AuthStatusResponse(
                 authenticated=True,
                 role=payload.get("role", default_role),

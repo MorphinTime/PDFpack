@@ -366,15 +366,24 @@ class TagNormalizer:
         return re.compile(pattern, flags)
 
     DANGEROUS_REDOS_PATTERNS = [
+        # Nested quantifiers e.g. (a+)+, (a|b+)+, (.*)*, (a+){2,}
         re.compile(r"\([^)]*[\+\*][^)]*\)[\+\*\{]"),
+        # Adjacent/repeated quantifiers e.g. a**, a++
         re.compile(r"(\+|\*)\s*(\+|\*)"),
+        # Backreferences (\1 .. \9) can trigger NP-complete matching
+        re.compile(r"\\[1-9]"),
+        # Overlapping/repeated alternation inside a quantified group e.g. (a|aa)+, (foo|fo)+
+        re.compile(r"\([^)]*\|[^)]*\)[\+\*\{]"),
+        # Quantifier followed by lazy/possessive stacking or braces nested
+        re.compile(r"\{[0-9,]+\}\s*[\+\*\{]"),
     ]
 
     @classmethod
     def build_regex_pattern(cls, regex_query: str, case_sensitive: bool = False) -> re.Pattern:
         """
-        Compiles a user regex pattern safely with ReDoS sanitization (SEC-06).
-        Enforces 128-character maximum length and blocks dangerous nested quantifiers.
+        Compiles a user regex pattern safely with hardened ReDoS sanitization (SEC-06 / P1-9).
+        Enforces 128-character maximum length, nesting depth limit, quantifier cap, and blocks
+        nested quantifiers, quantified alternations, and backreferences.
         """
         q = regex_query.strip()
         if q.startswith("/") and q.endswith("/") and len(q) > 2:
@@ -386,6 +395,30 @@ class TagNormalizer:
 
         if len(raw_pat) > 128:
             raise ValueError(f"Regex pattern exceeds maximum allowed length of 128 characters ({len(raw_pat)} chars).")
+
+        # Guard against deep parenthetical nesting or excessive quantifier count
+        depth = 0
+        max_depth = 0
+        escaped = False
+        for ch in raw_pat:
+            if escaped:
+                escaped = False
+                continue
+            if ch == "\\":
+                escaped = True
+                continue
+            if ch == "(":
+                depth += 1
+                if depth > max_depth:
+                    max_depth = depth
+            elif ch == ")":
+                depth = max(0, depth - 1)
+        if max_depth > 3:
+            raise ValueError("Dangerous regular expression rejected: excessive group nesting depth.")
+
+        quantifier_count = len(re.findall(r"(?<!\\)[\+\*]", raw_pat))
+        if quantifier_count > 6:
+            raise ValueError("Dangerous regular expression rejected: excessive quantifier count.")
 
         for danger in cls.DANGEROUS_REDOS_PATTERNS:
             if danger.search(raw_pat):

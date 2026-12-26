@@ -1,21 +1,33 @@
 """
 PDFpack Vault Management API Routes.
-Provides storage telemetry, bulk operations, and tenant vault lifecycle management.
+Enforces strict production workstation isolation, idempotency on destructive bulk ops,
+audit logging, bounded suggest limits, and non-blocking async execution.
 """
 
 from __future__ import annotations
 
+import asyncio
 import time
-from typing import List, Optional
+from typing import List
 from uuid import UUID
-from pydantic import BaseModel
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pathlib import Path
 
 from pdfpack_api.config import settings
 from pdfpack_api.repository import repo
 from pdfpack_api.storage import storage_vault
-from pdfpack_api.auth import get_current_identity, UserIdentity
+from pdfpack_api.auth import (
+    get_current_identity,
+    UserIdentity,
+    assert_resource_access,
+    has_permission,
+)
+from pdfpack_api.idempotency import (
+    check_or_claim_idempotency,
+    complete_idempotency,
+    release_idempotency,
+)
 from pdfpack_api.services.document_service import DocumentService
 from pdfpack_api.services.search_service import SearchService
 from pdfpack_common.models import (
@@ -30,29 +42,34 @@ import structlog
 
 logger = structlog.get_logger("pdfpack_api.routes.vault")
 
-
 router = APIRouter(prefix="/vault", tags=["Vault Management"])
 
 
 class BulkDeletePayload(BaseModel):
-    document_ids: List[UUID]
+    document_ids: List[UUID] = Field(..., max_length=200)
 
 
 class EmptyVaultPayload(BaseModel):
     confirm: bool = False
 
 
+def _enforce_prod_ws(identity: UserIdentity) -> None:
+    if getattr(settings, "ENVIRONMENT", "development") == "production" and not identity.workstation_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workstation session required.",
+        )
+
+
 @router.get("/stats")
 async def get_vault_statistics(
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """
-    Returns aggregated storage and compliance telemetry for the authenticated tenant vault.
-    """
-    is_admin = identity.role == "admin"
-    org_id = None if is_admin else identity.organization_id
+    """Returns aggregated storage and compliance telemetry for the authenticated tenant vault."""
+    _enforce_prod_ws(identity)
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
 
-    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
+    documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
     total_docs = len(documents)
     total_pages = 0
     total_bytes = 0
@@ -99,13 +116,11 @@ async def get_vault_statistics(
 @router.get("/suggest", response_model=SearchSuggestResponse)
 async def suggest_vault_terms(
     q: str = Query(..., min_length=1, max_length=128),
-    limit: Optional[int] = Query(None, ge=1),
+    limit: int = Query(50, ge=1, le=200),
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """
-    Returns ranked autocomplete suggestions across all indexed PDFs in the tenant vault.
-    Strictly enforces tenant and workstation isolation.
-    """
+    """Returns ranked autocomplete suggestions across all indexed PDFs in the tenant vault."""
+    _enforce_prod_ws(identity)
     t_start = time.perf_counter()
     effective_token, _ = TagNormalizer.extract_effective_suggest_token(q)
     if len(effective_token.strip()) < 2:
@@ -119,9 +134,8 @@ async def suggest_vault_terms(
             execution_time_ms=round(elapsed_ms, 2),
         )
 
-    is_admin = identity.role == "admin"
-    org_id = None if is_admin else identity.organization_id
-    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
 
     doc_ids: List[UUID] = []
     for doc in documents:
@@ -135,7 +149,7 @@ async def suggest_vault_terms(
             doc_uuid = UUID(str(doc_id))
         except ValueError:
             continue
-        repo.ensure_search_terms_indexed(doc_uuid)
+        await asyncio.to_thread(repo.ensure_search_terms_indexed, doc_uuid)
         doc_ids.append(doc_uuid)
 
     if not doc_ids:
@@ -149,16 +163,15 @@ async def suggest_vault_terms(
             execution_time_ms=round(elapsed_ms, 2),
         )
 
-    raw_items, total_candidates = repo.suggest_terms(doc_ids, effective_token, limit=limit)
-    # Real adjacent phrase suggestions for multi-word input across the vault
+    raw_items, total_candidates = await asyncio.to_thread(
+        repo.suggest_terms, doc_ids, effective_token, limit
+    )
     if " " in q.strip() and not q.strip().startswith("/") and not q.strip().lower().startswith("regex:"):
-        phrase_items, _ = repo.suggest_phrases(doc_ids, q, limit=limit)
+        phrase_items, _ = await asyncio.to_thread(repo.suggest_phrases, doc_ids, q, limit)
         if phrase_items:
             seen_terms = {it["term"] for it in phrase_items}
-            raw_items = phrase_items + [it for it in raw_items if it["term"] not in seen_terms]
-            total_candidates = len(raw_items)
-            if limit is not None:
-                raw_items = raw_items[:limit]
+            raw_items = (phrase_items + [it for it in raw_items if it["term"] not in seen_terms])[:limit]
+            total_candidates = max(total_candidates, len(raw_items))
     elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
     return SearchSuggestResponse(
@@ -176,100 +189,123 @@ async def search_vault_documents(
     request: SearchQueryRequest,
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """
-    Executes multi-document search across all indexed drawings in the tenant vault.
-    Strictly enforces tenant and workstation session isolation (SEC-04).
-    """
-    is_admin = identity.role == "admin"
-    org_id = None if is_admin else identity.organization_id
-    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
-    return SearchService.execute_vault_search(documents, request)
+    """Executes multi-document search across all indexed drawings in the tenant vault."""
+    _enforce_prod_ws(identity)
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
+    return await asyncio.to_thread(SearchService.execute_vault_search, documents, request)
 
 
 @router.post("/bulk-delete")
 async def bulk_delete_documents(
     payload: BulkDeletePayload,
+    request: Request,
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """
-    Permanently deletes multiple documents from vault storage, aborting any active pipelines.
-    Enforces strict tenant isolation.
-    """
-    is_admin = identity.role == "admin"
+    """Permanently deletes multiple documents enforcing strict ownership and idempotency."""
+    _enforce_prod_ws(identity)
+    idem_key, replay = check_or_claim_idempotency(request, identity, payload.model_dump(mode="json"))
+    if replay is not None:
+        return replay
+
     deleted_ids: List[str] = []
+    try:
+        for doc_id in payload.document_ids:
+            doc = await asyncio.to_thread(repo.get_document, doc_id)
+            if not doc:
+                continue
+            try:
+                assert_resource_access(doc, identity)
+            except HTTPException:
+                continue
 
-    for doc_id in payload.document_ids:
-        doc = repo.get_document(doc_id)
-        if not doc:
-            continue
-        # Tenant isolation check
-        doc_org = doc.get("organization_id", "org_default")
-        if not is_admin and doc_org != identity.organization_id:
-            continue
-        # Workstation isolation check
-        doc_ws = doc.get("workstation_id")
-        if identity.workstation_id and doc_ws != identity.workstation_id:
-            continue
+            try:
+                DocumentService.cancel_pipeline(doc_id)
+                TaskQueue.cancel_document(doc_id)
+                repo.cancel_document(doc_id)
+                await asyncio.to_thread(repo.offload_document, doc_id, True)
+                deleted_ids.append(str(doc_id))
+            except Exception as e:
+                logger.error("bulk_delete_item_failed", document_id=str(doc_id), error=str(e))
 
-        try:
-            DocumentService.cancel_pipeline(doc_id)
-            TaskQueue.cancel_document(doc_id)
-            repo.cancel_document(doc_id)
-            repo.offload_document(doc_id, purge_vault=True)
-            deleted_ids.append(str(doc_id))
-        except Exception as e:
-            logger.error("bulk_delete_item_failed", document_id=str(doc_id), error=str(e))
-
-    return {
-        "status": "SUCCESS",
-        "deleted_count": len(deleted_ids),
-        "deleted_ids": deleted_ids,
-    }
+        await asyncio.to_thread(
+            repo.record_audit_log,
+            identity.user_id,
+            identity.role,
+            identity.organization_id,
+            "vault.bulk_delete",
+            "document",
+            None,
+            identity.workstation_id,
+            {"deleted_count": len(deleted_ids)},
+        )
+        body = {
+            "status": "SUCCESS",
+            "deleted_count": len(deleted_ids),
+            "deleted_ids": deleted_ids,
+        }
+        complete_idempotency(idem_key, 200, body)
+        return body
+    except Exception:
+        release_idempotency(idem_key)
+        raise
 
 
 @router.post("/empty")
 async def empty_tenant_vault(
     payload: EmptyVaultPayload,
+    request: Request,
     identity: UserIdentity = Depends(get_current_identity),
 ):
-    """
-    Permanently purges ALL documents from the authenticated tenant vault.
-    Requires explicit confirmation flag.
-    """
+    """Permanently purges ALL documents from the authenticated tenant/workstation vault."""
+    _enforce_prod_ws(identity)
     if not payload.confirm:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Confirmation required. Set confirm=true to execute vault purge.",
         )
 
-    is_admin = identity.role == "admin"
-    org_id = None if is_admin else identity.organization_id
+    idem_key, replay = check_or_claim_idempotency(request, identity, payload.model_dump(mode="json"))
+    if replay is not None:
+        return replay
 
-    documents = repo.list_documents(org_id=org_id, workstation_id=identity.workstation_id)
-    purged_count = 0
-
-    for doc in documents:
-        doc_id = doc.get("id")
-        if not doc_id:
-            continue
-        try:
-            doc_uuid = UUID(str(doc_id))
-            DocumentService.cancel_pipeline(doc_uuid)
-            TaskQueue.cancel_document(doc_uuid)
-            repo.cancel_document(doc_uuid)
-            repo.offload_document(doc_uuid, purge_vault=True)
-            purged_count += 1
-        except Exception as e:
-            logger.error("empty_vault_item_failed", document_id=str(doc_id), error=str(e))
-
-    # Sweep temporary and expired chunks
     try:
-        storage_vault.cleanup_expired_sessions(max_age_hours=0)
-    except Exception:
-        pass
+        org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+        documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
+        purged_count = 0
 
-    return {
-        "status": "VAULT_EMPTIED",
-        "purged_count": purged_count,
-        "organization_id": identity.organization_id,
-    }
+        for doc in documents:
+            doc_id = doc.get("id")
+            if not doc_id:
+                continue
+            try:
+                doc_uuid = UUID(str(doc_id))
+                DocumentService.cancel_pipeline(doc_uuid)
+                TaskQueue.cancel_document(doc_uuid)
+                repo.cancel_document(doc_uuid)
+                await asyncio.to_thread(repo.offload_document, doc_uuid, True)
+                purged_count += 1
+            except Exception as e:
+                logger.error("empty_vault_item_failed", document_id=str(doc_id), error=str(e))
+
+        await asyncio.to_thread(
+            repo.record_audit_log,
+            identity.user_id,
+            identity.role,
+            identity.organization_id,
+            "vault.empty",
+            "vault",
+            identity.workstation_id,
+            identity.workstation_id,
+            {"purged_count": purged_count},
+        )
+        body = {
+            "status": "VAULT_EMPTIED",
+            "purged_count": purged_count,
+            "organization_id": identity.organization_id,
+        }
+        complete_idempotency(idem_key, 200, body)
+        return body
+    except Exception:
+        release_idempotency(idem_key)
+        raise

@@ -5,6 +5,7 @@ RUN rm /etc/nginx/conf.d/default.conf
 
 # Copy custom configuration
 COPY nginx.conf /etc/nginx/nginx.conf
+COPY security_headers.conf /etc/nginx/security_headers.conf
 
 # Ensure cache directories have correct permissions
 RUN mkdir -p /var/cache/nginx /var/run /var/log/nginx && \

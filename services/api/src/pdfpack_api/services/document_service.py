@@ -102,7 +102,9 @@ class DocumentService:
                 return
 
             repo.update_document_status(document_id, DocStatus.INVENTORYING)
-            inventory: List[PageInventoryRecord] = PageInventoryEngine.inventory_document(pdf_path)
+            inventory: List[PageInventoryRecord] = await asyncio.to_thread(
+                PageInventoryEngine.inventory_document, pdf_path
+            )
             total_pages = len(inventory)
 
             if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
@@ -199,15 +201,17 @@ class DocumentService:
             sem = asyncio.Semaphore(concurrency)
 
             def _extract_worker(p_num: int, inv_rec: PageInventoryRecord, p_id: UUID) -> List[PageTextRegion]:
-                # If page contains native text, always extract native vector text (instant, 100% precision)
-                if inv_rec.native_char_count > 50 or inv_rec.route == PageRoute.NATIVE_DIGITAL:
-                    return NativeExtractionEngine.extract_page_text_regions(
+                # Vector-first CAD fast path (aligned with WorkerPipelineProcessor): threshold > 20
+                if inv_rec.native_char_count > 20 or inv_rec.route == PageRoute.NATIVE_DIGITAL:
+                    regions = NativeExtractionEngine.extract_page_text_regions(
                         pdf_path=pdf_path,
                         page_number=p_num,
                         document_id=document_id,
                         page_id=p_id,
                     )
-                elif inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED):
+                    if regions:
+                        return regions
+                if inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED):
                     page_orientation = (
                         page_orientations.get(p_num, user_orientation)
                         if page_orientations

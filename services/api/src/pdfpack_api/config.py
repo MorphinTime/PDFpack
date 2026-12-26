@@ -21,28 +21,38 @@ class Settings(BaseSettings):
 
     # Security
     JWT_SECRET: str = "default_secret_key_change_me_in_production_1234567890"
+    JWT_PREVIOUS_SECRET: Optional[str] = None
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
     REQUIRE_AUTH: bool = True
     APP_ACCESS_PASSWORD: str = "pdfpack2026"
-    DEFAULT_USER_ROLE: str = "admin"
+    DEFAULT_USER_ROLE: str = "engineer"
     SERVICE_API_KEY: Optional[str] = None
     ALLOWED_CORS_ORIGINS: List[str] = ["http://localhost", "http://127.0.0.1", "http://localhost:3000"]
+    TRUSTED_PROXY_CIDRS: List[str] = ["127.0.0.1/32", "::1/128", "172.28.0.0/16"]
 
     # PostgreSQL
     DATABASE_URL: str = "postgresql+asyncpg://pdfpack_admin:CHANGE_ME_SECURE_POSTGRES_PASSWORD_998877@localhost:5432/pdfpack_db"
+    USE_POSTGRES: bool = False
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
 
     # Storage Vault
     VAULT_DIR: Path = Path("/tmp/pdfpack_vault")
+    PREVIEW_DIR: Optional[Path] = None
     MAX_FILE_SIZE_BYTES: int = 524288000  # 500 MB
     MAX_PAGE_COUNT: int = 500
+    MAX_PREVIEW_PIXELS: int = 16777216  # 16 MP cap (e.g., 4096x4096)
 
     # Processing Limits
     OCR_PAGE_TIMEOUT_SECONDS: int = 45
     OCR_DEFAULT_DPI: int = 300
+    OCR_MAX_CONCURRENT_DOCS: int = 2
+
+    @property
+    def preview_dir(self) -> Path:
+        return self.PREVIEW_DIR if self.PREVIEW_DIR is not None else (self.VAULT_DIR / "previews")
 
 
 settings = Settings()
