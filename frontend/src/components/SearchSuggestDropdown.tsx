@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, CornerDownLeft, Loader2, SearchX } from 'lucide-react';
+import { BookOpen, CornerDownLeft, SearchX } from 'lucide-react';
+import { BlockHopLoader } from './ui/CreativeLoaders';
 import type { SearchScope, SuggestItem } from '../types';
 import { classifyQueryClient } from './searchGuide';
 
@@ -383,7 +384,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
         </span>
         {isLoading ? (
           <span className="header-search-suggest-status" role="status">
-            <Loader2 size={11} className="header-search-suggest-spinner" aria-hidden="true" />
+            <BlockHopLoader size="xs" style={{ color: 'var(--primary)' }} />
             <span>Searching…</span>
           </span>
         ) : (

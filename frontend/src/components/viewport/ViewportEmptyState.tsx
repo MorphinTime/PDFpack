@@ -5,13 +5,13 @@ import {
   AlertCircle,
   Database,
   FileText,
-  Loader2,
   Lock,
   ShieldCheck,
   Upload,
   UploadCloud,
 } from 'lucide-react';
 import { Dropzone } from '../ui/Dropzone';
+import { PixelSnakeLoader } from '../ui/CreativeLoaders';
 
 interface ViewportEmptyStateProps {
   isDragOver: boolean;
@@ -138,7 +138,7 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
               justifyContent: 'center',
             }}
           >
-            <Loader2 size={28} color="var(--primary)" className="spin-slow" />
+            <PixelSnakeLoader size="md" style={{ color: 'var(--primary)' }} />
           </div>
 
           <div style={{ textAlign: 'center' }}>

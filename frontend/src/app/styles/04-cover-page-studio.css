@@ -1297,8 +1297,8 @@
 .cp-glide-pill--seg {
   border-radius: 6px;
   background-color: var(--surface);
-  border: 1px solid rgba(22, 22, 22, 0.08);
-  box-shadow: 0 1px 3px rgba(22, 22, 22, 0.09), 0 1px 1px rgba(22, 22, 22, 0.04);
+  border: 1px solid var(--border-hover);
+  box-shadow: 0 2px 5px rgba(22, 22, 22, 0.1), 0 1px 1px rgba(22, 22, 22, 0.05);
 }
 
 .cp-glide-pill--animate.cp-glide-pill--dir-right {
@@ -1317,7 +1317,8 @@
 
 /* Subtle sink when pressing the currently selected tab or segmented button */
 .cp-tabs-track:has(.cp-tab-btn[aria-selected='true']:active) .cp-glide-pill--tab,
-.cp-seg-track:has(.cp-seg-btn[aria-pressed='true']:active) .cp-glide-pill--seg {
+.cp-seg-track:has(.cp-seg-btn[aria-pressed='true']:active) .cp-glide-pill--seg,
+.cp-seg-track:has(.cp-seg-btn[aria-checked='true']:active) .cp-glide-pill--seg {
   scale: 0.96 0.93;
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
@@ -1337,13 +1338,14 @@
 }
 
 .cp-glide-sheen {
-  display: none;
+  display: block;
   position: absolute;
   inset: 0;
+  border-radius: inherit;
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.72) 50%,
+    rgba(22, 22, 22, 0.06) 50%,
     rgba(255, 255, 255, 0) 100%
   );
   pointer-events: none;
@@ -1665,12 +1667,13 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .cp-seg-btn:hover:not([aria-pressed='true']):not(:disabled) {
+  .cp-seg-btn:hover:not([aria-pressed='true']):not([aria-checked='true']):not(:disabled) {
     color: var(--ink);
   }
 }
 
-.cp-seg-btn[aria-pressed='true'] {
+.cp-seg-btn[aria-pressed='true'],
+.cp-seg-btn[aria-checked='true'] {
   color: var(--ink);
   font-weight: 600;
 }
@@ -4864,6 +4867,7 @@
   .cp-hdr-close-btn svg,
   .cp-ftr-chip,
   .cp-glide-pill,
+  .cp-glide-sheen,
   .cp-tab-btn,
   .cp-tab-icon,
   .cp-tab-count,

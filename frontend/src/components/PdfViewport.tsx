@@ -12,7 +12,6 @@ import {
   RotateCw,
   Maximize2,
   Square,
-  Loader2,
   Hand,
   MousePointer,
   Eye,
@@ -30,6 +29,7 @@ import { MatchTier, ManualAnnotation } from '../types';
 import { SlidingPill } from './SlidingIndicator';
 import { RollingNumber } from './RollingNumber';
 import { Tooltip } from './ui/Tooltip';
+import { PixelSnakeLoader } from './ui/CreativeLoaders';
 import { PREVIEW_RESOLUTIONS } from './viewport/constants';
 import { ViewportEmptyState } from './viewport/ViewportEmptyState';
 import { resolveEffectivePageRotation, sameDocId } from '../store/workstationHelpers';
@@ -2102,7 +2102,7 @@ export const PdfViewport: React.FC = () => {
                     zIndex: 2,
                   }}
                 >
-                  <Loader2 size={32} color="var(--primary)" className="spin-slow" />
+                  <PixelSnakeLoader size="md" style={{ color: 'var(--primary)' }} />
                   <span style={{ fontSize: '13px', fontWeight: 500, fontFamily: 'var(--font-sans)' }}>
                     Rendering Page {activePageNumber}...
                   </span>

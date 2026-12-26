@@ -1,3 +1,5 @@
+import { SeedSproutLoader } from '../components/ui/CreativeLoaders';
+
 export default function Loading() {
   return (
     <div
@@ -63,8 +65,18 @@ export default function Loading() {
               height: 'min(640px, 82%)',
               borderRadius: 'var(--radius-md)',
               border: '1px solid var(--neutral-1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
-          />
+          >
+            <SeedSproutLoader
+              size="lg"
+              layout="stack"
+              statusText="Growing ideas..."
+              style={{ color: 'var(--primary)' }}
+            />
+          </div>
         </div>
         <div
           style={{

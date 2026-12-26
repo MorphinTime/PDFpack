@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { AlertCircle } from 'lucide-react';
+import { LiquidPillLoader } from './CreativeLoaders';
 
 export type DropzoneState = 'default' | 'drag-over' | 'uploading' | 'success' | 'error';
 
@@ -41,9 +42,11 @@ export const Dropzone: React.FC<DropzoneProps> = ({
           aria-valuemax={100}
           aria-valuenow={Math.round(Math.max(0, Math.min(100, progress)))}
         >
-          <div
-            className="ui-dropzone-progress-fill"
-            style={{ transform: `scaleX(${Math.max(0, Math.min(1, progress / 100))})` }}
+          <LiquidPillLoader
+            size="sm"
+            progress={progress}
+            fullWidth
+            style={{ color: 'var(--primary)' }}
           />
         </div>
       )}

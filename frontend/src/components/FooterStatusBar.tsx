@@ -6,10 +6,10 @@ import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
   CheckCircle2,
-  Loader2,
   Lock,
   Zap,
 } from 'lucide-react';
+import { GooeyOrbitLoader } from './ui/CreativeLoaders';
 import {
   formatPageRouteLabel,
   getDocumentHealthState,
@@ -477,7 +477,7 @@ export const FooterStatusBar: React.FC = () => {
             >
               {(showBatchInPill && isBatchActive) ||
               (!showBatchInPill && (health === 'uploading' || health === 'indexing')) ? (
-                <Loader2 size={12} className="spin-slow" aria-hidden="true" />
+                <GooeyOrbitLoader size="xs" />
               ) : !showBatchInPill && health === 'bypassed' ? (
                 <Zap size={12} aria-hidden="true" />
               ) : pillTone === 'warning' ? (

@@ -40,6 +40,7 @@ import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import { Accordion } from './ui/Accordion';
 import { Toast } from './ui/Toast';
+import { MagneticButton } from './ui/InteractiveEffects';
 import { RollingNumber } from './RollingNumber';
 
 type FilterCategory = 'all' | 'custom' | 'builtin';
@@ -811,7 +812,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                   <h4 className="cp-tm-detail-title">{selectedTemplate.name}</h4>
 
                   <div className="cp-tm-detail-actions">
-                    <button
+                    <MagneticButton
                       type="button"
                       className={`cp-tm-apply-btn ${
                         selectedIsActive ? 'cp-tm-apply-btn--active' : 'cp-tm-apply-btn--primary'
@@ -820,7 +821,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                     >
                       <Check size={14} aria-hidden="true" />
                       <span>{selectedIsActive ? 'Re-apply template' : 'Apply template'}</span>
-                    </button>
+                    </MagneticButton>
 
                     <button
                       type="button"

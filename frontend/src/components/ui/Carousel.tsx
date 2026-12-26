@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { prefersReducedMotion } from '../../lib/motion';
+import { useVelocityTilt } from './InteractiveEffects';
 
 export interface CarouselProps {
   ariaLabel: string;
@@ -18,6 +19,7 @@ export const Carousel: React.FC<CarouselProps> = ({
   children,
 }) => {
   const trackRef = useRef<HTMLDivElement>(null);
+  const { ref: tiltRef, onMove: tiltMove, onReset: tiltReset } = useVelocityTilt<HTMLDivElement>(2.2, 6);
   const dragStartRef = useRef<{ x: number; scrollLeft: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [atStart, setAtStart] = useState(true);
@@ -77,7 +79,10 @@ export const Carousel: React.FC<CarouselProps> = ({
       <div className="ui-carousel-track-wrap">
         <span className="ui-carousel-fade ui-carousel-fade--left" data-hidden={atStart ? 'true' : undefined} aria-hidden="true" />
         <div
-          ref={trackRef}
+          ref={(node) => {
+            trackRef.current = node;
+            tiltRef.current = node;
+          }}
           className="ui-carousel-track"
           data-dragging={dragging ? 'true' : undefined}
           onScroll={syncBounds}
@@ -89,13 +94,16 @@ export const Carousel: React.FC<CarouselProps> = ({
           onPointerMove={(e) => {
             if (!dragStartRef.current || !trackRef.current) return;
             trackRef.current.scrollLeft = dragStartRef.current.scrollLeft - (e.clientX - dragStartRef.current.x);
+            tiltMove(e.clientX);
           }}
           onPointerUp={() => {
             dragStartRef.current = null;
+            tiltReset();
             setDragging(false);
           }}
           onPointerCancel={() => {
             dragStartRef.current = null;
+            tiltReset();
             setDragging(false);
           }}
         >

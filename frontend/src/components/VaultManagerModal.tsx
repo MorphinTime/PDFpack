@@ -13,7 +13,6 @@ import {
   Trash2,
   Layers,
   FileText,
-  Loader2,
   CheckSquare,
   RefreshCw,
   Flame,
@@ -30,6 +29,8 @@ import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import { Checkbox, getSelectAllState, cycleSortDirection, type SortDirection } from './ui';
+import { SlidingPuzzleLoader } from './ui/CreativeLoaders';
+import { ButtonProgressFill } from './ui/InteractiveEffects';
 import { RollingNumber } from './RollingNumber';
 
 export const VaultManagerModal: React.FC = () => {
@@ -935,8 +936,9 @@ export const VaultManagerModal: React.FC = () => {
                 }}
                 title="Add all pages from selected PDFs to the WorkPack"
               >
+                <ButtonProgressFill active={isAddingBulkToPack} />
                 {isAddingBulkToPack ? (
-                  <Loader2 size={13} className="spin-slow" aria-hidden="true" />
+                  <SlidingPuzzleLoader size="xs" />
                 ) : (
                   <Layers size={13} aria-hidden="true" />
                 )}
@@ -956,8 +958,9 @@ export const VaultManagerModal: React.FC = () => {
                   gap: '6px',
                 }}
               >
+                <ButtonProgressFill active={isDeleting} />
                 {isDeleting ? (
-                  <Loader2 size={13} className="spin-slow" aria-hidden="true" />
+                  <SlidingPuzzleLoader size="xs" />
                 ) : (
                   <Trash2 size={13} aria-hidden="true" />
                 )}
@@ -1309,7 +1312,7 @@ export const VaultManagerModal: React.FC = () => {
                           title="Actions"
                         >
                           {downloadingDocId === doc.document_id ? (
-                            <Loader2 size={15} className="spin-slow" />
+                            <SlidingPuzzleLoader size="xs" />
                           ) : (
                             <MoreVertical size={16} />
                           )}
@@ -1421,7 +1424,7 @@ export const VaultManagerModal: React.FC = () => {
                   }}
                 >
                   {isDownloading ? (
-                    <Loader2 size={14} className="spin-slow" color="var(--muted)" style={{ flexShrink: 0 }} />
+                    <SlidingPuzzleLoader size="xs" style={{ color: 'var(--muted)', flexShrink: 0 }} />
                   ) : (
                     <Download size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
                   )}

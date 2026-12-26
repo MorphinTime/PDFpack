@@ -24,7 +24,6 @@ import {
   Copy,
   FileText,
   Info,
-  Loader2,
   Play,
   ScanText,
   ShieldAlert,
@@ -32,6 +31,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { SandTimerLoader } from './ui/CreativeLoaders';
 
 type PageFilter = 'all' | 'native' | 'ocr' | 'pending' | 'warning';
 type PageBucket = 'native' | 'ocr' | 'pending' | 'warning';
@@ -577,7 +577,7 @@ export const IndexingStatusModal: React.FC = () => {
                   />
                 </svg>
               ) : isActive ? (
-                <Loader2 size={18} className="spin-slow" />
+                <SandTimerLoader size="sm" />
               ) : isBypassed ? (
                 <Zap size={17} />
               ) : isEmpty ? (

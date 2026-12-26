@@ -6,6 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import { getNextRovingIndex } from './ui/helpers';
+import { MagneticButton } from './ui/InteractiveEffects';
 import { RollingNumber } from './RollingNumber';
 import {
   createQuickPreviewSession,
@@ -1482,7 +1483,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
               <span>Quick open</span>
             </button>
 
-            <button
+            <MagneticButton
               type="button"
               onClick={handleConfirm}
               className="btn-primary orient-btn-confirm"
@@ -1490,7 +1491,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
             >
               <CheckCircle2 size={16} strokeWidth={1.75} />
               <span>Confirm &amp; index</span>
-            </button>
+            </MagneticButton>
           </div>
         </footer>
       </div>

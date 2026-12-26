@@ -27,13 +27,15 @@ import {
   AlertTriangle,
   Search,
   ArrowRight,
-  Loader2,
 } from 'lucide-react';
+import { OrigamiFoldLoader } from './ui/CreativeLoaders';
+import { ButtonProgressFill, MagneticButton } from './ui/InteractiveEffects';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import { Checkbox, Toast } from './ui';
+import { getNextRovingIndex } from './ui/helpers';
 import { RollingNumber } from './RollingNumber';
 import {
   CoverPageConfig,
@@ -1185,28 +1187,42 @@ export const CoverPageStudioModal: React.FC = () => {
                               <div
                                 ref={auditGroupRef}
                                 className="cp-seg-track"
-                                role="group"
+                                role="radiogroup"
                                 aria-labelledby="cp-group-label"
                               >
                                 <StudioGlidePill
                                   containerRef={auditGroupRef}
                                   activeKey={coverPageConfig.audit_table_row_mode || 'by_document'}
-                                  activeSelector='[aria-pressed="true"]'
+                                  activeSelector='[aria-checked="true"]'
                                   variant="seg"
                                 />
-                                {[
-                                  { id: 'by_document' as const, label: 'By document' },
-                                  { id: 'by_slice' as const, label: 'By slice' },
-                                ].map((mode) => {
+                                {(
+                                  [
+                                    { id: 'by_document', label: 'By document' },
+                                    { id: 'by_slice', label: 'By slice' },
+                                  ] as const
+                                ).map((mode, idx, arr) => {
                                   const isSel = (coverPageConfig.audit_table_row_mode || 'by_document') === mode.id;
                                   return (
                                     <button
                                       key={mode.id}
                                       type="button"
-                                      aria-pressed={isSel}
+                                      role="radio"
+                                      aria-checked={isSel}
+                                      tabIndex={isSel ? 0 : -1}
                                       className="cp-seg-btn"
                                       disabled={!coverPageConfig.show_audit_table}
                                       onClick={() => patchConfig({ audit_table_row_mode: mode.id })}
+                                      onKeyDown={(e) => {
+                                        const next = getNextRovingIndex(idx, e.key, arr.length, 'horizontal');
+                                        if (next !== null) {
+                                          e.preventDefault();
+                                          patchConfig({ audit_table_row_mode: arr[next].id });
+                                          auditGroupRef.current
+                                            ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]
+                                            ?.focus();
+                                        }
+                                      }}
                                     >
                                       {mode.label}
                                     </button>
@@ -1258,30 +1274,44 @@ export const CoverPageStudioModal: React.FC = () => {
                             <div
                               ref={auditSortRef}
                               className="cp-seg-track cp-seg-track--grid-4"
-                              role="group"
+                              role="radiogroup"
                               aria-labelledby="cp-sort-key-label"
                             >
                               <StudioGlidePill
                                 containerRef={auditSortRef}
                                 activeKey={coverPageConfig.audit_table_sort_by || 'idx'}
-                                activeSelector='[aria-pressed="true"]'
+                                activeSelector='[aria-checked="true"]'
                                 variant="seg"
                               />
-                              {[
-                                { key: 'idx' as const, label: 'Index' },
-                                { key: 'doc_type' as const, label: 'Type' },
-                                { key: 'document_name' as const, label: 'Name' },
-                                { key: 'slices' as const, label: 'Page' },
-                              ].map((col) => {
+                              {(
+                                [
+                                  { key: 'idx', label: 'Index' },
+                                  { key: 'doc_type', label: 'Type' },
+                                  { key: 'document_name', label: 'Name' },
+                                  { key: 'slices', label: 'Page' },
+                                ] as const
+                              ).map((col, idx, arr) => {
                                 const isSel = (coverPageConfig.audit_table_sort_by || 'idx') === col.key;
                                 return (
                                   <button
                                     key={col.key}
                                     type="button"
-                                    aria-pressed={isSel}
+                                    role="radio"
+                                    aria-checked={isSel}
+                                    tabIndex={isSel ? 0 : -1}
                                     className="cp-seg-btn"
                                     disabled={!coverPageConfig.show_audit_table}
                                     onClick={() => patchConfig({ audit_table_sort_by: col.key })}
+                                    onKeyDown={(e) => {
+                                      const next = getNextRovingIndex(idx, e.key, arr.length, 'horizontal');
+                                      if (next !== null) {
+                                        e.preventDefault();
+                                        patchConfig({ audit_table_sort_by: arr[next].key });
+                                        auditSortRef.current
+                                          ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]
+                                          ?.focus();
+                                      }
+                                    }}
                                   >
                                     {col.label}
                                   </button>
@@ -1556,28 +1586,42 @@ export const CoverPageStudioModal: React.FC = () => {
                       <div
                         ref={marginSegRef}
                         className="cp-seg-track"
-                        role="group"
+                        role="radiogroup"
                         aria-labelledby="cp-margin-label"
                       >
                         <StudioGlidePill
                           containerRef={marginSegRef}
                           activeKey={coverPageConfig.margin || 36}
-                          activeSelector='[aria-pressed="true"]'
+                          activeSelector='[aria-checked="true"]'
                           variant="seg"
                         />
-                        {[
-                          { pt: 24, label: 'Compact (24 pt)' },
-                          { pt: 36, label: 'Standard (36 pt)' },
-                          { pt: 48, label: 'Spacious (48 pt)' },
-                        ].map((m) => {
+                        {(
+                          [
+                            { pt: 24, label: 'Compact (24 pt)' },
+                            { pt: 36, label: 'Standard (36 pt)' },
+                            { pt: 48, label: 'Spacious (48 pt)' },
+                          ] as const
+                        ).map((m, idx, arr) => {
                           const isSel = (coverPageConfig.margin || 36) === m.pt;
                           return (
                             <button
                               key={m.pt}
                               type="button"
-                              aria-pressed={isSel}
+                              role="radio"
+                              aria-checked={isSel}
+                              tabIndex={isSel ? 0 : -1}
                               className="cp-seg-btn"
                               onClick={() => patchConfig({ margin: m.pt })}
+                              onKeyDown={(e) => {
+                                const next = getNextRovingIndex(idx, e.key, arr.length, 'horizontal');
+                                if (next !== null) {
+                                  e.preventDefault();
+                                  patchConfig({ margin: arr[next].pt });
+                                  marginSegRef.current
+                                    ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]
+                                    ?.focus();
+                                }
+                              }}
                             >
                               {m.label}
                             </button>
@@ -2535,7 +2579,7 @@ export const CoverPageStudioModal: React.FC = () => {
               Done
             </button>
 
-            <button
+            <MagneticButton
               type="button"
               onClick={() => {
                 setCoverPageModal(false);
@@ -2543,15 +2587,17 @@ export const CoverPageStudioModal: React.FC = () => {
               }}
               disabled={workpackSheets.length === 0 || isExporting}
               className="btn-primary btn-download cp-ftr-export-btn"
+              style={{ position: 'relative', overflow: 'hidden' }}
               title={
                 workpackSheets.length === 0
                   ? 'Add at least one sheet to your WorkPack before exporting'
                   : 'Export WorkPack PDF'
               }
             >
+              <ButtonProgressFill active={isExporting} />
               {isExporting ? (
                 <>
-                  <Loader2 size={15} className="cp-spin" aria-hidden="true" />
+                  <OrigamiFoldLoader size="xs" />
                   <span>Exporting...</span>
                 </>
               ) : (
@@ -2560,7 +2606,7 @@ export const CoverPageStudioModal: React.FC = () => {
                   <span>Export WorkPack</span>
                 </>
               )}
-            </button>
+            </MagneticButton>
           </div>
         </footer>
       </div>

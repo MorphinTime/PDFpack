@@ -30,21 +30,28 @@ export const StudioGlidePill: React.FC<{
 }> = ({ containerRef, activeKey, activeSelector, variant }) => {
   const prevLeftRef = useRef<number | null>(null);
   const prevKeyRef = useRef<string | number>(activeKey);
+  const prevContainerWidthRef = useRef<number | null>(null);
+  const activeSelectorRef = useRef(activeSelector);
   const [geom, setGeom] = useState<GlideRect>({ left: 0, right: 0, top: 0, height: 0, ready: false });
   const [enableTransition, setEnableTransition] = useState(false);
   const [isGliding, setIsGliding] = useState(false);
   const [direction, setDirection] = useState<'left' | 'right' | 'none'>('none');
   const [sheenSeq, setSheenSeq] = useState(0);
 
+  useLayoutEffect(() => {
+    activeSelectorRef.current = activeSelector;
+  }, [activeSelector]);
+
   const measure = useCallback(
     (isSelectionChange: boolean) => {
       const container = containerRef.current;
       if (!container) return;
-      const target = container.querySelector<HTMLElement>(activeSelector);
+      const target = container.querySelector<HTMLElement>(activeSelectorRef.current);
       if (!target) return;
 
+      const cw = container.clientWidth;
       const left = target.offsetLeft;
-      const right = Math.max(0, container.clientWidth - (target.offsetLeft + target.offsetWidth));
+      const right = Math.max(0, cw - (target.offsetLeft + target.offsetWidth));
       const top = target.offsetTop;
       const height = target.offsetHeight;
 
@@ -53,13 +60,18 @@ export const StudioGlidePill: React.FC<{
         setIsGliding(true);
         setSheenSeq((s) => s + 1);
       } else if (!isSelectionChange) {
-        setIsGliding(false);
+        const widthChanged =
+          prevContainerWidthRef.current !== null && prevContainerWidthRef.current !== cw;
+        if (widthChanged) {
+          setIsGliding(false);
+        }
       }
 
+      prevContainerWidthRef.current = cw;
       prevLeftRef.current = left;
       setGeom({ left, right, top, height, ready: true });
     },
-    [containerRef, activeSelector]
+    [containerRef]
   );
 
   useLayoutEffect(() => {
@@ -81,8 +93,6 @@ export const StudioGlidePill: React.FC<{
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure(false)) : null;
     if (ro) {
       ro.observe(container);
-      const target = container.querySelector<HTMLElement>(activeSelector);
-      if (target) ro.observe(target);
     }
     if (typeof document !== 'undefined' && 'fonts' in document) {
       document.fonts.ready.then(() => {
@@ -93,7 +103,7 @@ export const StudioGlidePill: React.FC<{
       active = false;
       ro?.disconnect();
     };
-  }, [containerRef, activeSelector, activeKey, measure]);
+  }, [containerRef, measure]);
 
   if (!geom.ready) return null;
 

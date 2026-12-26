@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { SoftDialLoader } from './CreativeLoaders';
 
 export interface SwitchProps {
   checked: boolean;
@@ -72,7 +72,7 @@ export const Switch: React.FC<SwitchProps> = ({
           key={squashSeq}
           className={`ui-switch-thumb${squashSeq > 0 && !loading ? ' ui-switch-thumb--squash' : ''}`}
         >
-          {loading && <Loader2 size={size === 'sm' ? 9 : 10} className="spin-slow" />}
+          {loading && <SoftDialLoader size="xs" style={{ transform: size === 'sm' ? 'scale(0.75)' : 'scale(0.82)' }} />}
         </span>
       </span>
     </button>

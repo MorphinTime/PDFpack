@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, Trash2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Trash2, X } from 'lucide-react';
+import { GooeyOrbitLoader } from './ui/CreativeLoaders';
+import { ButtonProgressFill } from './ui/InteractiveEffects';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
@@ -270,9 +272,10 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
                 title={isPhraseValid ? 'Hold to confirm wipe' : 'Type WIPE first'}
                 className="btn-primary wipe-modal-submit"
               >
+                <ButtonProgressFill active={phase === 'wiping'} />
                 {phase === 'wiping' ? (
                   <>
-                    <Loader2 size={14} className="wipe-spinner" aria-hidden="true" />
+                    <GooeyOrbitLoader size="xs" />
                     <span>Wiping data…</span>
                   </>
                 ) : (

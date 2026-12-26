@@ -13,7 +13,6 @@ import { SpringWidth } from './SpringWidth';
 import { prefersReducedMotion } from '../lib/motion';
 import {
   X,
-  Loader2,
   AlertTriangle,
   StopCircle,
   Clock,
@@ -24,6 +23,7 @@ import {
   ChevronRight,
   Ban,
 } from 'lucide-react';
+import { LiquidPillLoader } from './ui/CreativeLoaders';
 
 type BatchFilter = 'all' | 'active' | 'ready' | 'queued' | 'skipped' | 'failed';
 
@@ -461,7 +461,7 @@ export const BatchUploadModal: React.FC = () => {
           <div className="batch-header-left">
             <div className={`batch-header-icon batch-header-icon--${headerTone}`} aria-hidden="true">
               {batchUploadState.isActive ? (
-                <Loader2 size={18} className="spin-slow" />
+                <LiquidPillLoader size="sm" style={{ color: 'currentColor' }} />
               ) : isCleanComplete ? (
                 <svg
                   width="20"
@@ -719,7 +719,7 @@ export const BatchUploadModal: React.FC = () => {
                         </svg>
                       )}
                       {isActiveItem && (
-                        <Loader2 size={16} strokeWidth={2} className="spin-slow" color="var(--primary)" />
+                        <LiquidPillLoader size="xs" style={{ color: 'var(--primary)' }} />
                       )}
                       {isPending && <Clock size={15} strokeWidth={1.6} color="var(--faint)" />}
                       {isError && <AlertTriangle size={16} strokeWidth={1.8} color="var(--status-warning)" />}

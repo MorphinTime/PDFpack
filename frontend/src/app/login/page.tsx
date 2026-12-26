@@ -7,9 +7,10 @@ import {
   EyeOff,
   ArrowRight,
   AlertCircle,
-  Loader2,
   ShieldCheck,
 } from 'lucide-react';
+import { PaperPlaneLoader } from '../../components/ui/CreativeLoaders';
+import { ButtonProgressFill, MagneticButton } from '../../components/ui/InteractiveEffects';
 import { loginWithPassword } from '../../lib/api';
 import { prefersReducedMotion } from '../../lib/motion';
 import packageJson from '../../../package.json';
@@ -309,14 +310,16 @@ export default function LoginPage() {
               />
             </div>
 
-            <button
+            <MagneticButton
               type="submit"
               disabled={loading || isPasswordEmpty}
               className={styles.submitBtn}
+              style={{ position: 'relative', overflow: 'hidden' }}
             >
+              <ButtonProgressFill active={loading} />
               {loading ? (
                 <>
-                  <Loader2 size={16} className="spin-slow" aria-hidden="true" />
+                  <PaperPlaneLoader size="sm" ariaLabel="Signing in" />
                   <span>Signing in</span>
                 </>
               ) : (
@@ -325,7 +328,7 @@ export default function LoginPage() {
                   <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
                 </>
               )}
-            </button>
+            </MagneticButton>
           </form>
 
           <div className={`${styles.securityNote} ${styles.stagger4}`}>

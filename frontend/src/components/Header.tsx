@@ -26,6 +26,7 @@ import { subscribeSheetReturned } from './SheetFlightOverlay';
 import { SpringWidth } from './SpringWidth';
 import { HeaderMenu } from './HeaderMenu';
 import { RollingNumber } from './RollingNumber';
+import { MagneticButton } from './ui/InteractiveEffects';
 import { fetchSearchSuggestions } from '../lib/api';
 import { countActiveSearchFilters, extractExplicitNearDistance } from '../lib/searchOptions';
 import { classifyQueryClient } from './searchGuide';
@@ -936,7 +937,7 @@ export const Header: React.FC = () => {
         />
 
         {/* 3. Standalone Primary Search CTA (Core App Action) */}
-        <button
+        <MagneticButton
           type="submit"
           disabled={isSearchDisabled || !inputVal.trim()}
           className="header-search-btn"
@@ -952,7 +953,7 @@ export const Header: React.FC = () => {
         >
           <span>Search</span>
           <ArrowRight size={14} strokeWidth={2.3} aria-hidden="true" />
-        </button>
+        </MagneticButton>
       </form>
 
       {/* Right Actions: Vault & Workstation Menu */}

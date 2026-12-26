@@ -1983,7 +1983,7 @@
     animation: none;
   }
   .block-hop-dot {
-    animation: block-hop-fade 900ms ease-in-out infinite;
+    animation: block-hop-fade 900ms var(--ease-standard) infinite;
   }
 }
 
@@ -2589,7 +2589,6 @@
     background-color: var(--primary-hover);
     border-color: var(--primary-hover);
     box-shadow: var(--shadow-btn-primary-hover);
-    transform: none;
   }
 
   .header-search-btn:not(:disabled):hover svg {
@@ -2598,9 +2597,9 @@
 }
 
 .header-search-btn:not(:disabled):active {
-  transform: translateY(0.5px) scale(0.95, 0.93);
   box-shadow: var(--shadow-btn-primary-press);
-  transition-duration: var(--dur-instant);
+  scale: 0.94;
+  transition-duration: var(--dur-press-in);
   transition-timing-function: var(--ease-press);
 }
 

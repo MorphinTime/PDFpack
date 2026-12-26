@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useModalPresence } from '../useModalPresence';
 import { useModalFocusTrap } from '../useModalFocusTrap';
+import { useVelocityTilt } from './InteractiveEffects';
 
 export interface DrawerProps {
   open: boolean;
@@ -26,6 +27,7 @@ export const Drawer: React.FC<DrawerProps> = ({
   const { shouldRender, isExiting } = useModalPresence(open);
   const backdropRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
+  const { ref: tiltRef, onMove: tiltMove, onReset: tiltReset } = useVelocityTilt<HTMLDivElement>(1.8, 5);
   const dragStartXRef = useRef<number | null>(null);
   const dragStartTimeRef = useRef<number>(0);
   const [dragging, setDragging] = useState(false);
@@ -63,6 +65,7 @@ export const Drawer: React.FC<DrawerProps> = ({
     const rawDelta = (e.clientX - dragStartXRef.current) * sign;
     const offset = rawDelta >= 0 ? rawDelta : rawDelta * 0.2;
     drawerRef.current.style.transform = `translateX(${offset * sign}px)`;
+    tiltMove(e.clientX);
     if (backdropRef.current) {
       const width = drawerRef.current.getBoundingClientRect().width || 360;
       const progress = Math.max(0, Math.min(1, offset / width));
@@ -80,6 +83,7 @@ export const Drawer: React.FC<DrawerProps> = ({
     dragStartXRef.current = null;
     setDragging(false);
     drawerRef.current.style.transform = '';
+    tiltReset();
     if (backdropRef.current) {
       backdropRef.current.style.opacity = '';
     }
@@ -99,7 +103,10 @@ export const Drawer: React.FC<DrawerProps> = ({
       }}
     >
       <div
-        ref={drawerRef}
+        ref={(node) => {
+          drawerRef.current = node;
+          tiltRef.current = node;
+        }}
         role="dialog"
         aria-modal="true"
         aria-label={ariaLabel}

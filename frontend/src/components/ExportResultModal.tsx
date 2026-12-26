@@ -5,7 +5,6 @@ import {
   Download,
   X,
   FileText,
-  Loader2,
   AlertCircle,
   Copy,
   Check,
@@ -16,6 +15,8 @@ import {
   ChevronDown,
   Eye,
 } from 'lucide-react';
+import { PaperPlaneLoader, SoftDialLoader } from './ui/CreativeLoaders';
+import { ButtonProgressFill, MagneticButton } from './ui/InteractiveEffects';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
@@ -570,7 +571,7 @@ export const ExportResultModal: React.FC = () => {
                         className="btn-primary erm-rename-btn"
                       >
                         {isSavingRename ? (
-                          <Loader2 size={13} className="spin-slow" aria-hidden="true" />
+                          <SoftDialLoader size="xs" />
                         ) : (
                           <Check size={13} strokeWidth={2} aria-hidden="true" />
                         )}
@@ -973,7 +974,7 @@ export const ExportResultModal: React.FC = () => {
             >
               {isPreviewing ? (
                 <>
-                  <Loader2 size={14} className="spin-slow" aria-hidden="true" />
+                  <SoftDialLoader size="xs" />
                   <span>Opening…</span>
                 </>
               ) : (
@@ -984,7 +985,7 @@ export const ExportResultModal: React.FC = () => {
               )}
             </button>
 
-            <button
+            <MagneticButton
               ref={downloadBtnRef}
               type="button"
               id="download-workpack-btn"
@@ -992,10 +993,12 @@ export const ExportResultModal: React.FC = () => {
               disabled={isDownloading}
               aria-busy={isDownloading}
               className={`btn-primary erm-download-btn${downloadSuccess ? ' erm-download-btn--done' : ''}`}
+              style={{ position: 'relative', overflow: 'hidden' }}
             >
+              <ButtonProgressFill active={isDownloading} />
               {isDownloading ? (
                 <>
-                  <Loader2 size={14} className="spin-slow" aria-hidden="true" />
+                  <PaperPlaneLoader size="xs" />
                   <span>Downloading…</span>
                   <span className="erm-btn-progress" aria-hidden="true" />
                 </>
@@ -1010,7 +1013,7 @@ export const ExportResultModal: React.FC = () => {
                   <span>Download PDF</span>
                 </>
               )}
-            </button>
+            </MagneticButton>
           </div>
         </div>
       </div>

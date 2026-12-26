@@ -10,7 +10,6 @@ import {
   ChevronUp,
   Clock,
   Eye,
-  Loader2,
   Play,
   StopCircle,
   X,
@@ -28,6 +27,7 @@ import { isConfirmDialogOpen } from './ConfirmModal';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import { formatBytes } from '../lib/format';
+import { GooeyOrbitLoader } from './ui/CreativeLoaders';
 
 interface FooterIndexingBubbleProps {
   isOpen: boolean;
@@ -288,7 +288,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
               >
                 {item.status === 'completed' && <CheckCircle2 size={13} strokeWidth={1.75} />}
                 {(item.status === 'uploading' || item.status === 'processing') && (
-                  <Loader2 size={13} strokeWidth={1.75} className="spin-slow" />
+                  <GooeyOrbitLoader size="xs" />
                 )}
                 {item.status === 'pending' && <Clock size={12} />}
                 {item.status === 'error' && <AlertTriangle size={12} />}
@@ -486,7 +486,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
               aria-hidden="true"
             >
               {isBatchActive ? (
-                <Loader2 size={15} className="spin-slow" />
+                <GooeyOrbitLoader size="xs" />
               ) : batchUploadState.failedCount > 0 ? (
                 <AlertTriangle size={15} />
               ) : (
@@ -588,7 +588,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
               aria-hidden="true"
             >
               {health === 'uploading' || health === 'indexing' ? (
-                <Loader2 size={15} className="spin-slow" />
+                <GooeyOrbitLoader size="xs" />
               ) : health === 'bypassed' ? (
                 <Zap size={14} />
               ) : isAmber ? (
