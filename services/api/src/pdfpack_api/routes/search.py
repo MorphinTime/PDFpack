@@ -22,6 +22,7 @@ from pdfpack_common.search_errors import DocumentNotFoundError, SearchQueryError
 from pdfpack_api.config import settings
 from pdfpack_api.errors import ValidationAppError
 from pdfpack_api.metrics import metrics_registry
+from pdfpack_api.services.search_result_cache import search_result_cache
 from pdfpack_api.services.search_service import SearchService
 from pdfpack_api.repository import repo
 from pdfpack_api.auth import get_current_identity, UserIdentity, assert_resource_access, has_permission
@@ -30,15 +31,44 @@ from pdfpack_api.auth import get_current_identity, UserIdentity, assert_resource
 router = APIRouter(prefix="/documents", tags=["Search"])
 
 
+def parse_source_types_param(raw_source_types: list[str] | None) -> list[str] | None:
+    """Validates optional repeatable or comma-separated source_types query param ('NATIVE', 'OCR')."""
+    if not raw_source_types:
+        return None
+    parsed: list[str] = []
+    for entry in raw_source_types:
+        if len(entry) > 64:
+            raise ValidationAppError(
+                code="INVALID_SOURCE_FILTER",
+                message="source_types parameter is too long. Expected NATIVE or OCR.",
+                details={"source_types": raw_source_types},
+            )
+        for part in entry.split(","):
+            val = part.strip().upper()
+            if not val:
+                continue
+            if val not in ("NATIVE", "OCR"):
+                raise ValidationAppError(
+                    code="INVALID_SOURCE_FILTER",
+                    message=f"Invalid source type '{part.strip()}'. Expected NATIVE or OCR.",
+                    details={"source_types": raw_source_types},
+                )
+            if val not in parsed:
+                parsed.append(val)
+    return parsed or None
+
+
 @router.get("/{document_id}/suggest", response_model=SearchSuggestResponse)
 async def suggest_document_terms(
     document_id: UUID,
     q: str = Query(..., min_length=1, max_length=128),
     limit: int = Query(50, ge=1, le=200),
+    source_types: list[str] | None = Query(None),
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """Returns ranked autocomplete suggestions enforcing strict tenant and workstation isolation."""
     t_start = time.perf_counter()
+    parsed_sources = parse_source_types_param(source_types)
     doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
@@ -58,14 +88,19 @@ async def suggest_document_terms(
 
     await asyncio.to_thread(repo.ensure_search_terms_indexed, document_id)
     raw_items, total_candidates = await asyncio.to_thread(
-        repo.suggest_terms, [document_id], effective_token, limit
+        repo.suggest_terms, [document_id], effective_token, limit, parsed_sources
     )
     if " " in q.strip() and not q.strip().startswith("/") and not q.strip().lower().startswith("regex:"):
-        phrase_items, _ = await asyncio.to_thread(repo.suggest_phrases, [document_id], q, limit)
+        phrase_items, phrase_total = await asyncio.to_thread(
+            repo.suggest_phrases, [document_id], q, limit, parsed_sources
+        )
         if phrase_items:
             seen_terms = {it["term"] for it in phrase_items}
-            raw_items = (phrase_items + [it for it in raw_items if it["term"] not in seen_terms])[:limit]
-            total_candidates = max(total_candidates, len(raw_items))
+            raw_term_count = len(raw_items)
+            deduped_terms = [it for it in raw_items if it["term"] not in seen_terms]
+            overlap = raw_term_count - len(deduped_terms)
+            raw_items = (phrase_items + deduped_terms)[:limit]
+            total_candidates = max(len(raw_items), total_candidates + phrase_total - overlap)
     elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
     return SearchSuggestResponse(
@@ -128,6 +163,8 @@ async def verify_search_hit(
         verified_reviewer,
         request.notes,
     )
+    search_result_cache.invalidate_document(document_id)
+
     await asyncio.to_thread(
         repo.record_audit_log,
         identity.user_id,

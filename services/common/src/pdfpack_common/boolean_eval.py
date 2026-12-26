@@ -329,6 +329,46 @@ class BooleanQueryEvaluator:
         return None
 
     @classmethod
+    def extract_vault_candidate_pages(
+        cls,
+        node: BooleanExpr,
+        leaf_docs_resolver: Callable[[LeafNode], Optional[dict]],
+    ) -> Optional[dict]:
+        """
+        Evaluates multi-document page-set algebra over {doc_id: {page_numbers}} maps
+        directly from database indexes before hydrating any document or region.
+        Returns None when a branch cannot be safely pruned.
+        """
+        if isinstance(node, (TermNode, PhraseNode, WildcardNode, RegexNode, SpecNode)):
+            return leaf_docs_resolver(node)
+        if isinstance(node, NotNode):
+            return None
+        if isinstance(node, (AndNode, NearNode)):
+            left_m = cls.extract_vault_candidate_pages(node.left, leaf_docs_resolver)
+            right_m = cls.extract_vault_candidate_pages(node.right, leaf_docs_resolver)
+            if left_m is not None and right_m is not None:
+                out = {}
+                for doc_id, l_pages in left_m.items():
+                    r_pages = right_m.get(doc_id)
+                    if r_pages:
+                        inter = l_pages & r_pages
+                        if inter:
+                            out[doc_id] = inter
+                return out
+            return left_m if left_m is not None else right_m
+        if isinstance(node, OrNode):
+            left_m = cls.extract_vault_candidate_pages(node.left, leaf_docs_resolver)
+            right_m = cls.extract_vault_candidate_pages(node.right, leaf_docs_resolver)
+            if left_m is not None and right_m is not None:
+                out = {doc_id: set(pages) for doc_id, pages in left_m.items() if pages}
+                for doc_id, r_pages in right_m.items():
+                    if r_pages:
+                        out.setdefault(doc_id, set()).update(r_pages)
+                return out
+            return None
+        return None
+
+    @classmethod
     def evaluate_ast_on_page(
         cls,
         page_number: int,

@@ -7,6 +7,7 @@ import {
   ExportResponse,
   MatchTier,
 } from '../types';
+import { buildSuggestUrl } from './searchOptions';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
@@ -227,7 +228,8 @@ export async function fetchSearchSuggestions(
   query: string,
   docId?: string,
   limit?: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sourceFilter: 'ALL' | 'NATIVE' | 'OCR' = 'ALL'
 ): Promise<SearchSuggestResponse> {
   const trimmed = query.trim();
   const empty: SearchSuggestResponse = {
@@ -246,14 +248,7 @@ export async function fetchSearchSuggestions(
     return empty;
   }
 
-  const params = new URLSearchParams({ q: query });
-  if (typeof limit === 'number' && limit > 0) {
-    params.set('limit', String(limit));
-  }
-  const url =
-    scope === 'ALL_VAULT'
-      ? `${API_BASE}/vault/suggest?${params.toString()}`
-      : `${API_BASE}/documents/${docId}/suggest?${params.toString()}`;
+  const url = buildSuggestUrl(API_BASE, scope, query, docId, limit, sourceFilter);
 
   const res = await apiFetch(url, { method: 'GET', signal });
   if (!res.ok) {

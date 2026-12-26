@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import {
-  MatchTier,
   SearchHit,
   SearchScope,
   AttachedMarkupRecord,
@@ -33,6 +32,8 @@ import {
   triggerDocumentIndexing,
 } from '../lib/api';
 import { getErrorMessage } from '../lib/format';
+import { buildStoreSearchRequest, transitionSearchType } from '../lib/searchOptions';
+import { classifyQueryClient } from '../components/searchGuide';
 import {
   PANE_LAYOUT_STORAGE_KEY,
   buildExcludedIndicesFromMarkups,
@@ -95,8 +96,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   searchType: 'AUTO',
   searchSortBy: 'PAGE',
   fuzzyMaxDistance: 1,
+  proximityDistance: null,
+  proximityMetric: 'CENTER',
   sourceFilter: 'ALL',
   tierFilter: 'ALL',
+  regionKindFilter: [],
+  minConfidence: null,
   searchError: null,
   loadMoreError: null,
   isLoadingMoreHits: false,
@@ -681,11 +686,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
 
   setSearchType: (searchType) => {
-    set({
-      searchType,
-      ...(searchType === 'EXACT' ? { exactOnly: true, includeFuzzy: false } : {}),
-      ...(searchType === 'FUZZY' ? { includeFuzzy: true, exactOnly: false } : {}),
-    });
+    set((state) => transitionSearchType(state, searchType));
     if (get().searchQuery.trim()) {
       get().runSearch();
     }
@@ -705,6 +706,26 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
+  setProximityDistance: (proximityDistance) => {
+    const normalized =
+      typeof proximityDistance === 'number' && Number.isFinite(proximityDistance) && proximityDistance > 0
+        ? Math.min(5000, Math.round(proximityDistance))
+        : null;
+    set({ proximityDistance: normalized });
+    const q = get().searchQuery.trim();
+    if (q && (get().searchType === 'PROXIMITY' || classifyQueryClient(q).modeId === 'proximity')) {
+      get().runSearch();
+    }
+  },
+
+  setProximityMetric: (proximityMetric) => {
+    set({ proximityMetric });
+    const q = get().searchQuery.trim();
+    if (q && (get().searchType === 'PROXIMITY' || classifyQueryClient(q).modeId === 'proximity')) {
+      get().runSearch();
+    }
+  },
+
   setSourceFilter: (sourceFilter) => {
     set({ sourceFilter });
     if (get().searchQuery.trim()) {
@@ -719,6 +740,27 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
+  toggleRegionKindFilter: (kind) => {
+    set((state) => {
+      const exists = state.regionKindFilter.includes(kind);
+      return {
+        regionKindFilter: exists
+          ? state.regionKindFilter.filter((k) => k !== kind)
+          : [...state.regionKindFilter, kind],
+      };
+    });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  setMinConfidence: (minConfidence) => {
+    set({ minConfidence });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
   resetSearchOptions: () => {
     set({
       exactOnly: false,
@@ -727,8 +769,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       searchType: 'AUTO',
       searchSortBy: 'PAGE',
       fuzzyMaxDistance: 1,
+      proximityDistance: null,
+      proximityMetric: 'CENTER',
       sourceFilter: 'ALL',
       tierFilter: 'ALL',
+      regionKindFilter: [],
+      minConfidence: null,
       searchError: null,
     });
     if (get().searchQuery.trim()) {
@@ -745,15 +791,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     const scope = state.searchScope;
     if (scope === 'ACTIVE_DOC' && !state.document) return 0;
     const requestId = activeSearchRequestId;
-    const baseModes: MatchTier[] = state.exactOnly
-      ? ['EXACT_NATIVE', 'EXACT_OCR']
-      : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
-    const modes: MatchTier[] =
-      state.tierFilter !== 'ALL' ? [state.tierFilter] : baseModes;
-    const opts = {
-      searchType: state.searchType,
-      fuzzyMaxDistance: state.fuzzyMaxDistance,
-      sortBy: state.searchSortBy,
+    const { modes, includeFuzzy, caseSensitive, options: opts } = buildStoreSearchRequest(state, {
       limit: pagination.limit || SEARCH_PAGE_SIZE,
       offset: state.searchResponse.hits.length,
       ...(state.searchResponse.search_run_id
@@ -761,21 +799,18 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         : {}),
       includeFacets: false,
       includeContext: true,
-      ...(state.sourceFilter !== 'ALL'
-        ? { filters: { source_types: [state.sourceFilter] as Array<'NATIVE' | 'OCR'> } }
-        : {}),
-    };
+    });
     set({ isLoadingMoreHits: true, loadMoreError: null });
     try {
       const next =
         scope === 'ALL_VAULT'
-          ? await searchVault(q, modes, state.includeFuzzy, state.caseSensitive, opts)
+          ? await searchVault(q, modes, includeFuzzy, caseSensitive, opts)
           : await searchDocument(
               state.document!.document_id,
               q,
               modes,
-              state.includeFuzzy,
-              state.caseSensitive,
+              includeFuzzy,
+              caseSensitive,
               opts
             );
       if (requestId !== activeSearchRequestId) return 0;
@@ -823,15 +858,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     const scope = state.searchScope;
     if (scope === 'ACTIVE_DOC' && !state.document) return false;
     const requestId = activeSearchRequestId;
-    const baseModes: MatchTier[] = state.exactOnly
-      ? ['EXACT_NATIVE', 'EXACT_OCR']
-      : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
-    const modes: MatchTier[] =
-      state.tierFilter !== 'ALL' ? [state.tierFilter] : baseModes;
-    const opts = {
-      searchType: state.searchType,
-      fuzzyMaxDistance: state.fuzzyMaxDistance,
-      sortBy: state.searchSortBy,
+    const { modes, includeFuzzy, caseSensitive, options: opts } = buildStoreSearchRequest(state, {
       offset: state.searchResponse.hits.length,
       includeAll: true,
       ...(state.searchResponse.search_run_id
@@ -839,21 +866,18 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         : {}),
       includeFacets: false,
       includeContext: true,
-      ...(state.sourceFilter !== 'ALL'
-        ? { filters: { source_types: [state.sourceFilter] as Array<'NATIVE' | 'OCR'> } }
-        : {}),
-    };
+    });
     set({ isLoadingMoreHits: true, loadMoreError: null });
     try {
       const next =
         scope === 'ALL_VAULT'
-          ? await searchVault(q, modes, state.includeFuzzy, state.caseSensitive, opts)
+          ? await searchVault(q, modes, includeFuzzy, caseSensitive, opts)
           : await searchDocument(
               state.document!.document_id,
               q,
               modes,
-              state.includeFuzzy,
-              state.caseSensitive,
+              includeFuzzy,
+              caseSensitive,
               opts
             );
       if (requestId !== activeSearchRequestId) return false;
@@ -911,14 +935,6 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     const {
       document: docAtStart,
       searchQuery,
-      exactOnly,
-      includeFuzzy,
-      caseSensitive,
-      searchType,
-      searchSortBy,
-      fuzzyMaxDistance,
-      sourceFilter,
-      tierFilter,
       searchResponse: prevResponse,
       activeHitIndex: prevActiveHitIndex,
     } = get();
@@ -965,22 +981,15 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       ...(preserveActiveHit ? {} : { excludedHitIndicesForExport: [] }),
     });
 
-    const baseModes: MatchTier[] = exactOnly
-      ? ['EXACT_NATIVE', 'EXACT_OCR']
-      : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
-    const modes: MatchTier[] = tierFilter !== 'ALL' ? [tierFilter] : baseModes;
-    const reqOptions = {
-      searchType,
-      fuzzyMaxDistance,
-      sortBy: searchSortBy,
-      limit: SEARCH_PAGE_SIZE,
-      offset: 0,
-      includeFacets: true,
-      includeContext: true,
-      ...(sourceFilter !== 'ALL'
-        ? { filters: { source_types: [sourceFilter] as Array<'NATIVE' | 'OCR'> } }
-        : {}),
-    };
+    const { modes, includeFuzzy, caseSensitive, options: reqOptions } = buildStoreSearchRequest(
+      get(),
+      {
+        limit: SEARCH_PAGE_SIZE,
+        offset: 0,
+        includeFacets: true,
+        includeContext: true,
+      }
+    );
 
     try {
       const res =

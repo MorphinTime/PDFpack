@@ -52,6 +52,7 @@ from pdfpack_common.search_lexicon import (
     aggregate_specs_from_regions,
     build_symspell_delete_rows,
     merge_suggest_rows,
+    resolve_source_mask,
     prefix_upper_bound,
     rank_suggest_candidates,
 )
@@ -1146,6 +1147,7 @@ class AsyncPostgresRepository:
         document_ids: list[UUID],
         query: str,
         limit: int | None = None,
+        source_types: list[str] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Ranked autocomplete across one or many documents using PostgreSQL indexes."""
         from sqlalchemy import text
@@ -1164,6 +1166,7 @@ class AsyncPostgresRepository:
 
         doc_strs = [str(d) for d in document_ids]
         doc_ph, doc_params = _in_clause("d", doc_strs)
+        allowed_source_mask = resolve_source_mask(source_types)
         candidates: dict[str, dict[str, Any]] = {}
 
         def _merge_rows(
@@ -1173,7 +1176,15 @@ class AsyncPostgresRepository:
             exact_norm: str = "",
             exact_compact: str = "",
         ) -> None:
-            merge_suggest_rows(candidates, rows, match_type, match_rank, exact_norm, exact_compact)
+            merge_suggest_rows(
+                candidates,
+                rows,
+                match_type,
+                match_rank,
+                exact_norm,
+                exact_compact,
+                allowed_source_mask=allowed_source_mask,
+            )
 
         is_tag_like = False
         async with self._session() as session:
@@ -1339,6 +1350,7 @@ class AsyncPostgresRepository:
         document_ids: list[UUID],
         query: str,
         limit: int | None = None,
+        source_types: list[str] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Phrase autocomplete backed by search_bigrams B-tree prefix index."""
         from sqlalchemy import text
@@ -1356,6 +1368,7 @@ class AsyncPostgresRepository:
         prefix = f"{p1} {p2}"
         upper = prefix_upper_bound(prefix)
         doc_ph, doc_params = _in_clause("d", [str(d) for d in document_ids])
+        allowed_source_mask = resolve_source_mask(source_types)
         merged: dict[str, dict[str, Any]] = {}
 
         async with self._session() as session:
@@ -1369,6 +1382,9 @@ class AsyncPostgresRepository:
                 {**doc_params, "lo": prefix, "hi": upper},
             )
             for row in res.mappings().all():
+                row_mask = int(row["source_mask"])
+                if (row_mask & allowed_source_mask) == 0:
+                    continue
                 pn = row["phrase_norm"]
                 doc_val = str(row["document_id"])
                 m_type = "EXACT" if pn == prefix else "PREFIX"
@@ -1382,13 +1398,13 @@ class AsyncPostgresRepository:
                         "hit_count": int(row["hit_count"]),
                         "page_count": int(row["page_count"]),
                         "doc_ids": {doc_val},
-                        "source_mask": int(row["source_mask"]),
+                        "source_mask": row_mask,
                     }
                 elif doc_val not in existing["doc_ids"]:
                     existing["doc_ids"].add(doc_val)
                     existing["hit_count"] += int(row["hit_count"])
                     existing["page_count"] += int(row["page_count"])
-                    existing["source_mask"] |= int(row["source_mask"])
+                    existing["source_mask"] |= row_mask
 
         ranked = sorted(
             merged.values(),

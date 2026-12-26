@@ -30,6 +30,27 @@ def format_source_types(mask: int) -> List[str]:
     return sources or ["NATIVE"]
 
 
+def resolve_source_mask(source_types: Optional[Sequence[str]]) -> int:
+    """
+    Converts optional source type filter values ('NATIVE', 'OCR') into a bitmask:
+    1 = NATIVE, 2 = OCR, 3 = ALL. Raises ValueError on unknown source names.
+    """
+    if not source_types:
+        return 3
+    mask = 0
+    for raw in source_types:
+        val = (raw or "").strip().upper()
+        if not val:
+            continue
+        if val == "NATIVE":
+            mask |= 1
+        elif val == "OCR":
+            mask |= 2
+        else:
+            raise ValueError(f"Invalid source type '{raw}'. Expected NATIVE or OCR.")
+    return mask or 3
+
+
 def extract_wildcard_literals(wildcard_query: str) -> List[str]:
     """Extracts literal substrings (>= 3 chars) from a wildcard query for FTS5/pg_trgm pruning."""
     parts = re.split(r"[*?]+", (wildcard_query or "").strip())
@@ -226,16 +247,19 @@ def merge_suggest_rows(
     match_rank: int,
     exact_norm: str = "",
     exact_compact: str = "",
+    allowed_source_mask: int = 3,
 ) -> None:
     """Merges SQL rows across documents into a deduplicated suggestion map."""
     for row in rows:
+        mask = int(row["source_mask"])
+        if (mask & allowed_source_mask) == 0:
+            continue
         t_norm = row["term_norm"]
         is_exact = bool(exact_norm and (t_norm == exact_norm or row["term_compact"] == exact_compact))
         m_type = "EXACT" if is_exact else match_type
         m_rank = 6 if is_exact else match_rank
         hits = int(row["hit_count"])
         pages = int(row["page_count"])
-        mask = int(row["source_mask"])
         doc_val = str(row["document_id"])
         existing = candidates.get(t_norm)
         if existing is None:

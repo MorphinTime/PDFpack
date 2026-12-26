@@ -10,6 +10,7 @@ import {
   ManualAnnotation,
   MarkupStyle,
   MatchTier,
+  ProximityMetric,
   SearchResponse,
   SearchScope,
   SearchSortBy,
@@ -86,8 +87,12 @@ export interface WorkstationState {
   searchType: SearchType;
   searchSortBy: SearchSortBy;
   fuzzyMaxDistance: 1 | 2;
+  proximityDistance: number | null;
+  proximityMetric: ProximityMetric;
   sourceFilter: 'ALL' | 'NATIVE' | 'OCR';
   tierFilter: MatchTier | 'ALL';
+  regionKindFilter: string[];
+  minConfidence: number | null;
   searchError: string | null;
   loadMoreError: string | null;
   isLoadingMoreHits: boolean;
@@ -185,8 +190,12 @@ export interface WorkstationState {
   setSearchType: (mode: SearchType) => void;
   setSearchSortBy: (sortBy: SearchSortBy) => void;
   setFuzzyMaxDistance: (distance: 1 | 2) => void;
+  setProximityDistance: (distance: number | null) => void;
+  setProximityMetric: (metric: ProximityMetric) => void;
   setSourceFilter: (source: 'ALL' | 'NATIVE' | 'OCR') => void;
   setTierFilter: (tier: MatchTier | 'ALL') => void;
+  toggleRegionKindFilter: (kind: string) => void;
+  setMinConfidence: (confidence: number | null) => void;
   resetSearchOptions: () => void;
   enableFuzzyAndSearch: (distance?: 1 | 2) => void;
   loadMoreHits: () => Promise<number>;

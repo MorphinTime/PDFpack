@@ -361,6 +361,169 @@ class SearchService:
         )
 
     @classmethod
+    def _resolve_wildcard_candidate_map(
+        cls,
+        doc_ids: List[UUID],
+        raw_pattern: str,
+        wildcard_rx: Optional[re.Pattern[str]],
+        confusion_wildcard_rx: Optional[re.Pattern[str]],
+        wildcard_literals: Optional[List[str]] = None,
+    ) -> Tuple[Optional[Dict[UUID, Set[int]]], str]:
+        """
+        Shared multi-doc wildcard pruning used by standalone WILDCARD (single-doc + vault)
+        and WildcardNode leaves inside BOOLEAN/PROXIMITY ASTs.
+        Never prunes away OCR lookalikes or split tokens across delimiters.
+        """
+        if not doc_ids:
+            return {}, "SKELETON"
+        if any(ch in raw_pattern for ch in " \t-_/."):
+            return None, "FULL_SCAN"
+
+        from pdfpack_common.search_lexicon import extract_wildcard_literals
+
+        lits = wildcard_literals if wildcard_literals is not None else extract_wildcard_literals(
+            TagNormalizer.fold_punctuation(raw_pattern).strip()
+        )
+        if confusion_wildcard_rx is not None:
+            if len(lits) >= 2 and hasattr(repo, "get_skeleton_candidate_pages"):
+                if not (hasattr(repo, "has_complete_lexicon") and repo.has_complete_lexicon(doc_ids)):
+                    return None, "FULL_SCAN"
+                merged_map: Optional[Dict[UUID, Set[int]]] = None
+                for lit in lits:
+                    sk = TagNormalizer.ocr_skeleton(lit)
+                    if len(sk) < 2:
+                        return None, "FULL_SCAN"
+                    sr = repo.get_skeleton_candidate_pages(doc_ids, {sk})
+                    if sr is None:
+                        return None, "FULL_SCAN"
+                    if merged_map is None:
+                        merged_map = {d_u: set(ps) for d_u, ps in sr.items() if ps}
+                    else:
+                        for d_u in list(merged_map.keys()):
+                            if d_u not in sr:
+                                del merged_map[d_u]
+                            else:
+                                merged_map[d_u].intersection_update(sr[d_u])
+                                if not merged_map[d_u]:
+                                    del merged_map[d_u]
+                    if not merged_map:
+                        break
+                return (merged_map or {}), "SKELETON"
+            if hasattr(repo, "get_regex_term_candidate_pages") and wildcard_rx is not None:
+                res = repo.get_regex_term_candidate_pages(doc_ids, [wildcard_rx, confusion_wildcard_rx])
+                if res is not None:
+                    return res, "SKELETON"
+            return None, "FULL_SCAN"
+
+        if hasattr(repo, "search_fts_literal_pages") and lits:
+            res = repo.search_fts_literal_pages(doc_ids, lits, match_any=False)
+            if res is not None:
+                return res, "TRIGRAM"
+        return None, "FULL_SCAN"
+
+    @classmethod
+    def _resolve_boolean_leaf_map(
+        cls,
+        doc_ids: List[UUID],
+        plan: SearchPlan,
+        leaf: LeafNode,
+    ) -> Optional[Dict[UUID, Set[int]]]:
+        """Shared multi-doc AST leaf candidate-page resolver (zero false negatives)."""
+        if not doc_ids:
+            return {}
+        if isinstance(leaf, SpecNode) and hasattr(repo, "get_spec_candidate_pages"):
+            sq = leaf.spec
+            return repo.get_spec_candidate_pages(
+                doc_ids, sq.dimension.value, sq.min_value, sq.max_value, sq.inclusive_min, sq.inclusive_max
+            )
+        if isinstance(leaf, RegexNode) and hasattr(repo, "search_fts_literal_pages"):
+            comp = plan.leaf_regexes.get(leaf.pattern)
+            if comp and comp.required_literals:
+                return repo.search_fts_literal_pages(
+                    doc_ids, list(comp.required_literals), match_any=comp.literals_match_any
+                )
+            return None
+        if isinstance(leaf, WildcardNode):
+            wc_map, _ = cls._resolve_wildcard_candidate_map(
+                doc_ids=doc_ids,
+                raw_pattern=leaf.pattern,
+                wildcard_rx=plan.leaf_wildcards.get(leaf.pattern),
+                confusion_wildcard_rx=plan.leaf_confusion_wildcards.get(leaf.pattern),
+            )
+            return wc_map
+        if isinstance(leaf, PhraseNode):
+            toks_list = TagNormalizer.parse_phrase_tokens(leaf.text)
+            toks = {t.upper() for t in toks_list}
+            has_hyphen_risk = (
+                MatchTier.NORMALIZED_VARIANT in plan.allowed_modes
+                and any(len(t) >= 5 for t in toks_list)
+            )
+            if (
+                not toks
+                or plan.include_fuzzy
+                or has_hyphen_risk
+                or (not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes)
+                or any(re.search(r'["#%+/&°\'±]', t) for t in toks)
+            ):
+                return None
+            if len(doc_ids) == 1:
+                pages = repo.get_candidate_pages(doc_ids[0], toks, match_any=False)
+                return None if pages is None else ({doc_ids[0]: pages} if pages else {})
+            if hasattr(repo, "get_vault_candidate_pages"):
+                return repo.get_vault_candidate_pages(doc_ids, toks, match_any=False)
+            return None
+        if isinstance(leaf, TermNode):
+            if re.search(r'["#%+/&°\'±]', leaf.text):
+                if len(leaf.text) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+                    return repo.search_fts_literal_pages(doc_ids, [leaf.text], match_any=True)
+                return None
+            toks = _leaf_lookup_tokens(leaf.text)
+            sk_set: Optional[Set[str]] = None
+            if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes:
+                sk = TagNormalizer.ocr_skeleton(leaf.text)
+                if len(sk) >= 2:
+                    sk_set = {sk}
+
+            merged: Optional[Dict[UUID, Set[int]]] = None
+            if len(doc_ids) == 1:
+                base = repo.get_candidate_pages(doc_ids[0], toks, match_any=True)
+                if base is None:
+                    return None
+                acc: Set[int] = set(base)
+                if sk_set and hasattr(repo, "get_skeleton_candidate_pages"):
+                    sr = repo.get_skeleton_candidate_pages(doc_ids, sk_set)
+                    if sr is not None:
+                        acc.update(sr.get(doc_ids[0], set()))
+                merged = {doc_ids[0]: acc} if acc else {}
+            elif hasattr(repo, "get_vault_candidate_pages"):
+                merged = repo.get_vault_candidate_pages(
+                    doc_ids,
+                    toks,
+                    skeleton_tokens=sk_set,
+                    match_any=True,
+                )
+                if merged is None:
+                    return None
+            else:
+                return None
+
+            if plan.include_fuzzy and hasattr(repo, "get_symspell_candidate_pages"):
+                compact_leaf = TagNormalizer.compact_suggest_term(leaf.text)
+                if len(compact_leaf) >= 3:
+                    fr = repo.get_symspell_candidate_pages(
+                        doc_ids, symspell_lookup_keys(compact_leaf, plan.fuzzy_max_distance)
+                    )
+                    if fr is None:
+                        return None
+                    for d_u, pages in fr.items():
+                        if pages:
+                            merged.setdefault(d_u, set()).update(pages)
+                else:
+                    return None
+            return merged
+        return None
+
+    @classmethod
     def _prune_single_doc_pages(cls, doc_id: UUID, plan: SearchPlan) -> Tuple[Optional[Set[int]], str]:
         mode = plan.effective_mode
 
@@ -383,42 +546,14 @@ class SearchService:
             return None, "FULL_SCAN"
 
         if mode == "WILDCARD":
-            # Never prune away pages with OCR lookalikes (e.g. NAO331/U16/001 for NA033*)
-            # or split tokens across delimiters (e.g. 'NA0331' + '/U16/001').
-            if any(ch in plan.raw_query for ch in " \t-_/."):
-                return None, "FULL_SCAN"
-            if plan.confusion_wildcard_regex is not None:
-                # For multi-literal wildcards like 'NA033*001', split OCR tokens may put
-                # literals in separate search_terms rows, so prune at the PAGE level via
-                # skeleton substring matching per literal instead of single-term regex matching.
-                if len(plan.wildcard_literals) >= 2 and hasattr(repo, "get_skeleton_candidate_pages"):
-                    if not (hasattr(repo, "has_complete_lexicon") and repo.has_complete_lexicon([doc_id])):
-                        return None, "FULL_SCAN"
-                    page_sets: Optional[Set[int]] = None
-                    for lit in plan.wildcard_literals:
-                        sk = TagNormalizer.ocr_skeleton(lit)
-                        if len(sk) < 2:
-                            return None, "FULL_SCAN"
-                        sr = repo.get_skeleton_candidate_pages([doc_id], {sk})
-                        if sr is None:
-                            return None, "FULL_SCAN"
-                        lp = sr.get(doc_id, set())
-                        page_sets = lp if page_sets is None else (page_sets & lp)
-                        if not page_sets:
-                            break
-                    return (page_sets if page_sets is not None else set()), "SKELETON"
-                if hasattr(repo, "get_regex_term_candidate_pages") and plan.wildcard_regex is not None:
-                    res = repo.get_regex_term_candidate_pages(
-                        [doc_id], [plan.wildcard_regex, plan.confusion_wildcard_regex]
-                    )
-                    if res is not None:
-                        return res.get(doc_id, set()), "SKELETON"
-                return None, "FULL_SCAN"
-            if hasattr(repo, "search_fts_literal_pages") and plan.wildcard_literals:
-                res = repo.search_fts_literal_pages([doc_id], plan.wildcard_literals, match_any=False)
-                if res is not None:
-                    return res.get(doc_id, set()), "TRIGRAM"
-            return None, "FULL_SCAN"
+            wc_map, strat = cls._resolve_wildcard_candidate_map(
+                doc_ids=[doc_id],
+                raw_pattern=plan.raw_query,
+                wildcard_rx=plan.wildcard_regex,
+                confusion_wildcard_rx=plan.confusion_wildcard_regex,
+                wildcard_literals=plan.wildcard_literals,
+            )
+            return (wc_map.get(doc_id, set()), strat) if wc_map is not None else (None, strat)
 
         if mode == "PHRASE":
             if plan.has_special_symbols:
@@ -426,6 +561,10 @@ class SearchService:
             # When OCR confusion is allowed, exact bigram/posting pruning would drop
             # pages with lookalike OCR words (e.g. FEEDWA1ER C0NTROL).
             if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes:
+                return None, "FULL_SCAN"
+            # Hyphenated line-breaks (e.g. FEED- + WATER) split tokens >= 5 chars across
+            # separate lexicon entries, so skip strict pruning when NORMALIZED_VARIANT is allowed.
+            if MatchTier.NORMALIZED_VARIANT in plan.allowed_modes and any(len(t) >= 5 for t in plan.phrase_tokens):
                 return None, "FULL_SCAN"
             if not plan.include_fuzzy and plan.phrase_bigrams and hasattr(repo, "get_bigram_candidate_pages"):
                 res = repo.get_bigram_candidate_pages([doc_id], plan.phrase_bigrams)
@@ -438,79 +577,13 @@ class SearchService:
             return None, "FULL_SCAN"
 
         if mode in ("BOOLEAN", "PROXIMITY") and plan.boolean_ast is not None:
-            def _leaf_pages(leaf: LeafNode) -> Optional[Set[int]]:
-                if isinstance(leaf, SpecNode) and hasattr(repo, "get_spec_candidate_pages"):
-                    sq = leaf.spec
-                    r = repo.get_spec_candidate_pages(
-                        [doc_id], sq.dimension.value, sq.min_value, sq.max_value, sq.inclusive_min, sq.inclusive_max
-                    )
-                    return None if r is None else r.get(doc_id, set())
-                if isinstance(leaf, RegexNode) and hasattr(repo, "search_fts_literal_pages"):
-                    comp = plan.leaf_regexes.get(leaf.pattern)
-                    if comp and comp.required_literals:
-                        r = repo.search_fts_literal_pages(
-                            [doc_id], list(comp.required_literals), match_any=comp.literals_match_any
-                        )
-                        return None if r is None else r.get(doc_id, set())
-                    return None
-                if isinstance(leaf, WildcardNode):
-                    if any(ch in leaf.pattern for ch in " \t-_/."):
-                        return None
-                    conf_wc = plan.leaf_confusion_wildcards.get(leaf.pattern)
-                    wc_rx = plan.leaf_wildcards.get(leaf.pattern)
-                    if conf_wc is not None and wc_rx is not None:
-                        if hasattr(repo, "get_regex_term_candidate_pages"):
-                            r = repo.get_regex_term_candidate_pages([doc_id], [wc_rx, conf_wc])
-                            return None if r is None else r.get(doc_id, set())
-                        return None
-                    if hasattr(repo, "search_fts_literal_pages"):
-                        from pdfpack_common.search_lexicon import extract_wildcard_literals
-                        lits = extract_wildcard_literals(leaf.pattern)
-                        if lits:
-                            r = repo.search_fts_literal_pages([doc_id], lits, match_any=False)
-                            return None if r is None else r.get(doc_id, set())
-                    return None
-                if isinstance(leaf, PhraseNode):
-                    toks = {t.upper() for t in TagNormalizer.parse_phrase_tokens(leaf.text)}
-                    if (
-                        not toks
-                        or plan.include_fuzzy
-                        or (not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes)
-                        or any(re.search(r'["#%+/&°\'±]', t) for t in toks)
-                    ):
-                        return None
-                    return repo.get_candidate_pages(doc_id, toks, match_any=False)
-                if isinstance(leaf, TermNode):
-                    if re.search(r'["#%+/&°\'±]', leaf.text):
-                        if len(leaf.text) >= 3 and hasattr(repo, "search_fts_literal_pages"):
-                            r = repo.search_fts_literal_pages([doc_id], [leaf.text], match_any=True)
-                            return None if r is None else r.get(doc_id, set())
-                        return None
-                    toks = _leaf_lookup_tokens(leaf.text)
-                    pages_acc: Set[int] = set()
-                    base = repo.get_candidate_pages(doc_id, toks, match_any=True)
-                    if base is None:
-                        return None
-                    pages_acc.update(base)
-                    if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes and hasattr(repo, "get_skeleton_candidate_pages"):
-                        sk = TagNormalizer.ocr_skeleton(leaf.text)
-                        if len(sk) >= 2:
-                            sr = repo.get_skeleton_candidate_pages([doc_id], {sk})
-                            if sr is not None:
-                                pages_acc.update(sr.get(doc_id, set()))
-                    if plan.include_fuzzy and hasattr(repo, "get_symspell_candidate_pages"):
-                        compact_leaf = TagNormalizer.compact_suggest_term(leaf.text)
-                        if len(compact_leaf) >= 3:
-                            fr = repo.get_symspell_candidate_pages([doc_id], symspell_lookup_keys(compact_leaf, plan.fuzzy_max_distance))
-                            if fr is not None:
-                                pages_acc.update(fr.get(doc_id, set()))
-                            else:
-                                return None
-                    return pages_acc
-                return None
-
-            pruned = BooleanQueryEvaluator.extract_candidate_pages(plan.boolean_ast, _leaf_pages)
-            return (pruned, "AST_POSTINGS") if pruned is not None else (None, "FULL_SCAN")
+            pruned_map = BooleanQueryEvaluator.extract_vault_candidate_pages(
+                plan.boolean_ast,
+                lambda leaf: cls._resolve_boolean_leaf_map([doc_id], plan, leaf),
+            )
+            if pruned_map is None:
+                return None, "FULL_SCAN"
+            return pruned_map.get(doc_id, set()), "AST_POSTINGS"
 
         # EXACT | WORD | TAG | NUMBER | SPEC / SYMBOL | FUZZY
         if plan.has_special_symbols:
@@ -780,50 +853,20 @@ class SearchService:
             return None, "FULL_SCAN"
 
         if mode == "WILDCARD":
-            if any(ch in plan.raw_query for ch in " \t-_/."):
-                return None, "FULL_SCAN"
-            if plan.confusion_wildcard_regex is not None:
-                if len(plan.wildcard_literals) >= 2 and hasattr(repo, "get_skeleton_candidate_pages"):
-                    if not (hasattr(repo, "has_complete_lexicon") and repo.has_complete_lexicon(doc_ids)):
-                        return None, "FULL_SCAN"
-                    merged_map: Optional[Dict[UUID, Set[int]]] = None
-                    for lit in plan.wildcard_literals:
-                        sk = TagNormalizer.ocr_skeleton(lit)
-                        if len(sk) < 2:
-                            return None, "FULL_SCAN"
-                        sr = repo.get_skeleton_candidate_pages(doc_ids, {sk})
-                        if sr is None:
-                            return None, "FULL_SCAN"
-                        if merged_map is None:
-                            merged_map = sr
-                        else:
-                            for d_u in list(merged_map.keys()):
-                                if d_u not in sr:
-                                    del merged_map[d_u]
-                                else:
-                                    merged_map[d_u].intersection_update(sr[d_u])
-                                    if not merged_map[d_u]:
-                                        del merged_map[d_u]
-                            if not merged_map:
-                                break
-                    return (merged_map or {}), "SKELETON"
-                if hasattr(repo, "get_regex_term_candidate_pages") and plan.wildcard_regex is not None:
-                    res = repo.get_regex_term_candidate_pages(
-                        doc_ids, [plan.wildcard_regex, plan.confusion_wildcard_regex]
-                    )
-                    if res is not None:
-                        return res, "SKELETON"
-                return None, "FULL_SCAN"
-            if hasattr(repo, "search_fts_literal_pages") and plan.wildcard_literals:
-                res = repo.search_fts_literal_pages(doc_ids, plan.wildcard_literals, match_any=False)
-                if res is not None:
-                    return res, "TRIGRAM"
-            return None, "FULL_SCAN"
+            return cls._resolve_wildcard_candidate_map(
+                doc_ids=doc_ids,
+                raw_pattern=plan.raw_query,
+                wildcard_rx=plan.wildcard_regex,
+                confusion_wildcard_rx=plan.confusion_wildcard_regex,
+                wildcard_literals=plan.wildcard_literals,
+            )
 
         if mode == "PHRASE":
             if plan.has_special_symbols:
                 return None, "FULL_SCAN"
             if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes:
+                return None, "FULL_SCAN"
+            if MatchTier.NORMALIZED_VARIANT in plan.allowed_modes and any(len(t) >= 5 for t in plan.phrase_tokens):
                 return None, "FULL_SCAN"
             if not plan.include_fuzzy and plan.phrase_bigrams and hasattr(repo, "get_bigram_candidate_pages"):
                 res = repo.get_bigram_candidate_pages(doc_ids, plan.phrase_bigrams)
@@ -835,8 +878,14 @@ class SearchService:
                     return res, "POSTINGS"
             return None, "FULL_SCAN"
 
-        if mode in ("BOOLEAN", "PROXIMITY"):
-            return None, "PER_DOC_AST"
+        if mode in ("BOOLEAN", "PROXIMITY") and plan.boolean_ast is not None:
+            pruned_map = BooleanQueryEvaluator.extract_vault_candidate_pages(
+                plan.boolean_ast,
+                lambda leaf: cls._resolve_boolean_leaf_map(doc_ids, plan, leaf),
+            )
+            if pruned_map is None:
+                return None, "PER_DOC_AST"
+            return pruned_map, "AST_POSTINGS"
 
         if plan.has_special_symbols:
             if len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
@@ -1305,6 +1354,7 @@ class SearchService:
                     # Promote tier ONLY when a genuinely higher-tier exact region agrees
                     if _TIER_WEIGHTS.get(cand.match_tier, 0) > _TIER_WEIGHTS.get(survivor.match_tier, 0):
                         survivor.match_tier = cand.match_tier
+                        survivor.matched_text = cand.matched_text
                         survivor.confidence = min(
                             TIER_CONFIDENCE_CEILING.get(cand.match_tier, 1.0),
                             cand.confidence,

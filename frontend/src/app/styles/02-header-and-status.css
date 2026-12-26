@@ -690,7 +690,7 @@
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  width: 316px;
+  width: 344px;
   max-width: calc(100vw - 24px);
   background-color: var(--surface);
   border: 1px solid var(--neutral-1);
@@ -1119,6 +1119,103 @@
 
 .search-opts-section--last {
   border-bottom: 1px solid var(--neutral-1);
+}
+
+.search-opts-section--top {
+  align-items: flex-start;
+}
+
+.search-opts-section--top .search-opts-label {
+  padding-top: 4px;
+}
+
+.search-opts-row--nowrap {
+  flex-wrap: nowrap;
+}
+
+.search-opts-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  flex-shrink: 0;
+}
+
+.search-opts-input-wrap:focus-within {
+  border-color: var(--primary);
+  background-color: var(--surface);
+}
+
+.search-opts-input {
+  width: 48px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  padding: 0;
+}
+
+.search-opts-unit {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+.search-opts-more {
+  border-bottom: 1px solid var(--neutral-1);
+}
+
+.search-opts-more-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: var(--radius-xs);
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+
+.search-opts-more-toggle:hover {
+  color: var(--ink);
+  background-color: var(--bg-surface-hover);
+}
+
+.search-opts-more-toggle:focus-visible {
+  outline: 2px solid var(--danger-border-strong);
+  outline-offset: -1px;
+}
+
+.search-opts-more-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.search-opts-more-chevron {
+  transition: transform var(--dur-fast) var(--ease-standard);
+}
+
+.search-opts-more-chevron--open {
+  transform: rotate(180deg);
+}
+
+.search-opts-more-body .search-opts-section--last {
+  border-bottom: 0;
 }
 
 .search-opts-label {

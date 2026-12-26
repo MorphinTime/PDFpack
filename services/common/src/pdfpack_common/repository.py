@@ -33,6 +33,7 @@ from pdfpack_common.search_lexicon import (
     aggregate_specs_from_regions,
     build_symspell_delete_rows,
     merge_suggest_rows,
+    resolve_source_mask,
     prefix_upper_bound,
     rank_suggest_candidates,
 )
@@ -1369,6 +1370,7 @@ class DurableRepository:
         document_ids: List[UUID],
         query: str,
         limit: Optional[int] = None,
+        source_types: Optional[List[str]] = None,
     ) -> Tuple[List[dict], int]:
         """
         Ranked autocomplete across one document (ACTIVE_DOC) or many (ALL_VAULT),
@@ -1405,6 +1407,7 @@ class DurableRepository:
 
         doc_strs = [str(d) for d in document_ids]
         placeholders = ",".join("?" for _ in doc_strs)
+        allowed_source_mask = resolve_source_mask(source_types)
 
         # Aggregated candidates keyed by term_norm
         candidates: Dict[str, Dict[str, Any]] = {}
@@ -1416,7 +1419,15 @@ class DurableRepository:
             exact_norm: str = "",
             exact_compact: str = "",
         ) -> None:
-            merge_suggest_rows(candidates, rows, match_type, match_rank, exact_norm, exact_compact)
+            merge_suggest_rows(
+                candidates,
+                rows,
+                match_type,
+                match_rank,
+                exact_norm,
+                exact_compact,
+                allowed_source_mask=allowed_source_mask,
+            )
 
         is_tag_like = False
         try:
@@ -1634,6 +1645,7 @@ class DurableRepository:
         document_ids: List[UUID],
         query: str,
         limit: Optional[int] = None,
+        source_types: Optional[List[str]] = None,
     ) -> Tuple[List[dict], int]:
         """
         Sub-2ms real phrase autocomplete backed by search_bigrams.
@@ -1654,6 +1666,7 @@ class DurableRepository:
         upper = self._prefix_upper_bound(prefix)
         doc_strs = [str(d) for d in document_ids]
         placeholders = ",".join("?" for _ in doc_strs)
+        allowed_source_mask = resolve_source_mask(source_types)
         merged: Dict[str, Dict[str, Any]] = {}
 
         try:
@@ -1671,6 +1684,9 @@ class DurableRepository:
                     (*doc_strs, prefix, upper),
                 )
                 for row in cur.fetchall():
+                    row_mask = int(row["source_mask"])
+                    if (row_mask & allowed_source_mask) == 0:
+                        continue
                     pn = row["phrase_norm"]
                     m_type = "EXACT" if pn == prefix else "PREFIX"
                     existing = merged.get(pn)
@@ -1683,13 +1699,13 @@ class DurableRepository:
                             "hit_count": int(row["hit_count"]),
                             "page_count": int(row["page_count"]),
                             "doc_ids": {row["document_id"]},
-                            "source_mask": int(row["source_mask"]),
+                            "source_mask": row_mask,
                         }
                     elif row["document_id"] not in existing["doc_ids"]:
                         existing["doc_ids"].add(row["document_id"])
                         existing["hit_count"] += int(row["hit_count"])
                         existing["page_count"] += int(row["page_count"])
-                        existing["source_mask"] |= int(row["source_mask"])
+                        existing["source_mask"] |= row_mask
         except Exception as e:
             logger.debug("suggest_phrases_failed", error=str(e))
             return ([], 0)

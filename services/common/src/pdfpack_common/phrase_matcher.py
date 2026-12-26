@@ -251,15 +251,44 @@ class PhraseMatcher:
         # 3. Multi-region atomic sequence matching (boundary-safe + OCR confusion + fuzzy + hyphen-aware)
         allow_confusion = (MatchTier.OCR_CONFUSION in allowed_modes) and not case_sensitive
         allow_fuzzy = include_fuzzy and (MatchTier.FUZZY_CANDIDATE in allowed_modes)
+        allow_hyphen_stitch = MatchTier.NORMALIZED_VARIANT in allowed_modes
         norm_tokens = [
             t if case_sensitive else (TagNormalizer.normalize_text(t).upper() or t.upper())
             for t in tokens
         ]
         boundary_rxs = [_word_boundary_regex(t, case_sensitive=case_sensitive) for t in tokens]
 
+        def _match_hyphen_pair(
+            target_token: str,
+            idx_pos: int,
+            regs_sorted: List[PageTextRegion],
+        ) -> Optional[Tuple[PageTextRegion, PageTextRegion, str]]:
+            if not allow_hyphen_stitch or len(target_token) < 5 or idx_pos + 1 >= len(regs_sorted):
+                return None
+            r1 = regs_sorted[idx_pos]
+            t1 = (r1.raw_text or "").strip()
+            if not t1.endswith("-") or len(t1) < 2:
+                return None
+            r2 = regs_sorted[idx_pos + 1]
+            t2 = (r2.raw_text or "").strip().strip(",;:.)")
+            if not t2 or not _pair_is_spatially_adjacent(r1, r2):
+                return None
+            joined = f"{t1[:-1]}{t2}"
+            j_cmp = joined if case_sensitive else joined.upper()
+            t_cmp = target_token if case_sensitive else target_token.upper()
+            if j_cmp == t_cmp:
+                return (r1, r2, "NORMALIZED")
+            if allow_confusion and not case_sensitive and is_confusion_match(t_cmp, j_cmp):
+                return (r1, r2, "CONFUSION")
+            return None
+
         n_reg = len(atomic_sorted)
         num_tokens = len(norm_tokens)
         for i in range(n_reg):
+            used_hyphen = False
+            used_confusion = False
+            used_fuzzy = False
+            max_edit = 0
             first_match = _match_token_against_region(
                 norm_tokens[0],
                 atomic_sorted[i],
@@ -269,14 +298,23 @@ class PhraseMatcher:
                 fuzzy_max_distance=fuzzy_max_distance,
                 boundary_rx=boundary_rxs[0],
             )
-            if first_match is None:
-                continue
+            if first_match is not None:
+                matched_regions = [atomic_sorted[i]]
+                used_confusion = (first_match[0] == "CONFUSION")
+                used_fuzzy = (first_match[0] == "FUZZY")
+                max_edit = first_match[1]
+                current_idx = i
+                matched_tok_count = 1
+            else:
+                h_pair = _match_hyphen_pair(norm_tokens[0], i, atomic_sorted)
+                if h_pair is None:
+                    continue
+                matched_regions = [h_pair[0], h_pair[1]]
+                used_hyphen = True
+                used_confusion = (h_pair[2] == "CONFUSION")
+                current_idx = i + 1
+                matched_tok_count = 1
 
-            matched_regions = [atomic_sorted[i]]
-            used_confusion = (first_match[0] == "CONFUSION")
-            used_fuzzy = (first_match[0] == "FUZZY")
-            max_edit = first_match[1]
-            current_idx = i
             match_success = True
 
             for t_idx in range(1, num_tokens):
@@ -302,13 +340,24 @@ class PhraseMatcher:
                             used_fuzzy = True
                             max_edit = max(max_edit, res[1])
                         current_idx = lookahead
+                        matched_tok_count += 1
+                        next_found = True
+                        break
+                    h_pair = _match_hyphen_pair(norm_tokens[t_idx], lookahead, atomic_sorted)
+                    if h_pair is not None:
+                        matched_regions.extend([h_pair[0], h_pair[1]])
+                        used_hyphen = True
+                        if h_pair[2] == "CONFUSION":
+                            used_confusion = True
+                        current_idx = lookahead + 1
+                        matched_tok_count += 1
                         next_found = True
                         break
                 if not next_found:
                     match_success = False
                     break
 
-            if not (match_success and len(matched_regions) == num_tokens):
+            if not (match_success and matched_tok_count == num_tokens):
                 continue
 
             union_bbox = _union_bbox(matched_regions)
@@ -319,6 +368,9 @@ class PhraseMatcher:
             elif used_confusion:
                 tier = MatchTier.OCR_CONFUSION
                 conf = MatchTierConfidence.OCR_CONFUSION
+            elif used_hyphen:
+                tier = MatchTier.NORMALIZED_VARIANT
+                conf = MatchTierConfidence.NORMALIZED_VARIANT
             else:
                 tier = MatchTier.EXACT_NATIVE if all_native else MatchTier.EXACT_OCR
                 conf = MatchTierConfidence.EXACT_NATIVE if all_native else MatchTierConfidence.EXACT_OCR

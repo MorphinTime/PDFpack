@@ -107,6 +107,22 @@ class RepositoryProtocol(Protocol):
         page_numbers: Optional[Set[int]] = None,
     ) -> Dict[str, Any]: ...
 
+    def suggest_terms(
+        self,
+        document_ids: List[UUID],
+        query: str,
+        limit: Optional[int] = None,
+        source_types: Optional[List[str]] = None,
+    ) -> Tuple[List[dict], int]: ...
+
+    def suggest_phrases(
+        self,
+        document_ids: List[UUID],
+        query: str,
+        limit: Optional[int] = None,
+        source_types: Optional[List[str]] = None,
+    ) -> Tuple[List[dict], int]: ...
+
     def save_export(self, export_data: dict) -> None: ...
 
     def get_export(self, export_id: UUID | str) -> Optional[dict]: ...

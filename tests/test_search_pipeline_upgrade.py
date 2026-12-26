@@ -283,3 +283,131 @@ def test_vault_wildcard_search_finds_ocr_lookalike_across_docs(tmp_path):
     res = SearchService.execute_vault_search([doc], SearchQueryRequest(query="NA033*"))
     assert res.total_hits == 1
     assert res.hits[0].matched_text == "NAO331/U16/001"
+
+
+def test_boolean_ast_multi_literal_wildcard_and_vault_pruning(tmp_path):
+    """Multi-literal wildcards in Boolean AST use skeleton pruning without false negatives,
+    and vault-wide Boolean/Proximity prunes non-matching documents at the DB layer."""
+    doc_match = _seed_doc(
+        tmp_path,
+        [
+            [
+                ("NAO331/U16/001", BoundingBox(x=10, y=100, width=90, height=12), "OCR", "OCR_WORD"),
+                ("VALVE", BoundingBox(x=115, y=100, width=40, height=12), "NATIVE", "WORD"),
+            ],
+        ],
+    )
+    doc_skip = _seed_doc(
+        tmp_path,
+        [
+            [
+                ("PUMP", BoundingBox(x=10, y=100, width=40, height=12), "NATIVE", "WORD"),
+                ("MOTOR", BoundingBox(x=60, y=100, width=40, height=12), "NATIVE", "WORD"),
+            ],
+        ],
+    )
+    d1 = repo.get_document(doc_match)
+    d2 = repo.get_document(doc_skip)
+    assert d1 is not None and d2 is not None
+
+    # Clear warm caches so DB pruning executes
+    for d_id in (doc_match, doc_skip):
+        repo.doc_word_index.pop(d_id, None)
+        repo.regions_by_page_cache.pop(d_id, None)
+        repo.regions.pop(d_id, None)
+
+    res_single = SearchService.execute_search(doc_match, SearchQueryRequest(query="NA033*001 AND VALVE"))
+    assert res_single.total_hits >= 1
+    assert res_single.pruning_strategy == "AST_POSTINGS"
+
+    res_vault = SearchService.execute_vault_search([d1, d2], SearchQueryRequest(query="NA033*001 AND VALVE"))
+    assert res_vault.total_hits >= 1
+    assert res_vault.pruning_strategy == "AST_POSTINGS"
+    assert res_vault.pages_scanned == 1
+    assert all(str(h.document_id) == str(doc_match) for h in res_vault.hits)
+
+    res_prox = SearchService.execute_vault_search([d1, d2], SearchQueryRequest(query="NA033*001 NEAR/150 VALVE"))
+    assert res_prox.total_hits >= 1
+    assert res_prox.pruning_strategy == "AST_POSTINGS"
+
+    # Unary NOT remains safely unpruned (no false negatives)
+    res_not = SearchService.execute_vault_search([d1, d2], SearchQueryRequest(query="NOT VALVE"))
+    assert res_not.total_hits == 0 or res_not.pruning_strategy in ("PER_DOC_AST", "FULL_SCAN")
+
+
+def test_phrase_hyphenated_line_break_matching(tmp_path):
+    """Multi-word phrase search matches hyphenated line-break tokens with union bbox
+    and NORMALIZED_VARIANT tier ceiling, while EXACT mode rejects them."""
+    doc_id = _seed_doc(
+        tmp_path,
+        [
+            [
+                ("CONTROL", BoundingBox(x=10, y=500, width=50, height=12), "NATIVE", "WORD"),
+                ("FEED-", BoundingBox(x=66, y=500, width=32, height=12), "NATIVE", "WORD"),
+                ("WATER", BoundingBox(x=10, y=484, width=38, height=12), "NATIVE", "WORD"),
+            ],
+            [
+                ("FEED-", BoundingBox(x=10, y=500, width=32, height=12), "NATIVE", "WORD"),
+                ("WATER", BoundingBox(x=10, y=484, width=38, height=12), "NATIVE", "WORD"),
+                ("CONTROL", BoundingBox(x=54, y=484, width=50, height=12), "NATIVE", "WORD"),
+            ],
+            [
+                # Non-adjacent hyphenated words far apart must NOT merge
+                ("FEED-", BoundingBox(x=10, y=700, width=32, height=12), "NATIVE", "WORD"),
+                ("WATER", BoundingBox(x=300, y=100, width=38, height=12), "NATIVE", "WORD"),
+                ("CONTROL", BoundingBox(x=344, y=100, width=50, height=12), "NATIVE", "WORD"),
+            ],
+        ],
+    )
+    res_first = SearchService.execute_search(doc_id, SearchQueryRequest(query='"FEEDWATER CONTROL"'))
+    assert [h.page_number for h in res_first.hits] == [2]
+    assert res_first.hits[0].match_tier == MatchTier.NORMALIZED_VARIANT
+    assert res_first.hits[0].confidence <= 0.90
+    assert res_first.hits[0].bbox.height > 20.0  # union covers both wrapped lines
+
+    res_second = SearchService.execute_search(doc_id, SearchQueryRequest(query='"CONTROL FEEDWATER"'))
+    assert [h.page_number for h in res_second.hits] == [1]
+    assert res_second.hits[0].match_tier == MatchTier.NORMALIZED_VARIANT
+
+    res_exact = SearchService.execute_search(
+        doc_id,
+        SearchQueryRequest(
+            query='"FEEDWATER CONTROL"',
+            search_type=SearchType.EXACT,
+            modes=[MatchTier.EXACT_NATIVE, MatchTier.EXACT_OCR],
+        ),
+    )
+    assert res_exact.total_hits == 0
+
+
+def test_nms_promotion_keeps_matched_text_consistent_with_tier():
+    """Promoting a survivor's tier in NMS also promotes matched_text so provenance stays consistent."""
+    from pdfpack_common.models import SearchHit
+
+    bbox = BoundingBox(x=10, y=100, width=120, height=28)
+    hyphen_hit = SearchHit(
+        page_number=1,
+        match_tier=MatchTier.NORMALIZED_VARIANT,
+        matched_text="FEED- WATER CONTROL",
+        confidence=0.90,
+        bbox=bbox,
+        context_snippet="",
+        source_type="NATIVE",
+        region_kind="WORD",
+    )
+    exact_block_hit = SearchHit(
+        page_number=1,
+        match_tier=MatchTier.EXACT_NATIVE,
+        matched_text="FEEDWATER CONTROL",
+        confidence=1.0,
+        bbox=bbox,
+        context_snippet="",
+        source_type="NATIVE",
+        region_kind="BLOCK",
+    )
+    fused, _ = SearchService._fuse_and_deduplicate_hits_with_consensus(
+        [hyphen_hit, exact_block_hit], query="FEEDWATER CONTROL"
+    )
+    assert len(fused) == 1
+    assert fused[0].match_tier == MatchTier.EXACT_NATIVE
+    assert fused[0].matched_text == "FEEDWATER CONTROL"

@@ -281,3 +281,162 @@ async def test_active_doc_and_vault_infinite_pagination_cache_and_isolation(tmp_
         assert v_after.status_code == 200
         assert v_after.json()["pruning_strategy"] != "CACHE"
         assert v_after.json()["total_hits"] == 250
+
+
+class _FakeRedis:
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+        self.fail = False
+
+    def get(self, key: str):
+        if self.fail:
+            raise RuntimeError("redis down")
+        return self.store.get(key)
+
+    def mget(self, keys: list[str]):
+        if self.fail:
+            raise RuntimeError("redis down")
+        return [self.store.get(k) for k in keys]
+
+    def setex(self, key: str, _ttl: int, value: str) -> None:
+        if self.fail:
+            raise RuntimeError("redis down")
+        self.store[key] = value
+
+    def incr(self, key: str) -> int:
+        if self.fail:
+            raise RuntimeError("redis down")
+        val = int(self.store.get(key, "0")) + 1
+        self.store[key] = str(val)
+        return val
+
+    def expire(self, _key: str, _ttl: int) -> None:
+        if self.fail:
+            raise RuntimeError("redis down")
+
+
+def test_search_result_cache_redis_l2_cross_worker_and_fallback():
+    fake = _FakeRedis()
+    worker_a = SearchResultCache(redis_client_provider=lambda: fake)
+    worker_b = SearchResultCache(redis_client_provider=lambda: fake)
+
+    run_id = uuid4()
+    doc_id = uuid4()
+    scope = ("org_1", "ws_1", f"doc:{doc_id}")
+    hit = SearchHit(
+        page_number=1,
+        match_tier=MatchTier.EXACT_NATIVE,
+        matched_text="VALVE-01",
+        confidence=1.0,
+        bbox=BoundingBox(x=10, y=10, width=40, height=12),
+        context_snippet="VALVE-01",
+        document_id=doc_id,
+    )
+    snap = CachedSearchSnapshot(
+        search_run_id=run_id,
+        scope_key=scope,
+        fingerprint="fp_abc",
+        query_normalized="VALVE-01",
+        coverage_status="FULL_COVERAGE",
+        unindexed_pages=[],
+        hits=[hit],
+        search_type_applied="TAG",
+        pages_scanned=1,
+        regions_scanned=1,
+        documents_scanned=1,
+        total_documents=1,
+        facets=None,
+        pruning_strategy="POSTINGS",
+        unindexed_pages_by_doc=None,
+        warning_codes=[],
+        document_ids={str(doc_id)},
+    )
+    assert worker_a.put(snap) is True
+
+    # Worker B (cold L1) reads snapshot from shared Redis L2
+    got_b = worker_b.get(run_id, scope, "fp_abc")
+    assert got_b is not None
+    assert [h.matched_text for h in got_b.hits] == ["VALVE-01"]
+
+    # Wrong scope or fingerprint misses
+    assert worker_b.get(run_id, ("org_2", "ws_1", f"doc:{doc_id}"), "fp_abc") is None
+    assert worker_b.get(run_id, scope, "fp_wrong") is None
+
+    # Invalidating on Worker A bumps version key -> Worker B (even with warm L1!) misses immediately
+    worker_a.invalidate_document(doc_id)
+    assert worker_b.get(run_id, scope, "fp_abc") is None
+
+    # Scope invalidation works across workers too
+    run_id_2 = uuid4()
+    snap2 = CachedSearchSnapshot(**{**snap.__dict__, "search_run_id": run_id_2, "version_stamps": None})
+    worker_a.put(snap2)
+    assert worker_b.get(run_id_2, scope, "fp_abc") is not None
+    worker_a.invalidate_scope("org_1", "ws_1")
+    assert worker_b.get(run_id_2, scope, "fp_abc") is None
+
+    # Oversized payload skips Redis safely without throwing
+    tiny_redis_cache = SearchResultCache(max_redis_bytes=16, redis_client_provider=lambda: fake)
+    run_id_3 = uuid4()
+    snap3 = CachedSearchSnapshot(**{**snap.__dict__, "search_run_id": run_id_3, "version_stamps": None})
+    assert tiny_redis_cache.put(snap3) is True
+    assert tiny_redis_cache.get(run_id_3, scope, "fp_abc") is not None
+    assert f"pdfpack:search:snap:{run_id_3}" not in fake.store
+
+    # Redis outage degrades cleanly to L1 without raising
+    fake.fail = True
+    run_id_4 = uuid4()
+    snap4 = CachedSearchSnapshot(**{**snap.__dict__, "search_run_id": run_id_4, "version_stamps": None})
+    assert worker_a.put(snap4) is True
+    assert worker_a.get(run_id_4, scope, "fp_abc") is not None
+    assert snap4.version_stamps is None  # caller snapshot not mutated
+
+    # Once Redis recovers, unstamped L1 entries written during outage are treated as stale
+    fake.fail = False
+    assert worker_a.get(run_id_4, scope, "fp_abc") is None
+
+    # clear() also invalidates Redis L2 so sibling workers cannot re-hydrate cleared snapshots
+    run_id_5 = uuid4()
+    snap5 = CachedSearchSnapshot(**{**snap.__dict__, "search_run_id": run_id_5, "version_stamps": None})
+    assert worker_a.put(snap5) is True
+    assert worker_b.get(run_id_5, scope, "fp_abc") is not None
+    worker_a.clear()
+    assert worker_b.get(run_id_5, scope, "fp_abc") is None
+
+
+@pytest.mark.anyio
+async def test_verify_hit_invalidates_document_search_cache(tmp_path):
+    org = f"org_vh_{uuid4().hex[:8]}"
+    headers = {"Authorization": f"Bearer {create_session_token('user_vh', role='engineer', org=org)}"}
+    doc_id = _seed_many_hits_doc(tmp_path, org, "verify.pdf", pages=10, hits_per_page=25)
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        r1 = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": "VALVE*", "limit": 200, "offset": 0},
+            headers=headers,
+        )
+        assert r1.status_code == 200
+        run_id = r1.json()["search_run_id"]
+
+        r_cached = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": "VALVE*", "limit": 200, "offset": 200, "search_run_id": run_id},
+            headers=headers,
+        )
+        assert r_cached.json()["pruning_strategy"] == "CACHE"
+
+        rv = await client.post(
+            f"/api/v1/documents/{doc_id}/verify-hit",
+            json={"hit_text": "VALVE-0001", "page_number": 1, "user_decision": "ACCEPTED"},
+            headers=headers,
+        )
+        assert rv.status_code == 200
+
+        r_after = await client.post(
+            f"/api/v1/documents/{doc_id}/search",
+            json={"query": "VALVE*", "limit": 200, "offset": 200, "search_run_id": run_id},
+            headers=headers,
+        )
+        assert r_after.status_code == 200
+        assert r_after.json()["pruning_strategy"] != "CACHE"

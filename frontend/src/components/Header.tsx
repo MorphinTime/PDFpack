@@ -27,6 +27,8 @@ import { SpringWidth } from './SpringWidth';
 import { HeaderMenu } from './HeaderMenu';
 import { RollingNumber } from './RollingNumber';
 import { fetchSearchSuggestions } from '../lib/api';
+import { countActiveSearchFilters } from '../lib/searchOptions';
+import { classifyQueryClient } from './searchGuide';
 import type { SuggestItem } from '../types';
 
 export const Header: React.FC = () => {
@@ -49,8 +51,12 @@ export const Header: React.FC = () => {
     searchType,
     searchSortBy,
     fuzzyMaxDistance,
+    proximityDistance,
+    proximityMetric,
     sourceFilter,
     tierFilter,
+    regionKindFilter,
+    minConfidence,
     workpackSheets,
     vaultDocuments,
     loadDocumentById,
@@ -76,8 +82,12 @@ export const Header: React.FC = () => {
     searchType: s.searchType,
     searchSortBy: s.searchSortBy,
     fuzzyMaxDistance: s.fuzzyMaxDistance,
+    proximityDistance: s.proximityDistance,
+    proximityMetric: s.proximityMetric,
     sourceFilter: s.sourceFilter,
     tierFilter: s.tierFilter,
+    regionKindFilter: s.regionKindFilter,
+    minConfidence: s.minConfidence,
     workpackSheets: s.workpackSheets,
     vaultDocuments: s.vaultDocuments,
     loadDocumentById: s.loadDocumentById,
@@ -107,16 +117,25 @@ export const Header: React.FC = () => {
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const showFuzzyDistance = includeFuzzy || searchType === 'FUZZY';
-  const activeFilterCount =
-    (exactOnly ? 1 : 0) +
-    (includeFuzzy ? 1 : 0) +
-    (caseSensitive ? 1 : 0) +
-    (searchType !== 'AUTO' ? 1 : 0) +
-    (searchSortBy !== 'PAGE' ? 1 : 0) +
-    (showFuzzyDistance && fuzzyMaxDistance === 2 ? 1 : 0) +
-    (sourceFilter !== 'ALL' ? 1 : 0) +
-    (tierFilter !== 'ALL' ? 1 : 0);
+  const queryIsProximity =
+    Boolean(searchQuery.trim()) && classifyQueryClient(searchQuery).modeId === 'proximity';
+  const activeFilterCount = countActiveSearchFilters(
+    {
+      exactOnly,
+      includeFuzzy,
+      caseSensitive,
+      searchType,
+      searchSortBy,
+      fuzzyMaxDistance,
+      proximityDistance,
+      proximityMetric,
+      sourceFilter,
+      tierFilter,
+      regionKindFilter,
+      minConfidence,
+    },
+    queryIsProximity
+  );
   const hasCustomSearchOptions = activeFilterCount > 0;
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -248,7 +267,7 @@ export const Header: React.FC = () => {
     }
 
     const docKey = searchScope === 'ACTIVE_DOC' ? document?.document_id ?? '' : 'vault';
-    const cacheKey = `${searchScope}:${docKey}:${token.toLowerCase()}`;
+    const cacheKey = `${searchScope}:${docKey}:${sourceFilter}:${token.toLowerCase()}`;
     const cached = suggestCacheRef.current.get(cacheKey);
     if (cached) {
       const cacheTimer = window.setTimeout(() => {
@@ -277,7 +296,8 @@ export const Header: React.FC = () => {
           inputVal,
           document?.document_id,
           undefined,
-          controller.signal
+          controller.signal,
+          sourceFilter
         );
         if (seq !== suggestRequestSeqRef.current || controller.signal.aborted) return;
 
@@ -317,6 +337,7 @@ export const Header: React.FC = () => {
   }, [
     inputVal,
     searchScope,
+    sourceFilter,
     document?.document_id,
     isSearchDisabled,
     isSearchFocused,

@@ -463,3 +463,114 @@ async def test_suggest_api_endpoints_isolation_and_limit():
         api_v1.dependency_overrides.pop(get_current_identity, None)
         for d in (doc_a, doc_a2, doc_b, doc_cancelled):
             api_repo.offload_document(d, purge_vault=True)
+
+
+@pytest.mark.anyio
+async def test_suggest_api_source_types_filter_and_validation():
+    org = f"org_src_{uuid4().hex[:6]}"
+    ws = f"ws_src_{uuid4().hex[:6]}"
+    doc_id = uuid4()
+    api_repo.create_document(doc_id, "src.pdf", "/tmp/src.pdf", "shasrc", 100, organization_id=org, workstation_id=ws)
+    p1 = api_repo.add_page(doc_id, PageInventoryRecord(page_number=1, width_points=612, height_points=792, route=PageRoute.HYBRID_MIXED))
+
+    n1 = _make_region(doc_id, p1, "ValveNative", region_kind="WORD", source_type="NATIVE", x=10.0, y=500.0)
+    n1.reading_order = 0
+    n2 = _make_region(doc_id, p1, "Control", region_kind="WORD", source_type="NATIVE", x=70.0, y=500.0)
+    n2.reading_order = 1
+    o1 = _make_region(doc_id, p1, "ValveScan", region_kind="OCR_WORD", source_type="OCR", x=10.0, y=400.0)
+    o1.reading_order = 2
+    o2 = _make_region(doc_id, p1, "Pump", region_kind="OCR_WORD", source_type="OCR", x=70.0, y=400.0)
+    o2.reading_order = 3
+    m1 = _make_region(doc_id, p1, "ValveBoth", region_kind="WORD", source_type="NATIVE", x=10.0, y=300.0)
+    m1.reading_order = 4
+    m2 = _make_region(doc_id, p1, "ValveBoth", region_kind="OCR_WORD", source_type="OCR", x=10.0, y=280.0)
+    m2.reading_order = 5
+    api_repo.add_regions(doc_id, [n1, n2, o1, o2, m1, m2])
+
+    async def _override():
+        return UserIdentity(user_id="eng_src", organization_id=org, role="engineer", workstation_id=ws)
+
+    api_v1.dependency_overrides[get_current_identity] = _override
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r_all = await client.get(f"/api/v1/documents/{doc_id}/suggest", params={"q": "VALVE"})
+            assert r_all.status_code == 200
+            assert r_all.json()["total_candidates"] == 3
+
+            r_nat = await client.get(
+                f"/api/v1/documents/{doc_id}/suggest",
+                params={"q": "VALVE", "source_types": "NATIVE"},
+            )
+            assert r_nat.status_code == 200
+            nat_terms = {s["term"] for s in r_nat.json()["suggestions"]}
+            assert nat_terms == {"VALVENATIVE", "VALVEBOTH"}
+            assert r_nat.json()["total_candidates"] == 2
+
+            r_ocr = await client.get(
+                "/api/v1/vault/suggest",
+                params={"q": "VALVE", "source_types": "OCR"},
+            )
+            assert r_ocr.status_code == 200
+            ocr_terms = {s["term"] for s in r_ocr.json()["suggestions"]}
+            assert ocr_terms == {"VALVESCAN", "VALVEBOTH"}
+            assert r_ocr.json()["total_candidates"] == 2
+
+            r_phr_nat = await client.get(
+                f"/api/v1/documents/{doc_id}/suggest",
+                params={"q": "VALVENATIVE CO", "source_types": "NATIVE"},
+            )
+            assert r_phr_nat.status_code == 200
+            assert any(s["term"] == "VALVENATIVE CONTROL" for s in r_phr_nat.json()["suggestions"])
+
+            r_phr_ocr = await client.get(
+                f"/api/v1/documents/{doc_id}/suggest",
+                params={"q": "VALVENATIVE CO", "source_types": "OCR"},
+            )
+            assert r_phr_ocr.status_code == 200
+            assert all(s["term"] != "VALVENATIVE CONTROL" for s in r_phr_ocr.json()["suggestions"])
+
+            r_bad = await client.get(
+                f"/api/v1/documents/{doc_id}/suggest",
+                params={"q": "VALVE", "source_types": "BOGUS"},
+            )
+            assert r_bad.status_code == 422
+            assert r_bad.json()["error"]["code"] == "INVALID_SOURCE_FILTER"
+
+            # Repeatable query params preserve all values and validate every entry
+            r_repeat = await client.get(
+                f"/api/v1/documents/{doc_id}/suggest",
+                params=[("q", "VALVE"), ("source_types", "NATIVE"), ("source_types", "OCR")],
+            )
+            assert r_repeat.status_code == 200
+            assert {s["term"] for s in r_repeat.json()["suggestions"]} == {
+                "VALVENATIVE",
+                "VALVESCAN",
+                "VALVEBOTH",
+            }
+            assert r_repeat.json()["total_candidates"] == 3
+
+            r_repeat_bad = await client.get(
+                f"/api/v1/documents/{doc_id}/suggest",
+                params=[("q", "VALVE"), ("source_types", "BOGUS"), ("source_types", "NATIVE")],
+            )
+            assert r_repeat_bad.status_code == 422
+            assert r_repeat_bad.json()["error"]["code"] == "INVALID_SOURCE_FILTER"
+
+            r_too_long = await client.get(
+                f"/api/v1/documents/{doc_id}/suggest",
+                params={"q": "VALVE", "source_types": "N" * 80},
+            )
+            assert r_too_long.status_code == 422
+            assert r_too_long.json()["error"]["code"] == "INVALID_SOURCE_FILTER"
+
+            # Phrase + term merge preserves total_candidates accurately when limit is small
+            r_merged = await client.get(
+                f"/api/v1/documents/{doc_id}/suggest",
+                params={"q": "VALVENATIVE CO", "limit": 1},
+            )
+            assert r_merged.status_code == 200
+            assert len(r_merged.json()["suggestions"]) == 1
+            assert r_merged.json()["total_candidates"] >= 2
+    finally:
+        api_v1.dependency_overrides.pop(get_current_identity, None)
+        api_repo.offload_document(doc_id, purge_vault=True)

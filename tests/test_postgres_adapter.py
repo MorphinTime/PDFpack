@@ -195,6 +195,68 @@ def test_suggest_terms_merges_and_ranks_exact_over_prefix():
     assert items[1]["match_type"] == "PREFIX"
 
 
+def test_postgres_suggest_filters_by_source_types():
+    doc_id = uuid4()
+
+    def handler(sql, params):
+        if "search_terms" in sql and "term_norm >= :lo" in sql:
+            return _FakeResult(
+                rows=[
+                    {
+                        "document_id": str(doc_id),
+                        "term_norm": "VALVE-NAT",
+                        "term_compact": "VALVENAT",
+                        "display_term": "VALVE-NAT",
+                        "term_kind": "TAG",
+                        "hit_count": 2,
+                        "page_count": 1,
+                        "source_mask": 1,
+                    },
+                    {
+                        "document_id": str(doc_id),
+                        "term_norm": "VALVE-OCR",
+                        "term_compact": "VALVEOCR",
+                        "display_term": "VALVE-OCR",
+                        "term_kind": "TAG",
+                        "hit_count": 1,
+                        "page_count": 1,
+                        "source_mask": 2,
+                    },
+                ]
+            )
+        if "search_bigrams" in sql:
+            return _FakeResult(
+                rows=[
+                    {
+                        "document_id": str(doc_id),
+                        "phrase_norm": "VALVE CONTROL",
+                        "display_phrase": "Valve Control",
+                        "hit_count": 1,
+                        "page_count": 1,
+                        "source_mask": 1,
+                    },
+                    {
+                        "document_id": str(doc_id),
+                        "phrase_norm": "VALVE CHECK",
+                        "display_phrase": "Valve Check",
+                        "hit_count": 1,
+                        "page_count": 1,
+                        "source_mask": 2,
+                    },
+                ]
+            )
+        return _FakeResult(rows=[])
+
+    repo, factory, _ = _make_repo_with_fake_session(handler)
+    with patch("pdfpack_common.repositories.postgres.get_session_factory", return_value=factory):
+        ocr_items, ocr_total = asyncio.run(repo.suggest_terms([doc_id], "VALVE", source_types=["OCR"]))
+        nat_phrases, nat_p_total = asyncio.run(repo.suggest_phrases([doc_id], "VALVE CO", source_types=["NATIVE"]))
+    assert ocr_total == 1
+    assert [i["term"] for i in ocr_items] == ["VALVE-OCR"]
+    assert nat_p_total == 1
+    assert [i["term"] for i in nat_phrases] == ["VALVE CONTROL"]
+
+
 def test_wipe_scope_data_escapes_wildcards_and_deletes_all_tables():
     doc_id = str(uuid4())
     exp_id = str(uuid4())

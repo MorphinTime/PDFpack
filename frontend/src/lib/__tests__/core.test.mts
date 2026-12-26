@@ -10,6 +10,13 @@ import {
   getDocumentPageCounts,
   isDocumentBusy,
 } from '../indexingStatus.ts';
+import {
+  buildStoreSearchRequest,
+  buildSuggestUrl,
+  countActiveSearchFilters,
+  SEARCH_MODE_OPTIONS,
+  transitionSearchType,
+} from '../searchOptions.ts';
 import type { DocumentMeta } from '../../types/index.ts';
 
 function toBase64Url(input: string | Uint8Array): string {
@@ -182,5 +189,110 @@ describe('indexingStatus helpers', () => {
     assert.equal(formatIndexingStage('INDEXING PAGES (4/10)'), 'Indexing page 4 of 10');
     assert.equal(formatIndexingStage('VALIDATING'), 'Checking file');
     assert.equal(formatPageRouteLabel('LARGE_DRAWING'), 'Large drawing');
+  });
+});
+
+describe('searchOptions helpers', () => {
+  const baseState = {
+    exactOnly: false,
+    includeFuzzy: false,
+    caseSensitive: false,
+    searchType: 'AUTO' as const,
+    searchSortBy: 'PAGE' as const,
+    fuzzyMaxDistance: 1 as const,
+    proximityDistance: null,
+    proximityMetric: 'CENTER' as const,
+    sourceFilter: 'ALL' as const,
+    tierFilter: 'ALL' as const,
+    regionKindFilter: [] as string[],
+    minConfidence: null,
+  };
+
+  it('exposes all 11 backend SearchType modes', () => {
+    assert.equal(SEARCH_MODE_OPTIONS.length, 11);
+    const values = new Set(SEARCH_MODE_OPTIONS.map((m) => m.value));
+    for (const expected of [
+      'AUTO',
+      'WORD',
+      'TAG',
+      'PHRASE',
+      'EXACT',
+      'WILDCARD',
+      'BOOLEAN',
+      'PROXIMITY',
+      'FUZZY',
+      'SPEC_RANGE',
+      'REGEX',
+    ] as const) {
+      assert.equal(values.has(expected), true);
+    }
+  });
+
+  it('clears mode-forced flags when leaving EXACT or FUZZY', () => {
+    const exact = transitionSearchType(baseState, 'EXACT');
+    assert.deepEqual(exact, { searchType: 'EXACT', exactOnly: true, includeFuzzy: false });
+
+    const backFromExact = transitionSearchType(exact, 'AUTO');
+    assert.deepEqual(backFromExact, { searchType: 'AUTO', exactOnly: false, includeFuzzy: false });
+
+    const fuzzy = transitionSearchType(exact, 'FUZZY');
+    assert.deepEqual(fuzzy, { searchType: 'FUZZY', exactOnly: false, includeFuzzy: true });
+
+    const backFromFuzzy = transitionSearchType(fuzzy, 'AUTO');
+    assert.deepEqual(backFromFuzzy, { searchType: 'AUTO', exactOnly: false, includeFuzzy: false });
+
+    // Manual flag toggled in AUTO stays intact when switching to BOOLEAN
+    const manual = { searchType: 'AUTO' as const, exactOnly: true, includeFuzzy: false };
+    assert.deepEqual(transitionSearchType(manual, 'BOOLEAN'), {
+      searchType: 'BOOLEAN',
+      exactOnly: true,
+      includeFuzzy: false,
+    });
+  });
+
+  it('builds identical filter payloads for search and pagination and counts active filters', () => {
+    const rich = {
+      ...baseState,
+      searchType: 'PROXIMITY' as const,
+      proximityDistance: 120,
+      proximityMetric: 'EDGE' as const,
+      sourceFilter: 'OCR' as const,
+      regionKindFilter: ['BUBBLE', 'TABLE_CELL'],
+      minConfidence: 0.75,
+    };
+    assert.equal(countActiveSearchFilters(rich), 6);
+
+    const firstPage = buildStoreSearchRequest(rich, { limit: 200, offset: 0, includeFacets: true });
+    const nextPage = buildStoreSearchRequest(rich, {
+      limit: 200,
+      offset: 200,
+      searchRunId: 'run-1',
+      includeFacets: false,
+    });
+    assert.deepEqual(firstPage.options.filters, nextPage.options.filters);
+    assert.equal(firstPage.options.proximityDistance, 120);
+    assert.equal(nextPage.options.proximityDistance, 120);
+    assert.equal(firstPage.options.proximityMetric, 'EDGE');
+    assert.equal(nextPage.options.proximityMetric, 'EDGE');
+    assert.deepEqual(firstPage.options.filters, {
+      source_types: ['OCR'],
+      region_kinds: ['BUBBLE', 'TABLE_CELL'],
+      min_confidence: 0.75,
+    });
+  });
+
+  it('appends source_types only when source filter is narrowed on suggest URLs', () => {
+    assert.equal(
+      buildSuggestUrl('/api/v1', 'ACTIVE_DOC', 'valve', 'doc-1', 50, 'ALL'),
+      '/api/v1/documents/doc-1/suggest?q=valve&limit=50'
+    );
+    assert.equal(
+      buildSuggestUrl('/api/v1', 'ACTIVE_DOC', 'valve', 'doc-1', undefined, 'OCR'),
+      '/api/v1/documents/doc-1/suggest?q=valve&source_types=OCR'
+    );
+    assert.equal(
+      buildSuggestUrl('/api/v1', 'ALL_VAULT', 'pump', undefined, 25, 'NATIVE'),
+      '/api/v1/vault/suggest?q=pump&limit=25&source_types=NATIVE'
+    );
   });
 });

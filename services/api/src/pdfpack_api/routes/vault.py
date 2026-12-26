@@ -36,6 +36,7 @@ from pdfpack_api.routes.auth import _is_secure_request
 from pdfpack_api.services.document_service import DocumentService
 from pdfpack_api.services.search_result_cache import search_result_cache
 from pdfpack_api.services.search_service import SearchService
+from pdfpack_api.routes.search import parse_source_types_param
 from pdfpack_common.models import (
     SearchQueryRequest,
     SearchResponse,
@@ -138,11 +139,13 @@ async def get_vault_statistics(
 async def suggest_vault_terms(
     q: str = Query(..., min_length=1, max_length=128),
     limit: int = Query(50, ge=1, le=200),
+    source_types: list[str] | None = Query(None),
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """Returns ranked autocomplete suggestions across all indexed PDFs in the tenant vault."""
     _enforce_prod_ws(identity)
     t_start = time.perf_counter()
+    parsed_sources = parse_source_types_param(source_types)
     effective_token, _ = TagNormalizer.extract_effective_suggest_token(q)
     if len(effective_token.strip()) < 2:
         elapsed_ms = (time.perf_counter() - t_start) * 1000.0
@@ -185,14 +188,19 @@ async def suggest_vault_terms(
         )
 
     raw_items, total_candidates = await asyncio.to_thread(
-        repo.suggest_terms, doc_ids, effective_token, limit
+        repo.suggest_terms, doc_ids, effective_token, limit, parsed_sources
     )
     if " " in q.strip() and not q.strip().startswith("/") and not q.strip().lower().startswith("regex:"):
-        phrase_items, _ = await asyncio.to_thread(repo.suggest_phrases, doc_ids, q, limit)
+        phrase_items, phrase_total = await asyncio.to_thread(
+            repo.suggest_phrases, doc_ids, q, limit, parsed_sources
+        )
         if phrase_items:
             seen_terms = {it["term"] for it in phrase_items}
-            raw_items = (phrase_items + [it for it in raw_items if it["term"] not in seen_terms])[:limit]
-            total_candidates = max(total_candidates, len(raw_items))
+            raw_term_count = len(raw_items)
+            deduped_terms = [it for it in raw_items if it["term"] not in seen_terms]
+            overlap = raw_term_count - len(deduped_terms)
+            raw_items = (phrase_items + deduped_terms)[:limit]
+            total_candidates = max(len(raw_items), total_candidates + phrase_total - overlap)
     elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
     return SearchSuggestResponse(
