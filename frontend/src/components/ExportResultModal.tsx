@@ -983,20 +983,20 @@ export const ExportResultModal: React.FC = () => {
 
         {/* Footer */}
         <div className="erm-footer">
-          <div className="erm-footer-actions">
-            <button
-              type="button"
-              onClick={() => setExportModal(false)}
-              className="btn-muted erm-footer-btn"
-            >
-              Close
-            </button>
+          <button
+            type="button"
+            onClick={() => setExportModal(false)}
+            className="btn-ghost erm-footer-btn erm-close-action"
+          >
+            Close
+          </button>
 
+          <div className="erm-footer-actions">
             <button
               type="button"
               onClick={handlePreview}
               disabled={isPreviewing}
-              className="btn-secondary erm-footer-btn"
+              className="btn-ghost erm-footer-btn erm-preview-btn"
               title="Open PDF in a new tab"
             >
               {isPreviewing ? (
@@ -1006,7 +1006,7 @@ export const ExportResultModal: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <Eye size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <Eye size={14} strokeWidth={1.6} aria-hidden="true" />
                   <span>Preview</span>
                 </>
               )}

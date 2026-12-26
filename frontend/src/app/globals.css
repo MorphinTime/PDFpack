@@ -15319,7 +15319,7 @@ button:active:not(:disabled) .switch-thumb {
   background-color: var(--surface-alt);
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 12px;
   flex-shrink: 0;
 }
@@ -15327,22 +15327,48 @@ button:active:not(:disabled) .switch-thumb {
 .erm-footer-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .erm-footer-btn {
-  height: 36px;
-  padding: 0 14px;
+  height: 38px;
+  padding: 0 16px;
   font-size: 13px;
+  font-weight: 500;
+}
+
+.erm-close-action {
+  color: var(--muted);
+  border-color: var(--neutral-1);
+}
+
+.erm-close-action:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.erm-preview-btn {
+  color: var(--ink);
+  background-color: var(--surface-alt);
+  border-color: var(--neutral-1);
+  box-shadow: var(--shadow-btn-rest);
+}
+
+.erm-preview-btn svg {
+  color: var(--muted);
+  transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.erm-preview-btn:hover:not(:disabled) svg {
+  color: var(--ink);
 }
 
 .erm-download-btn {
   position: relative;
   overflow: hidden;
-  height: 36px;
-  padding: 0 18px;
+  height: 38px;
+  padding: 0 20px;
   font-size: 13px;
-  min-width: 144px;
+  min-width: 152px;
   transition:
     background-color 200ms var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard),
@@ -15391,6 +15417,12 @@ button:active:not(:disabled) .switch-thumb {
   .erm-footer {
     flex-direction: column-reverse;
     align-items: stretch;
+    gap: 8px;
+  }
+
+  .erm-close-action {
+    width: 100%;
+    justify-content: center;
   }
 
   .erm-footer-actions {
