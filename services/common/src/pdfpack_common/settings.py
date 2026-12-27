@@ -86,8 +86,23 @@ def get_ocr_embedded_images_mode() -> str:
 
 
 def get_ocr_fallback_passes() -> bool:
-    """When True, runs autocontrast/line-thinning fallback only if pass 1 yields low word count."""
+    """When True, runs autocontrast/Sauvola/line-thinning fallback only if pass 1 yields low word count."""
     return env_bool("OCR_FALLBACK_PASSES", True)
+
+
+def get_ocr_enable_sauvola_fallback() -> bool:
+    """Opt-in additive Sauvola binarization run strictly after existing fallbacks (False by default)."""
+    return env_bool("OCR_ENABLE_SAUVOLA_FALLBACK", False)
+
+
+def get_ocr_enable_denoise_fallback() -> bool:
+    """When True, runs 3x3 median denoise before Sauvola inside the low-yield fallback path."""
+    return env_bool("OCR_ENABLE_DENOISE_FALLBACK", False)
+
+
+def get_ocr_enable_deskew() -> bool:
+    """Opt-in deskew inside the low-yield fallback path only (False by default for zero P&ID risk)."""
+    return env_bool("OCR_ENABLE_DESKEW", False)
 
 
 def get_enable_table_extraction() -> bool:

@@ -7,12 +7,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
 import pymupdf
 
+from pdfpack_common.logger import get_logger
 from pdfpack_common.models import (
     CoverPageConfig,
     CoverPageHeaderConfig,
@@ -72,6 +74,119 @@ def format_slices_display(pages: List[int], slice_names: Dict[int, str]) -> str:
         else:
             parts.append(f"P.{p}")
     return ", ".join(parts)
+
+
+_MAX_TOC_ENTRIES = 2000
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_exporter_logger = get_logger("pdfpack_common.exporter")
+
+
+def _clean_toc_title(raw: Any, fallback: str) -> str:
+    text = str(raw) if raw is not None else ""
+    cleaned = _CTRL_CHAR_RE.sub(" ", text).strip()
+    return (cleaned or fallback)[:240]
+
+
+def _append_sanitized_toc_entry(
+    toc: List[List[Any]],
+    level: int,
+    title: Any,
+    page_1based: int,
+    max_page: int,
+) -> None:
+    """
+    Appends a PyMuPDF TOC entry while enforcing strict hierarchy invariants:
+    - strips control characters from untrusted titles
+    - first entry must be level 1
+    - each entry's level <= previous entry's level + 1
+    - 1 <= page_1based <= max_page
+    - caps total entries at _MAX_TOC_ENTRIES
+    """
+    if len(toc) >= _MAX_TOC_ENTRIES:
+        return
+    if page_1based < 1 or page_1based > max_page:
+        return
+    clean_title = _clean_toc_title(title, fallback=f"Page {page_1based}")
+    safe_level = max(1, int(level))
+    if not toc:
+        safe_level = 1
+    else:
+        prev_level = int(toc[-1][0])
+        if safe_level > prev_level + 1:
+            safe_level = prev_level + 1
+    toc.append([safe_level, clean_title, int(page_1based)])
+
+
+def _remap_source_outline(
+    toc: List[List[Any]],
+    src_doc: pymupdf.Document,
+    src_to_out_page: Dict[int, int],
+    base_level: int,
+    max_out_page: int,
+) -> None:
+    """
+    Appends source document outline entries whose target pages exist in the export
+    under a dedicated 'Original Bookmarks' node so remapped entries stay grouped
+    and never disrupt the flat per-sheet page list. Adapted from storytold/pdfcraft
+    (crates/organize/src/import.rs, MIT License).
+    """
+    try:
+        raw_toc = src_doc.get_toc(simple=True) or []
+    except Exception as exc:
+        _exporter_logger.warning("export_source_toc_read_failed", error=str(exc))
+        return
+    remapped: List[Tuple[int, str, int]] = []
+    for entry in raw_toc:
+        if len(toc) + len(remapped) >= _MAX_TOC_ENTRIES:
+            break
+        if not isinstance(entry, (list, tuple)) or len(entry) < 3:
+            continue
+        try:
+            orig_lvl = int(entry[0])
+            orig_title = _clean_toc_title(entry[1], fallback="")
+            orig_page = int(entry[2])
+        except (TypeError, ValueError):
+            continue
+        out_page = src_to_out_page.get(orig_page)
+        if out_page is None or not orig_title:
+            continue
+        remapped.append((base_level + 1 + max(0, orig_lvl - 1), orig_title, out_page))
+    if not remapped:
+        return
+    _append_sanitized_toc_entry(toc, base_level, "Original Bookmarks", remapped[0][2], max_out_page)
+    for lvl, title, out_page in remapped:
+        _append_sanitized_toc_entry(toc, lvl, title, out_page, max_out_page)
+
+
+def _apply_workpack_toc(
+    out_doc: pymupdf.Document,
+    insert_manifest_cover: bool,
+    groups: List[Tuple[str, List[Tuple[int, int, Optional[str]]], pymupdf.Document]],
+) -> None:
+    """Shared lossless navigation outline builder for single- and multi-document exports."""
+    try:
+        total_out_pages = len(out_doc)
+        toc: List[List[Any]] = []
+        if insert_manifest_cover:
+            _append_sanitized_toc_entry(toc, 1, "Work-Pack Provenance Cover", 1, total_out_pages)
+        for fname, entries, src_doc in groups:
+            if not entries:
+                continue
+            sheet_word = "sheet" if len(entries) == 1 else "sheets"
+            _append_sanitized_toc_entry(
+                toc, 1, f"{_clean_toc_title(fname, 'Document')} ({len(entries)} {sheet_word})", entries[0][1], total_out_pages
+            )
+            src_to_out_page: Dict[int, int] = {}
+            for src_p, out_p, s_name in entries:
+                src_to_out_page.setdefault(src_p, out_p)
+                s_text = _clean_toc_title(s_name, fallback="") if s_name is not None else ""
+                label = f"P.{src_p}: {s_text}" if s_text else f"Page {src_p}"
+                _append_sanitized_toc_entry(toc, 2, label, out_p, total_out_pages)
+            _remap_source_outline(toc, src_doc, src_to_out_page, base_level=2, max_out_page=total_out_pages)
+        if toc:
+            out_doc.set_toc(toc)
+    except Exception as exc:
+        _exporter_logger.warning("export_set_toc_failed", error=str(exc))
 
 
 class LosslessExportEngine:
@@ -586,6 +701,8 @@ class LosslessExportEngine:
         markup_style: str = "NONE",
         highlight_hits: Optional[List[Any]] = None,
         cover_page_config: Optional[CoverPageConfig] = None,
+        include_bookmarks: bool = True,
+        source_filename: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Executes complete lossless export workflow:
@@ -752,6 +869,15 @@ class LosslessExportEngine:
                         fontname="helv",
                     )
 
+            # Optional lossless navigation outline (metadata-only; never alters page streams)
+            if include_bookmarks:
+                display_name = source_filename or source_pdf_path.name
+                entries = [
+                    (p, content_start_idx + out_offset + 1, None)
+                    for out_offset, p in enumerate(selected_pages)
+                ]
+                _apply_workpack_toc(out_doc, insert_manifest_cover, [(display_name, entries, src_doc)])
+
             # Save with clean garbage collection and deflation
             out_doc.save(str(temp_out), garbage=3, deflate=True)
             out_doc.close()
@@ -859,6 +985,8 @@ class LosslessExportEngine:
         allow_duplicates: bool = False,
         markup_style: str = "NONE",
         cover_page_config: Optional[CoverPageConfig] = None,
+        include_bookmarks: bool = True,
+        source_filename: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Losslessly slices requested pages from multiple distinct master PDFs,
@@ -1093,6 +1221,24 @@ class LosslessExportEngine:
                             color=(0.8, 0.05, 0.05),
                             fontname="helv",
                         )
+
+                # Optional lossless navigation outline (metadata-only; never alters page streams)
+                if include_bookmarks:
+                    doc_groups: Dict[Any, List[Tuple[int, int, Optional[str]]]] = {}
+                    doc_filenames: Dict[Any, str] = {}
+                    for out_offset, item in enumerate(items):
+                        did = item["document_id"]
+                        src_p = int(item["page_number"])
+                        out_p = content_start_idx + out_offset + 1
+                        s_name = item.get("slice_name")
+                        doc_groups.setdefault(did, []).append((src_p, out_p, s_name))
+                        if did not in doc_filenames:
+                            doc_filenames[did] = str(item.get("filename") or f"Document {did}")
+                    groups = [
+                        (doc_filenames[did], entries, src_docs[did])
+                        for did, entries in doc_groups.items()
+                    ]
+                    _apply_workpack_toc(out_doc, insert_manifest_cover, groups)
 
                 # Save compiled lossless document
                 out_doc.save(str(temp_out), garbage=3, deflate=True)

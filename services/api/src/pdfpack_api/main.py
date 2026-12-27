@@ -30,7 +30,7 @@ from pdfpack_api.errors import (
     global_exception_handler,
 )
 from pdfpack_api.metrics import metrics_registry
-from pdfpack_api.routes import health, documents, search, export, auth, vault
+from pdfpack_api.routes import health, documents, search, export, auth, vault, compare
 
 configure_logging(service_name="pdfpack-api", log_level=settings.LOG_LEVEL)
 logger = get_logger("pdfpack_api")
@@ -274,6 +274,7 @@ async def prometheus_metrics():
 api_v1 = FastAPI(**_docs_kwargs)
 api_v1.include_router(health.router)
 api_v1.include_router(auth.router)
+api_v1.include_router(compare.router, dependencies=[Depends(get_current_identity)])
 api_v1.include_router(documents.router, dependencies=[Depends(get_current_identity)])
 api_v1.include_router(vault.router, dependencies=[Depends(get_current_identity)])
 api_v1.include_router(search.router, dependencies=[Depends(get_current_identity)])

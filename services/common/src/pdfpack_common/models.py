@@ -383,6 +383,7 @@ class ExportRequest(BaseModel):
     markup_style: MarkupStyle = MarkupStyle.NONE
     highlight_hits: Optional[List[SearchHit]] = None
     cover_page_config: Optional[CoverPageConfig] = None
+    include_bookmarks: bool = True
 
 
 class ExportResponse(BaseModel):
@@ -421,6 +422,7 @@ class MultiDocumentExportRequest(BaseModel):
     authorized_by: Optional[str] = None
     markup_style: MarkupStyle = MarkupStyle.NONE
     cover_page_config: Optional[CoverPageConfig] = None
+    include_bookmarks: bool = True
 
 
 class HitVerificationRequest(BaseModel):

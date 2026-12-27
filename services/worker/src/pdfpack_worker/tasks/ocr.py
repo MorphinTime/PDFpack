@@ -20,10 +20,20 @@ from pdfpack_common.logger import get_logger
 from pdfpack_common.models import BoundingBox, PageTextRegion
 from pdfpack_common.settings import (
     get_ocr_default_dpi,
+    get_ocr_enable_denoise_fallback,
+    get_ocr_enable_deskew,
     get_ocr_fallback_passes,
+    get_ocr_enable_sauvola_fallback,
     get_ocr_page_timeout_seconds,
 )
 from pdfpack_common.normalizer import TagNormalizer
+from pdfpack_worker.tasks.preprocess import (
+    InverseTransform,
+    deskew_image,
+    estimate_skew_angle,
+    median_denoise,
+    sauvola_binarize,
+)
 
 logger = get_logger("pdfpack_worker.ocr")
 
@@ -700,10 +710,13 @@ class TiledOCREngine:
         # avoiding 3x-10x slowdown and MaxFilter junk token explosions on normal pages.
         cfg = "--psm 12 --oem 1" if use_osd else "--psm 11 --oem 1"
         gray_img = img if img.mode == "L" else img.convert("L")
-        seen_words_in_tile: Dict[Tuple[str, int, int, int], float] = {}
+        seen_words_in_tile: Dict[Tuple[str, int, int, int], Tuple[float, int]] = {}
         timeout_sec = max(5, get_ocr_page_timeout_seconds())
 
-        def _run_one_pass(cur_img: Image.Image) -> int:
+        def _run_one_pass(
+            cur_img: Image.Image,
+            inv_transform: Optional[InverseTransform] = None,
+        ) -> int:
             try:
                 data = run_fast_ocr_dict(cur_img, timeout_sec=timeout_sec, dpi=dpi, use_osd=use_osd)
             except RuntimeError as timeout_err:
@@ -723,7 +736,8 @@ class TiledOCREngine:
 
             hi_conf_count = 0
             n_boxes = len(data["text"])
-            img_w, img_h = cur_img.size
+            img_w, img_h = gray_img.size
+            use_inv = inv_transform is not None and not inv_transform.is_identity
 
             for i in range(n_boxes):
                 word = data["text"][i].strip()
@@ -743,11 +757,23 @@ class TiledOCREngine:
                 w = data["width"][i]
                 h = data["height"][i]
 
+                if use_inv and inv_transform is not None:
+                    mx0, my0, mx1, my1 = inv_transform.map_rect(x, y, x + w, y + h)
+                    mx0 = max(0, min(img_w, mx0))
+                    my0 = max(0, min(img_h, my0))
+                    mx1 = max(0, min(img_w, mx1))
+                    my1 = max(0, min(img_h, my1))
+                    if mx1 <= mx0 or my1 <= my0:
+                        continue
+                    x = mx0
+                    y = my0
+                    w = mx1 - mx0
+                    h = my1 - my0
+
                 w_key = (norm, x // 5, y // 5, angle)
-                prev_conf = seen_words_in_tile.get(w_key)
-                if prev_conf is not None and conf <= prev_conf:
+                prev = seen_words_in_tile.get(w_key)
+                if prev is not None and conf <= prev[0]:
                     continue
-                seen_words_in_tile[w_key] = conf
 
                 if angle == 90:
                     orig_x = img_h - (y + h)
@@ -778,40 +804,68 @@ class TiledOCREngine:
                     tile_offset_x=tile_offset_x,
                     tile_offset_y=tile_offset_y,
                 )
-
-                out_regions.append({
+                entry = {
                     "raw_text": word,
                     "normalized_text": norm,
                     "bbox": bbox,
                     "confidence": conf,
-                })
+                }
+                if prev is not None:
+                    # Replace existing lower-confidence entry in place to avoid duplicates
+                    out_regions[prev[1]] = entry
+                    seen_words_in_tile[w_key] = (conf, prev[1])
+                else:
+                    seen_words_in_tile[w_key] = (conf, len(out_regions))
+                    out_regions.append(entry)
             return hi_conf_count
 
-        hi_count = _run_one_pass(gray_img)
-
-        if enable_line_thinning and get_ocr_fallback_passes() and hi_count < LOW_YIELD_HI_CONF_THRESHOLD:
-            # Fallback 1: faint / low-contrast strokes via autocontrast
+        def _try_fallback(step_name: str, fn) -> int:
             try:
-                from PIL import ImageOps
-                enhanced = ImageOps.autocontrast(gray_img, cutoff=1)
-                hi_count = max(hi_count, _run_one_pass(enhanced))
+                return int(fn())
             except pytesseract.TesseractNotFoundError:
                 raise
             except RuntimeError:
                 raise
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("ocr_fallback_step_failed", step=step_name, angle=angle, error=str(exc))
+                return 0
 
-            # Fallback 2: bordered title blocks / circular tags via white-dilation MaxFilter(3)
+        hi_count = _run_one_pass(gray_img)
+
+        if enable_line_thinning and get_ocr_fallback_passes() and hi_count < LOW_YIELD_HI_CONF_THRESHOLD:
+            # Fallback 1 (existing): faint / low-contrast strokes via autocontrast
+            def _autocontrast_pass() -> int:
+                from PIL import ImageOps
+                return _run_one_pass(ImageOps.autocontrast(gray_img, cutoff=1))
+
+            hi_count = max(hi_count, _try_fallback("autocontrast", _autocontrast_pass))
+
+            # Fallback 2 (existing): bordered title blocks / circular tags via MaxFilter(3)
+            # Runs strictly BEFORE opt-in Sauvola/deskew so existing fallback behavior is never short-circuited.
             if hi_count < LOW_YIELD_HI_CONF_THRESHOLD:
-                try:
-                    line_thinned = gray_img.filter(ImageFilter.MaxFilter(3))
-                    _run_one_pass(line_thinned)
-                except pytesseract.TesseractNotFoundError:
-                    raise
-                except RuntimeError:
-                    raise
-                except Exception:
-                    pass
+                hi_count = max(
+                    hi_count,
+                    _try_fallback("line_thinning", lambda: _run_one_pass(gray_img.filter(ImageFilter.MaxFilter(3)))),
+                )
+
+            # Fallback 3 (opt-in, default False): Sauvola local binarization (optional 3x3 median denoise)
+            if hi_count < LOW_YIELD_HI_CONF_THRESHOLD and get_ocr_enable_sauvola_fallback():
+                def _sauvola_pass() -> int:
+                    prep_img = median_denoise(gray_img) if get_ocr_enable_denoise_fallback() else gray_img
+                    return _run_one_pass(sauvola_binarize(prep_img))
+
+                hi_count = max(hi_count, _try_fallback("sauvola", _sauvola_pass))
+
+            # Fallback 4 (opt-in, default False): low-yield deskew with exact InverseTransform back-projection
+            if hi_count < LOW_YIELD_HI_CONF_THRESHOLD and get_ocr_enable_deskew():
+                def _deskew_pass() -> int:
+                    skew_deg = estimate_skew_angle(gray_img)
+                    if skew_deg is None:
+                        return 0
+                    deskewed_img, inv_tf = deskew_image(gray_img, skew_deg)
+                    logger.debug("ocr_fallback_deskew_applied", angle=angle, skew_deg=skew_deg)
+                    return _run_one_pass(deskewed_img, inv_transform=inv_tf)
+
+                _try_fallback("deskew", _deskew_pass)
 
         return

@@ -237,17 +237,21 @@ async def export_multi_document_work_pack(
     }
 
     try:
+        import functools
         result = await asyncio.to_thread(
-            LosslessExportEngine.slice_and_validate_multi_document,
-            engine_items,
-            out_pdf_path,
-            request.title or "PDFpack Industrial Work Pack",
-            request.insert_manifest_cover,
-            manifest_metadata,
-            warning_watermark,
-            request.allow_duplicates,
-            markup_style_str,
-            request.cover_page_config,
+            functools.partial(
+                LosslessExportEngine.slice_and_validate_multi_document,
+                items=engine_items,
+                output_pdf_path=out_pdf_path,
+                workpack_title=request.title or "PDFpack Industrial Work Pack",
+                insert_manifest_cover=request.insert_manifest_cover,
+                manifest_metadata=manifest_metadata,
+                warning_watermark=warning_watermark,
+                allow_duplicates=request.allow_duplicates,
+                markup_style=markup_style_str,
+                cover_page_config=request.cover_page_config,
+                include_bookmarks=request.include_bookmarks,
+            )
         )
 
         expires_at = (
@@ -410,24 +414,29 @@ async def export_work_pack(
     markup_str = request.markup_style.value if hasattr(request.markup_style, "value") else str(request.markup_style)
     hits_raw = [h.model_dump() for h in request.highlight_hits] if request.highlight_hits else None
 
+    orig_filename = doc.get("original_filename") or doc.get("filename") or "document.pdf"
     try:
+        import functools
         result = await asyncio.to_thread(
-            LosslessExportEngine.slice_and_validate,
-            src_pdf_path,
-            doc["sha256_hash"],
-            pages,
-            out_pdf_path,
-            request.insert_manifest_cover,
-            manifest_meta,
-            warning_watermark,
-            request.allow_duplicates,
-            markup_str,
-            hits_raw,
-            request.cover_page_config,
+            functools.partial(
+                LosslessExportEngine.slice_and_validate,
+                source_pdf_path=src_pdf_path,
+                expected_source_sha256=doc["sha256_hash"],
+                selected_pages=pages,
+                output_pdf_path=out_pdf_path,
+                insert_manifest_cover=request.insert_manifest_cover,
+                manifest_metadata=manifest_meta,
+                warning_watermark=warning_watermark,
+                allow_duplicates=request.allow_duplicates,
+                markup_style=markup_str,
+                highlight_hits=hits_raw,
+                cover_page_config=request.cover_page_config,
+                include_bookmarks=request.include_bookmarks,
+                source_filename=orig_filename,
+            )
         )
 
         # Derive clean, human-readable production filename
-        orig_filename = doc.get("original_filename") or doc.get("filename") or "document.pdf"
         orig_stem = Path(orig_filename).stem
         clean_stem = re.sub(r"[^\w\-.]", "_", orig_stem).strip("_") or "WorkPack"
         pages_count = len(pages)
