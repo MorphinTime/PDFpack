@@ -30,7 +30,11 @@ import {
   wipeAllData as apiWipeAllData,
   UploadOptions,
   triggerDocumentIndexing,
+  getDocumentFeatureFlags,
+  checkDocumentHash,
+  uploadDocumentAsCopy,
 } from '../lib/api';
+import { computeFileSha256 } from '../lib/hashFile';
 import { getErrorMessage } from '../lib/format';
 import { buildStoreSearchRequest, transitionSearchType } from '../lib/searchOptions';
 import { classifyQueryClient } from '../components/searchGuide';
@@ -135,6 +139,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   isWorkPackManifestCollapsed: false,
   pendingUploadFile: null,
   isOrientationModalOpen: false,
+  duplicateUploadPrompt: null,
 
   exportResult: null,
   isExporting: false,
@@ -1186,6 +1191,91 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({ pendingUploadFile: null, isOrientationModalOpen: false });
   },
 
+  cancelDuplicatePrompt: () => {
+    set({
+      duplicateUploadPrompt: null,
+      isUploading: false,
+      uploadProgress: 0,
+      uploadStage: '',
+      uploadDetails: null,
+      uploadError: null,
+    });
+  },
+
+  resolveDuplicateOpenExisting: async () => {
+    const prompt = get().duplicateUploadPrompt;
+    if (!prompt) return;
+    set({
+      duplicateUploadPrompt: null,
+      isUploading: false,
+      uploadProgress: 100,
+      uploadStage: 'READY_FOR_SEARCH',
+      uploadDetails: null,
+      uploadError: null,
+    });
+    await get().loadDocumentById(prompt.existing.document_id);
+  },
+
+  resolveDuplicateUploadAsCopy: async () => {
+    const prompt = get().duplicateUploadPrompt;
+    if (!prompt) return;
+    const { file, options, sha256 } = prompt;
+    set({
+      duplicateUploadPrompt: null,
+      isUploading: true,
+      uploadProgress: 60,
+      uploadStage: 'SAVING COPY',
+      uploadError: null,
+    });
+
+    const copied = await uploadDocumentAsCopy(sha256, file.name, file.size);
+    if (!copied) {
+      // Silently fall back to normal upload if copy/clone fails.
+      await get().uploadFile(file, { ...options, skipHashPrecheck: true });
+      return;
+    }
+
+    const nextDocumentRotations = setDocumentRotationEntry(
+      get().documentRotations,
+      copied.document_id,
+      {
+        rotation: normalizeRotationAngle(options.orientation),
+        pageOrientations: normalizePageOrientations(options.pageOrientations),
+      }
+    );
+    persistDocumentRotations(nextDocumentRotations);
+    const activeRotation = resolveDocumentRotation(nextDocumentRotations, copied.document_id);
+    set({
+      document: copied,
+      activePageNumber: 1,
+      rotation: activeRotation.rotation,
+      pageOrientations: activeRotation.pageOrientations,
+      documentRotations: nextDocumentRotations,
+      selectedPages: get().workpackSheets
+        .filter((s) => s.documentId === copied.document_id)
+        .map((s) => s.pageNumber),
+      isUploading: false,
+      isBackgroundIndexing: false,
+      uploadProgress: 100,
+      uploadStage: 'READY_FOR_SEARCH',
+      uploadDetails: null,
+      uploadError: null,
+    });
+    get().refreshVaultDocuments();
+    get().refreshVaultStats();
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('pdfpack_active_doc_id', copied.document_id);
+      const url = new URL(window.location.href);
+      url.searchParams.set('documentId', copied.document_id);
+      window.history.replaceState({}, '', url.toString());
+    }
+    if (get().searchQuery.trim()) {
+      await get().runSearch(undefined, {
+        preserveActiveHit: get().searchScope === 'ALL_VAULT',
+      });
+    }
+  },
+
   uploadFile: async (file: File, options?: UploadOptions) => {
     // Client-side validation to prevent human errors immediately
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
@@ -1214,6 +1304,53 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         uploadError: null,
       });
       return;
+    }
+
+    // Optional duplicate check behind server-side ENABLE_HASH_PRECHECK flag (default OFF).
+    // Any failure, unsupported browser API, or disabled flag silently continues normal upload.
+    if (!options.skipHashPrecheck) {
+      const flags = await getDocumentFeatureFlags();
+      if (flags.hash_precheck) {
+        set({
+          isUploading: true,
+          uploadProgress: 2,
+          uploadStage: 'CHECKING FILE',
+          uploadError: null,
+          uploadDetails: {
+            totalBytes: file.size,
+            uploadedBytes: 0,
+            speedMBps: 0,
+            isChunked: false,
+          },
+          isBackgroundIndexing: false,
+        });
+
+        const sha256 = await computeFileSha256(file, (pct) => {
+          set({
+            uploadProgress: Math.max(2, Math.min(10, Math.round(pct * 0.1))),
+            uploadStage: `CHECKING FILE ${pct}%`,
+          });
+        });
+
+        if (sha256) {
+          const check = await checkDocumentHash(sha256, file.name, file.size);
+          if (check.exists && check.document) {
+            set({
+              isUploading: false,
+              uploadProgress: 0,
+              uploadStage: '',
+              uploadDetails: null,
+              duplicateUploadPrompt: {
+                file,
+                options,
+                sha256,
+                existing: check.document,
+              },
+            });
+            return;
+          }
+        }
+      }
     }
 
     // Safety guard against accidental window closure during active file transfer

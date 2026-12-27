@@ -53,6 +53,11 @@ def is_postgres_enabled() -> bool:
     return env_bool("USE_POSTGRES", False)
 
 
+def is_hash_precheck_enabled() -> bool:
+    """Opt-in client SHA-256 duplicate precheck before uploading (False by default)."""
+    return env_bool("ENABLE_HASH_PRECHECK", False)
+
+
 def get_repo_max_cached_docs() -> int:
     return env_int("REPO_MAX_CACHED_DOCS", 12, minimum=1)
 

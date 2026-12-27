@@ -18,7 +18,7 @@ import {
   VaultStats,
   WorkPackSheetItem,
 } from '../types';
-import type { UploadOptions, UploadProgressDetails } from '../lib/api';
+import type { ExistingHashDocument, UploadOptions, UploadProgressDetails } from '../lib/api';
 
 export interface DocumentRotationState {
   rotation: number;
@@ -167,6 +167,12 @@ export interface WorkstationState {
 
   pendingUploadFile: File | null;
   isOrientationModalOpen: boolean;
+  duplicateUploadPrompt: {
+    file: File;
+    options: UploadOptions;
+    sha256: string;
+    existing: ExistingHashDocument;
+  } | null;
   setPendingUploadFile: (file: File | null) => void;
   confirmUploadWithOrientation: (
     orientation: number,
@@ -176,6 +182,9 @@ export interface WorkstationState {
   ) => Promise<void>;
   startIndexingForDocument: () => Promise<void>;
   cancelPendingUpload: () => void;
+  resolveDuplicateOpenExisting: () => Promise<void>;
+  resolveDuplicateUploadAsCopy: () => Promise<void>;
+  cancelDuplicatePrompt: () => void;
 
   loadDocumentById: (
     docId: string,

@@ -746,6 +746,77 @@ export interface UploadOptions {
   isEngineeringDrawing?: boolean;
   skipIndexing?: boolean;
   pageOrientations?: Record<number, number>;
+  skipHashPrecheck?: boolean;
+}
+
+export interface DocumentFeatureFlags {
+  hash_precheck: boolean;
+}
+
+export interface ExistingHashDocument {
+  document_id: string;
+  filename: string;
+  total_pages: number;
+  status: string;
+  created_at?: string | null;
+}
+
+export interface CheckHashResponse {
+  exists: boolean;
+  document?: ExistingHashDocument;
+}
+
+export async function getDocumentFeatureFlags(): Promise<DocumentFeatureFlags> {
+  try {
+    const res = await apiFetch(`${API_BASE}/documents/features`);
+    if (!res.ok) return { hash_precheck: false };
+    const data = (await res.json()) as Partial<DocumentFeatureFlags>;
+    return {
+      hash_precheck: Boolean(data.hash_precheck),
+    };
+  } catch {
+    return { hash_precheck: false };
+  }
+}
+
+export async function checkDocumentHash(
+  sha256: string,
+  filename: string,
+  size: number
+): Promise<CheckHashResponse> {
+  try {
+    const res = await apiFetch(`${API_BASE}/documents/check-hash`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256, filename, size }),
+    });
+    if (!res.ok) return { exists: false };
+    const data = (await res.json()) as CheckHashResponse;
+    if (data.exists && data.document) {
+      return { exists: true, document: data.document };
+    }
+    return { exists: false };
+  } catch {
+    return { exists: false };
+  }
+}
+
+export async function uploadDocumentAsCopy(
+  sha256: string,
+  filename: string,
+  size: number
+): Promise<DocumentMeta | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/documents/upload-as-copy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256, filename, size }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as DocumentMeta;
+  } catch {
+    return null;
+  }
 }
 
 export interface QuickPreviewPageMeta {

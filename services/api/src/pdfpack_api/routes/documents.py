@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import shutil
 import time
 from pathlib import Path
@@ -92,6 +93,35 @@ class ChunkedUploadComplete(BaseModel):
     is_engineering_drawing: bool = False
     skip_indexing: bool = False
     page_orientations: dict[str, int] | None = None
+
+
+_SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+class CheckHashRequest(BaseModel):
+    sha256: str
+    filename: str | None = None
+    size: int | None = None
+
+
+class CloneByHashRequest(BaseModel):
+    sha256: str
+    filename: str
+    size: int | None = None
+
+
+def _validate_sha256_hex(raw: str) -> str:
+    value = (raw or "").strip()
+    if not _SHA256_HEX_RE.match(value):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid SHA-256 hash. Expected 64 hex characters.",
+        )
+    return value.lower()
+
+
+def _is_hash_precheck_enabled() -> bool:
+    return bool(getattr(settings, "ENABLE_HASH_PRECHECK", False))
 
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
@@ -984,6 +1014,233 @@ async def list_vault_documents(
             },
         }
     return result
+
+
+@router.get("/features", status_code=status.HTTP_200_OK)
+async def get_document_features(
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Returns safe boolean feature flags only (no versions, paths, or internal config)."""
+    _ = identity
+    return {
+        "hash_precheck": _is_hash_precheck_enabled(),
+    }
+
+
+def _find_scoped_indexed_doc_by_sha256(sha256_hash: str, identity: UserIdentity) -> tuple[UUID | None, dict | None]:
+    """Looks up an indexed same-scope document by SHA-256 with Postgres fallback safety."""
+    if not (
+        hasattr(repo, "find_indexed_document_by_sha256")
+        and hasattr(repo, "clone_document_index")
+    ):
+        logger.warning(
+            "hash_precheck_unsupported_backend",
+            backend=type(repo).__name__,
+        )
+        return None, None
+
+    if settings.is_production_like and not identity.workstation_id:
+        return None, None
+
+    existing_id = repo.find_indexed_document_by_sha256(
+        sha256_hash,
+        identity.organization_id,
+        identity.workstation_id,
+    )
+    if existing_id is None:
+        return None, None
+
+    doc = repo.get_document(existing_id)
+    if not doc:
+        return None, None
+
+    try:
+        check_document_access(doc, identity)
+    except HTTPException:
+        return None, None
+
+    # Double-check scope match explicitly (never leak existence across org/workstation)
+    if doc.get("organization_id") != identity.organization_id:
+        return None, None
+    if doc.get("workstation_id") != identity.workstation_id:
+        return None, None
+
+    return existing_id, doc
+
+
+def _lookup_document_created_at(doc_id: UUID, doc: dict) -> str | None:
+    created = doc.get("created_at")
+    if created:
+        return str(created)
+    if hasattr(repo, "_get_connection"):
+        try:
+            with repo._get_connection() as conn:
+                row = conn.execute(
+                    "SELECT created_at FROM documents WHERE id = ?",
+                    (str(doc_id),),
+                ).fetchone()
+                if row and row["created_at"]:
+                    return str(row["created_at"])
+        except Exception:
+            pass
+    return None
+
+
+@router.post("/check-hash", status_code=status.HTTP_200_OK)
+async def check_document_hash(
+    payload: CheckHashRequest,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Checks whether an identical indexed PDF already exists strictly within the caller's
+    organization and workstation scope. Disabled (404) when ENABLE_HASH_PRECHECK is off.
+    """
+    if not _is_hash_precheck_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+
+    sha256_hash = _validate_sha256_hex(payload.sha256)
+    existing_id, doc = await asyncio.to_thread(
+        _find_scoped_indexed_doc_by_sha256,
+        sha256_hash,
+        identity,
+    )
+    if existing_id is None or doc is None:
+        return {"exists": False}
+
+    status_val = doc.get("status")
+    if hasattr(status_val, "value"):
+        status_val = status_val.value
+
+    created_at = await asyncio.to_thread(_lookup_document_created_at, existing_id, doc)
+    return {
+        "exists": True,
+        "document": {
+            "document_id": str(existing_id),
+            "filename": doc["original_filename"],
+            "total_pages": int(doc.get("total_pages") or 0),
+            "status": status_val,
+            "created_at": created_at,
+        },
+    }
+
+
+@router.post("/upload-as-copy", status_code=status.HTTP_201_CREATED)
+async def upload_document_as_copy(
+    payload: CloneByHashRequest,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Creates a new document record referencing an existing same-scope PDF by SHA-256
+    and clones its search index so both copies remain independent. Deleting one copy
+    keeps the shared vault file intact until the last reference is removed.
+    """
+    if not _is_hash_precheck_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+
+    sha256_hash = _validate_sha256_hex(payload.sha256)
+    if not payload.filename or not payload.filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid file format. Only PDF documents are supported.",
+        )
+
+    source_id, source_doc = await asyncio.to_thread(
+        _find_scoped_indexed_doc_by_sha256,
+        sha256_hash,
+        identity,
+    )
+    if source_id is None or source_doc is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Existing document not found.",
+        )
+
+    file_size = int(source_doc.get("file_size_bytes") or 0)
+    await asyncio.to_thread(_enforce_upload_capacity, identity, file_size)
+
+    storage_path = source_doc.get("storage_path")
+    if not storage_path or not Path(storage_path).exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Existing document file is unavailable.",
+        )
+
+    new_doc_id = uuid4()
+    await asyncio.to_thread(
+        repo.create_document,
+        new_doc_id,
+        payload.filename,
+        str(storage_path),
+        sha256_hash,
+        file_size,
+        identity.organization_id,
+        identity.user_id,
+        identity.workstation_id,
+    )
+
+    try:
+        cloned_pages = await asyncio.to_thread(repo.clone_document_index, source_id, new_doc_id)
+    except Exception as exc:
+        logger.warning(
+            "upload_as_copy_clone_exception",
+            source_id=str(source_id),
+            new_doc_id=str(new_doc_id),
+            error=str(exc),
+        )
+        cloned_pages = None
+
+    if not cloned_pages or cloned_pages <= 0:
+        # Remove the half-created document row; purge_vault=True respects storage_path refcount
+        # so the shared source PDF file stays untouched while source_id still references it.
+        try:
+            await asyncio.to_thread(repo.offload_document, new_doc_id, True)
+        except Exception as cleanup_exc:
+            logger.warning(
+                "upload_as_copy_cleanup_failed",
+                new_doc_id=str(new_doc_id),
+                error=str(cleanup_exc),
+            )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not copy the existing file right now. Please upload it normally.",
+        )
+
+    await asyncio.to_thread(
+        repo.update_document_status,
+        new_doc_id,
+        DocStatus.READY_FOR_SEARCH,
+        {"cloned_from_document_id": str(source_id)},
+    )
+    await asyncio.to_thread(
+        repo.record_audit_log,
+        identity.user_id,
+        identity.role,
+        identity.organization_id,
+        "document.cloned_from_hash",
+        "document",
+        str(new_doc_id),
+        identity.workstation_id,
+        {"source_document_id": str(source_id)},
+    )
+
+    new_doc = await asyncio.to_thread(repo.get_document, new_doc_id)
+    pages = await asyncio.to_thread(repo.get_pages, new_doc_id)
+    status_val = new_doc["status"] if new_doc else DocStatus.READY_FOR_SEARCH.value
+    if hasattr(status_val, "value"):
+        status_val = status_val.value
+
+    return {
+        "document_id": str(new_doc_id),
+        "filename": payload.filename,
+        "status": status_val,
+        "sha256": sha256_hash,
+        "total_pages": int(cloned_pages),
+        "file_size_bytes": file_size,
+        "pages": pages,
+        "unindexed_pages": [],
+        "indexing_bypassed": False,
+        "cloned": True,
+    }
 
 
 @router.get("/{document_id}")
