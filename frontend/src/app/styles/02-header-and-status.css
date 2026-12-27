@@ -38,27 +38,27 @@
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    transform var(--dur-normal) var(--ease-spring);
+    scale var(--dur-normal) var(--ease-standard);
   line-height: 1;
   text-decoration: none;
   box-sizing: border-box;
 }
 
 .header-btn svg {
-  transition: transform var(--dur-normal) var(--ease-spring);
+  transition: transform var(--dur-fast) var(--ease-standard);
 }
 
-.header-btn:hover:not(:disabled) {
-  background-color: var(--canvas);
-  border-color: var(--border-hover);
-  color: var(--ink);
-  box-shadow: var(--shadow-btn-hover);
-  transform: none;
+@media (hover: hover) and (pointer: fine) {
+  .header-btn:hover:not(:disabled) {
+    background-color: var(--canvas);
+    border-color: var(--border-hover);
+    color: var(--ink);
+    box-shadow: var(--shadow-btn-hover);
+  }
 }
 
 .header-btn:active:not(:disabled) {
-  transform: translateY(0.5px) scale(0.955, 0.94);
+  scale: var(--press-scale);
   box-shadow: none;
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);

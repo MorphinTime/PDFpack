@@ -482,7 +482,7 @@ export const Header: React.FC = () => {
               justifyContent: 'center',
               fontWeight: 600,
               fontSize: '15px',
-              color: '#FFFFFF',
+              color: 'var(--on-primary)',
               flexShrink: 0,
             }}
           >

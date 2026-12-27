@@ -49,45 +49,15 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
     onDrop={onDrop}
   >
     {isDragOver && (
-      <div
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(255, 255, 255, 0.96)',
-          border: '2px dashed var(--primary)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '12px',
-          zIndex: 50,
-          pointerEvents: 'none',
-          animation: 'fadeIn 150ms var(--ease-standard)',
-        }}
-      >
-        <div
-          style={{
-            width: '56px',
-            height: '56px',
-            borderRadius: 'var(--radius-md)',
-            backgroundColor: 'var(--danger-surface)',
-            border: '1px solid var(--danger-border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--primary)',
-          }}
-        >
+      <div className="viewport-drop-overlay">
+        <div className="viewport-drop-icon">
           <UploadCloud size={28} />
         </div>
         <div style={{ textAlign: 'center' }}>
           <h3 style={{ fontSize: '18px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
             Drop PDF files here
           </h3>
-          <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '4px', margin: 0 }}>
+          <p style={{ fontSize: '13px', color: 'var(--muted)', marginTop: '4px', marginBottom: 0 }}>
             One file opens right away. Multiple files upload to the vault together.
           </p>
         </div>
@@ -115,29 +85,8 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
       className={`viewport-empty-card${isDragOver ? ' viewport-empty-card--drag' : ''}`}
     >
       {isUploading ? (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '16px',
-            padding: '16px 8px',
-            width: '100%',
-            boxSizing: 'border-box',
-          }}
-        >
-          <div
-            style={{
-              width: '56px',
-              height: '56px',
-              borderRadius: 'var(--radius-full)',
-              background: '#FDF2F2',
-              border: '1px solid rgba(229, 50, 45, 0.2)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
+        <div className="viewport-uploading-state">
+          <div className="viewport-uploading-icon">
             <PixelSnakeLoader size="md" style={{ color: 'var(--primary)' }} />
           </div>
 
@@ -150,17 +99,7 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
             </p>
           </div>
 
-          <div
-            className="badge-secondary"
-            style={{
-              backgroundColor: 'var(--success-surface)',
-              borderColor: 'var(--success-border)',
-              color: 'var(--success-text)',
-              fontWeight: 600,
-              fontSize: '12px',
-              padding: '6px 16px',
-            }}
-          >
+          <div className="badge-secondary viewport-uploading-badge">
             <Lock size={12} strokeWidth={1.5} color="var(--success-text)" />
             <span>Local session only</span>
           </div>
@@ -186,18 +125,7 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
                 e.stopPropagation();
                 singleFileInputRef.current?.click();
               }}
-              className="btn-primary"
-              style={{
-                height: '40px',
-                padding: '0 20px',
-                fontSize: '14px',
-                fontWeight: 500,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer',
-              }}
+              className="btn-primary viewport-empty-action-btn"
               title="Select one PDF to open right away"
             >
               <FileText size={16} />
@@ -206,21 +134,10 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
 
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost viewport-empty-action-btn"
               onClick={(e) => {
                 e.stopPropagation();
                 batchFileInputRef.current?.click();
-              }}
-              style={{
-                height: '40px',
-                padding: '0 20px',
-                fontSize: '14px',
-                fontWeight: 500,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                borderRadius: 'var(--radius-sm)',
-                cursor: 'pointer',
               }}
               title="Upload multiple PDFs to the vault"
             >
@@ -231,21 +148,10 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
             {vaultDocCount > 0 && (
               <button
                 type="button"
-                className="btn-ghost"
+                className="btn-ghost viewport-empty-action-btn viewport-empty-action-btn--vault"
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpenVault();
-                }}
-                style={{
-                  height: '40px',
-                  padding: '0 16px',
-                  fontSize: '14px',
-                  fontWeight: 500,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '7px',
-                  borderRadius: 'var(--radius-sm)',
-                  cursor: 'pointer',
                 }}
                 title="Open vault"
               >
@@ -270,21 +176,7 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
           </div>
 
           {uploadError && (
-            <div
-              role="alert"
-              style={{
-                marginTop: '16px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 14px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--danger-surface)',
-                border: '1px solid var(--danger-border-strong)',
-                color: 'var(--danger-text)',
-                fontSize: '13px',
-              }}
-            >
+            <div role="alert" className="viewport-upload-error">
               <AlertCircle size={15} aria-hidden="true" />
               <span>{uploadError}</span>
             </div>

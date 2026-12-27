@@ -44,9 +44,14 @@ from pdfpack_common.repositories.sql_helpers import (
     ClosingConnection as _ClosingConnection,
     escape_like as _escape_like_sql,
 )
-from pdfpack_common.settings import get_repo_max_cached_docs, get_vault_dir
+from pdfpack_common.settings import (
+    get_repo_max_cached_docs,
+    get_sqlite_cache_kb,
+    get_sqlite_mmap_bytes,
+    get_vault_dir,
+)
 
-LEXICON_SCHEMA_VERSION = "4"
+LEXICON_SCHEMA_VERSION = "5"
 MAX_CACHED_DOCS = get_repo_max_cached_docs()
 MAX_TOMBSTONES = 1000
 
@@ -125,6 +130,14 @@ class DurableRepository:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout = 30000;")
         conn.execute("PRAGMA foreign_keys = ON;")
+        # synchronous is per-connection in SQLite (defaults to FULL fsync/commit if omitted)
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
+        cache_kb = get_sqlite_cache_kb()
+        conn.execute(f"PRAGMA cache_size = -{cache_kb};")
+        mmap_bytes = get_sqlite_mmap_bytes()
+        if mmap_bytes > 0:
+            conn.execute(f"PRAGMA mmap_size = {mmap_bytes};")
         return conn
 
     def _init_db(self) -> None:
@@ -372,7 +385,9 @@ class DurableRepository:
                     PRIMARY KEY (document_id, delete_key, term_norm)
                 );
                 """)
-                cursor.execute("CREATE INDEX IF NOT EXISTS idx_std_doc_del ON search_term_deletes(document_id, delete_key COLLATE BINARY);")
+                # PK (document_id, delete_key, term_norm) already serves (document_id, delete_key) prefix lookups;
+                # keep only the global index so writes maintain 2 B-trees instead of 3.
+                cursor.execute("DROP INDEX IF EXISTS idx_std_doc_del;")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_std_global_del ON search_term_deletes(delete_key COLLATE BINARY, document_id);")
 
                 cursor.execute("""
@@ -877,6 +892,383 @@ class DurableRepository:
 
         return page_id
 
+    def add_pages_bulk(self, doc_id: UUID, page_records: List[PageInventoryRecord]) -> Dict[int, UUID]:
+        """Inserts all inventoried pages in a single SQLite transaction."""
+        if not page_records:
+            return {}
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
+        page_id_map: Dict[int, UUID] = {}
+        new_cached: List[dict] = []
+        rows: List[tuple] = []
+
+        for page_record in page_records:
+            page_id = uuid4()
+            page_id_map[page_record.page_number] = page_id
+            new_cached.append({
+                "id": page_id,
+                "document_id": doc_uuid,
+                "page_number": page_record.page_number,
+                "width_points": page_record.width_points,
+                "height_points": page_record.height_points,
+                "rotation_degrees": page_record.rotation_degrees,
+                "route": page_record.route,
+                "status": PageStatus.PENDING,
+                "native_char_count": page_record.native_char_count,
+                "warning_details": None,
+            })
+            route_val = page_record.route.value if hasattr(page_record.route, "value") else str(page_record.route)
+            rows.append((
+                str(page_id),
+                str(doc_uuid),
+                page_record.page_number,
+                page_record.width_points,
+                page_record.height_points,
+                page_record.rotation_degrees,
+                route_val,
+                PageStatus.PENDING.value,
+                page_record.native_char_count,
+                None,
+            ))
+
+        self.pages.setdefault(doc_uuid, []).extend(new_cached)
+        try:
+            with self._get_connection() as conn:
+                conn.executemany(
+                    """
+                    INSERT OR REPLACE INTO pages
+                    (id, document_id, page_number, width_points, height_points, rotation_degrees, route, status, native_char_count, warning_details)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    rows,
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_add_pages_bulk_failed", error=str(e))
+        return page_id_map
+
+    def update_page_statuses_bulk(
+        self,
+        doc_id: UUID,
+        updates: List[Tuple[int, PageStatus, Optional[str]]],
+    ) -> None:
+        """Updates multiple page statuses in a single SQLite transaction."""
+        if not updates:
+            return
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
+        update_map = {p_num: (st, warn) for p_num, st, warn in updates}
+        for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), []):
+            hit = update_map.get(p["page_number"])
+            if hit is not None:
+                p["status"] = hit[0]
+                p["warning_details"] = hit[1]
+
+        rows = [
+            (st.value if hasattr(st, "value") else str(st), warn, str(doc_uuid), p_num)
+            for p_num, st, warn in updates
+        ]
+        try:
+            with self._get_connection() as conn:
+                conn.executemany(
+                    """
+                    UPDATE pages
+                    SET status = ?, warning_details = ?
+                    WHERE document_id = ? AND page_number = ?
+                    """,
+                    rows,
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_update_page_statuses_bulk_failed", error=str(e))
+
+    def finalize_document_search_stats(self, doc_id: UUID) -> None:
+        """Computes and stores doc-level BM25 stats once after bulk ingestion."""
+        doc_id_str = str(doc_id)
+        try:
+            with self._get_connection() as conn:
+                stat_row = conn.execute(
+                    """
+                    SELECT COUNT(*) AS cnt, COALESCE(SUM(token_count), 0) AS total_tok,
+                           COALESCE(AVG(NULLIF(token_count, 0)), 0.0) AS avg_tok
+                    FROM pages
+                    WHERE document_id = ? AND token_count > 0
+                    """,
+                    (doc_id_str,),
+                ).fetchone()
+                if stat_row:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO doc_search_stats
+                            (document_id, total_pages, total_tokens, avg_page_tokens)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        (
+                            doc_id_str,
+                            int(stat_row["cnt"] or 0),
+                            int(stat_row["total_tok"] or 0),
+                            float(stat_row["avg_tok"] or 0.0),
+                        ),
+                    )
+                conn.commit()
+        except Exception as e:
+            logger.warning("finalize_document_search_stats_failed", document_id=doc_id_str, error=str(e))
+
+    def find_indexed_document_by_sha256(
+        self,
+        sha256_hash: str,
+        organization_id: str,
+        workstation_id: Optional[str],
+        exclude_doc_id: Optional[UUID] = None,
+    ) -> Optional[UUID]:
+        """
+        Finds an already-READY_FOR_SEARCH document with identical SHA-256 strictly within
+        the same organization (and workstation when set) to avoid cross-tenant leaks.
+        """
+        if not sha256_hash:
+            return None
+        clauses = ["sha256_hash = ?", "status = ?", "organization_id = ?"]
+        params: List[Any] = [sha256_hash, DocStatus.READY_FOR_SEARCH.value, organization_id]
+        if workstation_id is not None:
+            clauses.append("workstation_id = ?")
+            params.append(workstation_id)
+        else:
+            clauses.append("workstation_id IS NULL")
+        if exclude_doc_id is not None:
+            clauses.append("id != ?")
+            params.append(str(exclude_doc_id))
+        where_sql = " AND ".join(clauses)
+        try:
+            with self._get_connection() as conn:
+                row = conn.execute(
+                    f"""
+                    SELECT id, total_pages, status_details
+                    FROM documents
+                    WHERE {where_sql}
+                    ORDER BY created_at DESC
+                    LIMIT 5
+                    """,
+                    tuple(params),
+                ).fetchall()
+                for r in row:
+                    details = json.loads(r["status_details"]) if r["status_details"] else {}
+                    if details.get("indexing_bypassed"):
+                        continue
+                    if int(r["total_pages"] or 0) > 0:
+                        return UUID(str(r["id"]))
+        except Exception as e:
+            logger.debug("find_indexed_document_by_sha256_failed", error=str(e))
+        return None
+
+    def clone_document_index(self, source_doc_id: UUID, target_doc_id: UUID) -> Optional[int]:
+        """
+        Clones completed pages, regions, and precomputed search indexes from an identical
+        same-scope document in a single SQLite transaction. Returns cloned total_pages or None.
+        """
+        src_str = str(source_doc_id)
+        dst_str = str(target_doc_id)
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    f"SELECT {PAGE_COLUMNS}, token_count FROM pages WHERE document_id = ? ORDER BY page_number ASC",
+                    (src_str,),
+                )
+                src_pages = cur.fetchall()
+                if not src_pages:
+                    return None
+
+                page_remap: Dict[str, str] = {}
+                new_page_rows: List[tuple] = []
+                for p in src_pages:
+                    old_pid = str(p["id"])
+                    new_pid = str(uuid4())
+                    page_remap[old_pid] = new_pid
+                    new_page_rows.append((
+                        new_pid,
+                        dst_str,
+                        int(p["page_number"]),
+                        float(p["width_points"]),
+                        float(p["height_points"]),
+                        int(p["rotation_degrees"]),
+                        p["route"],
+                        p["status"],
+                        int(p["native_char_count"]),
+                        p["warning_details"],
+                        int(p["token_count"] or 0),
+                    ))
+
+                cur.executemany(
+                    """
+                    INSERT OR REPLACE INTO pages
+                    (id, document_id, page_number, width_points, height_points, rotation_degrees, route, status, native_char_count, warning_details, token_count)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    new_page_rows,
+                )
+
+                # Remap text_regions IDs and page_ids in deterministic namespace so PKs stay unique
+                region_rows_out: List[tuple] = []
+                fts_rows_out: List[tuple] = []
+                page_num_by_old_pid = {str(p["id"]): int(p["page_number"]) for p in src_pages}
+                cur.execute(
+                    """
+                    SELECT id, page_id, source_type, raw_text, normalized_text,
+                           bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order, region_kind
+                    FROM text_regions WHERE document_id = ?
+                    """,
+                    (src_str,),
+                )
+                while True:
+                    batch = cur.fetchmany(2000)
+                    if not batch:
+                        break
+                    region_rows_out.clear()
+                    fts_rows_out.clear()
+                    for r in batch:
+                        old_rid = str(r["id"])
+                        old_pid = str(r["page_id"])
+                        new_pid = page_remap.get(old_pid)
+                        if not new_pid:
+                            continue
+                        new_rid = str(uuid5(NAMESPACE_OID, f"{dst_str}:{old_rid}"))
+                        region_rows_out.append((
+                            new_rid,
+                            dst_str,
+                            new_pid,
+                            r["source_type"],
+                            r["raw_text"],
+                            r["normalized_text"],
+                            r["bbox_x"],
+                            r["bbox_y"],
+                            r["bbox_width"],
+                            r["bbox_height"],
+                            r["confidence"],
+                            r["reading_order"],
+                            r["region_kind"],
+                        ))
+                        if (r["raw_text"] and r["raw_text"].strip()) or (r["normalized_text"] and r["normalized_text"].strip()):
+                            fts_rows_out.append((
+                                r["raw_text"],
+                                r["normalized_text"],
+                                dst_str,
+                                page_num_by_old_pid.get(old_pid, 1),
+                                new_rid,
+                            ))
+                    if region_rows_out:
+                        conn.executemany(
+                            """
+                            INSERT OR REPLACE INTO text_regions
+                            (id, document_id, page_id, source_type, raw_text, normalized_text, bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order, region_kind)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            """,
+                            region_rows_out,
+                        )
+                    if fts_rows_out:
+                        try:
+                            conn.executemany(
+                                """
+                                INSERT INTO text_regions_fts (raw_text, normalized_text, document_id, page_number, region_id)
+                                VALUES (?, ?, ?, ?, ?)
+                                """,
+                                fts_rows_out,
+                            )
+                        except Exception:
+                            pass
+
+                # Copy document-scoped derived index tables directly inside SQLite
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO search_term_pages (document_id, term_norm, page_number, hit_count, source_mask)
+                    SELECT ?, term_norm, page_number, hit_count, source_mask FROM search_term_pages WHERE document_id = ?
+                    """,
+                    (dst_str, src_str),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO search_terms
+                        (document_id, term_norm, term_compact, term_skeleton, display_term, term_kind, hit_count, page_count, source_mask)
+                    SELECT ?, term_norm, term_compact, term_skeleton, display_term, term_kind, hit_count, page_count, source_mask
+                    FROM search_terms WHERE document_id = ?
+                    """,
+                    (dst_str, src_str),
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO search_term_deletes (document_id, delete_key, term_norm)
+                    SELECT ?, delete_key, term_norm FROM search_term_deletes WHERE document_id = ?
+                    """,
+                    (dst_str, src_str),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO search_bigram_pages (document_id, phrase_norm, page_number, hit_count, source_mask)
+                    SELECT ?, phrase_norm, page_number, hit_count, source_mask FROM search_bigram_pages WHERE document_id = ?
+                    """,
+                    (dst_str, src_str),
+                )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO search_bigrams
+                        (document_id, phrase_norm, phrase_compact, display_phrase, first_term, second_term, hit_count, page_count, source_mask)
+                    SELECT ?, phrase_norm, phrase_compact, display_phrase, first_term, second_term, hit_count, page_count, source_mask
+                    FROM search_bigrams WHERE document_id = ?
+                    """,
+                    (dst_str, src_str),
+                )
+                spec_rows_to_clone = conn.execute(
+                    """
+                    SELECT page_number, region_id, dimension, canonical_value, raw_unit, raw_text, source_type
+                    FROM search_specs WHERE document_id = ?
+                    """,
+                    (src_str,),
+                ).fetchall()
+                if spec_rows_to_clone:
+                    cloned_spec_rows = [
+                        (
+                            str(uuid4()),
+                            dst_str,
+                            int(sr["page_number"]),
+                            str(uuid5(NAMESPACE_OID, f"{dst_str}:{sr['region_id']}")),
+                            sr["dimension"],
+                            sr["canonical_value"],
+                            sr["raw_unit"],
+                            sr["raw_text"],
+                            sr["source_type"],
+                        )
+                        for sr in spec_rows_to_clone
+                    ]
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO search_specs
+                            (id, document_id, page_number, region_id, dimension, canonical_value, raw_unit, raw_text, source_type)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        cloned_spec_rows,
+                    )
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO doc_search_stats (document_id, total_pages, total_tokens, avg_page_tokens)
+                    SELECT ?, total_pages, total_tokens, avg_page_tokens FROM doc_search_stats WHERE document_id = ?
+                    """,
+                    (dst_str, src_str),
+                )
+                total_pages = len(src_pages)
+                conn.execute(
+                    "UPDATE documents SET total_pages = ? WHERE id = ?",
+                    (total_pages, dst_str),
+                )
+                conn.commit()
+
+            # Refresh caches cleanly from SQLite
+            self.regions.pop(target_doc_id, None)
+            self.regions_by_page_cache.pop(target_doc_id, None)
+            self.doc_word_index.pop(target_doc_id, None)
+            self.pages.pop(target_doc_id, None)
+            self.refresh_document(target_doc_id)
+            return total_pages
+        except Exception as e:
+            logger.error("clone_document_index_failed", source=src_str, target=dst_str, error=str(e))
+            return None
+
     def update_page_status(
         self,
         doc_id: UUID,
@@ -906,28 +1298,44 @@ class DurableRepository:
         except Exception as e:
             logger.error("durable_update_page_status_failed", error=str(e))
 
-    def add_regions(self, doc_id: UUID, new_regions: List[PageTextRegion]) -> None:
+    def add_regions(
+        self,
+        doc_id: UUID,
+        new_regions: List[PageTextRegion],
+        *,
+        seen_terms: Optional[Set[str]] = None,
+        seen_phrases: Optional[Set[str]] = None,
+        defer_stats: bool = False,
+        update_memory_cache: bool = True,
+    ) -> None:
+        if not new_regions:
+            return
         doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
-        if doc_uuid not in self.regions:
-            self.regions[doc_uuid] = []
-        self.regions[doc_uuid].extend(new_regions)
+        page_meta_map = {
+            p["id"]: p.get("page_number", 1)
+            for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), [])
+        }
+        if update_memory_cache:
+            if doc_uuid not in self.regions:
+                self.regions[doc_uuid] = []
+            self.regions[doc_uuid].extend(new_regions)
+            self._evict_region_cache_if_needed()
 
-        # Update fast in-memory page and inverted word index caches
-        page_meta_map = {p["id"]: p.get("page_number", 1) for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), [])}
-        p_cache = self.regions_by_page_cache.setdefault(doc_uuid, {})
-        w_index = self.doc_word_index.setdefault(doc_uuid, {})
+            # Update fast in-memory page and inverted word index caches
+            p_cache = self.regions_by_page_cache.setdefault(doc_uuid, {})
+            w_index = self.doc_word_index.setdefault(doc_uuid, {})
 
-        for r in new_regions:
-            p_num = page_meta_map.get(r.page_id, 1)
-            p_cache.setdefault(p_num, []).append(r)
-            if r.normalized_text:
-                w_index.setdefault(r.normalized_text, set()).add(p_num)
-                for sub in re.split(r"[\s\-_/.]+", r.normalized_text):
-                    if sub and len(sub) >= 2:
-                        w_index.setdefault(sub, set()).add(p_num)
-            if r.raw_text:
-                raw_u = r.raw_text.upper().strip()
-                w_index.setdefault(raw_u, set()).add(p_num)
+            for r in new_regions:
+                p_num = page_meta_map.get(r.page_id, 1)
+                p_cache.setdefault(p_num, []).append(r)
+                if r.normalized_text:
+                    w_index.setdefault(r.normalized_text, set()).add(p_num)
+                    for sub in re.split(r"[\s\-_/.]+", r.normalized_text):
+                        if sub and len(sub) >= 2:
+                            w_index.setdefault(sub, set()).add(p_num)
+                if r.raw_text:
+                    raw_u = r.raw_text.upper().strip()
+                    w_index.setdefault(raw_u, set()).add(p_num)
 
         try:
             with self._get_connection() as conn:
@@ -994,11 +1402,47 @@ class DurableRepository:
                     for row in cur.fetchall():
                         resolved_page_map[str(row["id"])] = int(row["page_number"])
 
-                self._upsert_search_terms_with_conn(conn, str(doc_id), new_regions, resolved_page_map)
+                self._upsert_search_terms_with_conn(
+                    conn,
+                    str(doc_id),
+                    new_regions,
+                    resolved_page_map,
+                    seen_terms=seen_terms,
+                    seen_phrases=seen_phrases,
+                    defer_stats=defer_stats,
+                )
 
                 conn.commit()
         except Exception as e:
             logger.error("durable_add_regions_failed", error=str(e))
+
+    def add_regions_and_statuses_batch(
+        self,
+        doc_id: UUID,
+        regions: List[PageTextRegion],
+        page_statuses: List[Tuple[int, PageStatus, Optional[str]]],
+        *,
+        seen_terms: Optional[Set[str]] = None,
+        defer_stats: bool = True,
+        update_memory_cache: bool = True,
+    ) -> None:
+        """
+        Commits a batch of pages' text regions, FTS rows, lexicon entries, and page statuses
+        in two bulk SQLite transactions (regions/index, then page statuses).
+        """
+        if not regions and not page_statuses:
+            return
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
+        if regions:
+            self.add_regions(
+                doc_uuid,
+                regions,
+                seen_terms=seen_terms,
+                defer_stats=defer_stats,
+                update_memory_cache=update_memory_cache,
+            )
+        if page_statuses:
+            self.update_page_statuses_bulk(doc_uuid, page_statuses)
 
     @staticmethod
     def _prefix_upper_bound(prefix: str) -> str:
@@ -1031,8 +1475,12 @@ class DurableRepository:
         doc_id_str: str,
         regions: List[PageTextRegion],
         page_map: Dict[str, int],
+        *,
+        seen_terms: Optional[Set[str]] = None,
+        seen_phrases: Optional[Set[str]] = None,
+        defer_stats: bool = False,
     ) -> int:
-        """Atomically upserts lexicon, SymSpell deletes, bigrams, specs, and BM25 stats."""
+        """Atomically upserts lexicon, SymSpell deletes (deduped via seen_terms), bigrams, specs, and BM25 stats."""
         per_term_page, term_meta, page_token_counts = aggregate_lexicon_from_regions(regions, page_map)
         if not per_term_page:
             return 0
@@ -1108,16 +1556,22 @@ class DurableRepository:
                 agg_rows,
             )
 
-        # Upsert SymSpell deletion-neighborhood keys for O(k) fuzzy search & suggest
-        del_rows = build_symspell_delete_rows(doc_id_str, term_meta, max_dist=2)
-        if del_rows:
-            conn.executemany(
-                """
-                INSERT OR IGNORE INTO search_term_deletes (document_id, delete_key, term_norm)
-                VALUES (?, ?, ?)
-                """,
-                del_rows,
-            )
+        # Upsert SymSpell deletion-neighborhood keys ONLY for newly seen terms in this doc
+        if seen_terms is not None:
+            new_term_meta = {t: m for t, m in term_meta.items() if t not in seen_terms}
+            seen_terms.update(new_term_meta.keys())
+        else:
+            new_term_meta = term_meta
+        if new_term_meta:
+            del_rows = build_symspell_delete_rows(doc_id_str, new_term_meta, max_dist=2)
+            if del_rows:
+                conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO search_term_deletes (document_id, delete_key, term_norm)
+                    VALUES (?, ?, ?)
+                    """,
+                    del_rows,
+                )
 
         # Upsert canonical engineering specs for O(log N) range/unit queries
         spec_records = aggregate_specs_from_regions(regions, page_map)
@@ -1145,7 +1599,7 @@ class DurableRepository:
                 spec_rows,
             )
 
-        # Update per-page token counts and doc-level BM25 stats
+        # Update per-page token counts and (unless deferred) doc-level BM25 stats
         if page_token_counts:
             conn.executemany(
                 """
@@ -1155,30 +1609,31 @@ class DurableRepository:
                 """,
                 [(cnt, doc_id_str, p_num) for p_num, cnt in page_token_counts.items()],
             )
-            cur.execute(
-                """
-                SELECT COUNT(*) AS cnt, COALESCE(SUM(token_count), 0) AS total_tok,
-                       COALESCE(AVG(NULLIF(token_count, 0)), 0.0) AS avg_tok
-                FROM pages
-                WHERE document_id = ? AND token_count > 0
-                """,
-                (doc_id_str,),
-            )
-            stat_row = cur.fetchone()
-            if stat_row:
-                conn.execute(
+            if not defer_stats:
+                cur.execute(
                     """
-                    INSERT OR REPLACE INTO doc_search_stats
-                        (document_id, total_pages, total_tokens, avg_page_tokens)
-                    VALUES (?, ?, ?, ?)
+                    SELECT COUNT(*) AS cnt, COALESCE(SUM(token_count), 0) AS total_tok,
+                           COALESCE(AVG(NULLIF(token_count, 0)), 0.0) AS avg_tok
+                    FROM pages
+                    WHERE document_id = ? AND token_count > 0
                     """,
-                    (
-                        doc_id_str,
-                        int(stat_row["cnt"] or 0),
-                        int(stat_row["total_tok"] or 0),
-                        float(stat_row["avg_tok"] or 0.0),
-                    ),
+                    (doc_id_str,),
                 )
+                stat_row = cur.fetchone()
+                if stat_row:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO doc_search_stats
+                            (document_id, total_pages, total_tokens, avg_page_tokens)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        (
+                            doc_id_str,
+                            int(stat_row["cnt"] or 0),
+                            int(stat_row["total_tok"] or 0),
+                            float(stat_row["avg_tok"] or 0.0),
+                        ),
+                    )
 
         # Upsert real phrase / bigram index atomically in the same transaction
         per_phrase_page, phrase_meta = aggregate_bigrams_from_regions(regions, page_map)
@@ -2387,7 +2842,7 @@ class DurableRepository:
                     p_cache.setdefault(p_num, []).append(r)
                     if r.normalized_text:
                         w_index.setdefault(r.normalized_text, set()).add(p_num)
-                        for sub in re.split(r"[\s\-_/.]+", r.normalized_text):
+                        for sub in re.split(r"[\s\-_/.=]+", r.normalized_text):
                             if sub and len(sub) >= 2:
                                 w_index.setdefault(sub, set()).add(p_num)
                     if r.raw_text:

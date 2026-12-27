@@ -447,7 +447,7 @@ export const ThumbnailRail: React.FC = () => {
                         fontFamily: 'var(--font-mono)',
                         padding: '2px 6px',
                         borderRadius: 'var(--radius-xs)',
-                        backgroundColor: '#FDF2F2',
+                        backgroundColor: 'var(--danger-surface)',
                         color: 'var(--primary)',
                         border: '1px solid rgba(229, 50, 45, 0.25)',
                       }}
@@ -459,7 +459,7 @@ export const ThumbnailRail: React.FC = () => {
                   {/* Warning Icon */}
                   {hasWarning && (
                     <span title={pg.warning_details || 'Page OCR warning'}>
-                      <AlertTriangle size={15} color="#D97706" />
+                      <AlertTriangle size={15} color="var(--tier-3-norm)" />
                     </span>
                   )}
                 </div>
@@ -501,7 +501,7 @@ export const ThumbnailRail: React.FC = () => {
                         padding: '1px 5px',
                         borderRadius: 'var(--radius-full)',
                         backgroundColor: hasPageOverride ? 'var(--primary)' : 'rgba(22, 22, 22, 0.72)',
-                        color: '#FFFFFF',
+                        color: 'var(--on-primary)',
                         fontSize: '9.5px',
                         fontWeight: 600,
                         fontFamily: 'var(--font-mono)',
@@ -538,7 +538,7 @@ export const ThumbnailRail: React.FC = () => {
                       </>
                     ) : pg.route === 'SCANNED_RASTER' ? (
                       <>
-                        <FileImage size={12} color="#D97706" />
+                        <FileImage size={12} color="var(--tier-3-norm)" />
                         Scanned
                       </>
                     ) : (

@@ -366,7 +366,6 @@
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
     scale var(--dur-normal) var(--ease-spring-punch);
 }
 
@@ -529,7 +528,10 @@
 }
 
 /* ==========================================================================
-   PART C: PUNCHIER, SMOOTHER, MORE INTERACTIVE POLISH ACROSS ALL CONTROLS & MODALS
+   PART C: GROUNDED, GPU-COMPOSITED INTERACTION POLISH
+   Core buttons (.btn-*, .header-btn) own their transitions in 01-base-tokens.css
+   and 02-header-and-status.css so transform/scale rules never conflict.
+   No box-shadow transition repaints and no overshoot on everyday UI overlays.
    ========================================================================== */
 
 /* Fix Tooltip scale collision: standalone `scale` won't fight inline translate */
@@ -537,27 +539,22 @@
   scale: 1;
   transition:
     opacity var(--dur-fast) var(--ease-standard),
-    scale var(--dur-fast) var(--ease-spring-punch);
+    scale 140ms var(--ease-standard);
 }
 
 @starting-style {
   .ui-tooltip {
     opacity: 0;
     transform: none;
-    scale: 0.92;
+    scale: 0.96;
   }
 }
 
-/* Punchier tactile press-and-spring across ALL buttons, tabs, chips, cards, and bespoke modal classes */
-.btn-primary,
-.btn-secondary,
-.btn-ghost,
-.btn-muted,
+/* Tactile press-and-release across secondary controls, tabs, chips, and modal actions */
 .ui-page-item,
 .ui-chip--interactive,
 .ui-step-btn,
 .ui-popover-trigger,
-.header-btn,
 .header-doc-switcher,
 .header-menu-trigger,
 .cp-hdr-reset-btn,
@@ -586,16 +583,9 @@
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    scale 260ms var(--ease-spring-punch),
-    translate 260ms var(--ease-spring-punch);
+    scale 160ms var(--ease-standard);
 }
 
-.btn-primary:active:not(:disabled),
-.btn-secondary:active:not(:disabled),
-.btn-ghost:active:not(:disabled),
-.btn-muted:active:not(:disabled),
-.header-btn:active:not(:disabled),
 .header-doc-switcher:active:not(:disabled),
 .header-menu-trigger:active:not(:disabled),
 .cp-hdr-reset-btn:active:not(:disabled),
@@ -617,7 +607,7 @@
 .erm-download-btn:active:not(:disabled),
 .erm-rename-btn:active:not(:disabled),
 .vault-action-trigger:active:not(:disabled) {
-  scale: 0.94;
+  scale: var(--press-scale);
   transition-duration: var(--dur-press-in);
   transition-timing-function: var(--ease-press);
 }
@@ -625,54 +615,29 @@
 .cp-tab-btn:active:not(:disabled),
 .cp-seg-btn:active:not(:disabled),
 .batch-filter-btn:active:not(:disabled) {
-  scale: 0.96;
+  scale: var(--press-scale-soft);
   transition-duration: var(--dur-press-in);
   transition-timing-function: var(--ease-press);
 }
 
 @media (hover: hover) and (pointer: fine) {
+  /* Subtle physical lift only on primary export/submit CTAs and cards */
   .btn-primary:hover:not(:disabled),
   .cp-ftr-export-btn:hover:not(:disabled),
   .erm-download-btn:hover:not(:disabled) {
-    translate: 0 -2px;
-    box-shadow: var(--shadow-hover);
-  }
-  .btn-secondary:hover:not(:disabled),
-  .btn-ghost:hover:not(:disabled),
-  .header-btn:hover:not(:disabled),
-  .cp-hdr-reset-btn:hover:not(:disabled),
-  .cp-hdr-templates-btn:hover:not(:disabled),
-  .cp-ftr-done-btn:hover:not(:disabled),
-  .cp-add-btn:hover:not(:disabled),
-  .erm-footer-btn:hover:not(:disabled) {
-    translate: 0 -1.5px;
-    box-shadow: var(--shadow-hover);
+    translate: 0 -1px;
   }
   .ui-card:hover:not([data-disabled='true']):not([data-selected='true']),
   .cp-drag-card:hover:not(.cp-drag-card--dragging),
   .cp-master-card:hover,
   .pane-card-item:hover:not(.pane-card-item--active) {
-    translate: 0 -2px;
-    box-shadow: var(--shadow-hover);
-  }
-  .ui-page-item:hover:not(:disabled):not([aria-current='page']),
-  .cp-swatch-btn:hover:not(:disabled),
-  .cp-row-icon-btn:hover:not(:disabled),
-  .cp-pv-tool-btn:hover:not(:disabled),
-  .cp-pv-icon-btn:hover:not(:disabled) {
-    translate: 0 -1.5px;
-    scale: 1.06;
-  }
-  .ui-chip--interactive:hover:not(:disabled):not([data-selected='true']) {
     translate: 0 -1px;
-    scale: 1.03;
   }
-  .header-menu-trigger:hover:not(:disabled) {
-    scale: 1.06;
+  .cp-swatch-btn:hover:not(:disabled) {
+    scale: 1.05;
   }
   .cp-hdr-icon-tile:hover {
-    scale: 1.06;
-    rotate: -3deg;
+    scale: 1.04;
   }
 }
 
@@ -696,12 +661,12 @@
   100% { scale: 1; }
 }
 
-/* 4. Tab Pill Glide — crisp leading/trailing spring feel */
+/* 4. Tab Pill Glide — crisp ease-out settle, zero wobble on frequent switches */
 .sliding-pill--ready {
   transition:
-    transform 280ms var(--ease-spring-soft),
-    width 280ms var(--ease-spring-soft),
-    height 280ms var(--ease-spring-soft),
+    transform 220ms var(--ease-standard),
+    width 220ms var(--ease-standard),
+    height 220ms var(--ease-standard),
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard);
 }
@@ -711,47 +676,42 @@
   scale: 1;
   transition:
     opacity var(--dur-fast) var(--ease-standard),
-    scale 230ms var(--ease-spring-soft);
+    scale 180ms var(--ease-standard);
 }
 
 @starting-style {
   .ui-multiselect-menu {
     opacity: 0;
     transform: none;
-    scale: 0.92;
+    scale: 0.96;
   }
 }
 
 .ui-multiselect-menu--exiting {
   transform: none;
-  scale: 0.94;
+  scale: 0.96;
 }
 
-/* 8. Search Expand — clearly perceptible focus lift & icon pop (matches specificity) */
+/* 8. Search focus — crisp border + instant focus ring without scaling live text */
 .header-search-box,
 .ui-search-wrap {
   transition:
     background-color var(--dur-fast) var(--ease-standard),
-    border-color var(--dur-fast) var(--ease-standard),
-    box-shadow 220ms var(--ease-spring-soft),
-    scale 240ms var(--ease-spring-soft);
+    border-color var(--dur-fast) var(--ease-standard);
 }
 
 .header-search-box:focus-within:not(.header-search-box-disabled),
 .ui-search-wrap:focus-within {
-  scale: 1.015;
-  box-shadow: 0 0 0 2px var(--primary), 0 6px 16px rgba(22, 22, 22, 0.08);
+  box-shadow: 0 0 0 2px var(--primary);
 }
 
 .header-search-box:focus-within:not(.header-search-box-disabled) .header-search-icon,
 .ui-search-wrap:focus-within .ui-search-icon {
   color: var(--primary);
-  scale: 1.15;
-  rotate: -6deg;
+  scale: 1.08;
   transition:
     color var(--dur-fast) var(--ease-standard),
-    scale 240ms var(--ease-spring),
-    rotate 240ms var(--ease-spring);
+    scale 180ms var(--ease-standard);
 }
 
 /* 9. Velocity Tilt smoothness on Carousel, Drawer, and Slider thumb */
@@ -763,31 +723,30 @@
 .ui-carousel-track:not([data-dragging='true']),
 .ui-drawer:not([data-dragging='true']) {
   transition:
-    rotate 260ms var(--ease-spring-settle),
+    rotate 240ms var(--ease-standard),
     transform var(--dur-emphasis) var(--ease-drawer);
 }
 
-/* Modals, Drawers, Toasts — crisp spring entrance, snappy exit */
+/* Modals, Drawers, Toasts — crisp ease-out entrance, snappy exit */
 .modal-surface {
   transition:
-    opacity 240ms var(--ease-standard),
-    transform 300ms var(--ease-spring-soft);
+    opacity 200ms var(--ease-standard),
+    transform 240ms var(--ease-standard);
 }
 
 .ui-toast {
   transition:
-    opacity 220ms var(--ease-standard),
-    transform 280ms var(--ease-spring-soft);
+    opacity 200ms var(--ease-standard),
+    transform 240ms var(--ease-standard);
 }
 
-/* Inputs & Textareas — crisp focus response without layout shift */
+/* Inputs & Textareas — crisp border feedback; focus rings appear instantly */
 .ui-select,
 .ui-search-input,
 .wipe-modal-input {
   transition:
     background-color var(--dur-fast) var(--ease-standard),
-    border-color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard);
+    border-color var(--dur-fast) var(--ease-standard);
 }
 
 /* Data Table rows & Menu items — responsive tactile highlight */
@@ -811,8 +770,8 @@
 /* Accordion inner settle */
 .ui-accordion-panel[data-open='true'] .ui-accordion-inner {
   transition:
-    opacity 210ms var(--ease-standard) 45ms,
-    translate 260ms var(--ease-spring-soft) 35ms,
+    opacity 180ms var(--ease-standard) 35ms,
+    translate 220ms var(--ease-standard) 25ms,
     visibility 0s linear 0ms;
 }
 
@@ -823,14 +782,13 @@
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    scale 240ms var(--ease-spring-punch),
-    translate 240ms var(--ease-spring-punch);
+    scale 160ms var(--ease-standard),
+    translate 160ms var(--ease-standard);
 }
 
 .cp-drag-card:active:not(.cp-drag-card--dragging),
 .pane-card-item:active:not(:disabled) {
-  scale: 0.98;
+  scale: var(--press-scale-soft);
   transition-duration: var(--dur-press-in);
 }
 
@@ -886,9 +844,7 @@
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    scale 260ms var(--ease-spring-punch),
-    translate 260ms var(--ease-spring-punch);
+    scale 160ms var(--ease-standard);
 }
 
 .ui-modal-close:active:not(:disabled),
@@ -920,7 +876,7 @@
 .wipe-modal-submit:active:not(:disabled),
 .tutorial-example-chip:active:not(:disabled),
 .header-search-opt-pill:active:not(:disabled) {
-  scale: 0.94;
+  scale: var(--press-scale);
   transition-duration: var(--dur-press-in);
   transition-timing-function: var(--ease-press);
 }
@@ -938,7 +894,7 @@
 .erm-details-trigger:active:not(:disabled),
 .erm-filename-trigger:active:not(:disabled),
 .btn-press-soft:active:not(:disabled) {
-  scale: 0.96;
+  scale: var(--press-scale-soft);
   transition-duration: var(--dur-press-in);
   transition-timing-function: var(--ease-press);
 }
@@ -952,9 +908,8 @@
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    scale 240ms var(--ease-spring-punch),
-    translate 240ms var(--ease-spring-punch);
+    scale 160ms var(--ease-standard),
+    translate 160ms var(--ease-standard);
 }
 
 .cp-tm-row:active:not(:disabled),
@@ -965,12 +920,12 @@
 
 .orient-switch--animate-on .orient-switch-thumb,
 .orient-switch--animate-off .orient-switch-thumb {
-  animation-duration: 300ms;
-  animation-timing-function: var(--ease-spring);
+  animation-duration: 240ms;
+  animation-timing-function: var(--ease-standard);
 }
 
 .idx-step-node--active {
-  animation-timing-function: var(--ease-spring);
+  animation-timing-function: var(--ease-standard);
 }
 
 .cp-input:focus-visible,
@@ -978,10 +933,7 @@
 .cp-tm-field-input:focus-visible,
 .idx-jump-input:focus-visible,
 .erm-rename-input:focus-visible {
-  box-shadow: 0 0 0 2px var(--primary), 0 4px 12px rgba(22, 22, 22, 0.08);
-  transition:
-    border-color var(--dur-fast) var(--ease-standard),
-    box-shadow 200ms var(--ease-spring-soft);
+  box-shadow: 0 0 0 2px var(--primary);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -990,48 +942,20 @@
   .cp-tm-sub-submit:hover:not(:disabled),
   .orient-btn-confirm:hover:not(:disabled),
   .wipe-modal-submit:hover:not(:disabled) {
-    translate: 0 -2px;
-    box-shadow: var(--shadow-hover);
-  }
-  .cp-tm-action-btn:hover:not(:disabled),
-  .cp-tm-undo-btn:hover:not(:disabled),
-  .orient-btn-cancel:hover:not(:disabled),
-  .orient-btn-quick:hover:not(:disabled),
-  .orient-mixed-btn:hover:not(:disabled),
-  .orient-tool-btn:hover:not(:disabled),
-  .idx-copy-btn:hover:not(:disabled),
-  .idx-jump-btn:hover:not(:disabled),
-  .idx-warning-jump-chip:hover:not(:disabled),
-  .erm-close-action:hover:not(:disabled),
-  .erm-copy-btn:hover:not(:disabled),
-  .erm-expand-btn:hover:not(:disabled),
-  .erm-icon-action:hover:not(:disabled),
-  .erm-preview-btn:hover:not(:disabled),
-  .wipe-modal-btn:hover:not(:disabled),
-  .tutorial-example-chip:hover:not(:disabled),
-  .header-search-opt-pill:hover:not(:disabled) {
-    translate: 0 -1.5px;
-    box-shadow: var(--shadow-hover);
-  }
-  .idx-page-chip:hover:not(:disabled),
-  .idx-range-pill:hover:not(:disabled),
-  .orient-override-chip:hover:not(:disabled) {
     translate: 0 -1px;
-    scale: 1.06;
   }
   .cp-tm-row:hover:not(:disabled),
   .orient-toggle-card:hover,
   .erm-sheet-row:hover,
   .idx-card:hover {
-    translate: 0 -1.5px;
-    box-shadow: var(--shadow-hover);
+    translate: 0 -1px;
   }
   .ui-modal-close:hover:not(:disabled),
   .cp-tm-close-btn:hover:not(:disabled),
   .orient-close-btn:hover:not(:disabled),
   .erm-close-btn:hover:not(:disabled),
   .wipe-modal-close:hover:not(:disabled) {
-    scale: 1.08;
+    scale: 1.04;
   }
 }
 

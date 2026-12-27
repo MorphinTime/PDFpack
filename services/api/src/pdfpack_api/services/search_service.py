@@ -24,7 +24,7 @@ import structlog
 
 from pdfpack_api.metrics import metrics_registry
 from pdfpack_api.repository import repo
-from pdfpack_api.services.query_planner import QueryPlanner, SearchPlan
+from pdfpack_api.services.query_planner import QueryPlanner, SearchPlan, build_lookup_tokens
 from pdfpack_api.services.search_result_cache import (
     CachedSearchSnapshot,
     CacheScopeKey,
@@ -236,6 +236,8 @@ class SearchService:
                 case_sensitive=plan.case_sensitive,
                 include_fuzzy=plan.include_fuzzy,
                 fuzzy_max_distance=plan.fuzzy_max_distance,
+                phrase_re=plan.phrase_regex,
+                boundary_rxs=plan.phrase_token_boundary_rxs or None,
             )
         else:
             hits = cls._execute_universal_search(
@@ -394,7 +396,7 @@ class SearchService:
         """
         if not doc_ids:
             return {}, "SKELETON"
-        if any(ch in raw_pattern for ch in " \t-_/."):
+        if any(ch in raw_pattern for ch in " \t-_/.+="):
             return None, "FULL_SCAN"
 
         from pdfpack_common.search_lexicon import extract_wildcard_literals
@@ -491,7 +493,9 @@ class SearchService:
                 return repo.get_vault_candidate_pages(doc_ids, toks, match_any=False)
             return None
         if isinstance(leaf, TermNode):
-            if re.search(r'["#%+/&°\'±]', leaf.text):
+            has_leaf_sym = bool(re.search(r'["#%+/&°\'±]', leaf.text))
+            has_foldable_punct = bool(re.search(r"[-/'\"+\u2013\u2014\u2018\u2019\u201c\u201d\u2044]", leaf.text))
+            if has_leaf_sym and plan.case_sensitive and not has_foldable_punct and not plan.include_fuzzy:
                 if len(leaf.text) >= 3 and hasattr(repo, "search_fts_literal_pages"):
                     return repo.search_fts_literal_pages(doc_ids, [leaf.text], match_any=True)
                 return None
@@ -525,6 +529,13 @@ class SearchService:
             else:
                 return None
 
+            if has_leaf_sym and len(leaf.text) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+                fts = repo.search_fts_literal_pages(doc_ids, [leaf.text], match_any=True)
+                if fts is not None:
+                    for d_u, pages in fts.items():
+                        if pages:
+                            merged.setdefault(d_u, set()).update(pages)
+
             if plan.include_fuzzy and hasattr(repo, "get_symspell_candidate_pages"):
                 compact_leaf = TagNormalizer.compact_suggest_term(leaf.text)
                 if len(compact_leaf) >= 3:
@@ -540,6 +551,105 @@ class SearchService:
                     return None
             return merged
         return None
+
+    @classmethod
+    def _resolve_phrase_candidate_map(
+        cls,
+        doc_ids: List[UUID],
+        plan: SearchPlan,
+    ) -> Tuple[Optional[Dict[UUID, Set[int]]], str]:
+        """
+        Shared candidate-page pruning for standalone PHRASE searches (single-doc + vault).
+        Preserves zero false negatives:
+        - Falls back to FULL_SCAN for special symbols, fuzzy mode, or hyphen-split risk (len >= 5 with NORMALIZED_VARIANT).
+        - Uses PHRASE_SKELETON intersection when OCR_CONFUSION is enabled so OCR lookalike phrases prune via DB indexes
+          instead of hydrating every page. Only intersects tokens with skeleton length >= 3 (matching repo LIKE semantics).
+        """
+        if not doc_ids:
+            return {}, "POSTINGS"
+        if plan.has_special_symbols or plan.include_fuzzy:
+            return None, "FULL_SCAN"
+        if MatchTier.NORMALIZED_VARIANT in plan.allowed_modes and any(len(t) >= 5 for t in plan.phrase_tokens):
+            return None, "FULL_SCAN"
+
+        if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes:
+            if not (hasattr(repo, "get_skeleton_candidate_pages") and hasattr(repo, "has_complete_lexicon")):
+                return None, "FULL_SCAN"
+            indexable_tokens: List[Tuple[Set[str], Set[str]]] = []
+            for raw_tok in plan.phrase_tokens:
+                norm_tok = TagNormalizer.normalize_suggest_term(raw_tok)
+                if len(norm_tok) < 2:
+                    continue
+                sk = TagNormalizer.ocr_skeleton(norm_tok)
+                if len(sk) < 3:
+                    continue
+                tok_set: Set[str] = {raw_tok.upper(), norm_tok}
+                sk_set: Set[str] = {sk}
+                if not norm_tok.isascii():
+                    folded = TagNormalizer.fold_diacritics(norm_tok)
+                    if folded != norm_tok:
+                        tok_set.add(folded)
+                        f_sk = TagNormalizer.ocr_skeleton(folded)
+                        if len(f_sk) >= 3:
+                            sk_set.add(f_sk)
+                indexable_tokens.append((tok_set, sk_set))
+            if not indexable_tokens or not repo.has_complete_lexicon(doc_ids):
+                return None, "FULL_SCAN"
+
+            merged_map: Optional[Dict[UUID, Set[int]]] = None
+            for tok_set, sk_set in indexable_tokens:
+                tok_pages: Dict[UUID, Set[int]] = {}
+                if len(doc_ids) == 1:
+                    base = repo.get_candidate_pages(doc_ids[0], tok_set, match_any=True)
+                    if base is None:
+                        return None, "FULL_SCAN"
+                    if base:
+                        tok_pages[doc_ids[0]] = set(base)
+                elif hasattr(repo, "get_vault_candidate_pages"):
+                    base_map = repo.get_vault_candidate_pages(doc_ids, tok_set, match_any=True)
+                    if base_map is None:
+                        return None, "FULL_SCAN"
+                    for d_u, ps in base_map.items():
+                        if ps:
+                            tok_pages[d_u] = set(ps)
+                else:
+                    return None, "FULL_SCAN"
+
+                sk_map = repo.get_skeleton_candidate_pages(doc_ids, sk_set)
+                if sk_map is None:
+                    return None, "FULL_SCAN"
+                for d_u, ps in sk_map.items():
+                    if ps:
+                        tok_pages.setdefault(d_u, set()).update(ps)
+
+                if merged_map is None:
+                    merged_map = tok_pages
+                else:
+                    for d_u in list(merged_map.keys()):
+                        if d_u not in tok_pages:
+                            del merged_map[d_u]
+                        else:
+                            merged_map[d_u].intersection_update(tok_pages[d_u])
+                            if not merged_map[d_u]:
+                                del merged_map[d_u]
+                if not merged_map:
+                    return {}, "PHRASE_SKELETON"
+            return (merged_map or {}), "PHRASE_SKELETON"
+
+        if plan.phrase_bigrams and hasattr(repo, "get_bigram_candidate_pages"):
+            res = repo.get_bigram_candidate_pages(doc_ids, plan.phrase_bigrams)
+            if res is not None:
+                return res, "BIGRAM"
+        if plan.lookup_tokens:
+            if len(doc_ids) == 1:
+                pages = repo.get_candidate_pages(doc_ids[0], plan.lookup_tokens, match_any=False)
+                if pages is not None:
+                    return ({doc_ids[0]: pages} if pages else {}), "POSTINGS"
+            elif hasattr(repo, "get_vault_candidate_pages"):
+                res = repo.get_vault_candidate_pages(doc_ids, plan.lookup_tokens, match_any=False)
+                if res is not None:
+                    return res, "POSTINGS"
+        return None, "FULL_SCAN"
 
     @classmethod
     def _prune_single_doc_pages(cls, doc_id: UUID, plan: SearchPlan) -> Tuple[Optional[Set[int]], str]:
@@ -574,25 +684,8 @@ class SearchService:
             return (wc_map.get(doc_id, set()), strat) if wc_map is not None else (None, strat)
 
         if mode == "PHRASE":
-            if plan.has_special_symbols:
-                return None, "FULL_SCAN"
-            # When OCR confusion is allowed, exact bigram/posting pruning would drop
-            # pages with lookalike OCR words (e.g. FEEDWA1ER C0NTROL).
-            if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes:
-                return None, "FULL_SCAN"
-            # Hyphenated line-breaks (e.g. FEED- + WATER) split tokens >= 5 chars across
-            # separate lexicon entries, so skip strict pruning when NORMALIZED_VARIANT is allowed.
-            if MatchTier.NORMALIZED_VARIANT in plan.allowed_modes and any(len(t) >= 5 for t in plan.phrase_tokens):
-                return None, "FULL_SCAN"
-            if not plan.include_fuzzy and plan.phrase_bigrams and hasattr(repo, "get_bigram_candidate_pages"):
-                res = repo.get_bigram_candidate_pages([doc_id], plan.phrase_bigrams)
-                if res is not None and doc_id in res:
-                    return res[doc_id], "BIGRAM"
-            if not plan.include_fuzzy and plan.lookup_tokens:
-                pages = repo.get_candidate_pages(doc_id, plan.lookup_tokens, match_any=False)
-                if pages is not None:
-                    return pages, "POSTINGS"
-            return None, "FULL_SCAN"
+            ph_map, strat = cls._resolve_phrase_candidate_map([doc_id], plan)
+            return (ph_map.get(doc_id, set()), strat) if ph_map is not None else (None, strat)
 
         if mode in ("BOOLEAN", "PROXIMITY") and plan.boolean_ast is not None:
             pruned_map = BooleanQueryEvaluator.extract_vault_candidate_pages(
@@ -603,10 +696,15 @@ class SearchService:
                 return None, "FULL_SCAN"
             return pruned_map.get(doc_id, set()), "AST_POSTINGS"
 
-        # EXACT | WORD | TAG | NUMBER | SPEC / SYMBOL | FUZZY
-        if plan.has_special_symbols:
-            # Symbol tokens (3/4", +24V, #101, 100%, P&ID) may be stripped in normalized lexicon:
-            # prune only via FTS5 trigram when >= 3 chars, else scan safely to prevent false negatives.
+        # Symbol queries containing +, /, ', ", -, etc. can still match OCR lookalikes or
+        # foldable typographic punctuation in search_terms; keep TRIGRAM strictly for exact
+        # literal-only symbol searches (no OCR confusion, no fuzzy, no foldable punctuation).
+        has_foldable_punct = bool(re.search(r"[-/'\"+\u2013\u2014\u2018\u2019\u201c\u201d\u2044]", plan.raw_query))
+        if plan.has_special_symbols and (
+            plan.effective_mode == "EXACT"
+            and not has_foldable_punct
+            and not plan.include_fuzzy
+        ):
             if len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
                 fts = repo.search_fts_literal_pages([doc_id], [plan.raw_query], match_any=True)
                 if fts is not None:
@@ -620,8 +718,13 @@ class SearchService:
         if plan.include_fuzzy and not plan.symspell_keys:
             return None, "FULL_SCAN"
 
-        # Fast path: skip skeleton DB round-trip when doc_word_index is hot and exact pages exist
-        # (still run skeleton check if OCR_CONFUSION might hit additional pages)
+        # Include FTS5 trigram hits as a supplemental union for raw symbol queries (e.g. 3/4", P&ID, +24V)
+        if plan.has_special_symbols and len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+            fts = repo.search_fts_literal_pages([doc_id], [plan.raw_query], match_any=True)
+            if fts is not None:
+                pages_union.update(fts.get(doc_id, set()))
+                strategy = "TRIGRAM"
+
         has_lex = True
         base_pages = repo.get_candidate_pages(doc_id, plan.lookup_tokens, match_any=True)
         if base_pages is not None:
@@ -880,21 +983,7 @@ class SearchService:
             )
 
         if mode == "PHRASE":
-            if plan.has_special_symbols:
-                return None, "FULL_SCAN"
-            if not plan.case_sensitive and MatchTier.OCR_CONFUSION in plan.allowed_modes:
-                return None, "FULL_SCAN"
-            if MatchTier.NORMALIZED_VARIANT in plan.allowed_modes and any(len(t) >= 5 for t in plan.phrase_tokens):
-                return None, "FULL_SCAN"
-            if not plan.include_fuzzy and plan.phrase_bigrams and hasattr(repo, "get_bigram_candidate_pages"):
-                res = repo.get_bigram_candidate_pages(doc_ids, plan.phrase_bigrams)
-                if res is not None:
-                    return res, "BIGRAM"
-            if not plan.include_fuzzy and plan.lookup_tokens and hasattr(repo, "get_vault_candidate_pages"):
-                res = repo.get_vault_candidate_pages(doc_ids, plan.lookup_tokens, match_any=False)
-                if res is not None:
-                    return res, "POSTINGS"
-            return None, "FULL_SCAN"
+            return cls._resolve_phrase_candidate_map(doc_ids, plan)
 
         if mode in ("BOOLEAN", "PROXIMITY") and plan.boolean_ast is not None:
             pruned_map = BooleanQueryEvaluator.extract_vault_candidate_pages(
@@ -905,7 +994,12 @@ class SearchService:
                 return None, "PER_DOC_AST"
             return pruned_map, "AST_POSTINGS"
 
-        if plan.has_special_symbols:
+        has_foldable_punct = bool(re.search(r"[-/'\"+\u2013\u2014\u2018\u2019\u201c\u201d\u2044]", plan.raw_query))
+        if plan.has_special_symbols and (
+            plan.effective_mode == "EXACT"
+            and not has_foldable_punct
+            and not plan.include_fuzzy
+        ):
             if len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
                 fts = repo.search_fts_literal_pages(doc_ids, [plan.raw_query], match_any=True)
                 if fts is not None:
@@ -925,6 +1019,11 @@ class SearchService:
             if merged is None:
                 return None, "FULL_SCAN"
             strategy = "SKELETON" if plan.skeleton_tokens else "POSTINGS"
+            if plan.has_special_symbols and len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+                fts = repo.search_fts_literal_pages(doc_ids, [plan.raw_query], match_any=True)
+                if fts is not None:
+                    for d_u, pages in fts.items():
+                        merged.setdefault(d_u, set()).update(pages)
             if plan.include_fuzzy and plan.symspell_keys and hasattr(repo, "get_symspell_candidate_pages"):
                 sym = repo.get_symspell_candidate_pages(doc_ids, plan.symspell_keys)
                 if sym is None:
@@ -1060,6 +1159,14 @@ class SearchService:
         confusion_regex = None
         if not case_sensitive and (MatchTier.OCR_CONFUSION in allowed_modes or include_fuzzy):
             confusion_regex = TagNormalizer.build_confusion_universal_regex(clean_q)
+        diacritic_regex = None
+        query_has_diacritics = False
+        if not case_sensitive and MatchTier.NORMALIZED_VARIANT in allowed_modes:
+            q_folded_punct = TagNormalizer.fold_punctuation(clean_q)
+            q_folded_diac = TagNormalizer.fold_diacritics(q_folded_punct)
+            query_has_diacritics = (q_folded_diac != q_folded_punct)
+            if q_folded_diac:
+                diacritic_regex = TagNormalizer.build_universal_regex(q_folded_diac, case_sensitive=False)
 
         hits: List[SearchHit] = []
         for p_num, regions in regions_by_page.items():
@@ -1163,6 +1270,19 @@ class SearchService:
                                 region_matches.append((idx, end_idx, target_folded[idx:end_idx], False))
                             start_pos = end_idx
 
+                if not region_matches and diacritic_regex is not None and (query_has_diacritics or not target_folded.isascii()):
+                    t_diac, orig_starts, orig_ends = TagNormalizer.fold_diacritics_with_offsets(target_str)
+                    if t_diac and orig_starts:
+                        for m in diacritic_regex.finditer(t_diac):
+                            ms, me = m.start(), m.end()
+                            if ms < len(orig_starts) and me > 0 and me - 1 < len(orig_ends):
+                                os0 = orig_starts[ms]
+                                oe0 = orig_ends[me - 1]
+                                span_key = (os0, oe0)
+                                if span_key not in matched_spans:
+                                    matched_spans.add(span_key)
+                                    region_matches.append((os0, oe0, target_str[os0:oe0], False))
+
                 if region_matches:
                     single_atomic = len(region_matches) == 1 and not is_composite
                     for _s0, _s1, matched_text, is_confusion in region_matches:
@@ -1222,8 +1342,8 @@ class SearchService:
                             d = damerau_levenshtein_distance(q_compact, t_compact, max_dist=token_max)
                             if d <= token_max:
                                 best_d = d
-                        if best_d is None and (" " in t_cmp or "\t" in t_cmp):
-                            for tok in re.split(r"[\s,;()\[\]{}]+", t_cmp):
+                        if best_d is None and any(ch in t_cmp for ch in (" ", "\t", "-", "_", "/", "=")):
+                            for tok in re.split(r"[\s,;()\[\]{}\-_/=]+", t_cmp):
                                 tc = (
                                     re.sub(r"[\s\-_/.]+", "", tok)
                                     if case_sensitive
@@ -1370,7 +1490,7 @@ class SearchService:
                             or (iomin >= 0.65 and area_ratio <= 4.0)
                             or (same_text and iomin >= 0.35)
                             or (
-                                clean_query
+                                bool(clean_query)
                                 and clean_query in cand_text
                                 and clean_query in surv_text
                                 and iomin >= 0.50
@@ -1440,6 +1560,8 @@ class SearchService:
         case_sensitive: bool = False,
         include_fuzzy: bool = False,
         fuzzy_max_distance: int = 1,
+        phrase_re: Optional[re.Pattern[str]] = None,
+        boundary_rxs: Optional[List[re.Pattern[str]]] = None,
     ) -> List[SearchHit]:
         hits: List[SearchHit] = []
         for p_num, regions in regions_by_page.items():
@@ -1452,6 +1574,8 @@ class SearchService:
                     case_sensitive=case_sensitive,
                     include_fuzzy=include_fuzzy,
                     fuzzy_max_distance=fuzzy_max_distance,
+                    phrase_re=phrase_re,
+                    boundary_rxs=boundary_rxs,
                 )
             )
         return hits
@@ -2056,14 +2180,4 @@ def _build_response_from_snapshot(
 
 
 def _leaf_lookup_tokens(raw_query: str) -> Set[str]:
-    lookup_tokens: Set[str] = {raw_query, raw_query.upper()}
-    norm_q = TagNormalizer.normalize_text(raw_query)
-    if norm_q:
-        lookup_tokens.add(norm_q)
-        lookup_tokens.update(TagNormalizer.generate_tag_permutations(raw_query))
-        lookup_tokens.add(TagNormalizer.canonicalize_tag(raw_query))
-        lookup_tokens.add(TagNormalizer.disambiguate_isa_tag(raw_query))
-        for part in re.split(r"[\s\-_/.]+", norm_q):
-            if len(part) >= 2:
-                lookup_tokens.add(part)
-    return {t.upper().strip() for t in lookup_tokens if t and t.strip()}
+    return build_lookup_tokens(raw_query)

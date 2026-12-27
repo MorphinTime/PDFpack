@@ -7,12 +7,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.lock /build/requirements.lock
+
+# Install pinned third-party deps in a cached layer BEFORE copying app source
+# so code-only changes rebuild in seconds instead of re-downloading pymupdf.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --prefix=/install -r /build/requirements.lock
+
 COPY services/common /build/services/common
 COPY services/worker /build/services/worker
 COPY services/api /build/services/api
 
-RUN pip install --no-cache-dir --prefix=/install \
-    -c /build/requirements.lock \
+RUN pip install --no-cache-dir --no-deps --prefix=/install \
     /build/services/common \
     /build/services/worker \
     /build/services/api

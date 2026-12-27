@@ -127,21 +127,30 @@ def build_symspell_delete_rows(
     """
     Produces unique (document_id, delete_key, term_norm) tuples for search_term_deletes.
     Always indexes term_compact itself as a delete_key (distance 0) so query deletions
-    find shorter target words directly.
+    find shorter target words directly. Also indexes compound tag sub-tokens split on
+    '-', '_', '/', '=' so fuzzy queries match wire/device/location IDs inside compounds
+    (e.g. 'L0200A' inside 'L02004/15.07¢', 'JB83' inside 'L7100B/=JB3/1.03E').
     """
     rows: List[Tuple[str, str, str]] = []
     seen: Set[Tuple[str, str]] = set()
     for t_norm, meta in term_meta.items():
+        compact_variants: List[str] = []
         compact = meta.get("term_compact") or ""
-        if len(compact) < 3 or len(compact) > 32:
-            continue
-        keys = generate_deletes(compact, max_dist=max_dist)
-        keys.add(compact)
-        for dk in keys:
-            pair = (dk, t_norm)
-            if pair not in seen:
-                seen.add(pair)
-                rows.append((doc_id_str, dk, t_norm))
+        if 3 <= len(compact) <= 32:
+            compact_variants.append(compact)
+        if any(sep in t_norm for sep in ("-", "_", "/", "=")):
+            for part in re.split(r"[\s\-_/=]+", t_norm):
+                p_comp = TagNormalizer.compact_suggest_term(part)
+                if 3 <= len(p_comp) <= 24 and p_comp != compact and any(ch.isalnum() for ch in p_comp):
+                    compact_variants.append(p_comp)
+        for cand in compact_variants:
+            keys = generate_deletes(cand, max_dist=max_dist)
+            keys.add(cand)
+            for dk in keys:
+                pair = (dk, t_norm)
+                if pair not in seen:
+                    seen.add(pair)
+                    rows.append((doc_id_str, dk, t_norm))
     return rows
 
 

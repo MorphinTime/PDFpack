@@ -115,11 +115,17 @@ class DocumentService:
             repo.update_document_total_pages(document_id, total_pages)
 
             page_id_map: Dict[int, UUID] = {}
-            for inv in inventory:
-                page_id = repo.add_page(document_id, inv)
-                page_id_map[inv.page_number] = page_id
-                if skip_indexing:
+            if skip_indexing:
+                for inv in inventory:
+                    page_id = repo.add_page(document_id, inv)
+                    page_id_map[inv.page_number] = page_id
                     repo.update_page_status(document_id, inv.page_number, PageStatus.SKIPPED)
+            elif hasattr(repo, "add_pages_bulk"):
+                page_id_map = repo.add_pages_bulk(document_id, inventory)
+            else:
+                for inv in inventory:
+                    page_id = repo.add_page(document_id, inv)
+                    page_id_map[inv.page_number] = page_id
 
             # Fast Path: If indexing is bypassed (Quick View & Split mode)
             if skip_indexing:
@@ -189,10 +195,11 @@ class DocumentService:
                 },
             )
 
-            # Step 3: Concurrent Page Extraction Pipeline with Bounded Semaphore
+            # Step 3: Concurrent Page Extraction Pipeline with Bounded Semaphore & SymSpell dedup
             unindexed_pages: List[int] = []
             warnings: List[dict] = []
             completed_count = 0
+            seen_terms: set[str] = set()
             lock = asyncio.Lock()
             # Bounded concurrency: up to 4 parallel workers (prevents OOM while maximizing CPU throughput)
             import os
@@ -276,7 +283,12 @@ class DocumentService:
                         return
 
                     if regions:
-                        repo.add_regions(document_id, regions)
+                        repo.add_regions(
+                            document_id,
+                            regions,
+                            seen_terms=seen_terms,
+                            defer_stats=True,
+                        )
                         repo.update_page_status(document_id, page_num, PageStatus.INDEXED)
                     else:
                         repo.update_page_status(document_id, page_num, PageStatus.SKIPPED)
@@ -338,6 +350,9 @@ class DocumentService:
             if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
                 logger.info("pipeline_aborted_cancelled_before_finalize", document_id=str(document_id))
                 return
+
+            if hasattr(repo, "finalize_document_search_stats"):
+                repo.finalize_document_search_stats(document_id)
 
             # Step 4: Finalize Document State with Fail-Closed Semantics
             final_status = (

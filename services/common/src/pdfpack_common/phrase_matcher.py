@@ -33,6 +33,44 @@ def _word_boundary_regex(token: str, case_sensitive: bool) -> re.Pattern[str]:
     return re.compile(f"{prefix}{re.escape(token)}{suffix}", flags)
 
 
+def compile_phrase_patterns(
+    tokens: List[str],
+    case_sensitive: bool = False,
+) -> Tuple[Optional[re.Pattern[str]], List[re.Pattern[str]]]:
+    """Pre-compiles full phrase regex and per-token word-boundary regexes once per request."""
+    if not tokens:
+        return None, []
+    folded_tokens = [TagNormalizer.fold_punctuation(t) for t in tokens]
+    clean_phrase = " ".join(folded_tokens)
+    prefix = r"(?<![A-Za-z0-9])" if clean_phrase and clean_phrase[0].isalnum() else ""
+    suffix = r"(?![A-Za-z0-9])" if clean_phrase and clean_phrase[-1].isalnum() else ""
+    phrase_re = re.compile(
+        f"{prefix}" + r"\s+".join(re.escape(t) for t in folded_tokens) + f"{suffix}",
+        0 if case_sensitive else re.IGNORECASE,
+    )
+    boundary_rxs = [_word_boundary_regex(t, case_sensitive=case_sensitive) for t in tokens]
+    return phrase_re, boundary_rxs
+
+
+def _join_hyphen_pair(r1: PageTextRegion, r2: PageTextRegion) -> Optional[Tuple[str, str, str]]:
+    """
+    Rejoins a line-break hyphenated or soft-hyphenated pair (e.g. 'FEED-' / 'FEED\u00ad' /
+    'FEED\u2010' + 'WATER'). Returns (joined, t1_folded, t2_folded) or None.
+    """
+    raw_t1 = (r1.raw_text or "").strip()
+    is_soft_hyph = raw_t1.endswith("\u00ad")
+    t1 = TagNormalizer.fold_punctuation(raw_t1)
+    if not is_soft_hyph and not t1.endswith("-"):
+        return None
+    if len(t1) < (1 if is_soft_hyph else 2):
+        return None
+    t2 = TagNormalizer.fold_punctuation((r2.raw_text or "").strip()).strip(",;:.)")
+    if not t2 or not _pair_is_spatially_adjacent(r1, r2):
+        return None
+    joined = f"{t1}{t2}" if is_soft_hyph else f"{t1[:-1]}{t2}"
+    return joined, t1, t2
+
+
 def _match_token_against_region(
     target_token: str,
     region: PageTextRegion,
@@ -152,6 +190,8 @@ class PhraseMatcher:
         include_fuzzy: bool = False,
         fuzzy_max_distance: int = 1,
         single_word_hyphen_only: bool = False,
+        phrase_re: Optional[re.Pattern[str]] = None,
+        boundary_rxs: Optional[List[re.Pattern[str]]] = None,
     ) -> List[SearchHit]:
         hits: List[SearchHit] = []
         tokens = TagNormalizer.parse_phrase_tokens(phrase_query)
@@ -159,18 +199,21 @@ class PhraseMatcher:
             return hits
 
         is_multi_token = len(tokens) > 1
-        clean_phrase = " ".join(tokens)
-        prefix = r"(?<![A-Za-z0-9])" if clean_phrase[0].isalnum() else ""
-        suffix = r"(?![A-Za-z0-9])" if clean_phrase[-1].isalnum() else ""
-        phrase_re = re.compile(
-            f"{prefix}" + r"\s+".join(re.escape(t) for t in tokens) + f"{suffix}",
-            0 if case_sensitive else re.IGNORECASE,
-        )
+        if phrase_re is None:
+            phrase_re, compiled_bounds = compile_phrase_patterns(tokens, case_sensitive=case_sensitive)
+            if boundary_rxs is None:
+                boundary_rxs = compiled_bounds
+        assert phrase_re is not None
 
         # 1. Single-region full phrase match (boundary-safe; stores exact span for composites)
         if not single_word_hyphen_only:
             for r in regions:
-                match = phrase_re.search(r.raw_text or "")
+                raw_text = r.raw_text or ""
+                match = phrase_re.search(raw_text)
+                if not match and raw_text:
+                    folded_raw = TagNormalizer.fold_punctuation(raw_text)
+                    if folded_raw != raw_text:
+                        match = phrase_re.search(folded_raw)
                 if not match and not case_sensitive and r.normalized_text:
                     match = phrase_re.search(r.normalized_text)
                 if not match:
@@ -211,14 +254,11 @@ class PhraseMatcher:
             target_cmp = tokens[0] if case_sensitive else tokens[0].upper()
             for i in range(len(atomic_sorted) - 1):
                 r1 = atomic_sorted[i]
-                t1 = (r1.raw_text or "").strip()
-                if not t1.endswith("-") or len(t1) < 2:
-                    continue
                 r2 = atomic_sorted[i + 1]
-                t2 = (r2.raw_text or "").strip().strip(",;:.)")
-                if not t2 or not _pair_is_spatially_adjacent(r1, r2):
+                pair = _join_hyphen_pair(r1, r2)
+                if pair is None:
                     continue
-                joined = f"{t1[:-1]}{t2}"
+                joined, t1, t2 = pair
                 joined_cmp = joined if case_sensitive else joined.upper()
                 if joined_cmp == target_cmp:
                     all_native = (r1.source_type.upper() == "NATIVE" and r2.source_type.upper() == "NATIVE")
@@ -257,7 +297,11 @@ class PhraseMatcher:
             t if case_sensitive else (TagNormalizer.normalize_text(t).upper() or t.upper())
             for t in tokens
         ]
-        boundary_rxs = [_word_boundary_regex(t, case_sensitive=case_sensitive) for t in tokens]
+        eff_boundary_rxs = (
+            boundary_rxs
+            if (boundary_rxs is not None and len(boundary_rxs) == len(tokens))
+            else [_word_boundary_regex(t, case_sensitive=case_sensitive) for t in tokens]
+        )
 
         def _match_hyphen_pair(
             target_token: str,
@@ -267,14 +311,11 @@ class PhraseMatcher:
             if not allow_hyphen_stitch or len(target_token) < 5 or idx_pos + 1 >= len(regs_sorted):
                 return None
             r1 = regs_sorted[idx_pos]
-            t1 = (r1.raw_text or "").strip()
-            if not t1.endswith("-") or len(t1) < 2:
-                return None
             r2 = regs_sorted[idx_pos + 1]
-            t2 = (r2.raw_text or "").strip().strip(",;:.)")
-            if not t2 or not _pair_is_spatially_adjacent(r1, r2):
+            pair = _join_hyphen_pair(r1, r2)
+            if pair is None:
                 return None
-            joined = f"{t1[:-1]}{t2}"
+            joined, _t1, _t2 = pair
             j_cmp = joined if case_sensitive else joined.upper()
             t_cmp = target_token if case_sensitive else target_token.upper()
             if j_cmp == t_cmp:
@@ -297,7 +338,7 @@ class PhraseMatcher:
                 allow_confusion=allow_confusion,
                 allow_fuzzy=allow_fuzzy,
                 fuzzy_max_distance=fuzzy_max_distance,
-                boundary_rx=boundary_rxs[0],
+                boundary_rx=eff_boundary_rxs[0],
             )
             if first_match is not None:
                 matched_regions = [atomic_sorted[i]]
@@ -331,7 +372,7 @@ class PhraseMatcher:
                         allow_confusion=allow_confusion,
                         allow_fuzzy=allow_fuzzy,
                         fuzzy_max_distance=fuzzy_max_distance,
-                        boundary_rx=boundary_rxs[t_idx],
+                        boundary_rx=eff_boundary_rxs[t_idx],
                     )
                     if res is not None:
                         matched_regions.append(candidate)

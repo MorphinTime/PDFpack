@@ -93,3 +93,23 @@ def test_tiled_ocr_extraction():
         assert r.source_type == "OCR"
         assert r.bbox.width > 0
         assert r.bbox.height > 0
+
+
+def test_tiled_ocr_raises_when_tesseract_missing(monkeypatch):
+    """Missing Tesseract binary must fail loudly instead of returning empty OCR regions."""
+    import pytesseract
+    import pytest
+
+    def _raise_missing(*_args, **_kwargs):
+        raise pytesseract.TesseractNotFoundError()
+
+    monkeypatch.setattr(pytesseract, "image_to_data", _raise_missing)
+
+    with pytest.raises(pytesseract.TesseractNotFoundError):
+        TiledOCREngine.process_page_ocr(
+            pdf_path=SCANNED_PDF,
+            page_number=1,
+            document_id=uuid4(),
+            page_id=uuid4(),
+            dpi=300,
+        )

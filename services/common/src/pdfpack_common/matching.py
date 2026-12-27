@@ -34,7 +34,11 @@ CONFUSION_MAP = {
     "V": {"U"},
     "U": {"V"},
     "3": {"E"},
-    "E": {"3"},
+    "E": {"3", "£", "€"},
+    "£": {"E"},
+    "€": {"E"},
+    "¢": {"C"},
+    "C": {"G", "¢"},
 }
 
 
@@ -130,9 +134,22 @@ class MatchClassifier:
         norm_query = TagNormalizer.canonicalize_tag(query)
         norm_matched = TagNormalizer.canonicalize_tag(matched_text)
 
-        # 2. Canonical variant match across punctuation / spacing
+        # 2. Canonical variant match across punctuation / spacing / missing tag delimiter
+        #    (e.g. 'PT 001A' <-> 'PT-001A', '525-451' <-> '525451', 'R3-RL11' <-> 'R3RL11')
         if norm_query == norm_matched:
             return (MatchTier.NORMALIZED_VARIANT, MatchTierConfidence.NORMALIZED_VARIANT, 0)
+
+        compact_query = TagNormalizer.compact_suggest_term(norm_query)
+        compact_matched = TagNormalizer.compact_suggest_term(norm_matched)
+        if compact_query and len(compact_query) >= 2 and compact_query == compact_matched:
+            return (MatchTier.NORMALIZED_VARIANT, MatchTierConfidence.NORMALIZED_VARIANT, 0)
+
+        # 2b. Diacritic-insensitive variant (e.g., 'cafe' <-> 'café', 'cafe\u0301' <-> 'café')
+        if not case_sensitive:
+            folded_query = TagNormalizer.fold_diacritics(norm_query)
+            folded_matched = TagNormalizer.fold_diacritics(norm_matched)
+            if (folded_query != norm_query or folded_matched != norm_matched) and folded_query == folded_matched:
+                return (MatchTier.NORMALIZED_VARIANT, MatchTierConfidence.NORMALIZED_VARIANT, 0)
 
         # 3. OCR Confusion (Lookalike characters '0'<->'O', '1'<->'I', ISA-5.1 loop disambiguation)
         if not case_sensitive and is_confusion_match(norm_query, norm_matched):

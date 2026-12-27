@@ -267,23 +267,25 @@ def deduplicate_spatial_regions(
     )
 
     merged: List[Dict[str, Any]] = []
+    by_norm: Dict[str, List[BoundingBox]] = {}
 
     for cand in sorted_regions:
         cand_bbox: BoundingBox = cand["bbox"]
         cand_norm: str = cand["normalized_text"]
 
+        existing_boxes = by_norm.get(cand_norm)
         is_duplicate = False
-        for existing in merged:
-            existing_bbox: BoundingBox = existing["bbox"]
-            existing_norm: str = existing["normalized_text"]
-
-            if cand_norm == existing_norm:
-                iou = calculate_iou(cand_bbox, existing_bbox)
-                if iou >= iou_threshold:
+        if existing_boxes:
+            for existing_bbox in existing_boxes:
+                if calculate_iou(cand_bbox, existing_bbox) >= iou_threshold:
                     is_duplicate = True
                     break
 
         if not is_duplicate:
             merged.append(cand)
+            if existing_boxes is None:
+                by_norm[cand_norm] = [cand_bbox]
+            else:
+                existing_boxes.append(cand_bbox)
 
     return merged

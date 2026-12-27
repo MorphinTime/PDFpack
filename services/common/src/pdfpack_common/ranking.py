@@ -179,12 +179,24 @@ def build_context_snippet(
                 best_run = run
         line_regs = best_run if (found_overlap or len(runs) > 1) else sorted_horiz
     elif len(vert_line) >= 2:
-        sorted_vert = sorted(vert_line, key=lambda r: (-r.bbox.y, r.reading_order))
+        # Respect reading_order direction for 270° rotated vertical lines (bottom-to-top)
+        by_ord = sorted(vert_line, key=lambda r: r.reading_order)
+        up_steps = sum(1 for a, b in zip(by_ord, by_ord[1:]) if b.bbox.y > a.bbox.y)
+        down_steps = sum(1 for a, b in zip(by_ord, by_ord[1:]) if b.bbox.y < a.bbox.y)
+        reads_btt = up_steps > down_steps
+        sorted_vert = sorted(
+            vert_line,
+            key=lambda r: (r.bbox.y if reads_btt else -r.bbox.y, r.reading_order),
+        )
         runs = [[sorted_vert[0]]]
         for reg in sorted_vert[1:]:
             prev = runs[-1][-1]
             max_w = max(prev.bbox.width, reg.bbox.width, 6.0)
-            gap_y = prev.bbox.y - (reg.bbox.y + reg.bbox.height)
+            gap_y = (
+                reg.bbox.y - (prev.bbox.y + prev.bbox.height)
+                if reads_btt
+                else prev.bbox.y - (reg.bbox.y + reg.bbox.height)
+            )
             if gap_y > max_w * 3.0:
                 runs.append([reg])
             else:
