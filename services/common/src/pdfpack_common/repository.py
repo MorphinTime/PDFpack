@@ -1214,15 +1214,36 @@ class DurableRepository:
                     """,
                     (dst_str, src_str),
                 )
-                conn.execute(
+                spec_rows_to_clone = conn.execute(
                     """
-                    INSERT OR REPLACE INTO search_specs
-                        (id, document_id, page_number, region_id, dimension, canonical_value, raw_unit, raw_text, source_type)
-                    SELECT lower(hex(randomblob(16))), ?, page_number, region_id, dimension, canonical_value, raw_unit, raw_text, source_type
+                    SELECT page_number, region_id, dimension, canonical_value, raw_unit, raw_text, source_type
                     FROM search_specs WHERE document_id = ?
                     """,
-                    (dst_str, src_str),
-                )
+                    (src_str,),
+                ).fetchall()
+                if spec_rows_to_clone:
+                    cloned_spec_rows = [
+                        (
+                            str(uuid4()),
+                            dst_str,
+                            int(sr["page_number"]),
+                            str(uuid5(NAMESPACE_OID, f"{dst_str}:{sr['region_id']}")),
+                            sr["dimension"],
+                            sr["canonical_value"],
+                            sr["raw_unit"],
+                            sr["raw_text"],
+                            sr["source_type"],
+                        )
+                        for sr in spec_rows_to_clone
+                    ]
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO search_specs
+                            (id, document_id, page_number, region_id, dimension, canonical_value, raw_unit, raw_text, source_type)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        cloned_spec_rows,
+                    )
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO doc_search_stats (document_id, total_pages, total_tokens, avg_page_tokens)
@@ -1407,7 +1428,7 @@ class DurableRepository:
     ) -> None:
         """
         Commits a batch of pages' text regions, FTS rows, lexicon entries, and page statuses
-        in ONE SQLite transaction. Cuts fsync/commit/aggregation overhead by ~25x-50x.
+        in two bulk SQLite transactions (regions/index, then page statuses).
         """
         if not regions and not page_statuses:
             return

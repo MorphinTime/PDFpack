@@ -1490,7 +1490,7 @@ class SearchService:
                             or (iomin >= 0.65 and area_ratio <= 4.0)
                             or (same_text and iomin >= 0.35)
                             or (
-                                clean_query
+                                bool(clean_query)
                                 and clean_query in cand_text
                                 and clean_query in surv_text
                                 and iomin >= 0.50

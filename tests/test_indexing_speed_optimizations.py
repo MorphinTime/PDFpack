@@ -167,7 +167,18 @@ def test_scoped_sha256_clone_isolates_org_and_workstation():
                 confidence=1.0,
                 reading_order=0,
                 region_kind="WORD",
-            )
+            ),
+            PageTextRegion(
+                page_id=p_map[1],
+                document_id=src_id,
+                source_type="NATIVE",
+                raw_text="10 BAR",
+                normalized_text="10 BAR",
+                bbox=BoundingBox(x=170, y=400, width=50, height=12),
+                confidence=1.0,
+                reading_order=1,
+                region_kind="WORD",
+            ),
         ],
     )
     repo.update_document_total_pages(src_id, 1)
@@ -193,6 +204,28 @@ def test_scoped_sha256_clone_isolates_org_and_workstation():
         res = SearchService.execute_search(same_id, SearchQueryRequest(query="XV-9901"))
         assert res.total_hits == 1
         assert res.hits[0].matched_text == "XV-9901"
+
+        # Cloned search_specs.region_id must reference cloned text_regions.id, not source doc
+        with repo._get_connection() as conn:
+            src_spec_rids = {
+                r[0] for r in conn.execute(
+                    "SELECT region_id FROM search_specs WHERE document_id = ?", (str(src_id),)
+                ).fetchall()
+            }
+            dst_spec_rids = {
+                r[0] for r in conn.execute(
+                    "SELECT region_id FROM search_specs WHERE document_id = ?", (str(same_id),)
+                ).fetchall()
+            }
+            dst_region_ids = {
+                r[0] for r in conn.execute(
+                    "SELECT id FROM text_regions WHERE document_id = ?", (str(same_id),)
+                ).fetchall()
+            }
+        assert src_spec_rids
+        assert dst_spec_rids
+        assert dst_spec_rids.isdisjoint(src_spec_rids)
+        assert dst_spec_rids.issubset(dst_region_ids)
     finally:
         for d in (src_id, same_id, other_org_id, other_ws_id):
             repo.offload_document(d, purge_vault=False)

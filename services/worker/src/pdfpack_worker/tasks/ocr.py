@@ -55,9 +55,9 @@ def _get_tesserocr_api() -> Optional[Any]:
     if api is not None:
         return api
     try:
-        import tesserocr  # type: ignore[import-not-found]
-        tessdata = os.getenv("TESSDATA_PREFIX", "/usr/share/tesseract-ocr/5/tessdata")
-        if not os.path.isdir(tessdata):
+        import tesserocr
+        tessdata: Optional[str] = os.getenv("TESSDATA_PREFIX", "/usr/share/tesseract-ocr/5/tessdata")
+        if tessdata and not os.path.isdir(tessdata):
             tessdata = None
         api = tesserocr.PyTessBaseAPI(
             path=tessdata,
@@ -323,7 +323,7 @@ class TiledOCREngine:
     ) -> List[PageTextRegion]:
         effective_dpi = int(dpi) if dpi is not None else get_ocr_default_dpi()
         owns_doc = doc is None
-        if owns_doc:
+        if doc is None:
             doc = pymupdf.open(str(pdf_path))
         raw_regions: List[Dict[str, Any]] = []
 

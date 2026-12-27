@@ -106,11 +106,11 @@ class NativeExtractionEngine:
         run_embedded_ocr: bool | None = None,
     ) -> List[PageTextRegion]:
         owns_doc = doc is None
-        if owns_doc:
+        if doc is None:
             doc = pymupdf.open(str(pdf_path))
         regions: List[PageTextRegion] = []
         should_ocr_images = (
-            (get_ocr_embedded_images_mode() == "inline")
+            (get_ocr_embedded_images_mode() != "off")
             if run_embedded_ocr is None
             else bool(run_embedded_ocr)
         )
@@ -397,7 +397,7 @@ class NativeExtractionEngine:
     ) -> List[PageTextRegion]:
         """Runs deferred OCR strictly on embedded raster images inside a digital page."""
         owns_doc = doc is None
-        if owns_doc:
+        if doc is None:
             doc = pymupdf.open(str(pdf_path))
         try:
             page = doc[page_number - 1]
