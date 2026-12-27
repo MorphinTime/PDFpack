@@ -61,6 +61,39 @@ def test_rapidocr_merge_preserves_tesseract_and_filters_overlap_conf_bounds():
     assert existing[0].raw_text == "10-FV-102B"
 
 
+def test_rapidocr_merge_dedups_same_line_shifted_text_and_keeps_far_occurrence():
+    existing = [
+        _make_region("REPRODUCTION", 60.0, 765.0, 40.0, 5.0, conf=85.0),
+        _make_region("10-FV-102B", 60.0, 598.0, 30.0, 5.0, conf=60.0),
+        _make_region("PTOOTATOPLC", 70.0, 646.0, 35.0, 5.0, conf=40.0),
+        _make_region("142M", 92.0, 598.0, 8.0, 5.0, conf=55.0),
+    ]
+    candidates = [
+        # Shifted split fragments of REPRODUCTION on same line -> MUST drop
+        _make_region("REPRODUC", 82.0, 765.5, 11.0, 4.2, conf=97.0),
+        _make_region("TION", 94.0, 765.5, 6.0, 4.2, conf=97.0),
+        # Same word shifted slightly (IoU=0) on same line -> MUST drop
+        _make_region("10-FV-102B", 95.0, 598.2, 14.0, 4.0, conf=99.0),
+        # Same tag on a DIFFERENT line -> MUST keep
+        _make_region("10-FV-102B", 60.0, 200.0, 30.0, 5.0, conf=99.0),
+        # Recovered decimal spec where Tesseract dropped '.' -> MUST keep
+        _make_region("14.2M", 94.0, 598.1, 6.9, 4.0, conf=98.9),
+        # Recovered tokens from merged PTOOTATOPLC -> MUST keep
+        _make_region("PTO01A", 77.0, 646.2, 8.2, 4.0, conf=97.6),
+        _make_region("TO", 87.0, 646.2, 2.7, 4.0, conf=97.6),
+        _make_region("PLC", 91.0, 646.2, 4.1, 4.0, conf=97.6),
+    ]
+    added = ocr_rapid.merge_rapidocr_candidates(
+        existing_regions=existing,
+        candidates=candidates,
+        page_w=595.3,
+        page_h=841.9,
+        min_confidence=75.0,
+        iou_threshold=0.45,
+    )
+    assert [r.raw_text for r in added] == ["10-FV-102B", "14.2M", "PTO01A", "TO", "PLC"]
+
+
 def test_rapidocr_tile_offset_coordinate_transform():
     tf = CoordinateTransform(
         page_width_points=600.0,

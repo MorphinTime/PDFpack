@@ -147,6 +147,52 @@ def _split_line_to_token_boxes(
     return tokens
 
 
+_COMPACT_RE = re.compile(r"[^A-Z0-9]+")
+_DECIMAL_RE = re.compile(r"\d\.\d")
+
+
+def _compact_alnum(text: str) -> str:
+    return _COMPACT_RE.sub("", (text or "").upper())
+
+
+def _is_near_duplicate_text(
+    cand_text: str,
+    cand_box: BoundingBox,
+    existing_text: str,
+    existing_box: BoundingBox,
+) -> bool:
+    """
+    Checks whether a RapidOCR token duplicates an existing same-line Tesseract word
+    whose bbox drifted slightly below the IoU cutoff (e.g. from line->token splitting).
+    Preserves decimal-bearing tokens like '14.2M' even when Tesseract dropped the dot ('142M').
+    """
+    if bool(_DECIMAL_RE.search(cand_text or "")) != bool(_DECIMAL_RE.search(existing_text or "")):
+        return False
+    c_norm = _compact_alnum(cand_text)
+    e_norm = _compact_alnum(existing_text)
+    if not c_norm or not e_norm:
+        return False
+    same_or_split = (c_norm == e_norm) or (len(c_norm) >= 4 and c_norm in e_norm)
+    if not same_or_split:
+        return False
+
+    cx0, cy0, cx1, cy1 = cand_box.to_rect()
+    ex0, ey0, ex1, ey1 = existing_box.to_rect()
+    c_cy = (cy0 + cy1) * 0.5
+    e_cy = (ey0 + ey1) * 0.5
+    max_h = max(cand_box.height, existing_box.height, 6.0)
+    if abs(c_cy - e_cy) > max_h * 1.5:
+        return False
+
+    x_overlap = min(cx1, ex1) - max(cx0, ex0)
+    if x_overlap > 0:
+        return True
+    c_cx = (cx0 + cx1) * 0.5
+    e_cx = (ex0 + ex1) * 0.5
+    max_w = max(cand_box.width, existing_box.width, 24.0)
+    return abs(c_cx - e_cx) <= max_w * 2.0
+
+
 def merge_rapidocr_candidates(
     existing_regions: List[PageTextRegion],
     candidates: List[PageTextRegion],
@@ -156,11 +202,14 @@ def merge_rapidocr_candidates(
     iou_threshold: float = DEFAULT_IOU_THRESHOLD,
 ) -> List[PageTextRegion]:
     """
-    Returns ONLY accepted additive regions that do not overlap existing Tesseract regions.
+    Returns ONLY accepted additive regions that do not duplicate existing Tesseract regions
+    by spatial IoU OR by normalized text + same-line center-distance/overlap.
     Never mutates or removes existing_regions.
     """
     accepted: List[PageTextRegion] = []
-    seen_boxes: List[BoundingBox] = [r.bbox for r in existing_regions if r.bbox is not None]
+    seen_entries: List[Tuple[str, BoundingBox]] = [
+        (r.raw_text, r.bbox) for r in existing_regions if r.bbox is not None
+    ]
     next_order = len(existing_regions)
 
     for cand in candidates:
@@ -171,9 +220,20 @@ def merge_rapidocr_candidates(
             continue
         if not _bbox_within_page(cand.bbox, page_w, page_h):
             continue
-        if any(calculate_iou(cand.bbox, existing_box) >= iou_threshold for existing_box in seen_boxes):
+        def _conflicts_with(ex_text: str, ex_box: BoundingBox) -> bool:
+            cand_has_dec = bool(_DECIMAL_RE.search(cand.raw_text or ""))
+            ex_has_dec = bool(_DECIMAL_RE.search(ex_text or ""))
+            if cand_has_dec and not ex_has_dec and _compact_alnum(cand.raw_text) == _compact_alnum(ex_text):
+                # Preserve decimal-bearing recovery (e.g. '14.2M' when Tesseract read '142M').
+                return False
+            return (
+                calculate_iou(cand.bbox, ex_box) >= iou_threshold
+                or _is_near_duplicate_text(cand.raw_text, cand.bbox, ex_text, ex_box)
+            )
+
+        if any(_conflicts_with(ex_text, ex_box) for ex_text, ex_box in seen_entries):
             continue
-        seen_boxes.append(cand.bbox)
+        seen_entries.append((cand.raw_text, cand.bbox))
         accepted.append(
             cand.model_copy(update={"reading_order": next_order})
         )
