@@ -10,7 +10,51 @@ import re
 from dataclasses import dataclass
 from typing import Any, List, Optional, Tuple
 
+from pdfpack_common.logger import get_logger
 from pdfpack_common.search_errors import RegexValidationError
+from pdfpack_common.settings import is_re2_regex_enabled
+
+logger = get_logger("pdfpack_common.regex_utils")
+
+_RE2_MOD: Any = None
+_RE2_TRIED = False
+_RE2_UNSUPPORTED_RE = re.compile(
+    r"(\(\?=|\(\?!|\(\?<=|\(\?<!|\(\?>|\\\d|\\Z|\*\+|\+\+|\?\+|\}\+)"
+)
+
+
+def _get_re2_module() -> Any:
+    global _RE2_MOD, _RE2_TRIED
+    if not _RE2_TRIED:
+        _RE2_TRIED = True
+        try:
+            import re2 as _re2
+
+            _RE2_MOD = _re2
+        except Exception as exc:
+            logger.debug("re2_unavailable_using_stdlib_re", error=str(exc))
+            _RE2_MOD = None
+    return _RE2_MOD
+
+
+def _try_compile_re2(raw_pat: str, case_sensitive: bool) -> Any:
+    """Attempts linear-time RE2 compile; returns None to fall back to stdlib re."""
+    if not is_re2_regex_enabled():
+        return None
+    if _RE2_UNSUPPORTED_RE.search(raw_pat):
+        logger.debug("re2_skip_unsupported_construct", pattern=raw_pat)
+        return None
+    re2_mod = _get_re2_module()
+    if re2_mod is None:
+        return None
+    try:
+        opts = re2_mod.Options()
+        opts.case_sensitive = bool(case_sensitive)
+        opts.log_errors = False
+        return re2_mod.compile(raw_pat, options=opts)
+    except Exception as exc:
+        logger.debug("re2_compile_failed_fallback", pattern=raw_pat, error=str(exc))
+        return None
 
 try:
     import re._parser as _sre_parser
@@ -229,13 +273,16 @@ def compile_safe_regex(regex_query: str, case_sensitive: bool = False) -> Compil
                 )
 
     try:
-        compiled = re.compile(raw_pat, flags)
+        compiled_py = re.compile(raw_pat, flags)
     except re.error as exc:
         raise RegexValidationError(
             "INVALID_REGEX",
             f"Invalid regex syntax: {exc}",
             {"pattern": raw_pat},
         ) from exc
+
+    compiled_re2 = _try_compile_re2(raw_pat, case_sensitive=case_sensitive)
+    compiled: Any = compiled_re2 if compiled_re2 is not None else compiled_py
 
     return CompiledSafeRegex(
         pattern=compiled,

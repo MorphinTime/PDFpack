@@ -11,7 +11,9 @@ COPY requirements.lock /build/requirements.lock
 # Install pinned third-party deps in a cached layer BEFORE copying app source
 # so code-only changes rebuild in seconds instead of re-downloading pymupdf.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --prefix=/install -r /build/requirements.lock
+    pip install --prefix=/install -r /build/requirements.lock && \
+    pip install --no-cache-dir --no-deps --force-reinstall --prefix=/install opencv-python-headless==5.1.0.95 && \
+    rm -rf /install/lib/python3.12/site-packages/opencv_python-*.dist-info
 
 COPY services/common /build/services/common
 COPY services/worker /build/services/worker

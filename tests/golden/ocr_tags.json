@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "daeb473",
+  "baseline_version": "v2.5.0",
+  "notes": "Ground-truth instrument and drawing tags manually verified from tests/generate_test_corpus.py and direct extraction on tests/corpus/*.pdf. Pre-existing OCR_DEFAULT_DPI mismatch: settings.py & docker-compose.yml default to 200 (0 regions on scanned_sample.pdf), while config.py & .env.example default to 300 (18 regions).",
+  "documents": {
+    "scanned_sample.pdf": {
+      "pages": 1,
+      "dpi_200_baseline_region_count": 0,
+      "dpi_300_baseline_region_count": 18,
+      "tags": [
+        {
+          "tag": "PT 001A",
+          "page": 1,
+          "expected_in_source": true,
+          "baseline_dpi200_found": false,
+          "baseline_dpi300_raw_text": "PTOO1A",
+          "baseline_dpi300_exact": false,
+          "baseline_dpi300_search_confusion_found": true,
+          "notes": "Tesseract misreads 'PT 001A' as 'PTOO1A' at dpi=300; search recovers it via OCR_CONFUSION."
+        },
+        {
+          "tag": "PT O01A",
+          "page": 1,
+          "expected_in_source": true,
+          "baseline_dpi200_found": false,
+          "baseline_dpi300_raw_text": "PTOOTATOPLC",
+          "baseline_dpi300_exact": false,
+          "baseline_dpi300_search_confusion_found": false,
+          "notes": "Intentional lookalike tag merged by Tesseract into 'PTOOTATOPLC' at dpi=300 — candidate for Phase 3 RapidOCR recall check."
+        },
+        {
+          "tag": "CAB-2",
+          "page": 1,
+          "expected_in_source": true,
+          "baseline_dpi200_found": false,
+          "baseline_dpi300_raw_text": "CAB2:",
+          "baseline_dpi300_exact": false,
+          "baseline_dpi300_search_confusion_found": false,
+          "notes": "Tesseract drops hyphen in 'CAB-2' -> 'CAB2:' at dpi=300."
+        },
+        {
+          "tag": "10-FV-102B",
+          "page": 1,
+          "expected_in_source": true,
+          "baseline_dpi200_found": false,
+          "baseline_dpi300_raw_text": "10-FV-102B",
+          "baseline_dpi300_exact": true,
+          "baseline_dpi300_search_confusion_found": true,
+          "notes": "Cleanly extracted as EXACT_OCR at dpi=300."
+        },
+        {
+          "tag": "14.2M",
+          "page": 1,
+          "expected_in_source": true,
+          "baseline_dpi200_found": false,
+          "baseline_dpi300_raw_text": "142M",
+          "baseline_dpi300_exact": false,
+          "baseline_dpi300_search_confusion_found": false,
+          "notes": "Tesseract drops decimal point in '14.2M' -> '142M' at dpi=300."
+        }
+      ]
+    },
+    "a0_drawing_sample.pdf": {
+      "pages": 1,
+      "route": "LARGE_DRAWING",
+      "extraction_lane": "NATIVE",
+      "baseline_region_count": 18,
+      "tags": [
+        {
+          "tag": "PID-HPU-04-B-REV3",
+          "page": 1,
+          "expected_in_source": true,
+          "baseline_found": true,
+          "notes": "Title block drawing reference."
+        },
+        {
+          "tag": "10\"-C30-PT-001A-CS",
+          "page": 1,
+          "expected_in_source": true,
+          "baseline_found": true,
+          "notes": "Suction piping line designation."
+        },
+        {
+          "tag": "6\"-C30-10-FV-102B-SS",
+          "page": 1,
+          "expected_in_source": true,
+          "baseline_found": true,
+          "notes": "Bypass piping line designation."
+        }
+      ]
+    }
+  }
+}

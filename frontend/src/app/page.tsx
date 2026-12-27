@@ -12,6 +12,7 @@ import { FooterStatusBar } from '../components/FooterStatusBar';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { TUTORIAL_STORAGE_KEY } from '../components/tutorialContent';
 import { GlobalConfirmModal, isConfirmDialogOpen } from '../components/ConfirmModal';
+import { DuplicateFileModal } from '../components/DuplicateFileModal';
 import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
 import {
   SheetFlightOverlay,
@@ -379,6 +380,7 @@ function WorkstationContent() {
           <BatchUploadModal />
         </ErrorBoundary>
       )}
+      <DuplicateFileModal />
       <GlobalConfirmModal />
       <SheetFlightOverlay />
       <CadStampOverlay />

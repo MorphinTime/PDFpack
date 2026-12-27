@@ -6,10 +6,32 @@ inverted deletion table instead of scanning every vocabulary term in Python.
 
 from __future__ import annotations
 
-from typing import Set
+from typing import Optional, Set
+
+from pdfpack_common.logger import get_logger
+from pdfpack_common.settings import is_rapidfuzz_enabled
+
+logger = get_logger("pdfpack_common.fuzzy")
+
+_RAPIDFUZZ_OSA: Optional[object] = None
+_RAPIDFUZZ_TRIED = False
 
 
-def damerau_levenshtein_distance(s1: str, s2: str, max_dist: int = 2) -> int:
+def _get_rapidfuzz_osa():
+    global _RAPIDFUZZ_OSA, _RAPIDFUZZ_TRIED
+    if not _RAPIDFUZZ_TRIED:
+        _RAPIDFUZZ_TRIED = True
+        try:
+            from rapidfuzz.distance import OSA
+
+            _RAPIDFUZZ_OSA = OSA
+        except Exception as exc:
+            logger.debug("rapidfuzz_unavailable_using_python", error=str(exc))
+            _RAPIDFUZZ_OSA = None
+    return _RAPIDFUZZ_OSA
+
+
+def _damerau_levenshtein_python(s1: str, s2: str, max_dist: int = 2) -> int:
     """
     Computes Optimal String Alignment (restricted Damerau-Levenshtein) distance with
     early-exit band pruning. Returns max_dist + 1 immediately when distance exceeds max_dist.
@@ -65,6 +87,25 @@ def damerau_levenshtein_distance(s1: str, s2: str, max_dist: int = 2) -> int:
 
     result = prev_row[len2]
     return result if result <= max_dist else max_dist + 1
+
+
+def damerau_levenshtein_distance(s1: str, s2: str, max_dist: int = 2) -> int:
+    """
+    Dispatches to RapidFuzz OSA (C++/SIMD) when ENABLE_RAPIDFUZZ is on and available,
+    falling back silently to the pure-Python implementation on any error.
+    Preserves exact return contract: returns max_dist + 1 when distance > max_dist.
+    """
+    if max_dist < 0:
+        return max_dist + 1
+    if is_rapidfuzz_enabled():
+        osa = _get_rapidfuzz_osa()
+        if osa is not None:
+            try:
+                dist = int(osa.distance(s1, s2, score_cutoff=max_dist))
+                return dist if dist <= max_dist else max_dist + 1
+            except Exception as exc:
+                logger.warning("rapidfuzz_distance_failed_fallback", error=str(exc))
+    return _damerau_levenshtein_python(s1, s2, max_dist=max_dist)
 
 
 def effective_max_delete_depth(term_compact: str, requested_max: int = 2) -> int:

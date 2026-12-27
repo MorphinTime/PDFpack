@@ -10,6 +10,7 @@ import asyncio
 import time
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query, status, Depends
+from pydantic import BaseModel, Field
 from pdfpack_common.models import (
     SearchQueryRequest,
     SearchResponse,
@@ -186,6 +187,60 @@ async def verify_search_hit(
         "reviewer": verified_reviewer,
         "status": "RECORDED",
     }
+
+
+class SemanticSearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=255)
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+@router.post("/semantic-search", status_code=status.HTTP_200_OK)
+async def search_vault_semantic(
+    payload: SemanticSearchRequest,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Isolated meaning-based related-page search across the caller's vault (flag OFF by default)."""
+    if not bool(getattr(settings, "ENABLE_SEMANTIC_SEARCH", False)):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+    from pdfpack_common.semantic_store import search_semantic_pages
+
+    hits = await asyncio.to_thread(
+        search_semantic_pages,
+        repo,
+        payload.query,
+        identity.organization_id,
+        identity.workstation_id,
+        limit=payload.limit,
+    )
+    return {"mode": "semantic", "query": payload.query, "results": hits}
+
+
+@router.post("/{document_id}/semantic-search", status_code=status.HTTP_200_OK)
+async def search_document_semantic(
+    document_id: UUID,
+    payload: SemanticSearchRequest,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Isolated meaning-based related-page search within one document (flag OFF by default)."""
+    if not bool(getattr(settings, "ENABLE_SEMANTIC_SEARCH", False)):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+    doc = await asyncio.to_thread(repo.get_document, document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    assert_resource_access(doc, identity, require_workstation_in_prod=True, not_found_detail="Document not found.")
+
+    from pdfpack_common.semantic_store import search_semantic_pages
+
+    hits = await asyncio.to_thread(
+        search_semantic_pages,
+        repo,
+        payload.query,
+        identity.organization_id,
+        identity.workstation_id,
+        document_id=document_id,
+        limit=payload.limit,
+    )
+    return {"mode": "semantic", "document_id": str(document_id), "query": payload.query, "results": hits}
 
 
 @router.post("/vault-search", response_model=SearchResponse, deprecated=True)

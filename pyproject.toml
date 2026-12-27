@@ -6,6 +6,9 @@ pythonpath = [
 ]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = [
+  "ocr_heavy: marks OCR-intensive tests that process scanned or large drawing PDFs",
+]
 
 [tool.ruff]
 target-version = "py312"

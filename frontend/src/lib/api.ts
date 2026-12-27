@@ -746,6 +746,112 @@ export interface UploadOptions {
   isEngineeringDrawing?: boolean;
   skipIndexing?: boolean;
   pageOrientations?: Record<number, number>;
+  skipHashPrecheck?: boolean;
+  useTusUpload?: boolean;
+}
+
+export interface DocumentFeatureFlags {
+  hash_precheck: boolean;
+  tus_upload: boolean;
+  semantic_search: boolean;
+}
+
+export interface SemanticSearchHit {
+  document_id: string;
+  filename: string;
+  page_number: number;
+  score: number;
+  snippet: string;
+}
+
+export async function searchSemanticPages(
+  query: string,
+  documentId?: string,
+  limit: number = 5
+): Promise<SemanticSearchHit[]> {
+  try {
+    const url = documentId
+      ? `${API_BASE}/documents/${documentId}/semantic-search`
+      : `${API_BASE}/documents/semantic-search`;
+    const res = await apiFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, limit }),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { results?: SemanticSearchHit[] };
+    return Array.isArray(data.results) ? data.results : [];
+  } catch {
+    return [];
+  }
+}
+
+export interface ExistingHashDocument {
+  document_id: string;
+  filename: string;
+  total_pages: number;
+  status: string;
+  created_at?: string | null;
+}
+
+export interface CheckHashResponse {
+  exists: boolean;
+  document?: ExistingHashDocument;
+}
+
+export async function getDocumentFeatureFlags(): Promise<DocumentFeatureFlags> {
+  try {
+    const res = await apiFetch(`${API_BASE}/documents/features`);
+    if (!res.ok) return { hash_precheck: false, tus_upload: false, semantic_search: false };
+    const data = (await res.json()) as Partial<DocumentFeatureFlags>;
+    return {
+      hash_precheck: Boolean(data.hash_precheck),
+      tus_upload: Boolean(data.tus_upload),
+      semantic_search: Boolean(data.semantic_search),
+    };
+  } catch {
+    return { hash_precheck: false, tus_upload: false, semantic_search: false };
+  }
+}
+
+export async function checkDocumentHash(
+  sha256: string,
+  filename: string,
+  size: number
+): Promise<CheckHashResponse> {
+  try {
+    const res = await apiFetch(`${API_BASE}/documents/check-hash`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256, filename, size }),
+    });
+    if (!res.ok) return { exists: false };
+    const data = (await res.json()) as CheckHashResponse;
+    if (data.exists && data.document) {
+      return { exists: true, document: data.document };
+    }
+    return { exists: false };
+  } catch {
+    return { exists: false };
+  }
+}
+
+export async function uploadDocumentAsCopy(
+  sha256: string,
+  filename: string,
+  size: number
+): Promise<DocumentMeta | null> {
+  try {
+    const res = await apiFetch(`${API_BASE}/documents/upload-as-copy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256, filename, size }),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as DocumentMeta;
+  } catch {
+    return null;
+  }
 }
 
 export interface QuickPreviewPageMeta {
@@ -876,10 +982,44 @@ export async function uploadDocument(
     throw new UploadCancelledError();
   }
 
-  let docId: string;
+  let docId = '';
   const startTime = Date.now();
 
-  if (file.size > CHUNK_SIZE) {
+  if (file.size > CHUNK_SIZE && options?.useTusUpload) {
+    try {
+      const { uploadFileViaTus } = await import('./tusUpload');
+      const tusRes = await uploadFileViaTus({
+        file,
+        endpoint: `${API_BASE}/documents/tus`,
+        workstationSessionId: getWorkstationSessionId(),
+        orientation: options.orientation,
+        isEngineeringDrawing: options.isEngineeringDrawing,
+        skipIndexing: options.skipIndexing,
+        pageOrientations: options.pageOrientations,
+        signal,
+        onProgress: (pct, uploadedBytes, totalBytes, speedMBps) => {
+          onProgress?.(pct, 'UPLOADING (RESUMABLE)', {
+            speedMBps,
+            uploadedBytes,
+            totalBytes,
+            isChunked: true,
+          });
+        },
+      });
+      docId = tusRes.documentId;
+      control?.onDocumentCreated?.(docId);
+    } catch (err: unknown) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw new UploadCancelledError();
+      }
+      // Automatic fallback to standard chunked upload on any tus failure.
+      docId = '';
+    }
+  }
+
+  if (docId) {
+    // Completed via tus; jump straight to SSE/polling pipeline monitoring.
+  } else if (file.size > CHUNK_SIZE) {
     // -------------------------------------------------------------------------
     // Method 1: Robust Resumable Chunked Multipart Upload
     // -------------------------------------------------------------------------

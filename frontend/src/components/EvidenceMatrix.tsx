@@ -8,6 +8,7 @@ import { getPageThumbnailUrl } from '../lib/api';
 import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay';
 import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverlay';
 import { ExportMarkupBar } from './ExportMarkupBar';
+import { SemanticRelatedSection } from './SemanticRelatedSection';
 import { RollingNumber } from './RollingNumber';
 import { BlockHopLoader } from './ui/CreativeLoaders';
 import { prefersReducedMotion } from '../lib/motion';
@@ -1535,6 +1536,7 @@ export const EvidenceMatrix: React.FC = () => {
           )}
           </>
         )}
+        <SemanticRelatedSection />
       </div>
       </div>
     </section>

@@ -53,6 +53,26 @@ def is_postgres_enabled() -> bool:
     return env_bool("USE_POSTGRES", False)
 
 
+def is_hash_precheck_enabled() -> bool:
+    """Opt-in client SHA-256 duplicate precheck before uploading (False by default)."""
+    return env_bool("ENABLE_HASH_PRECHECK", False)
+
+
+def is_tus_upload_enabled() -> bool:
+    """Opt-in tus 1.0.0 resumable upload endpoints (False by default)."""
+    return env_bool("ENABLE_TUS_UPLOAD", False)
+
+
+def is_rapidfuzz_enabled() -> bool:
+    """RapidFuzz C++/SIMD OSA edit-distance backend (True by default; falls back to Python if missing)."""
+    return env_bool("ENABLE_RAPIDFUZZ", True)
+
+
+def is_re2_regex_enabled() -> bool:
+    """Opt-in Google RE2 linear-time regex matcher backend (False by default)."""
+    return env_bool("ENABLE_RE2_REGEX", False)
+
+
 def get_repo_max_cached_docs() -> int:
     return env_int("REPO_MAX_CACHED_DOCS", 12, minimum=1)
 
@@ -70,7 +90,7 @@ def get_ocr_page_timeout_seconds() -> int:
 
 
 def get_ocr_default_dpi() -> int:
-    val = env_int("OCR_DEFAULT_DPI", 200, minimum=120)
+    val = env_int("OCR_DEFAULT_DPI", 300, minimum=120)
     return min(val, 400)
 
 
@@ -103,6 +123,24 @@ def get_ocr_enable_denoise_fallback() -> bool:
 def get_ocr_enable_deskew() -> bool:
     """Opt-in deskew inside the low-yield fallback path only (False by default for zero P&ID risk)."""
     return env_bool("OCR_ENABLE_DESKEW", False)
+
+
+def get_ocr_enable_rapidocr_second_opinion() -> bool:
+    """Opt-in RapidOCR second opinion on low-yield/low-confidence Tesseract pages (False by default)."""
+    return env_bool("OCR_ENABLE_RAPIDOCR_SECOND_OPINION", False)
+
+
+def is_semantic_search_enabled() -> bool:
+    """Opt-in isolated semantic 'related pages' search (False by default)."""
+    return env_bool("ENABLE_SEMANTIC_SEARCH", False)
+
+
+def get_semantic_model_name() -> str:
+    return env_str("SEMANTIC_MODEL_NAME", "BAAI/bge-small-en-v1.5") or "BAAI/bge-small-en-v1.5"
+
+
+def get_semantic_model_cache_dir() -> str:
+    return env_str("SEMANTIC_MODEL_CACHE_DIR", "/data/models/fastembed") or "/data/models/fastembed"
 
 
 def get_enable_table_extraction() -> bool:

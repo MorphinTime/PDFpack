@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     OCR_DEFAULT_DPI: int = 300
     OCR_MAX_CONCURRENT_DOCS: int = 2
 
+    # Additive Pipeline Upgrade Feature Flags (all default OFF)
+    ENABLE_HASH_PRECHECK: bool = False
+    ENABLE_TUS_UPLOAD: bool = False
+    ENABLE_SEMANTIC_SEARCH: bool = False
+
     @property
     def is_production_like(self) -> bool:
         """True for production, staging, or any environment other than development/test."""

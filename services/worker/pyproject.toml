@@ -17,5 +17,13 @@ dependencies = [
     "structlog>=24.1.0",
 ]
 
+[project.optional-dependencies]
+rapidocr = [
+    "rapidocr-onnxruntime==1.4.4",
+    "opencv-python-headless==5.1.0.95",
+    "shapely==2.2.0",
+    "pyclipper==1.4.0",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]

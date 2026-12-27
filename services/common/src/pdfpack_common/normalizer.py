@@ -808,7 +808,10 @@ class TagNormalizer:
                 return []
 
         if not is_composite:
-            if cls._is_suspect_cad_blob(text.upper()):
+            # Strip outer wrapper punctuation (e.g. [PT-001A], (VALVE)) before checking
+            # for internal unmatched brackets/debris so valid bracketed tags stay indexed.
+            stripped_for_check = cls.normalize_suggest_term(text)
+            if not stripped_for_check or cls._is_suspect_cad_blob(stripped_for_check):
                 return []
             candidates = [text]
             # For colon/slash-glued prose like 'SPEC:UNIT' or 'PUMP/VALVE' (when NOT a numeric fraction/tag)

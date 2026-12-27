@@ -554,6 +554,22 @@ class WorkerPipelineProcessor:
             if hasattr(repo, "finalize_document_search_stats"):
                 repo.finalize_document_search_stats(document_id)
 
+            # Optional isolated semantic embeddings (non-fatal, strictly flag-gated, default OFF).
+            from pdfpack_common.settings import is_semantic_search_enabled
+            if is_semantic_search_enabled():
+                try:
+                    from pdfpack_common.semantic_store import index_document_pages
+
+                    doc_meta = repo.get_document(document_id) or {}
+                    index_document_pages(
+                        repo,
+                        document_id,
+                        doc_meta.get("organization_id", "org_default"),
+                        doc_meta.get("workstation_id"),
+                    )
+                except Exception as sem_exc:
+                    logger.warning("worker_semantic_index_failed_nonfatal", document_id=doc_str, error=str(sem_exc))
+
             final_status = DocStatus.COMPLETED_WITH_WARNINGS if unindexed_pages else DocStatus.READY_FOR_SEARCH
             repo.update_document_status(
                 document_id,
