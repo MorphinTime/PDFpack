@@ -510,16 +510,27 @@
       "search_type": "TAG",
       "include_fuzzy": false,
       "fuzzy_max_distance": 1,
-      "expected_hit_count": 4,
-      "expected_pages": [1, 1, 2, 3],
-      "expected_matched_texts": ["PT-001A", "PT-001A", "PTOO1A", "PT_001A"],
+      "expected_hit_count": 7,
+      "expected_pages": [1, 1, 1, 1, 1, 2, 3],
+      "expected_matched_texts": [
+        "PT-001A",
+        "PT-001A",
+        "PTOO1A",
+        "PT_001A",
+        "[10-PT-001A]",
+        "[PT-001A-1]",
+        "[PT-001A]"
+      ],
       "expected_filenames": [
         "a0_drawing_sample.pdf",
         "digital_sample.pdf",
         "digital_sample.pdf",
+        "digital_sample.pdf",
+        "digital_sample.pdf",
+        "digital_sample.pdf",
         "scanned_sample.pdf"
       ],
-      "notes": "Cross-document vault search matching EXACT_NATIVE (a0 + digital p2), NORMALIZED_VARIANT (digital p3), and OCR_CONFUSION (scanned p1 PTOO1A)."
+      "notes": "Updated from buggy v2.5.0 baseline (4 hits) after fixing pre-existing bracket-tag drop in extract_suggest_tokens; now returns all 7 true hits across a0 p1, digital pp. 1-3 (incl. [PT-001A], [PT-001A-1], [10-PT-001A]), and scanned p1 (PTOO1A)."
     },
     {
       "id": "vault_wildcard_fv",

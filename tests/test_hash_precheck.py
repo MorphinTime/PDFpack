@@ -212,16 +212,15 @@ def test_upload_as_copy_clone_success_and_delete_one_copy_safety(monkeypatch, tm
     assert search_fv.status_code == 200
     assert search_fv.json()["total_hits"] == 1
 
-    # Cold-cache parity check for PT-001A (after clone, doc_word_index is cold;
-    # documents pre-existing bug where SQLite SKELETON pruning misses bracketed [PT-001A] on p1).
+    # Cloned document (cold doc_word_index) now matches warm PT-001A hits identically (all 5 across pp. 1-3).
     search2 = client.post(
         f"/api/v1/documents/{copy_id}/search",
         json={"query": "PT-001A", "search_type": "TAG"},
         headers=headers,
     )
     assert search2.status_code == 200
-    assert search2.json()["total_hits"] == 2
-    assert sorted(h["page_number"] for h in search2.json()["hits"]) == [2, 3]
+    assert search2.json()["total_hits"] == 5
+    assert sorted({h["page_number"] for h in search2.json()["hits"]}) == [1, 2, 3]
 
     dl2 = client.get(f"/api/v1/documents/{copy_id}/download", headers=headers)
     assert dl2.status_code == 200
