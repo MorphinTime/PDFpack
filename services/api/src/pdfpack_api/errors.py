@@ -84,6 +84,16 @@ class PayloadTooLargeError(AppError):
         super().__init__(code=code, message=message, status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
 
 
+class InsufficientStorageError(AppError):
+    def __init__(self, message: str, code: str = "INSUFFICIENT_STORAGE", details: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(code=code, message=message, status_code=507, details=details)
+
+
+class ServiceUnavailableError(AppError):
+    def __init__(self, message: str, code: str = "SERVICE_UNAVAILABLE", details: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(code=code, message=message, status_code=status.HTTP_503_SERVICE_UNAVAILABLE, details=details)
+
+
 _STATUS_TO_CODE = {
     400: "BAD_REQUEST",
     401: "UNAUTHORIZED",
@@ -139,8 +149,8 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
         )
 
     message = str(raw_detail) if raw_detail is not None else default_code
-    # Prevent leaking raw unexpected 500 internals in production
-    if exc.status_code >= 500 and getattr(settings, "ENVIRONMENT", "development") == "production":
+    # Prevent leaking raw unexpected 500 internals in production-like environments
+    if exc.status_code >= 500 and settings.is_production_like:
         logger.error("http_5xx_sanitized", status_code=exc.status_code, path=request.url.path, raw=message)
         message = "An internal error occurred."
     return JSONResponse(
@@ -153,7 +163,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     errors = exc.errors()
     logger.warning("request_validation_error", errors=errors, path=request.url.path)
-    if getattr(settings, "ENVIRONMENT", "development") == "production":
+    if settings.is_production_like:
         sanitized_errors = [{k: v for k, v in err.items() if k != "input"} for err in errors]
     else:
         sanitized_errors = errors
@@ -177,7 +187,7 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
     logger.exception("unhandled_server_error", error=str(exc), path=request.url.path)
     detail = (
         "An internal error occurred."
-        if getattr(settings, "ENVIRONMENT", "development") == "production"
+        if settings.is_production_like
         else str(exc)
     )
     return JSONResponse(

@@ -1,23 +1,14 @@
 import { create } from 'zustand';
 import {
-  DocumentMeta,
-  SearchResponse,
-  ExportResponse,
-  MatchTier,
   SearchHit,
   SearchScope,
-  MarkupStyle,
   AttachedMarkupRecord,
   WorkPackSheetItem,
-  VaultStats,
-  CoverPageConfig,
   DEFAULT_COVER_PAGE_CONFIG,
   AuditTableSortBy,
   AuditTableSortOrder,
   AuditTableRowMode,
   inferDocumentType,
-  ManualAnnotation,
-  CanvasToolMode,
 } from '../types';
 import {
   EMPTY_SEARCH_RESPONSE,
@@ -37,15 +28,49 @@ import {
   bulkDeleteVaultDocuments as apiBulkDeleteVaultDocuments,
   emptyVault as apiEmptyVault,
   wipeAllData as apiWipeAllData,
-  UploadProgressDetails,
   UploadOptions,
   triggerDocumentIndexing,
 } from '../lib/api';
 import { getErrorMessage } from '../lib/format';
+import { buildStoreSearchRequest, transitionSearchType } from '../lib/searchOptions';
+import { classifyQueryClient } from '../components/searchGuide';
+import {
+  PANE_LAYOUT_STORAGE_KEY,
+  buildExcludedIndicesFromMarkups,
+  computeBatchMetrics,
+  deleteDocumentRotationEntries,
+  getInitialAttachedMarkups,
+  getInitialDocumentRotations,
+  getInitialPreviewDpi,
+  getInitialWorkpackSheets,
+  isSameSearchHit,
+  makeAttachedMarkupId,
+  normalizePageOrientations,
+  normalizeRotationAngle,
+  persistAttachedMarkups,
+  persistDocumentRotations,
+  persistPaneLayout,
+  persistWorkpackSheets,
+  resolveDocumentRotation,
+  resolveHitIndexForDocPage,
+  sameDocId,
+  setDocumentRotationEntry,
+  toAttachedMarkupRecord,
+} from './workstationHelpers';
+import type {
+  BatchItemStatus,
+  BatchUploadItem,
+  BatchUploadState,
+  PaneLayoutState,
+  WorkstationState,
+} from './workstationTypes';
+
+export type { BatchItemStatus, BatchUploadItem, BatchUploadState };
 
 let activeDocumentPollTimer: ReturnType<typeof setInterval> | null = null;
 let activeDocumentLoadRequestId = 0;
 let activeSearchRequestId = 0;
+const SEARCH_PAGE_SIZE = 200;
 let batchAbortRequested = false;
 let batchWorkerRunning = false;
 let batchQueue: { id: string; file: File }[] = [];
@@ -53,438 +78,11 @@ let batchActiveItemId: string | null = null;
 let batchActiveAbortController: AbortController | null = null;
 const batchCancelledItemIds = new Set<string>();
 
-function computeBatchMetrics(items: BatchUploadItem[]) {
-  let completedCount = 0;
-  let failedCount = 0;
-  let skippedCount = 0;
-  let effectiveTotalBytes = 0;
-  let effectiveUploadedBytes = 0;
-
-  for (const item of items) {
-    const size = item.size || 0;
-    if (item.status === 'completed') {
-      completedCount += 1;
-      effectiveTotalBytes += size;
-      effectiveUploadedBytes += size;
-    } else if (item.status === 'error') {
-      failedCount += 1;
-      effectiveTotalBytes += size;
-      effectiveUploadedBytes += size;
-    } else if (item.status === 'cancelled') {
-      skippedCount += 1;
-    } else if (item.status === 'uploading' || item.status === 'processing') {
-      effectiveTotalBytes += size;
-      effectiveUploadedBytes += item.uploadedBytes ?? Math.round((item.progressPercent / 100) * size);
-    } else {
-      effectiveTotalBytes += size;
-    }
-  }
-
-  const settledCount = completedCount + failedCount + skippedCount;
-  const total = items.length;
-  let overallPercent = 0;
-  if (total === 0) {
-    overallPercent = 100;
-  } else if (settledCount === total) {
-    overallPercent = 100;
-  } else if (effectiveTotalBytes > 0) {
-    overallPercent = Math.min(99, Math.round((effectiveUploadedBytes / effectiveTotalBytes) * 100));
-  } else {
-    overallPercent = Math.min(99, Math.round((settledCount / total) * 100));
-  }
-
-  return {
-    total,
-    completedCount,
-    failedCount,
-    skippedCount,
-    totalBytes: effectiveTotalBytes,
-    uploadedBytes: effectiveUploadedBytes,
-    overallPercent,
-  };
-}
-
-function sameDocId(a?: string | null, b?: string | null): boolean {
-  if (!a || !b) return false;
-  return String(a).toLowerCase() === String(b).toLowerCase();
-}
-
-function resolveHitIndexForDocPage(
-  hits: SearchHit[],
-  currentHitIndex: number,
-  docId: string | undefined,
-  pageNumber: number
-): number {
-  if (hits.length === 0) return -1;
-  const matches = (h: SearchHit) =>
-    h.page_number === pageNumber &&
-    (!h.document_id || !docId || sameDocId(h.document_id, docId));
-  const currentHit = currentHitIndex >= 0 ? hits[currentHitIndex] : undefined;
-  if (currentHit && matches(currentHit)) {
-    return currentHitIndex;
-  }
-  return hits.findIndex(matches);
-}
-
-function isSameSearchHit(a: SearchHit, b: SearchHit): boolean {
-  return (
-    (a.document_id || '') === (b.document_id || '') &&
-    a.page_number === b.page_number &&
-    a.matched_text === b.matched_text &&
-    Math.abs(a.bbox.x - b.bbox.x) < 0.01 &&
-    Math.abs(a.bbox.y - b.bbox.y) < 0.01 &&
-    Math.abs(a.bbox.width - b.bbox.width) < 0.01 &&
-    Math.abs(a.bbox.height - b.bbox.height) < 0.01
-  );
-}
-
 function clearActiveDocumentPoll() {
   if (activeDocumentPollTimer) {
     clearInterval(activeDocumentPollTimer);
     activeDocumentPollTimer = null;
   }
-}
-
-function getInitialWorkpackSheets(): WorkPackSheetItem[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem('pdfpack_workpack_sheets');
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function getInitialPreviewDpi(): number {
-  if (typeof window === 'undefined') return 150;
-  try {
-    const raw = localStorage.getItem('pdfpack_preview_dpi');
-    if (raw) {
-      const parsed = parseInt(raw, 10);
-      if (parsed >= 36 && parsed <= 300) return parsed;
-    }
-  } catch {
-    return 150;
-  }
-  return 150;
-}
-
-function getInitialAttachedMarkups(): AttachedMarkupRecord[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem('pdfpack_attached_markups');
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function persistAttachedMarkups(records: AttachedMarkupRecord[]) {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem('pdfpack_attached_markups', JSON.stringify(records));
-    } catch (e) {
-      console.warn('Failed to persist attached markups:', e);
-    }
-  }
-}
-
-function makeAttachedMarkupId(
-  docId: string,
-  hit: SearchHit,
-  style: 'CALLOUT_BOX' | 'HIGHLIGHT'
-): string {
-  const b = hit.bbox;
-  const coords = `${b.x.toFixed(1)},${b.y.toFixed(1)},${b.width.toFixed(1)},${b.height.toFixed(1)}`;
-  return `${docId.toLowerCase()}::${hit.page_number}::${hit.matched_text}::${coords}::${style}`;
-}
-
-function buildExcludedIndicesFromMarkups(
-  hits: SearchHit[],
-  activeDocId: string | undefined,
-  exportMarkupStyle: MarkupStyle,
-  markups: AttachedMarkupRecord[]
-): number[] {
-  if (hits.length === 0) return [];
-  if (exportMarkupStyle === 'NONE') return hits.map((_, i) => i);
-  const style = exportMarkupStyle === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX';
-  const idSet = new Set(markups.map((m) => m.id));
-  const excluded: number[] = [];
-  hits.forEach((hit, idx) => {
-    const docId = hit.document_id || activeDocId;
-    if (!docId || !idSet.has(makeAttachedMarkupId(docId, hit, style))) {
-      excluded.push(idx);
-    }
-  });
-  return excluded;
-}
-
-function toAttachedMarkupRecord(
-  hit: SearchHit,
-  docId: string,
-  docName: string | undefined,
-  style: 'CALLOUT_BOX' | 'HIGHLIGHT',
-  query?: string
-): AttachedMarkupRecord {
-  return {
-    id: makeAttachedMarkupId(docId, hit, style),
-    documentId: docId,
-    documentName: hit.filename || docName,
-    pageNumber: hit.page_number,
-    matchedText: hit.matched_text,
-    matchTier: hit.match_tier,
-    confidence: hit.confidence,
-    bbox: hit.bbox,
-    style,
-    query: query?.trim() || undefined,
-    createdAt: Date.now(),
-    hit: {
-      ...hit,
-      document_id: docId,
-      filename: hit.filename || docName,
-      style,
-    },
-  };
-}
-
-function persistWorkpackSheets(sheets: WorkPackSheetItem[]) {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem('pdfpack_workpack_sheets', JSON.stringify(sheets));
-    } catch (e) {
-      console.warn('Failed to persist workpack sheets:', e);
-    }
-  }
-}
-
-const PANE_LAYOUT_STORAGE_KEY = 'pdfpack_pane_layout';
-
-interface PaneLayoutState {
-  isThumbnailRailCollapsed: boolean;
-  isEvidenceMatrixCollapsed: boolean;
-  isWorkPackManifestCollapsed: boolean;
-}
-
-function persistPaneLayout(layout: PaneLayoutState) {
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(PANE_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
-    } catch (e) {
-      console.warn('Failed to persist pane layout:', e);
-    }
-  }
-}
-
-export type BatchItemStatus = 'pending' | 'uploading' | 'processing' | 'completed' | 'error' | 'cancelled';
-
-export interface BatchUploadItem {
-  id: string;
-  name: string;
-  size: number;
-  status: BatchItemStatus;
-  progressPercent: number;
-  stage: string;
-  speedMBps?: number;
-  uploadedBytes?: number;
-  totalBytes?: number;
-  error?: string;
-  documentId?: string;
-  totalPages?: number;
-  unindexedPagesCount?: number;
-  startedAt?: number;
-  finishedAt?: number;
-}
-
-export interface BatchUploadState {
-  isActive: boolean;
-  total: number;
-  current: number;
-  currentFilename: string;
-  completedCount: number;
-  failedCount: number;
-  skippedCount?: number;
-  overallPercent: number;
-  totalBytes: number;
-  uploadedBytes: number;
-  speedMBps?: number;
-  currentStage?: string;
-  items: BatchUploadItem[];
-  startedAt: number;
-  finishedAt?: number;
-}
-
-interface WorkstationState {
-  document: DocumentMeta | null;
-  activePageNumber: number;
-  zoom: number; // percentage, e.g. 100, 125
-  rotation: number; // 0, 90, 180, 270
-  pageOrientations: Record<number, number>; // per-page rotation overrides (1-indexed)
-  previewDpi: number; // raster preview DPI, e.g. 72, 100, 150 (default), 200, 300
-  searchQuery: string;
-  searchScope: SearchScope;
-  isSearching: boolean;
-  lastSearchQuery: string;
-  exactOnly: boolean;
-  includeFuzzy: boolean;
-  caseSensitive: boolean;
-  searchResponse: SearchResponse;
-  activeHitIndex: number;
-  selectedPages: number[];
-  workpackSheets: WorkPackSheetItem[];
-  vaultDocuments: DocumentMeta[];
-  vaultModalOpen: boolean;
-  vaultStats: VaultStats | null;
-  batchUploadState: BatchUploadState | null;
-  batchModalOpen: boolean;
-  warningDrawerOpen: boolean;
-  exportModalOpen: boolean;
-  indexingModalOpen: boolean;
-  aboutModalOpen: boolean;
-  tutorialModalOpen: boolean;
-  tutorialInitialStep: number;
-  coverPageModalOpen: boolean;
-  isThumbnailRailCollapsed: boolean;
-  isEvidenceMatrixCollapsed: boolean;
-  isWorkPackManifestCollapsed: boolean;
-  exportResult: ExportResponse | null;
-  isExporting: boolean;
-  isUploading: boolean;
-  uploadProgress: number;
-  uploadStage: string;
-  uploadError: string | null;
-  uploadDetails: UploadProgressDetails | null;
-  isBackgroundIndexing: boolean;
-  showHighlights: boolean;
-
-  // Visual Export Markup State & Controls
-  exportMarkupStyle: MarkupStyle;
-  exportMarkupScope: 'ALL_HITS' | 'VERIFIED_ONLY';
-  excludedHitIndicesForExport: number[];
-  attachedMarkups: AttachedMarkupRecord[];
-  setExportMarkupStyle: (style: MarkupStyle) => void;
-  setExportMarkupScope: (scope: 'ALL_HITS' | 'VERIFIED_ONLY') => void;
-  toggleHitExclusionForExport: (hitIndex: number) => void;
-  removeAttachedMarkup: (id: string) => void;
-  clearAttachedMarkupsForSheet: (documentId: string, pageNumber: number) => void;
-  markHitVerified: (hitIndex: number) => void;
-  includeAllHitsForExport: (targetIndices?: number[]) => void;
-  excludeAllHitsForExport: (targetIndices?: number[]) => void;
-
-  // Manual Vector Annotations & Canvas Viewport Tooling (Separated from Search Hits)
-  manualAnnotations: ManualAnnotation[];
-  selectedAnnotationId: string | null;
-  canvasTool: CanvasToolMode;
-  activeAnnotationColor: string;
-  activeAnnotationStyle: 'BOX' | 'HIGHLIGHT';
-  showManualMarkups: boolean;
-  setCanvasTool: (tool: CanvasToolMode) => void;
-  setSelectedAnnotationId: (id: string | null) => void;
-  setActiveAnnotationColor: (color: string) => void;
-  setActiveAnnotationStyle: (style: 'BOX' | 'HIGHLIGHT') => void;
-  setShowManualMarkups: (show: boolean) => void;
-  toggleManualMarkups: () => void;
-  addManualAnnotation: (annotation: ManualAnnotation) => void;
-  updateManualAnnotation: (id: string, updates: Partial<ManualAnnotation>) => void;
-  deleteManualAnnotation: (id: string) => void;
-  clearManualAnnotations: (pageNumber?: number) => void;
-
-  // Cover Page Customization
-  coverPageConfig: CoverPageConfig;
-  setCoverPageConfig: (config: CoverPageConfig) => void;
-  resetCoverPageConfig: () => void;
-
-  // Visual Orientation Confirmation
-  pendingUploadFile: File | null;
-  isOrientationModalOpen: boolean;
-  setPendingUploadFile: (file: File | null) => void;
-  confirmUploadWithOrientation: (
-    orientation: number,
-    isEngineeringDrawing: boolean,
-    skipIndexing?: boolean,
-    pageOrientations?: Record<number, number>
-  ) => Promise<void>;
-  startIndexingForDocument: () => Promise<void>;
-  cancelPendingUpload: () => void;
-
-  // Actions
-  loadDocumentById: (
-    docId: string,
-    options?: { initialPage?: number; preserveSearch?: boolean }
-  ) => Promise<void>;
-  refreshVaultDocuments: () => Promise<void>;
-  setActivePage: (page: number) => void;
-  setZoom: (zoom: number | ((prev: number) => number)) => void;
-  setPreviewDpi: (dpi: number) => void;
-  rotateClockwise: () => void;
-  setSearchQuery: (query: string) => void;
-  setSearchScope: (scope: SearchScope) => void;
-  clearSearch: () => void;
-  setIsSearching: (searching: boolean) => void;
-  toggleExactOnly: () => void;
-  toggleIncludeFuzzy: () => void;
-  toggleCaseSensitive: () => void;
-  enableFuzzyAndSearch: () => void;
-  toggleHighlights: () => void;
-  setShowHighlights: (show: boolean) => void;
-  runSearch: (
-    scopeOverride?: SearchScope,
-    options?: { preserveActiveHit?: boolean }
-  ) => Promise<void>;
-  uploadFile: (file: File, options?: UploadOptions) => Promise<void>;
-  setActiveHit: (index: number) => Promise<void> | void;
-  jumpToNextHit: () => void;
-  jumpToPrevHit: () => void;
-  togglePageSelection: (page: number) => void;
-  toggleWorkpackSheetForDoc: (
-    docId: string,
-    pageNumber: number,
-    fallback?: { filename?: string; totalPages?: number; sha256?: string }
-  ) => Promise<'added' | 'removed' | null>;
-  removeSelectedPage: (page: number) => void;
-  removeWorkpackSheet: (id: string) => void;
-  updateWorkpackSheet: (id: string, patch: Partial<WorkPackSheetItem>) => void;
-  setSliceName: (id: string, sliceName: string) => void;
-  setDocumentType: (idOrDocId: string, documentType: string) => void;
-  clearSelection: () => void;
-  clearWorkpack: () => void;
-  reorderSelectedPages: (startIndex: number, endIndex: number) => void;
-  moveSelectedPage: (index: number, direction: 'up' | 'down') => void;
-  sortSelectedPages: (direction?: 'asc' | 'desc') => void;
-  sortWorkpackBy: (sortBy: 'idx' | 'doc_type' | 'document_name' | 'slices', direction?: 'asc' | 'desc') => void;
-  setAuditTableSort: (sortBy: AuditTableSortBy, order?: AuditTableSortOrder) => void;
-  setAuditTableRowMode: (mode: AuditTableRowMode) => void;
-  reverseSelectedPages: () => void;
-  setSelectedPages: (pages: number[]) => void;
-  switchDocumentAndPage: (documentId: string, pageNumber: number) => Promise<void>;
-  triggerExport: (overrideOptions?: { reason?: string; authorizedBy?: string }) => Promise<void>;
-  setWarningDrawer: (open: boolean) => void;
-  setExportModal: (open: boolean) => void;
-  updateExportFilename: (filename: string) => void;
-  setIndexingModal: (open: boolean) => void;
-  setAboutModal: (open: boolean) => void;
-  setTutorialModal: (open: boolean, step?: number) => void;
-  setVaultModal: (open: boolean) => void;
-  setBatchModal: (open: boolean) => void;
-  setCoverPageModal: (open: boolean) => void;
-  toggleThumbnailRail: () => void;
-  toggleEvidenceMatrix: () => void;
-  toggleWorkPackManifest: () => void;
-  toggleAllSidePanes: () => void;
-  hydratePaneLayout: () => void;
-  refreshVaultStats: () => Promise<void>;
-  deleteVaultDocument: (docId: string) => Promise<void>;
-  bulkDeleteVaultDocuments: (docIds: string[]) => Promise<void>;
-  emptyEntireVault: () => Promise<void>;
-  wipeAllWorkstationData: (confirmationPhrase: string) => Promise<void>;
-  batchUploadFiles: (files: File[]) => Promise<void>;
-  cancelBatchItem: (itemId: string) => void;
-  cancelBatchUpload: () => void;
-  clearBatchUploadState: () => void;
-  addAllSheetsToWorkPack: (docId: string) => Promise<void>;
-  removeAllSheetsFromWorkPack: (docId: string) => void;
-  resetDocument: () => void;
-  offloadActiveDocument: (purgeVault?: boolean) => Promise<void>;
-  cancelIndexing: () => Promise<void>;
 }
 
 
@@ -494,6 +92,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   zoom: 100,
   rotation: 0,
   pageOrientations: {},
+  documentRotations: getInitialDocumentRotations(),
   previewDpi: getInitialPreviewDpi(),
   searchQuery: '',
   searchScope: 'ACTIVE_DOC',
@@ -502,6 +101,18 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   exactOnly: false,
   includeFuzzy: false,
   caseSensitive: false,
+  searchType: 'AUTO',
+  searchSortBy: 'PAGE',
+  fuzzyMaxDistance: 1,
+  proximityDistance: null,
+  proximityMetric: 'CENTER',
+  sourceFilter: 'ALL',
+  tierFilter: 'ALL',
+  regionKindFilter: [],
+  minConfidence: null,
+  searchError: null,
+  loadMoreError: null,
+  isLoadingMoreHits: false,
   showHighlights: true,
   searchResponse: EMPTY_SEARCH_RESPONSE,
   activeHitIndex: -1,
@@ -908,9 +519,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
           )
         : stateBefore.activeHitIndex;
 
+      const savedRotation = resolveDocumentRotation(stateBefore.documentRotations, docId);
+
       set({
         document: doc,
         activePageNumber: targetPage,
+        rotation: savedRotation.rotation,
+        pageOrientations: savedRotation.pageOrientations,
         activeHitIndex: nextActiveHitIndex,
         selectedPages: matchingPages,
         uploadProgress: isExtracting ? initialPct : 100,
@@ -1016,9 +631,37 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
 
   rotateClockwise: () =>
-    set((state) => ({
-      rotation: (state.rotation + 90) % 360,
-    })),
+    set((state) => {
+      const activePage = state.activePageNumber;
+      const hasPageOverride = Object.prototype.hasOwnProperty.call(
+        state.pageOrientations,
+        activePage
+      );
+      const nextRotation = hasPageOverride
+        ? state.rotation
+        : normalizeRotationAngle(state.rotation + 90);
+      const nextPageOrientations = hasPageOverride
+        ? {
+            ...state.pageOrientations,
+            [activePage]: normalizeRotationAngle(state.pageOrientations[activePage] + 90),
+          }
+        : state.pageOrientations;
+      const docId = state.document?.document_id;
+      const nextDocumentRotations = docId
+        ? setDocumentRotationEntry(state.documentRotations, docId, {
+            rotation: nextRotation,
+            pageOrientations: nextPageOrientations,
+          })
+        : state.documentRotations;
+      if (docId) {
+        persistDocumentRotations(nextDocumentRotations);
+      }
+      return {
+        rotation: nextRotation,
+        pageOrientations: nextPageOrientations,
+        documentRotations: nextDocumentRotations,
+      };
+    }),
 
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setSearchScope: (scope) => {
@@ -1037,6 +680,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       activeHitIndex: -1,
       excludedHitIndicesForExport: [],
       isSearching: false,
+      searchError: null,
+      loadMoreError: null,
+      isLoadingMoreHits: false,
       lastSearchQuery: '',
     });
   },
@@ -1068,10 +714,248 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }
   },
 
-  enableFuzzyAndSearch: () => {
-    set({ includeFuzzy: true, exactOnly: false });
+  enableFuzzyAndSearch: (distance?: 1 | 2) => {
+    set((state) => ({
+      includeFuzzy: true,
+      exactOnly: false,
+      fuzzyMaxDistance: distance ?? state.fuzzyMaxDistance,
+    }));
     if (get().searchQuery.trim()) {
       get().runSearch();
+    }
+  },
+
+  setSearchType: (searchType) => {
+    set((state) => transitionSearchType(state, searchType));
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  setSearchSortBy: (searchSortBy) => {
+    set({ searchSortBy });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  setFuzzyMaxDistance: (fuzzyMaxDistance) => {
+    set({ fuzzyMaxDistance });
+    if (get().searchQuery.trim() && (get().includeFuzzy || get().searchType === 'FUZZY')) {
+      get().runSearch();
+    }
+  },
+
+  setProximityDistance: (proximityDistance) => {
+    const normalized =
+      typeof proximityDistance === 'number' && Number.isFinite(proximityDistance) && proximityDistance > 0
+        ? Math.min(5000, Math.round(proximityDistance))
+        : null;
+    set({ proximityDistance: normalized });
+    const q = get().searchQuery.trim();
+    if (q && (get().searchType === 'PROXIMITY' || classifyQueryClient(q).modeId === 'proximity')) {
+      get().runSearch();
+    }
+  },
+
+  setProximityMetric: (proximityMetric) => {
+    set({ proximityMetric });
+    const q = get().searchQuery.trim();
+    if (q && (get().searchType === 'PROXIMITY' || classifyQueryClient(q).modeId === 'proximity')) {
+      get().runSearch();
+    }
+  },
+
+  setSourceFilter: (sourceFilter) => {
+    set({ sourceFilter });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  setTierFilter: (tierFilter) => {
+    set({ tierFilter });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  toggleRegionKindFilter: (kind) => {
+    set((state) => {
+      const exists = state.regionKindFilter.includes(kind);
+      return {
+        regionKindFilter: exists
+          ? state.regionKindFilter.filter((k) => k !== kind)
+          : [...state.regionKindFilter, kind],
+      };
+    });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  setMinConfidence: (minConfidence) => {
+    set({ minConfidence });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  resetSearchOptions: () => {
+    set({
+      exactOnly: false,
+      includeFuzzy: false,
+      caseSensitive: false,
+      searchType: 'AUTO',
+      searchSortBy: 'PAGE',
+      fuzzyMaxDistance: 1,
+      proximityDistance: null,
+      proximityMetric: 'CENTER',
+      sourceFilter: 'ALL',
+      tierFilter: 'ALL',
+      regionKindFilter: [],
+      minConfidence: null,
+      searchError: null,
+    });
+    if (get().searchQuery.trim()) {
+      get().runSearch();
+    }
+  },
+
+  loadMoreHits: async () => {
+    const state = get();
+    const pagination = state.searchResponse.pagination;
+    if (!pagination?.has_more || state.isLoadingMoreHits) return 0;
+    const q = (state.lastSearchQuery || state.searchQuery).trim();
+    if (!q) return 0;
+    const scope = state.searchScope;
+    if (scope === 'ACTIVE_DOC' && !state.document) return 0;
+    const requestId = activeSearchRequestId;
+    const { modes, includeFuzzy, caseSensitive, options: opts } = buildStoreSearchRequest(state, {
+      limit: pagination.limit || SEARCH_PAGE_SIZE,
+      offset: state.searchResponse.hits.length,
+      ...(state.searchResponse.search_run_id
+        ? { searchRunId: state.searchResponse.search_run_id }
+        : {}),
+      includeFacets: false,
+      includeContext: true,
+    });
+    set({ isLoadingMoreHits: true, loadMoreError: null });
+    try {
+      const next =
+        scope === 'ALL_VAULT'
+          ? await searchVault(q, modes, includeFuzzy, caseSensitive, opts)
+          : await searchDocument(
+              state.document!.document_id,
+              q,
+              modes,
+              includeFuzzy,
+              caseSensitive,
+              opts
+            );
+      if (requestId !== activeSearchRequestId) return 0;
+      let appendedCount = 0;
+      set((curr) => {
+        const mergedHits = [...curr.searchResponse.hits, ...next.hits];
+        appendedCount = next.hits.length;
+        const nextExcluded = buildExcludedIndicesFromMarkups(
+          mergedHits,
+          curr.document?.document_id,
+          curr.exportMarkupStyle,
+          curr.attachedMarkups
+        );
+        return {
+          isLoadingMoreHits: false,
+          loadMoreError: null,
+          excludedHitIndicesForExport: nextExcluded,
+          searchResponse: {
+            ...curr.searchResponse,
+            total_hits: next.total_hits ?? curr.searchResponse.total_hits,
+            hits: mergedHits,
+            pagination: next.pagination ?? curr.searchResponse.pagination,
+            truncated: next.truncated,
+          },
+        };
+      });
+      return appendedCount;
+    } catch (err) {
+      if (requestId !== activeSearchRequestId) return 0;
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Could not load more matches. Try again.';
+      set({ isLoadingMoreHits: false, loadMoreError: message });
+      return 0;
+    }
+  },
+
+  loadAllRemainingHits: async () => {
+    const state = get();
+    const pagination = state.searchResponse.pagination;
+    if (!pagination?.has_more || state.isLoadingMoreHits) return false;
+    const q = (state.lastSearchQuery || state.searchQuery).trim();
+    if (!q) return false;
+    const scope = state.searchScope;
+    if (scope === 'ACTIVE_DOC' && !state.document) return false;
+    const requestId = activeSearchRequestId;
+    const { modes, includeFuzzy, caseSensitive, options: opts } = buildStoreSearchRequest(state, {
+      offset: state.searchResponse.hits.length,
+      includeAll: true,
+      ...(state.searchResponse.search_run_id
+        ? { searchRunId: state.searchResponse.search_run_id }
+        : {}),
+      includeFacets: false,
+      includeContext: true,
+    });
+    set({ isLoadingMoreHits: true, loadMoreError: null });
+    try {
+      const next =
+        scope === 'ALL_VAULT'
+          ? await searchVault(q, modes, includeFuzzy, caseSensitive, opts)
+          : await searchDocument(
+              state.document!.document_id,
+              q,
+              modes,
+              includeFuzzy,
+              caseSensitive,
+              opts
+            );
+      if (requestId !== activeSearchRequestId) return false;
+      set((curr) => {
+        const mergedHits = [...curr.searchResponse.hits, ...next.hits];
+        const nextExcluded = buildExcludedIndicesFromMarkups(
+          mergedHits,
+          curr.document?.document_id,
+          curr.exportMarkupStyle,
+          curr.attachedMarkups
+        );
+        return {
+          isLoadingMoreHits: false,
+          loadMoreError: null,
+          excludedHitIndicesForExport: nextExcluded,
+          searchResponse: {
+            ...curr.searchResponse,
+            total_hits: next.total_hits ?? curr.searchResponse.total_hits,
+            hits: mergedHits,
+            pagination: next.pagination ?? {
+              limit: Math.max(1, mergedHits.length),
+              offset: curr.searchResponse.hits.length,
+              total_items: mergedHits.length,
+              has_more: false,
+            },
+            truncated: false,
+          },
+        };
+      });
+      return true;
+    } catch (err) {
+      if (requestId !== activeSearchRequestId) return false;
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Could not load remaining matches. Try again.';
+      set({ isLoadingMoreHits: false, loadMoreError: message });
+      return false;
     }
   },
 
@@ -1091,9 +975,6 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     const {
       document: docAtStart,
       searchQuery,
-      exactOnly,
-      includeFuzzy,
-      caseSensitive,
       searchResponse: prevResponse,
       activeHitIndex: prevActiveHitIndex,
     } = get();
@@ -1111,6 +992,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         activeHitIndex: -1,
         excludedHitIndicesForExport: [],
         isSearching: false,
+        searchError: null,
+        isLoadingMoreHits: false,
         lastSearchQuery: '',
       });
       return;
@@ -1122,6 +1005,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         activeHitIndex: -1,
         excludedHitIndicesForExport: [],
         isSearching: false,
+        searchError: null,
+        isLoadingMoreHits: false,
         lastSearchQuery: '',
       });
       return;
@@ -1129,24 +1014,33 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
     set({
       isSearching: true,
+      searchError: null,
+      loadMoreError: null,
+      isLoadingMoreHits: false,
       lastSearchQuery: q,
-      ...(preserveActiveHit ? {} : { excludedHitIndicesForExport: [] }),
     });
 
-    const modes: MatchTier[] = exactOnly
-      ? ['EXACT_NATIVE', 'EXACT_OCR']
-      : ['EXACT_NATIVE', 'EXACT_OCR', 'NORMALIZED_VARIANT', 'OCR_CONFUSION'];
+    const { modes, includeFuzzy, caseSensitive, options: reqOptions } = buildStoreSearchRequest(
+      get(),
+      {
+        limit: SEARCH_PAGE_SIZE,
+        offset: 0,
+        includeFacets: true,
+        includeContext: true,
+      }
+    );
 
     try {
       const res =
         scope === 'ALL_VAULT'
-          ? await searchVault(q, modes, includeFuzzy, caseSensitive)
+          ? await searchVault(q, modes, includeFuzzy, caseSensitive, reqOptions)
           : await searchDocument(
               docAtStart!.document_id,
               q,
               modes,
               includeFuzzy,
-              caseSensitive
+              caseSensitive,
+              reqOptions
             );
 
       if (requestId !== activeSearchRequestId) return;
@@ -1198,12 +1092,17 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       }
     } catch (err) {
       if (requestId !== activeSearchRequestId) return;
-      console.error('Search query failed:', err);
+      const message =
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Search query failed. Check your pattern and try again.';
       set({
         searchResponse: EMPTY_SEARCH_RESPONSE,
         activeHitIndex: -1,
         excludedHitIndicesForExport: [],
         isSearching: false,
+        isLoadingMoreHits: false,
+        searchError: message,
         lastSearchQuery: q,
       });
     }
@@ -1221,17 +1120,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   ) => {
     const file = get().pendingUploadFile;
     if (!file) return;
+    const normalizedOrientation = normalizeRotationAngle(orientation);
+    const normalizedOverrides = normalizePageOrientations(pageOrientations);
     set({
       pendingUploadFile: null,
       isOrientationModalOpen: false,
-      rotation: orientation,
-      pageOrientations: { ...pageOrientations },
+      rotation: normalizedOrientation,
+      pageOrientations: normalizedOverrides,
     });
     await get().uploadFile(file, {
-      orientation,
+      orientation: normalizedOrientation,
       isEngineeringDrawing,
       skipIndexing,
-      pageOrientations,
+      pageOrientations: normalizedOverrides,
     });
   },
 
@@ -1340,6 +1241,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     });
 
     try {
+      let didSeedRotation = false;
+      const seededEntry = {
+        rotation: normalizeRotationAngle(options.orientation),
+        pageOrientations: normalizePageOrientations(options.pageOrientations),
+      };
+
       const newDoc = await uploadDocument(
         file,
         (percent, stage, details) => {
@@ -1352,9 +1259,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         (earlyMeta) => {
           // Method 2: Progressive Viewer Unlock!
           // As soon as inventory completes (~300ms), unlock viewer and let user work immediately!
+          const nextDocumentRotations = setDocumentRotationEntry(
+            get().documentRotations,
+            earlyMeta.document_id,
+            seededEntry
+          );
+          didSeedRotation = true;
+          persistDocumentRotations(nextDocumentRotations);
           set({
             document: earlyMeta,
             activePageNumber: 1,
+            rotation: seededEntry.rotation,
+            pageOrientations: { ...seededEntry.pageOrientations },
+            documentRotations: nextDocumentRotations,
             isUploading: false,
             isBackgroundIndexing: true,
             uploadStage: 'INDEXING_IN_BACKGROUND',
@@ -1371,9 +1288,23 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       );
 
       // Full extraction completed
+      const nextDocumentRotations = didSeedRotation
+        ? get().documentRotations
+        : setDocumentRotationEntry(
+            get().documentRotations,
+            newDoc.document_id,
+            seededEntry
+          );
+      if (!didSeedRotation) {
+        persistDocumentRotations(nextDocumentRotations);
+      }
+      const activeRotation = resolveDocumentRotation(nextDocumentRotations, newDoc.document_id);
       set({
         document: newDoc,
         activePageNumber: get().activePageNumber || 1,
+        rotation: activeRotation.rotation,
+        pageOrientations: activeRotation.pageOrientations,
+        documentRotations: nextDocumentRotations,
         selectedPages: get().workpackSheets
           .filter((s) => s.documentId === newDoc.document_id)
           .map((s) => s.pageNumber),
@@ -1437,6 +1368,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   jumpToNextHit: () => {
     const { activeHitIndex, searchResponse } = get();
     if (searchResponse.hits.length === 0) return;
+    if (
+      activeHitIndex === searchResponse.hits.length - 1 &&
+      searchResponse.pagination?.has_more
+    ) {
+      void get()
+        .loadMoreHits()
+        .then((added) => {
+          if (added > 0) {
+            get().setActiveHit(activeHitIndex + 1);
+          }
+        });
+      return;
+    }
     const nextIdx = (activeHitIndex + 1) % searchResponse.hits.length;
     get().setActiveHit(nextIdx);
   },
@@ -1914,6 +1858,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({
       document: null,
       activePageNumber: 1,
+      rotation: 0,
+      pageOrientations: {},
       selectedPages: [],
       searchQuery: '',
       lastSearchQuery: '',
@@ -1928,7 +1874,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       uploadStage: '',
       uploadDetails: null,
       indexingModalOpen: false,
-      // NOTE: workpackSheets is PRESERVED! User workpack is never wiped on file close.
+      // NOTE: workpackSheets and documentRotations are PRESERVED!
     });
   },
   offloadActiveDocument: async (purgeVault: boolean = false) => {
@@ -1947,10 +1893,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     try {
       await offloadDocument(doc.document_id, purgeVault);
       if (purgeVault) {
-        // If purged from vault, purge its constituent sheets from workpackSheets
+        // If purged from vault, purge its constituent sheets and saved rotation
         const remaining = get().workpackSheets.filter((s) => s.documentId !== doc.document_id);
+        const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, [
+          doc.document_id,
+        ]);
         persistWorkpackSheets(remaining);
-        set({ workpackSheets: remaining });
+        persistDocumentRotations(remainingRotations);
+        set({ workpackSheets: remaining, documentRotations: remainingRotations });
       }
     } catch (err) {
       console.warn('Offload error:', err);
@@ -2009,11 +1959,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const remainingMarkups = get().attachedMarkups.filter(
         (m) => !sameDocId(m.documentId, docId)
       );
+      const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, [docId]);
       persistWorkpackSheets(remaining);
       persistAttachedMarkups(remainingMarkups);
+      persistDocumentRotations(remainingRotations);
       set((state) => ({
         workpackSheets: remaining,
         attachedMarkups: remainingMarkups,
+        documentRotations: remainingRotations,
         vaultDocuments: state.vaultDocuments.filter((d) => d.document_id !== docId),
       }));
       if (get().searchScope === 'ALL_VAULT' && get().searchQuery.trim()) {
@@ -2038,11 +1991,14 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       const remainingMarkups = get().attachedMarkups.filter(
         (m) => !docIds.some((id) => sameDocId(m.documentId, id))
       );
+      const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, docIds);
       persistWorkpackSheets(remaining);
       persistAttachedMarkups(remainingMarkups);
+      persistDocumentRotations(remainingRotations);
       set((state) => ({
         workpackSheets: remaining,
         attachedMarkups: remainingMarkups,
+        documentRotations: remainingRotations,
         vaultDocuments: state.vaultDocuments.filter((d) => !docIds.includes(d.document_id)),
       }));
       if (get().searchScope === 'ALL_VAULT' && get().searchQuery.trim()) {
@@ -2064,9 +2020,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       get().resetDocument();
       persistWorkpackSheets([]);
       persistAttachedMarkups([]);
+      persistDocumentRotations({});
       set({
         workpackSheets: [],
         attachedMarkups: [],
+        documentRotations: {},
+        rotation: 0,
+        pageOrientations: {},
         selectedPages: [],
         vaultDocuments: [],
       });
@@ -2089,6 +2049,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set({
       document: null,
       activePageNumber: 1,
+      rotation: 0,
+      pageOrientations: {},
+      documentRotations: {},
       selectedPages: [],
       searchQuery: '',
       lastSearchQuery: '',

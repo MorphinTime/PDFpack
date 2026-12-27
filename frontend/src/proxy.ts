@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { verifySessionToken } from './lib/auth-token';
 
-const JWT_SECRET = process.env.JWT_SECRET || '';
-
 const PUBLIC_PATHS = new Set([
   '/api/health',
   '/healthz',
@@ -25,22 +23,25 @@ function applyNoStore(response: NextResponse): NextResponse {
   return response;
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  // 1. Strictly permit public container health checks and standard metadata by exact path
+  // 1. Permit public health checks and standard metadata by exact path
   if (PUBLIC_PATHS.has(pathname)) {
     return NextResponse.next();
   }
 
-  // 2. Allow if REQUIRE_AUTH is explicitly disabled
+  // 2. Allow when REQUIRE_AUTH is explicitly disabled
   if (process.env.REQUIRE_AUTH === 'false') {
     return applyNoStore(NextResponse.next());
   }
 
-  // Fail closed when auth is required but JWT_SECRET is not configured
-  if (!JWT_SECRET) {
-    console.error('[middleware] JWT_SECRET is not configured; denying access.');
+  const jwtSecret = process.env.JWT_SECRET || '';
+  const jwtPreviousSecret = process.env.JWT_PREVIOUS_SECRET || null;
+
+  // Fail closed when auth is required but JWT_SECRET is missing
+  if (!jwtSecret) {
+    console.error('[proxy] JWT_SECRET is not configured; denying access.');
     return applyNoStore(
       NextResponse.json(
         { detail: 'Server authentication is not configured.' },
@@ -51,12 +52,11 @@ export async function middleware(request: NextRequest) {
 
   const sessionCookie = request.cookies.get('pdfpack_session')?.value;
   const isSessionValid = sessionCookie
-    ? await verifySessionToken(sessionCookie, JWT_SECRET)
+    ? await verifySessionToken(sessionCookie, jwtSecret, jwtPreviousSecret)
     : null;
 
-  // 3. Handling for the /login page
+  // 3. Handling for /login
   if (pathname === '/login') {
-    // If the user already has a valid session, redirect them to workstation home
     if (isSessionValid) {
       const safeFrom = sanitizeReturnUrl(request.nextUrl.searchParams.get('from'));
       const redirectUrl = new URL(safeFrom, request.url);
@@ -65,9 +65,8 @@ export async function middleware(request: NextRequest) {
     return applyNoStore(NextResponse.next());
   }
 
-  // 4. For all other protected application pages:
+  // 4. All other protected pages
   if (!isSessionValid) {
-    // If it's an API route under Next.js (not login)
     if (pathname.startsWith('/api/')) {
       return applyNoStore(
         NextResponse.json(
@@ -77,14 +76,12 @@ export async function middleware(request: NextRequest) {
       );
     }
 
-    // Redirect to /login with target return URL
     const loginUrl = new URL('/login', request.url);
     if (pathname !== '/') {
       loginUrl.searchParams.set('from', `${pathname}${search}`);
     }
 
     const response = NextResponse.redirect(loginUrl);
-    // Clean up any stale/invalid cookie
     if (sessionCookie) {
       response.cookies.delete('pdfpack_session');
     }

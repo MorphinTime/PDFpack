@@ -70,15 +70,18 @@ def test_rate_limit_429_includes_retry_after():
     req = _make_request(headers={"CF-Connecting-IP": "203.0.113.99"})
     orig_redis_url = settings.REDIS_URL
     settings.REDIS_URL = "redis://localhost:6379/0"
+    from pdfpack_api.routes.auth import set_redis_client_override
+
     try:
-        with patch("redis.asyncio.from_url", return_value=fake_redis):
-            try:
-                asyncio.run(_check_rate_limit(req))
-                assert False, "Expected HTTPException 429"
-            except Exception as exc:
-                assert getattr(exc, "status_code", None) == 429
-                assert getattr(exc, "headers", {}).get("Retry-After") == "180"
+        set_redis_client_override(lambda: fake_redis)
+        try:
+            asyncio.run(_check_rate_limit(req))
+            assert False, "Expected HTTPException 429"
+        except Exception as exc:
+            assert getattr(exc, "status_code", None) == 429
+            assert getattr(exc, "headers", {}).get("Retry-After") == "180"
     finally:
+        set_redis_client_override(None)
         settings.REDIS_URL = orig_redis_url
 
 

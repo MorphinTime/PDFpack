@@ -6,9 +6,9 @@ Strictly aligned with Docs/Architecture.md Section 4 & Section 6.
 from __future__ import annotations
 
 import enum
-from typing import List, Optional, Dict, Any
+from typing import List, Literal, Optional, Dict, Any, Tuple
 from uuid import UUID, uuid4
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # ------------------------------------------------------------------------------
@@ -63,15 +63,40 @@ class MatchTierConfidence:
     NORMALIZED_VARIANT: float = 0.90
     OCR_CONFUSION: float = 0.75
     FUZZY_CANDIDATE: float = 0.50
+    FUZZY_DISTANCE_2: float = 0.40
 
 
 class SearchType(str, enum.Enum):
     AUTO = "AUTO"
+    WORD = "WORD"
     TAG = "TAG"
+    EXACT = "EXACT"
     PHRASE = "PHRASE"
     BOOLEAN = "BOOLEAN"
+    PROXIMITY = "PROXIMITY"
     WILDCARD = "WILDCARD"
     REGEX = "REGEX"
+    FUZZY = "FUZZY"
+    SPEC_RANGE = "SPEC_RANGE"
+
+
+class SearchSortBy(str, enum.Enum):
+    PAGE = "PAGE"
+    RELEVANCE = "RELEVANCE"
+    CONFIDENCE = "CONFIDENCE"
+
+
+class SpecDimension(str, enum.Enum):
+    LENGTH = "LENGTH"
+    PRESSURE = "PRESSURE"
+    TEMPERATURE = "TEMPERATURE"
+    FLOW = "FLOW"
+    VOLTAGE = "VOLTAGE"
+    CURRENT = "CURRENT"
+    MASS = "MASS"
+    NOMINAL_PIPE = "NOMINAL_PIPE"
+    PERCENT = "PERCENT"
+    UNITLESS = "UNITLESS"
 
 
 # ------------------------------------------------------------------------------
@@ -135,6 +160,49 @@ class PageInventoryRecord(BaseModel):
 # Search Contracts
 # ------------------------------------------------------------------------------
 
+class SearchFilters(BaseModel):
+    page_numbers: Optional[List[int]] = Field(default=None, max_length=500)
+    document_ids: Optional[List[UUID]] = Field(default=None, max_length=200)
+    source_types: Optional[List[Literal["NATIVE", "OCR"]]] = None
+    region_kinds: Optional[List[str]] = Field(default=None, max_length=16)
+    min_confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+
+    @field_validator("page_numbers")
+    @classmethod
+    def validate_page_numbers(cls, value: Optional[List[int]]) -> Optional[List[int]]:
+        if value is not None:
+            for p in value:
+                if p < 1:
+                    raise ValueError("page_numbers entries must be >= 1.")
+        return value
+
+
+class SearchPagination(BaseModel):
+    limit: int
+    offset: int
+    total_items: int
+    has_more: bool
+
+
+class DocumentFacetItem(BaseModel):
+    document_id: UUID
+    filename: str
+    count: int
+
+
+class PageFacetItem(BaseModel):
+    document_id: UUID
+    page_number: int
+    count: int
+
+
+class SearchFacets(BaseModel):
+    by_tier: Dict[str, int] = Field(default_factory=dict)
+    by_source_type: Dict[str, int] = Field(default_factory=dict)
+    by_document: List[DocumentFacetItem] = Field(default_factory=list)
+    top_pages: List[PageFacetItem] = Field(default_factory=list)
+
+
 class SearchQueryRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=255)
     modes: List[MatchTier] = Field(
@@ -146,9 +214,20 @@ class SearchQueryRequest(BaseModel):
         ]
     )
     include_fuzzy: bool = False
+    fuzzy_max_distance: int = Field(default=1, ge=1, le=2)
     case_sensitive: bool = False
     search_type: SearchType = SearchType.AUTO
-    proximity_distance: Optional[float] = None
+    proximity_distance: Optional[float] = Field(default=None, gt=0.0, le=5000.0)
+    proximity_metric: Literal["CENTER", "EDGE"] = "CENTER"
+    sort_by: SearchSortBy = SearchSortBy.PAGE
+    filters: Optional[SearchFilters] = None
+    limit: int = Field(default=500, ge=1, le=2000)
+    offset: int = Field(default=0, ge=0)
+    search_run_id: Optional[UUID] = None
+    include_all: bool = False
+    include_facets: bool = True
+    include_context: bool = True
+    explain: bool = False
 
 
 class SearchHit(BaseModel):
@@ -161,11 +240,18 @@ class SearchHit(BaseModel):
     matched_tokens: Optional[List[str]] = None
     is_phrase: bool = False
     requires_verification: bool = False
-    verification_status: Optional[str] = "UNVERIFIED"
+    verification_status: Optional[str] = "ACCEPTED"
     color: Optional[str] = None
     style: Optional[str] = None
     document_id: Optional[UUID] = None
     filename: Optional[str] = None
+    source_type: Optional[str] = None
+    region_kind: Optional[str] = None
+    relevance_score: Optional[float] = None
+    highlight_offsets: Optional[List[Tuple[int, int]]] = None
+    edit_distance: Optional[int] = None
+    matched_spec: Optional[Dict[str, Any]] = None
+    score_breakdown: Optional[Dict[str, float]] = None
 
 
 class SearchResponse(BaseModel):
@@ -183,6 +269,12 @@ class SearchResponse(BaseModel):
     regions_scanned: Optional[int] = None     # total text regions evaluated during search
     documents_scanned: Optional[int] = None   # total documents evaluated during vault search
     total_documents: Optional[int] = None     # total documents available in vault scope
+    pagination: Optional[SearchPagination] = None
+    facets: Optional[SearchFacets] = None
+    truncated: bool = False
+    pruning_strategy: Optional[str] = None
+    unindexed_pages_by_doc: Optional[Dict[str, List[int]]] = None
+    warning_codes: List[str] = Field(default_factory=list)
 
 
 class SuggestItem(BaseModel):

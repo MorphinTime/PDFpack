@@ -20,6 +20,81 @@ export { DEFAULT_COVER_PAGE_CONFIG, COMMON_DOCUMENT_TYPES, inferDocumentType, BU
 
 export type SearchScope = 'ACTIVE_DOC' | 'ALL_VAULT';
 
+export type SearchType =
+  | 'AUTO'
+  | 'WORD'
+  | 'TAG'
+  | 'EXACT'
+  | 'PHRASE'
+  | 'BOOLEAN'
+  | 'PROXIMITY'
+  | 'WILDCARD'
+  | 'REGEX'
+  | 'FUZZY'
+  | 'SPEC_RANGE';
+
+export type SearchSortBy = 'PAGE' | 'RELEVANCE' | 'CONFIDENCE';
+
+export type ProximityMetric = 'CENTER' | 'EDGE';
+
+export interface SearchFilters {
+  page_numbers?: number[];
+  document_ids?: string[];
+  source_types?: Array<'NATIVE' | 'OCR'>;
+  region_kinds?: string[];
+  min_confidence?: number;
+}
+
+export interface SearchRequestOptions {
+  searchType?: SearchType;
+  fuzzyMaxDistance?: 1 | 2;
+  proximityDistance?: number | null;
+  proximityMetric?: ProximityMetric;
+  sortBy?: SearchSortBy;
+  filters?: SearchFilters;
+  limit?: number;
+  offset?: number;
+  searchRunId?: string;
+  includeAll?: boolean;
+  includeFacets?: boolean;
+  includeContext?: boolean;
+  explain?: boolean;
+}
+
+export interface SearchPagination {
+  limit: number;
+  offset: number;
+  total_items: number;
+  has_more: boolean;
+}
+
+export interface DocumentFacetItem {
+  document_id: string;
+  filename: string;
+  count: number;
+}
+
+export interface PageFacetItem {
+  document_id: string;
+  page_number: number;
+  count: number;
+}
+
+export interface SearchFacets {
+  by_tier: Record<string, number>;
+  by_source_type: Record<string, number>;
+  by_document: DocumentFacetItem[];
+  top_pages: PageFacetItem[];
+}
+
+export interface MatchedSpec {
+  dimension: string;
+  canonical_value: number;
+  raw_unit: string;
+  raw_text: string;
+  equivalence?: string;
+}
+
 export interface BoundingBox {
   x: number;
   y: number;
@@ -42,13 +117,20 @@ export interface SearchHit {
   verification_status?: string;
   color?: string;
   style?: string;
+  source_type?: 'NATIVE' | 'OCR' | string;
+  region_kind?: string | null;
+  relevance_score?: number | null;
+  highlight_offsets?: Array<[number, number]> | null;
+  edit_distance?: number | null;
+  matched_spec?: MatchedSpec | null;
+  score_breakdown?: Record<string, number> | null;
 }
 
 export interface SearchResponse {
   search_run_id: string;
   query_normalized: string;
   total_hits: number;
-  coverage_status: 'FULL_COVERAGE' | 'PARTIAL_WARNING';
+  coverage_status: 'FULL_COVERAGE' | 'PARTIAL_WARNING' | 'TIMEOUT_WARNING';
   unindexed_pages: number[];
   hits: SearchHit[];
   search_type_applied?: string;
@@ -59,9 +141,15 @@ export interface SearchResponse {
   regions_scanned?: number;
   documents_scanned?: number;
   total_documents?: number;
+  pagination?: SearchPagination | null;
+  facets?: SearchFacets | null;
+  truncated?: boolean;
+  pruning_strategy?: string | null;
+  unindexed_pages_by_doc?: Record<string, number[]> | null;
+  warning_codes?: string[];
 }
 
-export type SuggestTermKind = 'TAG' | 'WORD' | 'NUMBER' | 'SPEC' | string;
+export type SuggestTermKind = 'TAG' | 'WORD' | 'NUMBER' | 'SPEC' | 'PHRASE';
 export type SuggestMatchType =
   | 'EXACT'
   | 'PREFIX'
@@ -70,8 +158,7 @@ export type SuggestMatchType =
   | 'WILDCARD'
   | 'REGEX'
   | 'OCR_CONFUSION'
-  | 'FUZZY'
-  | string;
+  | 'FUZZY';
 
 export interface SuggestItem {
   term: string;
@@ -87,14 +174,27 @@ export interface SuggestItem {
 export interface SearchSuggestResponse {
   query: string;
   effective_token: string;
-  scope: SearchScope | string;
+  scope: SearchScope;
   suggestions: SuggestItem[];
   total_candidates: number;
   execution_time_ms: number;
 }
 
-export type PageRoute = 'NATIVE_DIGITAL' | 'SCANNED_RASTER' | 'LARGE_DRAWING' | 'HYBRID_MIXED' | string;
-export type PageStatus = 'PENDING' | 'INDEXED' | 'PARTIAL_WARNING' | 'SKIPPED' | string;
+export type PageRoute =
+  | 'NATIVE_DIGITAL'
+  | 'SCANNED_RASTER'
+  | 'LARGE_DRAWING'
+  | 'HYBRID_MIXED'
+  | 'SKIPPED_BY_POLICY';
+export type PageStatus =
+  | 'PENDING'
+  | 'NATIVE_DONE'
+  | 'OCR_QUEUED'
+  | 'OCR_RUNNING'
+  | 'INDEXED'
+  | 'PARTIAL_WARNING'
+  | 'FAILED'
+  | 'SKIPPED';
 
 export interface DocumentPage {
   id?: string;

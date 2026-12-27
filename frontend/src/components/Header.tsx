@@ -13,7 +13,7 @@ import {
   FolderOpen,
   Database,
   Zap,
-  HelpCircle,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { SearchScopeToggle } from './SearchScopeToggle';
 import { SearchGuidePopover } from './SearchGuidePopover';
@@ -26,7 +26,10 @@ import { subscribeSheetReturned } from './SheetFlightOverlay';
 import { SpringWidth } from './SpringWidth';
 import { HeaderMenu } from './HeaderMenu';
 import { RollingNumber } from './RollingNumber';
+import { MagneticButton } from './ui/InteractiveEffects';
 import { fetchSearchSuggestions } from '../lib/api';
+import { countActiveSearchFilters, extractExplicitNearDistance } from '../lib/searchOptions';
+import { classifyQueryClient } from './searchGuide';
 import type { SuggestItem } from '../types';
 
 export const Header: React.FC = () => {
@@ -46,6 +49,15 @@ export const Header: React.FC = () => {
     exactOnly,
     includeFuzzy,
     caseSensitive,
+    searchType,
+    searchSortBy,
+    fuzzyMaxDistance,
+    proximityDistance,
+    proximityMetric,
+    sourceFilter,
+    tierFilter,
+    regionKindFilter,
+    minConfidence,
     workpackSheets,
     vaultDocuments,
     loadDocumentById,
@@ -68,6 +80,15 @@ export const Header: React.FC = () => {
     exactOnly: s.exactOnly,
     includeFuzzy: s.includeFuzzy,
     caseSensitive: s.caseSensitive,
+    searchType: s.searchType,
+    searchSortBy: s.searchSortBy,
+    fuzzyMaxDistance: s.fuzzyMaxDistance,
+    proximityDistance: s.proximityDistance,
+    proximityMetric: s.proximityMetric,
+    sourceFilter: s.sourceFilter,
+    tierFilter: s.tierFilter,
+    regionKindFilter: s.regionKindFilter,
+    minConfidence: s.minConfidence,
     workpackSheets: s.workpackSheets,
     vaultDocuments: s.vaultDocuments,
     loadDocumentById: s.loadDocumentById,
@@ -93,11 +114,33 @@ export const Header: React.FC = () => {
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [suggestHasFetched, setSuggestHasFetched] = useState(false);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
   const [suggestActiveIndex, setSuggestActiveIndex] = useState(-1);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
-  const hasCustomSearchOptions = exactOnly || includeFuzzy || caseSensitive;
+  const queryIsProximity =
+    Boolean(searchQuery.trim()) && classifyQueryClient(searchQuery).modeId === 'proximity';
+  const queryHasExplicitNear = extractExplicitNearDistance(searchQuery) !== null;
+  const activeFilterCount = countActiveSearchFilters(
+    {
+      exactOnly,
+      includeFuzzy,
+      caseSensitive,
+      searchType,
+      searchSortBy,
+      fuzzyMaxDistance,
+      proximityDistance,
+      proximityMetric,
+      sourceFilter,
+      tierFilter,
+      regionKindFilter,
+      minConfidence,
+    },
+    queryIsProximity,
+    queryHasExplicitNear
+  );
+  const hasCustomSearchOptions = activeFilterCount > 0;
 
   const searchBoxRef = useRef<HTMLDivElement>(null);
   const guideTriggerRef = useRef<HTMLButtonElement>(null);
@@ -228,7 +271,7 @@ export const Header: React.FC = () => {
     }
 
     const docKey = searchScope === 'ACTIVE_DOC' ? document?.document_id ?? '' : 'vault';
-    const cacheKey = `${searchScope}:${docKey}:${token.toLowerCase()}`;
+    const cacheKey = `${searchScope}:${docKey}:${sourceFilter}:${token.toLowerCase()}`;
     const cached = suggestCacheRef.current.get(cacheKey);
     if (cached) {
       const cacheTimer = window.setTimeout(() => {
@@ -257,7 +300,8 @@ export const Header: React.FC = () => {
           inputVal,
           document?.document_id,
           undefined,
-          controller.signal
+          controller.signal,
+          sourceFilter
         );
         if (seq !== suggestRequestSeqRef.current || controller.signal.aborted) return;
 
@@ -276,6 +320,7 @@ export const Header: React.FC = () => {
         setSuggestTotalCandidates(total);
         setSuggestEffectiveToken(effTok);
         setSuggestHasFetched(true);
+        setSuggestError(null);
         setSuggestActiveIndex(-1);
         setSuggestLoading(false);
         setSuggestOpen(true);
@@ -285,8 +330,9 @@ export const Header: React.FC = () => {
         setSuggestions([]);
         setSuggestTotalCandidates(0);
         setSuggestHasFetched(false);
+        setSuggestError('Could not load suggestions. Press Enter to search.');
         setSuggestLoading(false);
-        setSuggestOpen(false);
+        setSuggestOpen(true);
       }
     }, 120);
 
@@ -297,6 +343,7 @@ export const Header: React.FC = () => {
   }, [
     inputVal,
     searchScope,
+    sourceFilter,
     document?.document_id,
     isSearchDisabled,
     isSearchFocused,
@@ -507,14 +554,18 @@ export const Header: React.FC = () => {
                 </div>
               ) : vaultDocuments.length > 0 ? (
               /* No active document loaded, but vault documents exist */
-              <div
+              <button
+                type="button"
                 data-vault-drop="header-btn"
-                className={`header-doc-capsule${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
+                className={`header-doc-capsule ui-popover-trigger${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
+                aria-expanded={vaultDropdownOpen}
+                aria-haspopup="menu"
                 onClick={() => setVaultDropdownOpen(!vaultDropdownOpen)}
                 style={{
                   cursor: 'pointer',
-                  backgroundColor: '#FAF9FB',
+                  backgroundColor: 'var(--surface-subtle)',
                   border: '1px solid var(--neutral-1)',
+                  fontFamily: 'var(--font-sans)',
                 }}
                 title="Click to select a document from the vault"
               >
@@ -543,17 +594,20 @@ export const Header: React.FC = () => {
                 <ChevronDown
                   size={12}
                   color="var(--muted)"
+                  aria-hidden="true"
                   style={{
                     transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
-                    transition: 'transform 0.15s ease',
+                    transition: 'transform var(--dur-fast) var(--ease-standard)',
                   }}
                 />
-              </div>
+              </button>
             ) : (
-              <div
+              <button
+                type="button"
                 data-vault-drop="header-btn"
-                className={`header-doc-placeholder${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
+                className={`header-doc-placeholder ui-popover-trigger${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
                 onClick={() => setVaultModal(true)}
+                style={{ fontFamily: 'var(--font-sans)' }}
                 title="No master PDF loaded. Click to open Vault Console to select or upload a document."
               >
                 <FileText size={14} color="var(--primary)" />
@@ -576,7 +630,7 @@ export const Header: React.FC = () => {
                 >
                   Open vault
                 </span>
-              </div>
+              </button>
             )}
           </SpringWidth>
 
@@ -615,37 +669,24 @@ export const Header: React.FC = () => {
                 </span>
               </div>
 
-              <div style={{ maxHeight: '240px', overflowY: 'auto' }}>
+              <div role="menu" aria-label="Vault documents" style={{ maxHeight: '240px', overflowY: 'auto', padding: '4px' }}>
                 {vaultDocuments.map((doc) => {
                   const isCurrent = document?.document_id === doc.document_id;
                   const docSheetsCount = workpackSheets.filter((s) => s.documentId === doc.document_id).length;
 
                   return (
-                    <div
+                    <button
                       key={doc.document_id}
+                      type="button"
+                      role="menuitem"
+                      aria-current={isCurrent ? 'true' : undefined}
+                      data-selected={isCurrent ? 'true' : undefined}
+                      className="ui-menu-item"
                       onClick={async () => {
                         if (!isCurrent) {
                           await loadDocumentById(doc.document_id);
                         }
                         setVaultDropdownOpen(false);
-                      }}
-                      style={{
-                        padding: '9px 12px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        cursor: 'pointer',
-                        backgroundColor: isCurrent ? 'rgba(229, 50, 45, 0.04)' : 'transparent',
-                        borderLeft: isCurrent ? '3px solid var(--primary)' : '3px solid transparent',
-                        borderBottom: '1px solid #F0EFF4',
-                        transition: 'background-color 0.12s ease',
-                      }}
-                      onMouseEnter={(e) => {
-                        if (!isCurrent) e.currentTarget.style.backgroundColor = '#F5F4F8';
-                      }}
-                      onMouseLeave={(e) => {
-                        if (!isCurrent) e.currentTarget.style.backgroundColor = isCurrent ? 'rgba(229, 50, 45, 0.04)' : 'transparent';
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
@@ -675,29 +716,24 @@ export const Header: React.FC = () => {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                         {docSheetsCount > 0 && (
                           <span
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 500,
-                              padding: '1px 5px',
-                              borderRadius: 'var(--radius-xs)',
-                              backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                              color: 'var(--primary)',
-                              border: '1px solid rgba(229, 50, 45, 0.2)',
-                            }}
+                            className="ui-chip ui-chip--sm"
+                            data-selected="true"
                             title={`${docSheetsCount} ${docSheetsCount === 1 ? 'sheet' : 'sheets'} in WorkPack`}
                           >
                             <RollingNumber value={docSheetsCount} ariaLive="off" /> in pack
                           </span>
                         )}
-                        {isCurrent && <Check size={14} color="var(--primary)" />}
+                        {isCurrent && <Check size={14} color="var(--primary)" aria-hidden="true" />}
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
 
               {/* Dropdown Footer: Open Full Vault Console */}
-              <div
+              <button
+                type="button"
+                className="ui-menu-item"
                 onClick={() => {
                   setVaultDropdownOpen(false);
                   setVaultModal(true);
@@ -706,26 +742,17 @@ export const Header: React.FC = () => {
                   padding: '9px 12px',
                   backgroundColor: 'var(--canvas)',
                   borderTop: '1px solid var(--neutral-1)',
-                  display: 'flex',
-                  alignItems: 'center',
+                  borderRadius: 0,
                   justifyContent: 'center',
                   gap: '6px',
-                  fontSize: '11px',
+                  fontSize: '12px',
                   fontWeight: 600,
                   color: 'var(--primary)',
-                  cursor: 'pointer',
-                  transition: 'background-color 0.12s ease',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = 'rgba(229, 50, 45, 0.04)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = 'var(--canvas)';
                 }}
               >
-                <Database size={12} />
+                <Database size={12} aria-hidden="true" />
                 <span>Open vault (V)</span>
-              </div>
+              </button>
             </div>
           )}
         </div>
@@ -819,7 +846,7 @@ export const Header: React.FC = () => {
               </button>
             )}
 
-            {/* Search Guide & Options Trigger */}
+            {/* Search Filters Trigger */}
             {!isSearchDisabled && (
               <button
                 ref={guideTriggerRef}
@@ -833,21 +860,21 @@ export const Header: React.FC = () => {
                   }
                 }}
                 onMouseDown={(e) => e.preventDefault()}
-                className={`header-search-guide-btn${guideOpen ? ' header-search-guide-btn--open' : ''}`}
+                className={`header-search-guide-btn${guideOpen ? ' header-search-guide-btn--open' : ''}${hasCustomSearchOptions ? ' header-search-guide-btn--active' : ''}`}
                 aria-expanded={guideOpen}
                 aria-haspopup="dialog"
                 title={
                   hasCustomSearchOptions
-                    ? 'Search guide & options (custom options active)'
-                    : 'Search guide & options'
+                    ? `Search filters (${activeFilterCount} active)`
+                    : 'Search filters'
                 }
                 aria-label={
                   hasCustomSearchOptions
-                    ? 'Search guide and options (custom options active)'
-                    : 'Search guide and options'
+                    ? `Search filters (${activeFilterCount} active)`
+                    : 'Search filters'
                 }
               >
-                <HelpCircle size={13.5} strokeWidth={2} aria-hidden="true" />
+                <SlidersHorizontal size={13.5} strokeWidth={2} aria-hidden="true" />
                 {hasCustomSearchOptions && (
                   <span className="header-search-guide-dot" aria-hidden="true" />
                 )}
@@ -880,12 +907,14 @@ export const Header: React.FC = () => {
               activeIndex={suggestActiveIndex}
               isLoading={suggestLoading}
               hasFetched={suggestHasFetched}
+              errorMessage={suggestError}
+              sourceFilter={sourceFilter}
               onHighlight={setSuggestActiveIndex}
               onSelect={(item) => applySuggestion(item, true)}
               onOpenGuide={() => {
                 setSuggestOpen(false);
                 setSuggestActiveIndex(-1);
-                setGuideOpen(true);
+                setTutorialModal(true, 2);
               }}
             />
           )}
@@ -896,7 +925,6 @@ export const Header: React.FC = () => {
                 setGuideOpen(false);
                 window.setTimeout(() => guideTriggerRef.current?.focus(), 0);
               }}
-              onOpenFullGuide={() => setTutorialModal(true, 2)}
             />
           )}
         </div>
@@ -909,7 +937,7 @@ export const Header: React.FC = () => {
         />
 
         {/* 3. Standalone Primary Search CTA (Core App Action) */}
-        <button
+        <MagneticButton
           type="submit"
           disabled={isSearchDisabled || !inputVal.trim()}
           className="header-search-btn"
@@ -925,7 +953,7 @@ export const Header: React.FC = () => {
         >
           <span>Search</span>
           <ArrowRight size={14} strokeWidth={2.3} aria-hidden="true" />
-        </button>
+        </MagneticButton>
       </form>
 
       {/* Right Actions: Vault & Workstation Menu */}

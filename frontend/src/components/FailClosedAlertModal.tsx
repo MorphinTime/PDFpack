@@ -109,12 +109,12 @@ export const FailClosedAlertModal: React.FC = () => {
                 width: '36px',
                 height: '36px',
                 borderRadius: 'var(--radius-full)',
-                backgroundColor: '#FEF9E7',
-                border: '1px solid rgba(217, 119, 6, 0.3)',
+                backgroundColor: 'var(--warning-surface)',
+                border: '1px solid var(--warning-border)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#D97706',
+                color: 'var(--status-warning)',
               }}
             >
               <ShieldAlert size={20} />
@@ -132,17 +132,11 @@ export const FailClosedAlertModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setWarningDrawer(false)}
-            className="btn-ghost"
-            style={{
-              height: '32px',
-              width: '32px',
-              padding: 0,
-              borderRadius: 'var(--radius-sm)',
-              border: 'none',
-              color: 'var(--muted)',
-            }}
+            className="ui-modal-close"
+            title="Close (Esc)"
+            aria-label="Close dialog"
           >
-            <X size={18} />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
@@ -151,11 +145,11 @@ export const FailClosedAlertModal: React.FC = () => {
           <div
             style={{
               padding: '12px 16px',
-              backgroundColor: '#FEF9E7',
+              backgroundColor: 'var(--warning-surface)',
               borderRadius: 'var(--radius-sm)',
-              border: '1px solid rgba(217, 119, 6, 0.3)',
+              border: '1px solid var(--warning-border)',
               fontSize: '13px',
-              color: '#78350F',
+              color: 'var(--warning-text)',
               lineHeight: '1.5',
             }}
           >
@@ -258,10 +252,14 @@ export const FailClosedAlertModal: React.FC = () => {
               </p>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: 'var(--ink)', marginBottom: '4px' }}>
+                <label
+                  htmlFor="fail-closed-signer"
+                  style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: 'var(--ink)', marginBottom: '4px' }}
+                >
                   Authorized Signer / Title:
                 </label>
                 <input
+                  id="fail-closed-signer"
                   type="text"
                   value={authorizedBy}
                   onChange={(e) => setAuthorizedBy(e.target.value)}
@@ -276,14 +274,23 @@ export const FailClosedAlertModal: React.FC = () => {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--ink)', marginBottom: '4px' }}>
+                <label
+                  htmlFor="fail-closed-reason"
+                  style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--ink)', marginBottom: '4px' }}
+                >
                   Override reason
                 </label>
                 <textarea
+                  id="fail-closed-reason"
                   rows={2}
                   value={overrideReason}
                   placeholder="Example: field check completed and valve isolation confirmed"
-                  onChange={(e) => setOverrideReason(e.target.value)}
+                  onChange={(e) => {
+                    setOverrideReason(e.target.value);
+                    if (overrideError) setOverrideError(null);
+                  }}
+                  aria-invalid={overrideError ? true : undefined}
+                  aria-describedby="fail-closed-reason-msg"
                   className="cp-input"
                   style={{
                     width: '100%',
@@ -293,13 +300,14 @@ export const FailClosedAlertModal: React.FC = () => {
                     resize: 'none',
                   }}
                 />
+                <p
+                  id="fail-closed-reason-msg"
+                  role={overrideError ? 'alert' : undefined}
+                  className={`ui-field-helper${overrideError ? ' ui-field-helper--error' : ''}`}
+                >
+                  {overrideError ?? 'Minimum 8 characters required.'}
+                </p>
               </div>
-
-              {overrideError && (
-                <div style={{ color: 'var(--primary)', fontSize: '12px', fontWeight: 600 }}>
-                  {overrideError}
-                </div>
-              )}
 
               <button
                 type="button"

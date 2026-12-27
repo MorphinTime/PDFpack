@@ -6,10 +6,12 @@ PDFpack Health Check Routes.
 
 from __future__ import annotations
 
+import asyncio
 import os
 from fastapi import APIRouter, Response, status
 
 from pdfpack_api.config import settings
+from pdfpack_api.repository import repo
 from pdfpack_common.db import is_postgres_enabled, check_postgres_health
 from pdfpack_common.redis_pool import get_async_redis
 from pdfpack_common.tasks import TaskQueue
@@ -41,15 +43,15 @@ async def readiness_check(response: Response):
         except Exception:
             redis_ok = False
 
-    db_ok = True
     if is_postgres_enabled():
         db_ok = await check_postgres_health(settings.DATABASE_URL)
+    else:
+        db_ok = await asyncio.to_thread(repo.check_health)
 
-    worker_active = TaskQueue.is_worker_fleet_active()
+    worker_active = await asyncio.to_thread(TaskQueue.is_worker_fleet_active)
 
-    # Core readiness requires writable vault + healthy database (Redis optional in local dev)
-    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
-    ready = vault_ok and db_ok and (redis_ok if is_prod else True)
+    # Core readiness requires writable vault + healthy database (Redis required in production-like envs)
+    ready = vault_ok and db_ok and (redis_ok if settings.is_production_like else True)
     if not ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
 

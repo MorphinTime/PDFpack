@@ -10,7 +10,6 @@ import {
   ChevronUp,
   Clock,
   Eye,
-  Loader2,
   Play,
   StopCircle,
   X,
@@ -28,6 +27,7 @@ import { isConfirmDialogOpen } from './ConfirmModal';
 import { useModalPresence } from './useModalPresence';
 import { RollingNumber } from './RollingNumber';
 import { formatBytes } from '../lib/format';
+import { GooeyOrbitLoader } from './ui/CreativeLoaders';
 
 interface FooterIndexingBubbleProps {
   isOpen: boolean;
@@ -81,7 +81,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
     bottom: 48,
     caretLeft: 24,
   });
-  const { shouldRender, isExiting } = useModalPresence(isOpen, 155);
+  const { shouldRender, isExiting } = useModalPresence(isOpen);
   const showConfirmStop = confirmStop && isOpen && health === 'indexing';
   const showConfirmBatchStop = confirmBatchStop && isOpen && Boolean(batchUploadState?.isActive);
 
@@ -101,7 +101,8 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
       const rect = anchor.getBoundingClientRect();
       const bubbleWidth = Math.min(360, window.innerWidth - 24);
       const left = Math.max(12, Math.min(rect.left, window.innerWidth - bubbleWidth - 12));
-      const bottom = Math.max(44, window.innerHeight - rect.top + 12);
+      // Clear the 36px footer top hairline/progress rail by ~2px beneath the rotated caret tip
+      const bottom = Math.max(48, window.innerHeight - rect.top + 16);
       const anchorCenter = rect.left + rect.width / 2;
       const caretLeft = Math.max(16, Math.min(anchorCenter - left - 5, bubbleWidth - 26));
       setCoords({ left, bottom, caretLeft });
@@ -281,19 +282,17 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
               role="listitem"
               className={`footer-bubble-queue-item${isActiveItem ? ' footer-bubble-queue-item--active' : ''}`}
             >
-              <span className="footer-bubble-queue-icon" aria-hidden="true">
-                {item.status === 'completed' && (
-                  <CheckCircle2 size={13} strokeWidth={1.75} color="var(--status-success)" />
+              <span
+                className={`footer-bubble-queue-icon footer-bubble-queue-icon--${item.status}`}
+                aria-hidden="true"
+              >
+                {item.status === 'completed' && <CheckCircle2 size={13} strokeWidth={1.75} />}
+                {(item.status === 'uploading' || item.status === 'processing') && (
+                  <GooeyOrbitLoader size="xs" />
                 )}
-                {item.status === 'uploading' && (
-                  <Loader2 size={13} strokeWidth={1.75} className="spin-slow" color="var(--primary)" />
-                )}
-                {item.status === 'processing' && (
-                  <Loader2 size={13} strokeWidth={1.75} className="spin-slow" color="var(--status-warning)" />
-                )}
-                {item.status === 'pending' && <Clock size={12} color="var(--faint)" />}
-                {item.status === 'error' && <AlertTriangle size={12} color="#DC2626" />}
-                {item.status === 'cancelled' && <XCircle size={12} color="var(--faint)" />}
+                {item.status === 'pending' && <Clock size={12} />}
+                {item.status === 'error' && <AlertTriangle size={12} />}
+                {item.status === 'cancelled' && <XCircle size={12} />}
               </span>
 
               <div className="footer-bubble-queue-main">
@@ -320,11 +319,11 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                 {item.status === 'completed' && item.documentId && (
                   <button
                     type="button"
-                    className="footer-bubble-queue-open btn-press"
+                    className="footer-bubble-queue-open"
                     onClick={() => onOpenBatchDocument(item.documentId!)}
                     title={`Open ${item.name}`}
                   >
-                    <Eye size={10} aria-hidden="true" />
+                    <Eye size={11} aria-hidden="true" />
                     <span>Open</span>
                   </button>
                 )}
@@ -371,7 +370,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
           {isBatchActive && !showConfirmBatchStop && (
             <button
               type="button"
-              className="btn-secondary btn-press footer-bubble-btn"
+              className="btn-secondary footer-bubble-btn"
               onClick={() => setConfirmBatchStop(true)}
             >
               <StopCircle size={13} aria-hidden="true" />
@@ -383,7 +382,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
             <>
               <button
                 type="button"
-                className="btn-primary btn-press footer-bubble-btn"
+                className="btn-primary footer-bubble-btn"
                 onClick={handleConfirmBatchStop}
               >
                 <StopCircle size={13} aria-hidden="true" />
@@ -391,7 +390,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
               </button>
               <button
                 type="button"
-                className="btn-ghost btn-press footer-bubble-btn"
+                className="btn-ghost footer-bubble-btn"
                 onClick={() => setConfirmBatchStop(false)}
               >
                 Keep
@@ -402,7 +401,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
           {!isBatchActive && (
             <button
               type="button"
-              className="btn-secondary btn-press footer-bubble-btn"
+              className="btn-secondary footer-bubble-btn"
               onClick={onClearBatch}
             >
               Dismiss
@@ -412,7 +411,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
           {!showConfirmBatchStop && (
             <button
               type="button"
-              className="btn-ghost btn-press footer-bubble-btn"
+              className="btn-ghost footer-bubble-btn"
               onClick={() => setQueueExpanded((prev) => !prev)}
               aria-expanded={queueExpanded}
             >
@@ -428,15 +427,28 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
 
         <button
           type="button"
-          className="btn-ghost btn-press footer-bubble-btn footer-bubble-btn--details"
+          className="btn-ghost footer-bubble-btn footer-bubble-btn--details"
           onClick={onOpenBatchModal}
         >
           <span>Open modal</span>
-          <ArrowRight size={12} aria-hidden="true" />
+          <ArrowRight size={13} aria-hidden="true" />
         </button>
       </div>
     );
   };
+
+  const showDocProgress =
+    health === 'uploading' || health === 'indexing' || health === 'stopped';
+  const hasDocCounts = Boolean(document && health !== 'uploading' && totalPages > 0);
+  const bubbleTone = batchPrimary
+    ? !isBatchActive && batchUploadState && batchUploadState.failedCount === 0
+      ? 'success'
+      : 'warning'
+    : isGreen
+      ? 'success'
+      : isAmber
+        ? 'warning'
+        : 'neutral';
 
   return createPortal(
     <div
@@ -445,10 +457,12 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
       role="dialog"
       aria-label={batchPrimary ? batchTitle : title}
       aria-modal="false"
+      data-tone={bubbleTone}
       className={`footer-indexing-bubble${isExiting ? ' footer-indexing-bubble--exiting' : ''}`}
       style={{
         left: `${coords.left}px`,
         bottom: `${coords.bottom}px`,
+        transformOrigin: `${coords.caretLeft + 5}px calc(100% + 6px)`,
       }}
       onMouseEnter={() => onInteractionChange(true)}
       onMouseLeave={() => onInteractionChange(false)}
@@ -459,37 +473,6 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
         }
       }}
     >
-      {/* Top Progress Rail during active batch / upload / indexing */}
-      {batchPrimary && isBatchActive ? (
-        <div
-          className="footer-bubble-rail"
-          role="progressbar"
-          aria-label="Batch upload progress"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={batchPct}
-        >
-          <div className="footer-bubble-rail-fill" style={{ width: `${batchPct}%` }} />
-        </div>
-      ) : (
-        !batchPrimary &&
-        (health === 'uploading' || health === 'indexing' || health === 'stopped') && (
-          <div
-            className="footer-bubble-rail"
-            role="progressbar"
-            aria-label="Indexing progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={clampedProgress}
-          >
-            <div
-              className={`footer-bubble-rail-fill${health === 'stopped' ? ' footer-bubble-rail-fill--paused' : ''}`}
-              style={{ width: `${clampedProgress}%` }}
-            />
-          </div>
-        )
-      )}
-
       {batchPrimary && batchUploadState ? (
         <div className="footer-bubble-body">
           {/* Batch Header Row */}
@@ -503,7 +486,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
               aria-hidden="true"
             >
               {isBatchActive ? (
-                <Loader2 size={15} className="spin-slow" />
+                <GooeyOrbitLoader size="xs" />
               ) : batchUploadState.failedCount > 0 ? (
                 <AlertTriangle size={15} />
               ) : (
@@ -527,7 +510,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
 
             <button
               type="button"
-              className="footer-bubble-close btn-press"
+              className="footer-bubble-close"
               onClick={() => handleClose(true)}
               aria-label="Minimize batch status"
               title="Minimize to footer"
@@ -536,23 +519,47 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
             </button>
           </div>
 
-          {isBatchActive && (
-            <div className="footer-bubble-meta">
-              <span className="footer-bubble-stage">
-                {batchUploadState.currentStage || 'Uploading files'}
-                {batchUploadState.speedMBps !== undefined && batchUploadState.speedMBps > 0 ? (
-                  <>
-                    {' '}· <RollingNumber value={batchUploadState.speedMBps} suffix=" MB/s" ariaLive="off" />
-                  </>
-                ) : null}
-              </span>
-              <span className="footer-bubble-pct">
-                <RollingNumber value={batchPct} suffix="%" ariaLive="polite" />
-              </span>
-            </div>
-          )}
+          <div className="footer-bubble-well">
+            {isBatchActive && (
+              <>
+                <div className="footer-bubble-meta">
+                  <span className="footer-bubble-stage">
+                    {batchUploadState.currentStage || 'Uploading files'}
+                    {batchUploadState.speedMBps !== undefined && batchUploadState.speedMBps > 0 ? (
+                      <>
+                        {' '}·{' '}
+                        <RollingNumber
+                          value={batchUploadState.speedMBps}
+                          suffix={'\u00A0MB/s'}
+                          ariaLive="off"
+                        />
+                      </>
+                    ) : null}
+                  </span>
+                  <span className="footer-bubble-pct">
+                    <RollingNumber value={batchPct} suffix="%" ariaLive="polite" />
+                  </span>
+                </div>
 
-          {renderBatchChips()}
+                <div
+                  className="footer-bubble-progress"
+                  role="progressbar"
+                  aria-label="Batch upload progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={batchPct}
+                >
+                  <div
+                    className="footer-bubble-progress-fill"
+                    style={{ transform: `scaleX(${batchPct / 100})` }}
+                  />
+                </div>
+              </>
+            )}
+
+            {renderBatchChips()}
+          </div>
+
           {renderBatchQueue()}
           {renderBatchActions()}
 
@@ -581,7 +588,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
               aria-hidden="true"
             >
               {health === 'uploading' || health === 'indexing' ? (
-                <Loader2 size={15} className="spin-slow" />
+                <GooeyOrbitLoader size="xs" />
               ) : health === 'bypassed' ? (
                 <Zap size={14} />
               ) : isAmber ? (
@@ -627,7 +634,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
 
             <button
               type="button"
-              className="footer-bubble-close btn-press"
+              className="footer-bubble-close"
               onClick={() => handleClose(true)}
               aria-label="Close indexing status"
               title="Minimize to footer"
@@ -636,50 +643,71 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
             </button>
           </div>
 
-          {/* Status Description & Progress Details */}
-          <p className="footer-bubble-desc">{subtitle}</p>
+          {/* Recessed Status & Progress Readout */}
+          <div className="footer-bubble-well">
+            {showDocProgress && (
+              <>
+                <div className="footer-bubble-meta">
+                  <span className="footer-bubble-stage">
+                    {health === 'stopped' ? 'Paused' : readableStage}
+                    {speedMBps && speedMBps > 0 ? (
+                      <>
+                        {' '}·{' '}
+                        <RollingNumber value={speedMBps} suffix={'\u00A0MB/s'} ariaLive="off" />
+                      </>
+                    ) : null}
+                  </span>
+                  <span className="footer-bubble-pct">
+                    <RollingNumber value={clampedProgress} suffix="%" ariaLive="polite" />
+                  </span>
+                </div>
 
-          {(health === 'uploading' || health === 'indexing' || health === 'stopped') && (
-            <div className="footer-bubble-meta">
-              <span className="footer-bubble-stage">
-                {readableStage}
-                {speedMBps && speedMBps > 0 ? (
-                  <>
-                    {' '}· <RollingNumber value={speedMBps} suffix=" MB/s" ariaLive="off" />
-                  </>
-                ) : null}
-              </span>
-              <span className="footer-bubble-pct">
-                <RollingNumber value={clampedProgress} suffix="%" ariaLive="polite" />
-              </span>
-            </div>
-          )}
+                <div
+                  className="footer-bubble-progress"
+                  role="progressbar"
+                  aria-label="Indexing progress"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={clampedProgress}
+                >
+                  <div
+                    className={`footer-bubble-progress-fill${health === 'stopped' ? ' footer-bubble-progress-fill--paused' : ''}`}
+                    style={{ transform: `scaleX(${clampedProgress / 100})` }}
+                  />
+                </div>
+              </>
+            )}
 
-          {/* Quick Page Counts */}
-          {document && health !== 'uploading' && totalPages > 0 && (
-            <div className="footer-bubble-counts">
-              {nativeCount > 0 && (
-                <span className="footer-bubble-chip footer-bubble-chip--success">
-                  <RollingNumber value={nativeCount} ariaLive="polite" /> text
-                </span>
-              )}
-              {ocrCount > 0 && (
-                <span className="footer-bubble-chip footer-bubble-chip--neutral">
-                  <RollingNumber value={ocrCount} ariaLive="polite" /> OCR
-                </span>
-              )}
-              {warningCount > 0 && (
-                <span className="footer-bubble-chip footer-bubble-chip--warning">
-                  <RollingNumber value={warningCount} ariaLive="polite" /> unindexed
-                </span>
-              )}
-              {nativeCount === 0 && ocrCount === 0 && warningCount === 0 && (
-                <span className="footer-bubble-chip footer-bubble-chip--neutral">
-                  <RollingNumber value={totalPages} ariaLive="off" /> {totalPages === 1 ? 'page' : 'pages'}
-                </span>
+            <div className={`footer-bubble-summary${showDocProgress ? ' footer-bubble-summary--spaced' : ''}`}>
+              <p className="footer-bubble-desc">{subtitle}</p>
+
+              {/* Quick Page Counts */}
+              {hasDocCounts && (
+                <div className="footer-bubble-counts">
+                  {nativeCount > 0 && (
+                    <span className="footer-bubble-chip footer-bubble-chip--success">
+                      <RollingNumber value={nativeCount} ariaLive="polite" /> text
+                    </span>
+                  )}
+                  {ocrCount > 0 && (
+                    <span className="footer-bubble-chip footer-bubble-chip--neutral">
+                      <RollingNumber value={ocrCount} ariaLive="polite" /> OCR
+                    </span>
+                  )}
+                  {warningCount > 0 && (
+                    <span className="footer-bubble-chip footer-bubble-chip--warning">
+                      <RollingNumber value={warningCount} ariaLive="polite" /> unindexed
+                    </span>
+                  )}
+                  {nativeCount === 0 && ocrCount === 0 && warningCount === 0 && (
+                    <span className="footer-bubble-chip footer-bubble-chip--neutral">
+                      <RollingNumber value={totalPages} ariaLive="off" /> {totalPages === 1 ? 'page' : 'pages'}
+                    </span>
+                  )}
+                </div>
               )}
             </div>
-          )}
+          </div>
 
           {/* Contextual Action Row */}
           {health !== 'uploading' && (
@@ -688,7 +716,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                 {health === 'indexing' && !showConfirmStop && (
                   <button
                     type="button"
-                    className="btn-secondary btn-press footer-bubble-btn"
+                    className="btn-secondary footer-bubble-btn"
                     onClick={() => setConfirmStop(true)}
                   >
                     <StopCircle size={13} aria-hidden="true" />
@@ -700,7 +728,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                   <>
                     <button
                       type="button"
-                      className="btn-primary btn-press footer-bubble-btn"
+                      className="btn-primary footer-bubble-btn"
                       onClick={handleConfirmStop}
                     >
                       <StopCircle size={13} aria-hidden="true" />
@@ -708,7 +736,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                     </button>
                     <button
                       type="button"
-                      className="btn-ghost btn-press footer-bubble-btn"
+                      className="btn-ghost footer-bubble-btn"
                       onClick={() => setConfirmStop(false)}
                     >
                       Keep
@@ -719,7 +747,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                 {health === 'stopped' && (
                   <button
                     type="button"
-                    className="btn-primary btn-press footer-bubble-btn"
+                    className="btn-primary footer-bubble-btn"
                     onClick={onStartIndexing}
                   >
                     <Play size={12} aria-hidden="true" />
@@ -730,7 +758,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                 {health === 'bypassed' && (
                   <button
                     type="button"
-                    className="btn-primary btn-press footer-bubble-btn"
+                    className="btn-primary footer-bubble-btn"
                     onClick={onStartIndexing}
                   >
                     <Zap size={12} aria-hidden="true" />
@@ -741,7 +769,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                 {health === 'warnings' && (
                   <button
                     type="button"
-                    className="btn-primary btn-press footer-bubble-btn"
+                    className="btn-primary footer-bubble-btn"
                     onClick={onOpenWarnings}
                   >
                     <AlertTriangle size={12} aria-hidden="true" />
@@ -753,11 +781,11 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
               {document && (
                 <button
                   type="button"
-                  className="btn-ghost btn-press footer-bubble-btn footer-bubble-btn--details"
+                  className="btn-ghost footer-bubble-btn footer-bubble-btn--details"
                   onClick={onOpenDetails}
                 >
                   <span>View details</span>
-                  <ArrowRight size={12} aria-hidden="true" />
+                  <ArrowRight size={13} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -767,11 +795,20 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
           {hasBatch && batchUploadState && !isBatchActive && (
             <div className="footer-bubble-batch-divider">
               <div className="footer-bubble-batch-head">
-                {batchUploadState.failedCount > 0 ? (
-                  <AlertTriangle size={13} color="#B45309" aria-hidden="true" />
-                ) : (
-                  <CheckCircle2 size={13} color="var(--status-success)" aria-hidden="true" />
-                )}
+                <span
+                  className={`footer-bubble-batch-icon${
+                    batchUploadState.failedCount > 0
+                      ? ' footer-bubble-batch-icon--warning'
+                      : ' footer-bubble-batch-icon--success'
+                  }`}
+                  aria-hidden="true"
+                >
+                  {batchUploadState.failedCount > 0 ? (
+                    <AlertTriangle size={13} />
+                  ) : (
+                    <CheckCircle2 size={13} />
+                  )}
+                </span>
                 <span className="footer-bubble-batch-title">{batchTitle}</span>
               </div>
               {renderBatchChips()}
@@ -782,7 +819,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
         </div>
       )}
 
-      {/* Bottom-left caret pointing back to the footer pill */}
+      {/* Bottom caret pointing back to the footer pill */}
       <span
         className="footer-indexing-bubble-caret"
         style={{ left: `${coords.caretLeft}px` }}

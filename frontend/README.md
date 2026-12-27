@@ -1,34 +1,23 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# PDFpack Frontend
 
-## Getting Started
+Next.js 16 + React 19 workstation UI for PDFpack. Fonts (`Geist`, `Geist Mono`) are bundled locally under `public/fonts/` with no external CDN calls.
 
-First, run the development server:
+## Common commands
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm ci
+npm run dev        # Start local dev server on http://localhost:3000
+npm run lint       # Run ESLint
+npm run typecheck  # Run TypeScript check (tsc --noEmit)
+npm run build      # Build standalone production bundle
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Key files
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- `src/proxy.ts` — Next.js 16 auth gate (verifies HS256 session cookies, supports `JWT_PREVIOUS_SECRET` rotation).
+- `src/lib/api.ts` — Single fetch client with workstation session isolation, `Idempotency-Key` headers, and canonical error parsing.
+- `src/components/ErrorBoundary.tsx` — Pane- and modal-level crash isolation using shared design tokens.
+- `src/store/useWorkstationStore.ts` — Zustand workstation state.
+- `src/app/loading.tsx`, `src/app/not-found.tsx`, `src/app/error.tsx`, `src/app/global-error.tsx` — App Router fallback screens.
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See `../Docs/Architecture.md` and `../Docs/DESIGN.md` for full system and design-token documentation.

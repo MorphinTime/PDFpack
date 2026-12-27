@@ -330,3 +330,5 @@ def test_p2_7_health_ready_and_metrics():
     metrics = client.get("/metrics")
     assert metrics.status_code == 200
     assert "pdfpack_http_requests_total" in metrics.text
+    assert "pdfpack_queue_depth" in metrics.text
+    assert "pdfpack_queue_dlq_depth" in metrics.text

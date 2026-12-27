@@ -5,10 +5,10 @@ Provides connection pooling, advisory locks for CAS ref-count deletes, and readi
 
 from __future__ import annotations
 
-import os
 from typing import Optional
 
 from pdfpack_common.logger import get_logger
+from pdfpack_common.settings import env_int, get_database_url, is_postgres_enabled as _is_pg_enabled
 
 logger = get_logger("pdfpack_common.db")
 
@@ -18,7 +18,7 @@ _session_factory = None
 
 def is_postgres_enabled() -> bool:
     """Returns True when USE_POSTGRES is explicitly enabled."""
-    return os.getenv("USE_POSTGRES", "false").strip().lower() in ("1", "true", "yes")
+    return _is_pg_enabled()
 
 
 def get_async_engine(database_url: Optional[str] = None):
@@ -26,15 +26,15 @@ def get_async_engine(database_url: Optional[str] = None):
     global _engine
     if _engine is not None:
         return _engine
-    url = database_url or os.getenv("DATABASE_URL")
+    url = database_url or get_database_url()
     if not url or not url.startswith("postgresql"):
         return None
     from sqlalchemy.ext.asyncio import create_async_engine
 
     _engine = create_async_engine(
         url,
-        pool_size=int(os.getenv("DB_POOL_SIZE", "10")),
-        max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "20")),
+        pool_size=env_int("DB_POOL_SIZE", 10, minimum=1),
+        max_overflow=env_int("DB_MAX_OVERFLOW", 20, minimum=0),
         pool_pre_ping=True,
         pool_recycle=1800,
         future=True,

@@ -22,7 +22,9 @@ from pdfpack_api.storage import storage_vault
 from pdfpack_api.repository import repo
 from pdfpack_api.events import event_bus
 from pdfpack_api.services.document_service import DocumentService
+from pdfpack_api.services.search_result_cache import search_result_cache
 from pdfpack_api.auth import get_current_identity, UserIdentity, assert_resource_access, has_permission
+from pdfpack_api.errors import InsufficientStorageError, ServiceUnavailableError
 from pdfpack_api.idempotency import check_or_claim_idempotency, complete_idempotency, release_idempotency
 
 
@@ -492,14 +494,101 @@ def _check_chunk_session_access(session_meta: dict, identity: UserIdentity) -> N
         )
 
 
+def _enforce_upload_capacity(identity: UserIdentity, incoming_bytes: int) -> None:
+    """Enforces per-session storage quota and server free-disk reserve before saving uploads."""
+    max_session_bytes = int(getattr(settings, "MAX_SESSION_STORAGE_BYTES", 2 * 1024 * 1024 * 1024))
+    min_free_bytes = int(getattr(settings, "MIN_FREE_DISK_BYTES", 1024 * 1024 * 1024))
+    used_bytes = repo.get_scope_storage_bytes(identity.organization_id, identity.workstation_id)
+    if max_session_bytes > 0 and (used_bytes + incoming_bytes) > max_session_bytes:
+        raise InsufficientStorageError(
+            message="Your session storage is full. Remove some files to upload new ones.",
+            code="SESSION_STORAGE_FULL",
+            details={"used_bytes": used_bytes, "limit_bytes": max_session_bytes},
+        )
+    if not storage_vault.has_free_disk_space(incoming_bytes, min_free_bytes=min_free_bytes):
+        raise InsufficientStorageError(
+            message="Server disk is low on space. Remove some files or try again later.",
+            code="SERVER_DISK_FULL",
+        )
+
+
+def _dispatch_indexing_task(
+    background_tasks: BackgroundTasks,
+    document_id: UUID,
+    vault_path: Path,
+    orientation: int,
+    is_engineering_drawing: bool,
+    skip_indexing: bool,
+    page_overrides: dict[int, int],
+) -> tuple[bool, str | None]:
+    """
+    Dispatches indexing safely:
+    - In production-like environments with REDIS_URL set, always queues onto Redis Streams
+      so OCR never runs in the internet-facing API container. If Redis publish fails, marks
+      the doc FAILED and raises 503 instead of silently dropping the job.
+    - In dev/test (or when worker fleet is not configured), falls back to BackgroundTasks.
+    Returns (queued_in_worker, optional_queue_message).
+    """
+    if skip_indexing:
+        background_tasks.add_task(
+            DocumentService.process_document_pipeline,
+            document_id=document_id,
+            pdf_path=vault_path,
+            user_orientation=orientation,
+            is_engineering_drawing=is_engineering_drawing,
+            skip_indexing=True,
+            page_orientations=page_overrides,
+        )
+        return False, None
+
+    redis_configured = bool(getattr(settings, "REDIS_URL", None))
+    worker_active = TaskQueue.is_worker_fleet_active()
+    if worker_active or (settings.is_production_like and redis_configured):
+        published = TaskQueue.publish_task(
+            document_id=document_id,
+            pdf_path=str(vault_path),
+            orientation=orientation,
+            is_engineering_drawing=is_engineering_drawing,
+            page_orientations=page_overrides,
+        )
+        if not published:
+            if settings.is_production_like:
+                repo.update_document_status(
+                    document_id,
+                    DocStatus.FAILED,
+                    details={"error": "Processing queue unavailable."},
+                )
+                raise ServiceUnavailableError(
+                    message="The processing queue is temporarily unavailable. Please try again shortly.",
+                    code="QUEUE_UNAVAILABLE",
+                )
+        else:
+            q_metrics = TaskQueue.queue_metrics()
+            soft_limit = int(getattr(settings, "MAX_PENDING_QUEUE_DEPTH", 200))
+            if (not worker_active) or q_metrics.get("stream_length", 0) >= soft_limit:
+                return True, "Server is busy processing other files. Your upload is in the queue."
+            return True, None
+
+    background_tasks.add_task(
+        DocumentService.process_document_pipeline,
+        document_id=document_id,
+        pdf_path=vault_path,
+        user_orientation=orientation,
+        is_engineering_drawing=is_engineering_drawing,
+        skip_indexing=False,
+        page_orientations=page_overrides,
+    )
+    return False, None
+
+
 @router.post("/upload/init", status_code=status.HTTP_200_OK)
 async def init_chunked_upload(
     payload: ChunkedUploadInit,
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """Initializes a resumable chunked multipart upload session bound to caller identity."""
-    # Periodic sweep of abandoned chunk directories
-    storage_vault.cleanup_expired_sessions(max_age_hours=2)
+    # Periodic sweep of abandoned chunk directories (non-blocking)
+    await asyncio.to_thread(storage_vault.cleanup_expired_sessions, 2)
 
     if not payload.filename or not payload.filename.lower().endswith(".pdf"):
         raise HTTPException(
@@ -522,12 +611,14 @@ async def init_chunked_upload(
             detail="Invalid total_chunks count.",
         )
 
-    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
+    is_prod = settings.is_production_like
     if is_prod and not identity.workstation_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Workstation session header is required.",
         )
+
+    await asyncio.to_thread(_enforce_upload_capacity, identity, payload.total_size)
 
     upload_id = str(uuid4())
     try:
@@ -681,36 +772,34 @@ async def complete_chunked_upload(
         )
 
         page_overrides = _normalize_page_orientations(payload.page_orientations)
-        if not payload.skip_indexing and TaskQueue.is_worker_fleet_active():
-            TaskQueue.publish_task(
-                document_id=doc_id,
-                pdf_path=str(vault_path),
-                orientation=payload.orientation,
-                is_engineering_drawing=payload.is_engineering_drawing,
-                page_orientations=page_overrides,
-            )
-        else:
-            background_tasks.add_task(
-                DocumentService.process_document_pipeline,
-                document_id=doc_id,
-                pdf_path=vault_path,
-                user_orientation=payload.orientation,
-                is_engineering_drawing=payload.is_engineering_drawing,
-                skip_indexing=payload.skip_indexing,
-                page_orientations=page_overrides,
-            )
+        queued, queue_message = await asyncio.to_thread(
+            _dispatch_indexing_task,
+            background_tasks,
+            doc_id,
+            vault_path,
+            payload.orientation,
+            payload.is_engineering_drawing,
+            payload.skip_indexing,
+            page_overrides,
+        )
 
-        body = {
+        body: dict[str, Any] = {
             "document_id": str(doc_id),
-            "status": "VALIDATING",
+            "status": "QUEUED" if queue_message else "VALIDATING",
             "sha256": sha256_hash,
             "sse_stream_url": f"/api/v1/documents/{doc_id}/events",
+            "queued": queued,
         }
-        complete_idempotency(idem_key, status.HTTP_202_ACCEPTED, body)
+        if queue_message:
+            body["queue_message"] = queue_message
+        await asyncio.to_thread(complete_idempotency, idem_key, status.HTTP_202_ACCEPTED, body)
         return body
+    except (HTTPException, InsufficientStorageError, ServiceUnavailableError):
+        await asyncio.to_thread(release_idempotency, idem_key)
+        raise
     except Exception as e:
-        release_idempotency(idem_key)
-        storage_vault.cleanup_chunks(payload.upload_id)
+        await asyncio.to_thread(release_idempotency, idem_key)
+        await asyncio.to_thread(storage_vault.cleanup_chunks, payload.upload_id)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
 
@@ -735,50 +824,52 @@ async def upload_document(
         )
 
     try:
+        estimated_bytes = int(file.size or 0)
+        await asyncio.to_thread(_enforce_upload_capacity, identity, estimated_bytes)
+
         # Stream file to vault
         sha256_hash, vault_path, file_size = await storage_vault.save_upload_stream(file)
         doc_id = uuid4()
 
         # Register document in repository with verified identity (SEC-04)
-        repo.create_document(
-            doc_id=doc_id,
-            filename=file.filename,
-            storage_path=str(vault_path),
-            sha256=sha256_hash,
-            file_size=file_size,
-            organization_id=identity.organization_id,
-            uploaded_by=identity.user_id,
-            workstation_id=identity.workstation_id,
+        await asyncio.to_thread(
+            repo.create_document,
+            doc_id,
+            file.filename,
+            str(vault_path),
+            sha256_hash,
+            file_size,
+            identity.organization_id,
+            identity.user_id,
+            identity.workstation_id,
         )
 
-        # Dispatch to Worker Fleet if available and indexing requested, otherwise execute pipeline
+        # Dispatch to Worker Fleet if available/production, otherwise execute pipeline in dev/test
         page_overrides = _normalize_page_orientations(page_orientations)
-        if not skip_indexing and TaskQueue.is_worker_fleet_active():
-            TaskQueue.publish_task(
-                document_id=doc_id,
-                pdf_path=str(vault_path),
-                orientation=orientation,
-                is_engineering_drawing=is_engineering_drawing,
-                page_orientations=page_overrides,
-            )
-        else:
-            background_tasks.add_task(
-                DocumentService.process_document_pipeline,
-                document_id=doc_id,
-                pdf_path=vault_path,
-                user_orientation=orientation,
-                is_engineering_drawing=is_engineering_drawing,
-                skip_indexing=skip_indexing,
-                page_orientations=page_overrides,
-            )
+        queued, queue_message = await asyncio.to_thread(
+            _dispatch_indexing_task,
+            background_tasks,
+            doc_id,
+            vault_path,
+            orientation,
+            is_engineering_drawing,
+            skip_indexing,
+            page_overrides,
+        )
 
-        return {
+        resp: dict[str, Any] = {
             "document_id": str(doc_id),
-            "status": "VALIDATING",
+            "status": "QUEUED" if queue_message else "VALIDATING",
             "sha256": sha256_hash,
             "sse_stream_url": f"/api/v1/documents/{doc_id}/events",
+            "queued": queued,
         }
+        if queue_message:
+            resp["queue_message"] = queue_message
+        return resp
 
+    except (HTTPException, InsufficientStorageError, ServiceUnavailableError):
+        raise
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -789,12 +880,12 @@ async def get_document_progress(
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """Instant status recovery endpoint for clients reconnecting after network disruption."""
-    doc = repo.get_document(document_id)
+    doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     check_document_access(doc, identity)
 
-    pages = repo.pages.get(document_id, [])
+    pages = await asyncio.to_thread(repo.get_pages, document_id)
     total_pages = doc.get("total_pages", len(pages))
     completed_pages = len([p for p in pages if p.get("status") == PageStatus.INDEXED])
     unindexed = doc.get("unindexed_pages", [])
@@ -901,12 +992,12 @@ async def get_document_status(
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """Retrieves document processing status and page inventory summary."""
-    doc = repo.get_document(document_id)
+    doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     check_document_access(doc, identity)
 
-    pages = repo.pages.get(document_id, [])
+    pages = await asyncio.to_thread(repo.get_pages, document_id)
     status_val = doc["status"]
     if hasattr(status_val, "value"):
         status_val = status_val.value
@@ -959,6 +1050,7 @@ async def trigger_document_indexing(
     details = doc.get("status_details", {}) or {}
     details.pop("indexing_bypassed", None)
     await asyncio.to_thread(repo.update_document_status, document_id, DocStatus.VALIDATING, details)
+    search_result_cache.invalidate_document(document_id)
 
     page_overrides = _normalize_page_orientations(page_orientations)
     if TaskQueue.is_worker_fleet_active():
@@ -1115,23 +1207,20 @@ async def offload_document_session(
     - Cleans up ephemeral upload chunks and preview rasters.
     - If purge_vault=True, cryptographically unlinks the master PDF and purges database state.
     """
-    doc = repo.get_document(document_id)
+    doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc and not purge_vault:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found or already offloaded.")
     if doc:
         check_document_access(doc, identity)
 
-    # Immediately halt any active or queued background extraction jobs
+    # Immediately halt any active or queued background extraction jobs for this document only.
+    # Never sweep global chunk upload sessions here (max_age_hours=0 would abort other users' uploads).
     DocumentService.cancel_pipeline(document_id)
-    TaskQueue.cancel_document(document_id)
-    repo.cancel_document(document_id)
+    await asyncio.to_thread(TaskQueue.cancel_document, document_id)
+    await asyncio.to_thread(repo.cancel_document, document_id)
 
-    try:
-        storage_vault.cleanup_expired_sessions(max_age_hours=0)
-    except Exception:
-        pass
-
-    result = repo.offload_document(document_id, purge_vault=purge_vault)
+    result = await asyncio.to_thread(repo.offload_document, document_id, purge_vault)
+    search_result_cache.invalidate_document(document_id)
     return result
 
 
@@ -1144,16 +1233,18 @@ async def delete_document_from_vault(
     Permanently deletes document from vault storage, evicting all memory caches and database records.
     Immediately halts any ongoing indexing pipeline.
     """
-    doc = repo.get_document(document_id)
-    if doc:
-        check_document_access(doc, identity)
+    doc = await asyncio.to_thread(repo.get_document, document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    check_document_access(doc, identity)
 
     # Immediately halt any active or queued background extraction jobs
     DocumentService.cancel_pipeline(document_id)
-    TaskQueue.cancel_document(document_id)
-    repo.cancel_document(document_id)
+    await asyncio.to_thread(TaskQueue.cancel_document, document_id)
+    await asyncio.to_thread(repo.cancel_document, document_id)
 
     result = await asyncio.to_thread(repo.offload_document, document_id, True)
+    search_result_cache.invalidate_document(document_id)
     await asyncio.to_thread(
         repo.record_audit_log,
         identity.user_id,

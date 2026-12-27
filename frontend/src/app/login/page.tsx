@@ -7,13 +7,16 @@ import {
   EyeOff,
   ArrowRight,
   AlertCircle,
-  Loader2,
   ShieldCheck,
 } from 'lucide-react';
+import { PaperPlaneLoader } from '../../components/ui/CreativeLoaders';
+import { ButtonProgressFill, MagneticButton } from '../../components/ui/InteractiveEffects';
 import { loginWithPassword } from '../../lib/api';
+import { prefersReducedMotion } from '../../lib/motion';
 import packageJson from '../../../package.json';
 import { BrandMark } from './BrandMark';
 import { WorkstationTheatre } from './WorkstationTheatre';
+import { Checkbox } from '../../components/ui/Checkbox';
 import styles from './login.module.css';
 
 function sanitizeReturnUrl(from: string | null): string {
@@ -47,8 +50,7 @@ export default function LoginPage() {
       if (!shouldClose) return;
       window.sessionStorage.removeItem('pdfpack_curtain_close');
 
-      const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (prefersReducedMotion) return;
+      if (prefersReducedMotion()) return;
 
       const backdrop = backdropRef.current;
       const visualPane = visualPaneRef.current;
@@ -107,8 +109,7 @@ export default function LoginPage() {
       const returnUrl = sanitizeReturnUrl(params.get('from'));
       setCurtainState('open');
       // Wait for curtain split animation before navigating into workspace
-      const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      const delayMs = prefersReducedMotion ? 0 : 620;
+      const delayMs = prefersReducedMotion() ? 0 : 620;
       curtainTimerRef.current = window.setTimeout(() => {
         window.location.href = returnUrl;
       }, delayMs);
@@ -300,27 +301,25 @@ export default function LoginPage() {
             </div>
 
             <div className={styles.rememberRow}>
-              <label htmlFor="remember-me" className={styles.rememberLabel}>
-                <input
-                  id="remember-me"
-                  type="checkbox"
-                  checked={rememberMe}
-                  disabled={loading}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className={styles.checkbox}
-                />
-                <span>Keep me signed in (7 days)</span>
-              </label>
+              <Checkbox
+                id="remember-me"
+                checked={rememberMe}
+                disabled={loading}
+                onChange={setRememberMe}
+                label="Keep me signed in (7 days)"
+              />
             </div>
 
-            <button
+            <MagneticButton
               type="submit"
               disabled={loading || isPasswordEmpty}
               className={styles.submitBtn}
+              style={{ position: 'relative', overflow: 'hidden' }}
             >
+              <ButtonProgressFill active={loading} />
               {loading ? (
                 <>
-                  <Loader2 size={16} className="spin-slow" aria-hidden="true" />
+                  <PaperPlaneLoader size="sm" ariaLabel="Signing in" />
                   <span>Signing in</span>
                 </>
               ) : (
@@ -329,7 +328,7 @@ export default function LoginPage() {
                   <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
                 </>
               )}
-            </button>
+            </MagneticButton>
           </form>
 
           <div className={`${styles.securityNote} ${styles.stagger4}`}>

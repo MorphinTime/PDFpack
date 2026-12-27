@@ -1,16 +1,18 @@
 # Multi-stage Dockerfile for PDFpack API Gateway
-FROM python:3.12-slim-bookworm as builder
+FROM python:3.12-slim-bookworm AS builder
 
 WORKDIR /build
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
+COPY requirements.lock /build/requirements.lock
 COPY services/common /build/services/common
 COPY services/worker /build/services/worker
 COPY services/api /build/services/api
 
 RUN pip install --no-cache-dir --prefix=/install \
+    -c /build/requirements.lock \
     /build/services/common \
     /build/services/worker \
     /build/services/api
@@ -30,13 +32,13 @@ RUN groupadd -g 10001 appgroup && \
     chown -R appuser:appgroup /data
 
 COPY --from=builder /install /usr/local
-COPY services/api/src/pdfpack_api /app/pdfpack_api
 
 WORKDIR /app
 USER appuser
 
 ENV TESSDATA_PREFIX=/usr/share/tesseract-ocr/5/tessdata
 ENV WEB_CONCURRENCY=4
+ENV PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus_multiproc
 EXPOSE 8000
-CMD ["sh", "-c", "python -m uvicorn pdfpack_api.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-${WEB_CONCURRENCY:-4}}"]
+CMD ["sh", "-c", "mkdir -p \"$PROMETHEUS_MULTIPROC_DIR\" && rm -f \"$PROMETHEUS_MULTIPROC_DIR\"/pdfpack_metrics_*.json && exec python -m uvicorn pdfpack_api.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS:-${WEB_CONCURRENCY:-4}}"]
 

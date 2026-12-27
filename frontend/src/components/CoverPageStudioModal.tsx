@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
-import { confirmDialog } from './ConfirmModal';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { HoldToConfirmButton } from './HoldToConfirmButton';
 import {
   X,
   FileText,
@@ -22,17 +22,20 @@ import {
   ZoomIn,
   ZoomOut,
   Ruler,
-  BookmarkPlus,
   Check,
   FileCheck2,
   AlertTriangle,
   Search,
   ArrowRight,
-  Loader2,
 } from 'lucide-react';
+import { OrigamiFoldLoader } from './ui/CreativeLoaders';
+import { ButtonProgressFill, MagneticButton } from './ui/InteractiveEffects';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
+import { useModalFocusTrap } from './useModalFocusTrap';
+import { Checkbox, Toast } from './ui';
+import { getNextRovingIndex } from './ui/helpers';
 import { RollingNumber } from './RollingNumber';
 import {
   CoverPageConfig,
@@ -51,260 +54,16 @@ import {
   TEMPLATES_CHANGED_EVENT,
 } from '../utils/coverPageTemplateStorage';
 import { CoverPageTemplateManagerModal } from './CoverPageTemplateManagerModal';
-
-
-// ─── Color Themes ────────────────────────────────────────────────────────────
-const FRAME_COLOR_OPTIONS: Array<{ name: string; rgb: [number, number, number] | null; hex: string }> = [
-  { name: 'Navy Steel (Default)', rgb: null, hex: '#263B5C' },
-  { name: 'Dark Slate', rgb: [0.12, 0.16, 0.24], hex: '#1E293B' },
-  { name: 'Obsidian Black', rgb: [0.08, 0.08, 0.1], hex: '#14141A' },
-  { name: 'Industrial Red', rgb: [0.8, 0.15, 0.15], hex: '#DC2626' },
-  { name: 'Ocean Cyan', rgb: [0.05, 0.4, 0.55], hex: '#0891B2' },
-  { name: 'Forest Emerald', rgb: [0.05, 0.45, 0.25], hex: '#059669' },
-];
-
-// ─── Studio Tab Order & Config ──────────────────────────────────────────────
-type StudioTabId = 'audit' | 'header' | 'fields' | 'signoff' | 'status';
-const STUDIO_TAB_ORDER: readonly StudioTabId[] = ['audit', 'header', 'fields', 'signoff', 'status'];
-
-// ─── Tap Pill Glide Indicator (Leading edge shoots ahead, trailing catches up) ─
-interface GlideRect {
-  left: number;
-  right: number;
-  top: number;
-  height: number;
-  ready: boolean;
-}
-
-const StudioGlidePill: React.FC<{
-  containerRef: React.RefObject<HTMLElement | null>;
-  activeKey: string | number;
-  activeSelector: string;
-  variant: 'tab' | 'seg';
-}> = ({ containerRef, activeKey, activeSelector, variant }) => {
-  const prevLeftRef = useRef<number | null>(null);
-  const prevKeyRef = useRef<string | number>(activeKey);
-  const [geom, setGeom] = useState<GlideRect>({ left: 0, right: 0, top: 0, height: 0, ready: false });
-  const [enableTransition, setEnableTransition] = useState(false);
-  const [isGliding, setIsGliding] = useState(false);
-  const [direction, setDirection] = useState<'left' | 'right' | 'none'>('none');
-  const [sheenSeq, setSheenSeq] = useState(0);
-
-  const measure = useCallback(
-    (isSelectionChange: boolean) => {
-      const container = containerRef.current;
-      if (!container) return;
-      const target = container.querySelector<HTMLElement>(activeSelector);
-      if (!target) return;
-
-      const left = target.offsetLeft;
-      const right = Math.max(0, container.clientWidth - (target.offsetLeft + target.offsetWidth));
-      const top = target.offsetTop;
-      const height = target.offsetHeight;
-
-      if (isSelectionChange && prevLeftRef.current !== null && prevLeftRef.current !== left) {
-        setDirection(left > prevLeftRef.current ? 'right' : 'left');
-        setIsGliding(true);
-        setSheenSeq((s) => s + 1);
-      } else if (!isSelectionChange) {
-        setIsGliding(false);
-      }
-
-      prevLeftRef.current = left;
-      setGeom({ left, right, top, height, ready: true });
-    },
-    [containerRef, activeSelector]
-  );
-
-  useLayoutEffect(() => {
-    const changed = prevKeyRef.current !== activeKey;
-    prevKeyRef.current = activeKey;
-    measure(changed);
-  }, [activeKey, measure]);
-
-  useEffect(() => {
-    if (!geom.ready) return;
-    const raf = requestAnimationFrame(() => setEnableTransition(true));
-    return () => cancelAnimationFrame(raf);
-  }, [geom.ready]);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    let active = true;
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => measure(false)) : null;
-    if (ro) {
-      ro.observe(container);
-      const target = container.querySelector<HTMLElement>(activeSelector);
-      if (target) ro.observe(target);
-    }
-    if (typeof document !== 'undefined' && 'fonts' in document) {
-      document.fonts.ready.then(() => {
-        if (active) measure(false);
-      });
-    }
-    return () => {
-      active = false;
-      ro?.disconnect();
-    };
-  }, [containerRef, activeSelector, activeKey, measure]);
-
-  if (!geom.ready) return null;
-
-  const classes = [
-    'cp-glide-pill',
-    variant === 'tab' ? 'cp-glide-pill--tab' : 'cp-glide-pill--seg',
-    enableTransition && isGliding ? 'cp-glide-pill--animate' : '',
-    direction === 'right'
-      ? 'cp-glide-pill--dir-right'
-      : direction === 'left'
-        ? 'cp-glide-pill--dir-left'
-        : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  return (
-    <span
-      aria-hidden="true"
-      className={classes}
-      style={{
-        left: `${geom.left}px`,
-        right: `${geom.right}px`,
-        top: `${geom.top}px`,
-        height: `${geom.height}px`,
-      }}
-    >
-      {sheenSeq > 0 && direction !== 'none' && (
-        <span
-          key={sheenSeq}
-          className={`cp-glide-sheen ${
-            direction === 'left' ? 'cp-glide-sheen--left' : 'cp-glide-sheen--right'
-          }`}
-        />
-      )}
-    </span>
-  );
-};
-
-// ─── Accessible Toggle Squash Switch ─────────────────────────────────────────
-const StudioSwitch: React.FC<{
-  checked: boolean;
-  onToggle: () => void;
-  labelledBy?: string;
-  ariaLabel?: string;
-  showStatus?: boolean;
-}> = ({ checked, onToggle, labelledBy, ariaLabel, showStatus = true }) => {
-  const [squashSeq, setSquashSeq] = useState(0);
-
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-labelledby={labelledBy}
-      aria-label={labelledBy ? undefined : ariaLabel}
-      className="cp-switch-btn"
-      onClick={() => {
-        setSquashSeq((s) => s + 1);
-        onToggle();
-      }}
-    >
-      {showStatus && (
-        <span className={`cp-master-status${checked ? ' cp-master-status--on' : ''}`}>
-          {checked ? 'Shown' : 'Hidden'}
-        </span>
-      )}
-      <span className="cp-switch-track" aria-hidden="true">
-        <span
-          key={squashSeq}
-          className={`cp-switch-thumb${squashSeq > 0 ? ' cp-switch-thumb--squash' : ''}`}
-        />
-      </span>
-    </button>
-  );
-};
-
-// ─── Stable Audit Document Type Input Component ─────────────────────────────
-const AuditDocTypeInput: React.FC<{
-  value: string;
-  listId: string;
-  ariaLabel?: string;
-  onChange: (val: string) => void;
-}> = ({ value, listId, ariaLabel = 'Document type', onChange }) => {
-  const [localVal, setLocalVal] = useState(value);
-  const isFocusedRef = useRef(false);
-
-  useEffect(() => {
-    if (!isFocusedRef.current) {
-      setLocalVal(value);
-    }
-  }, [value]);
-
-  return (
-    <input
-      type="text"
-      value={localVal}
-      list={listId}
-      aria-label={ariaLabel}
-      className="cp-input cp-input--compact"
-      onChange={(e) => {
-        const next = e.target.value;
-        setLocalVal(next);
-        onChange(next);
-      }}
-      onFocus={() => {
-        isFocusedRef.current = true;
-      }}
-      onBlur={() => {
-        isFocusedRef.current = false;
-      }}
-      placeholder="Document type..."
-      style={{ fontWeight: 600 }}
-    />
-  );
-};
-
-// ─── Stable Custom Text Input Component ─────────────────────────────────────
-const AuditCustomTextInput: React.FC<{
-  value: string;
-  placeholder?: string;
-  ariaLabel?: string;
-  onChange: (val: string) => void;
-  textAlign?: 'left' | 'right';
-  mono?: boolean;
-}> = ({ value, placeholder, ariaLabel, onChange, textAlign = 'left', mono = false }) => {
-  const [localVal, setLocalVal] = useState(value);
-  const isFocusedRef = useRef(false);
-
-  useEffect(() => {
-    if (!isFocusedRef.current) {
-      setLocalVal(value);
-    }
-  }, [value]);
-
-  return (
-    <input
-      type="text"
-      value={localVal}
-      aria-label={ariaLabel}
-      className={`cp-input cp-input--compact${mono ? ' cp-input--mono' : ''}`}
-      onChange={(e) => {
-        const next = e.target.value;
-        setLocalVal(next);
-        onChange(next);
-      }}
-      onFocus={() => {
-        isFocusedRef.current = true;
-      }}
-      onBlur={() => {
-        isFocusedRef.current = false;
-      }}
-      placeholder={placeholder}
-      style={{ fontWeight: 500, textAlign }}
-    />
-  );
-};
+import {
+  AuditCustomTextInput,
+  AuditDocTypeInput,
+  FRAME_COLOR_OPTIONS,
+  STUDIO_TAB_ORDER,
+  StudioGlidePill,
+  StudioSwitch,
+  type StudioTabId,
+} from './cover-page/StudioControls';
+import { QuickSaveTemplateModal } from './cover-page/QuickSaveTemplateModal';
 
 export const CoverPageStudioModal: React.FC = () => {
   const {
@@ -482,7 +241,7 @@ export const CoverPageStudioModal: React.FC = () => {
   const templatesTriggerRef = useRef<HTMLButtonElement | null>(null);
   const dropdownSearchRef = useRef<HTMLInputElement | null>(null);
   const dropdownItemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const presetMenuPresence = useModalPresence(presetMenuOpen, 150);
+  const presetMenuPresence = useModalPresence(presetMenuOpen);
   const studioTabsRef = useRef<HTMLDivElement | null>(null);
   const auditGroupRef = useRef<HTMLDivElement | null>(null);
   const auditSortRef = useRef<HTMLDivElement | null>(null);
@@ -495,16 +254,15 @@ export const CoverPageStudioModal: React.FC = () => {
   const [quickSaveName, setQuickSaveName] = useState('');
   const [quickSaveBadge, setQuickSaveBadge] = useState('Custom');
 
-  // Studio Toast state
-  const [studioToast, setStudioToast] = useState<string | null>(null);
-  const studioToastTimer = useRef<NodeJS.Timeout | null>(null);
+  // Studio Toast state (shared Toast handles auto-dismiss, hover-pause, exit & unmount cleanup)
+  const [studioToast, setStudioToast] = useState<{ id: number; message: string } | null>(null);
+  const studioToastSeqRef = useRef(0);
+  const studioDialogRef = useRef<HTMLDivElement | null>(null);
+  useModalFocusTrap(coverPageModalOpen && !templateManagerOpen && !quickSaveModalOpen, studioDialogRef, { autoFocus: false });
 
   const showStudioToast = (msg: string) => {
-    if (studioToastTimer.current) clearTimeout(studioToastTimer.current);
-    setStudioToast(msg);
-    studioToastTimer.current = setTimeout(() => {
-      setStudioToast(null);
-    }, 3000);
+    studioToastSeqRef.current += 1;
+    setStudioToast({ id: studioToastSeqRef.current, message: msg });
   };
 
   // Sync templates on mount and storage events
@@ -933,13 +691,14 @@ export const CoverPageStudioModal: React.FC = () => {
 
   return (
     <div
+      ref={studioDialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="cp-studio-title"
       className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       style={{
         zIndex: 1050,
-        backgroundColor: 'rgba(22, 22, 22, 0.56)',
         padding: '16px',
         fontFamily: 'var(--font-sans)',
       }}
@@ -955,7 +714,6 @@ export const CoverPageStudioModal: React.FC = () => {
           backgroundColor: 'var(--surface-alt)',
           borderRadius: 'var(--radius-md)',
           border: '1px solid var(--neutral-1)',
-          boxShadow: 'var(--shadow-popover)',
           overflow: 'hidden',
         }}
       >
@@ -1050,7 +808,7 @@ export const CoverPageStudioModal: React.FC = () => {
                     id="cp-templates-menu"
                     role="dialog"
                     aria-label="Cover page templates"
-                    className={`motion-dropdown-tr cp-tmpl-menu${
+                    className={`cp-tmpl-menu${
                       presetMenuPresence.isExiting ? ' cp-tmpl-menu--exiting' : ''
                     }`}
                   >
@@ -1179,10 +937,7 @@ export const CoverPageStudioModal: React.FC = () => {
                                   Presets
                                 </div>
                               )}
-                              <div
-                                className="cp-tmpl-item-slot"
-                                style={{ animationDelay: `${Math.min(flatIdx, 6) * 45}ms` }}
-                              >
+                              <div className="cp-tmpl-item-slot">
                                 <button
                                   ref={(el) => {
                                     dropdownItemRefs.current[tmpl.id] = el;
@@ -1280,24 +1035,17 @@ export const CoverPageStudioModal: React.FC = () => {
               {/* Smoothly Collapsible Reset Defaults Button */}
               <div className="cp-hdr-reset-slot" data-visible={isModified ? 'true' : 'false'}>
                 <div className="cp-hdr-reset-clip">
-                  <button
-                    type="button"
+                  <HoldToConfirmButton
                     className="cp-hdr-reset-btn"
-                    tabIndex={isModified ? 0 : -1}
-                    aria-hidden={!isModified}
-                    onClick={async () => {
-                      const confirmed = await confirmDialog({
-                        title: 'Reset cover page?',
-                        message: 'All cover page settings, titles, and fields will return to defaults.',
-                        confirmLabel: 'Reset',
-                        variant: 'warning',
-                      });
-                      if (confirmed) {
-                        setResetSpinSeq((s) => s + 1);
-                        resetCoverPageConfig();
-                      }
+                    holdMs={1200}
+                    disabled={!isModified}
+                    onConfirm={() => {
+                      setResetSpinSeq((s) => s + 1);
+                      resetCoverPageConfig();
                     }}
-                    title="Reset all settings to defaults"
+                    title="Hold to reset all settings to defaults"
+                    ariaLabel="Hold to reset cover page settings to defaults"
+                    style={!isModified ? { visibility: 'hidden' } : undefined}
                   >
                     <RotateCcw
                       key={resetSpinSeq}
@@ -1305,8 +1053,8 @@ export const CoverPageStudioModal: React.FC = () => {
                       aria-hidden="true"
                       className={resetSpinSeq > 0 ? 'cp-hdr-reset-icon--spin' : undefined}
                     />
-                    <span>Reset</span>
-                  </button>
+                    <span>Hold to reset</span>
+                  </HoldToConfirmButton>
                 </div>
               </div>
             </div>
@@ -1317,12 +1065,12 @@ export const CoverPageStudioModal: React.FC = () => {
             <button
               type="button"
               id="cover-page-studio-close-btn"
-              className="cp-hdr-close-btn btn-hit-expand"
+              className="ui-modal-close"
               onClick={() => setCoverPageModal(false)}
               aria-label="Close Cover Page Studio"
               title="Close (Esc)"
             >
-              <X size={18} aria-hidden="true" />
+              <X size={18} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -1439,28 +1187,42 @@ export const CoverPageStudioModal: React.FC = () => {
                               <div
                                 ref={auditGroupRef}
                                 className="cp-seg-track"
-                                role="group"
+                                role="radiogroup"
                                 aria-labelledby="cp-group-label"
                               >
                                 <StudioGlidePill
                                   containerRef={auditGroupRef}
                                   activeKey={coverPageConfig.audit_table_row_mode || 'by_document'}
-                                  activeSelector='[aria-pressed="true"]'
+                                  activeSelector='[aria-checked="true"]'
                                   variant="seg"
                                 />
-                                {[
-                                  { id: 'by_document' as const, label: 'By document' },
-                                  { id: 'by_slice' as const, label: 'By slice' },
-                                ].map((mode) => {
+                                {(
+                                  [
+                                    { id: 'by_document', label: 'By document' },
+                                    { id: 'by_slice', label: 'By slice' },
+                                  ] as const
+                                ).map((mode, idx, arr) => {
                                   const isSel = (coverPageConfig.audit_table_row_mode || 'by_document') === mode.id;
                                   return (
                                     <button
                                       key={mode.id}
                                       type="button"
-                                      aria-pressed={isSel}
+                                      role="radio"
+                                      aria-checked={isSel}
+                                      tabIndex={isSel ? 0 : -1}
                                       className="cp-seg-btn"
                                       disabled={!coverPageConfig.show_audit_table}
                                       onClick={() => patchConfig({ audit_table_row_mode: mode.id })}
+                                      onKeyDown={(e) => {
+                                        const next = getNextRovingIndex(idx, e.key, arr.length, 'horizontal');
+                                        if (next !== null) {
+                                          e.preventDefault();
+                                          patchConfig({ audit_table_row_mode: arr[next].id });
+                                          auditGroupRef.current
+                                            ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]
+                                            ?.focus();
+                                        }
+                                      }}
                                     >
                                       {mode.label}
                                     </button>
@@ -1512,30 +1274,44 @@ export const CoverPageStudioModal: React.FC = () => {
                             <div
                               ref={auditSortRef}
                               className="cp-seg-track cp-seg-track--grid-4"
-                              role="group"
+                              role="radiogroup"
                               aria-labelledby="cp-sort-key-label"
                             >
                               <StudioGlidePill
                                 containerRef={auditSortRef}
                                 activeKey={coverPageConfig.audit_table_sort_by || 'idx'}
-                                activeSelector='[aria-pressed="true"]'
+                                activeSelector='[aria-checked="true"]'
                                 variant="seg"
                               />
-                              {[
-                                { key: 'idx' as const, label: 'Index' },
-                                { key: 'doc_type' as const, label: 'Type' },
-                                { key: 'document_name' as const, label: 'Name' },
-                                { key: 'slices' as const, label: 'Page' },
-                              ].map((col) => {
+                              {(
+                                [
+                                  { key: 'idx', label: 'Index' },
+                                  { key: 'doc_type', label: 'Type' },
+                                  { key: 'document_name', label: 'Name' },
+                                  { key: 'slices', label: 'Page' },
+                                ] as const
+                              ).map((col, idx, arr) => {
                                 const isSel = (coverPageConfig.audit_table_sort_by || 'idx') === col.key;
                                 return (
                                   <button
                                     key={col.key}
                                     type="button"
-                                    aria-pressed={isSel}
+                                    role="radio"
+                                    aria-checked={isSel}
+                                    tabIndex={isSel ? 0 : -1}
                                     className="cp-seg-btn"
                                     disabled={!coverPageConfig.show_audit_table}
                                     onClick={() => patchConfig({ audit_table_sort_by: col.key })}
+                                    onKeyDown={(e) => {
+                                      const next = getNextRovingIndex(idx, e.key, arr.length, 'horizontal');
+                                      if (next !== null) {
+                                        e.preventDefault();
+                                        patchConfig({ audit_table_sort_by: arr[next].key });
+                                        auditSortRef.current
+                                          ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]
+                                          ?.focus();
+                                      }
+                                    }}
                                   >
                                     {col.label}
                                   </button>
@@ -1793,7 +1569,7 @@ export const CoverPageStudioModal: React.FC = () => {
                                   <Check key="sel" size={11} strokeWidth={3} className="cp-swatch-check" />
                                 )}
                               </span>
-                              <span style={{ fontSize: '11.5px', fontWeight: isSelected ? 600 : 500, color: 'var(--ink)', lineHeight: 1.25 }}>
+                              <span style={{ fontSize: '12px', fontWeight: isSelected ? 600 : 500, color: 'var(--ink)', lineHeight: 1.25 }}>
                                 {opt.name}
                               </span>
                             </button>
@@ -1810,28 +1586,42 @@ export const CoverPageStudioModal: React.FC = () => {
                       <div
                         ref={marginSegRef}
                         className="cp-seg-track"
-                        role="group"
+                        role="radiogroup"
                         aria-labelledby="cp-margin-label"
                       >
                         <StudioGlidePill
                           containerRef={marginSegRef}
                           activeKey={coverPageConfig.margin || 36}
-                          activeSelector='[aria-pressed="true"]'
+                          activeSelector='[aria-checked="true"]'
                           variant="seg"
                         />
-                        {[
-                          { pt: 24, label: 'Compact (24 pt)' },
-                          { pt: 36, label: 'Standard (36 pt)' },
-                          { pt: 48, label: 'Spacious (48 pt)' },
-                        ].map((m) => {
+                        {(
+                          [
+                            { pt: 24, label: 'Compact (24 pt)' },
+                            { pt: 36, label: 'Standard (36 pt)' },
+                            { pt: 48, label: 'Spacious (48 pt)' },
+                          ] as const
+                        ).map((m, idx, arr) => {
                           const isSel = (coverPageConfig.margin || 36) === m.pt;
                           return (
                             <button
                               key={m.pt}
                               type="button"
-                              aria-pressed={isSel}
+                              role="radio"
+                              aria-checked={isSel}
+                              tabIndex={isSel ? 0 : -1}
                               className="cp-seg-btn"
                               onClick={() => patchConfig({ margin: m.pt })}
+                              onKeyDown={(e) => {
+                                const next = getNextRovingIndex(idx, e.key, arr.length, 'horizontal');
+                                if (next !== null) {
+                                  e.preventDefault();
+                                  patchConfig({ margin: arr[next].pt });
+                                  marginSegRef.current
+                                    ?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]
+                                    ?.focus();
+                                }
+                              }}
                             >
                               {m.label}
                             </button>
@@ -2196,59 +1986,23 @@ export const CoverPageStudioModal: React.FC = () => {
                                         </div>
                                       </div>
 
-                                      <div className="cp-signoff-options">
-                                        <label
-                                          className="cp-check-label"
-                                          data-disabled={!coverPageConfig.show_signoff_grid ? 'true' : undefined}
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            className="cp-check-native"
-                                            checked={box.include_signature_line}
-                                            disabled={!coverPageConfig.show_signoff_grid}
-                                            onChange={(e) => patchSignoff(idx, { include_signature_line: e.target.checked })}
-                                          />
-                                          <span className="cp-check-box" aria-hidden="true">
-                                            <svg viewBox="0 0 12 12" width="10" height="10" fill="none">
-                                              <path
-                                                className="cp-check-tick"
-                                                d="M2.2 6.3L4.8 8.9L9.8 3.4"
-                                                stroke="currentColor"
-                                                strokeWidth="2"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                              />
-                                            </svg>
-                                          </span>
-                                          <span>Signature line</span>
-                                        </label>
+      <div className="cp-signoff-options">
+        <Checkbox
+          compact
+          checked={box.include_signature_line}
+          disabled={!coverPageConfig.show_signoff_grid}
+          onChange={(checked) => patchSignoff(idx, { include_signature_line: checked })}
+          label="Signature line"
+        />
 
-                                        <label
-                                          className="cp-check-label"
-                                          data-disabled={!coverPageConfig.show_signoff_grid ? 'true' : undefined}
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            className="cp-check-native"
-                                            checked={box.include_date}
-                                            disabled={!coverPageConfig.show_signoff_grid}
-                                            onChange={(e) => patchSignoff(idx, { include_date: e.target.checked })}
-                                          />
-                                          <span className="cp-check-box" aria-hidden="true">
-                                            <svg viewBox="0 0 12 12" width="10" height="10" fill="none">
-                                              <path
-                                                className="cp-check-tick"
-                                                d="M2.2 6.3L4.8 8.9L9.8 3.4"
-                                                stroke="currentColor"
-                                                strokeWidth="2"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                              />
-                                            </svg>
-                                          </span>
-                                          <span>Date stamp</span>
-                                        </label>
-                                      </div>
+        <Checkbox
+          compact
+          checked={box.include_date}
+          disabled={!coverPageConfig.show_signoff_grid}
+          onChange={(checked) => patchSignoff(idx, { include_date: checked })}
+          label="Date stamp"
+        />
+      </div>
                                     </div>
                                   </div>
                                 );
@@ -2825,7 +2579,7 @@ export const CoverPageStudioModal: React.FC = () => {
               Done
             </button>
 
-            <button
+            <MagneticButton
               type="button"
               onClick={() => {
                 setCoverPageModal(false);
@@ -2833,15 +2587,17 @@ export const CoverPageStudioModal: React.FC = () => {
               }}
               disabled={workpackSheets.length === 0 || isExporting}
               className="btn-primary btn-download cp-ftr-export-btn"
+              style={{ position: 'relative', overflow: 'hidden' }}
               title={
                 workpackSheets.length === 0
                   ? 'Add at least one sheet to your WorkPack before exporting'
                   : 'Export WorkPack PDF'
               }
             >
+              <ButtonProgressFill active={isExporting} />
               {isExporting ? (
                 <>
-                  <Loader2 size={15} className="cp-spin" aria-hidden="true" />
+                  <OrigamiFoldLoader size="xs" />
                   <span>Exporting...</span>
                 </>
               ) : (
@@ -2850,7 +2606,7 @@ export const CoverPageStudioModal: React.FC = () => {
                   <span>Export WorkPack</span>
                 </>
               )}
-            </button>
+            </MagneticButton>
           </div>
         </footer>
       </div>
@@ -2868,149 +2624,26 @@ export const CoverPageStudioModal: React.FC = () => {
       />
 
       {/* Quick Save As New Template Modal */}
-      {quickSaveModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(22, 22, 22, 0.56)',
-            zIndex: 130,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-          }}
-          onClick={() => setQuickSaveModalOpen(false)}
-        >
-          <div
-            style={{
-              width: '440px',
-              maxWidth: '92vw',
-              backgroundColor: 'var(--surface)',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--neutral-1)',
-              boxShadow: 'var(--shadow-popover)',
-              padding: '24px',
-              color: 'var(--ink)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <BookmarkPlus size={16} strokeWidth={1.5} color="var(--muted)" />
-                <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: 'var(--ink)' }}>
-                  Save cover page template
-                </h4>
-              </div>
-              <button
-                type="button"
-                onClick={() => setQuickSaveModalOpen(false)}
-                aria-label="Close save dialog"
-                style={{ background: 'none', border: 'none', color: 'var(--muted)', cursor: 'pointer' }}
-              >
-                <X size={16} />
-              </button>
-            </div>
+      <QuickSaveTemplateModal
+        open={quickSaveModalOpen}
+        name={quickSaveName}
+        badge={quickSaveBadge}
+        onNameChange={setQuickSaveName}
+        onBadgeChange={setQuickSaveBadge}
+        onClose={() => setQuickSaveModalOpen(false)}
+        onSubmit={handleQuickSaveTemplate}
+      />
 
-            <form onSubmit={handleQuickSaveTemplate}>
-              <div style={{ marginBottom: '12px' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginBottom: '4px' }}>
-                  Template name
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  placeholder="Example: Hazardous area package"
-                  value={quickSaveName}
-                  onChange={(e) => setQuickSaveName(e.target.value)}
-                  className="cp-input"
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    fontSize: '13px',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '16px' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginBottom: '4px' }}>
-                  Tag
-                </label>
-                <input
-                  type="text"
-                  placeholder="Example: Safety, QA, Offshore"
-                  value={quickSaveBadge}
-                  onChange={(e) => setQuickSaveBadge(e.target.value)}
-                  className="cp-input"
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    fontSize: '13px',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                <button
-                  type="button"
-                  onClick={() => setQuickSaveModalOpen(false)}
-                  style={{
-                    padding: '6px 12px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    borderRadius: '4px',
-                    backgroundColor: 'transparent',
-                    border: '1px solid var(--neutral-1)',
-                    color: 'var(--muted)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="btn-primary"
-                  style={{ padding: '6px 16px', fontSize: '12px', fontWeight: 600, borderRadius: '4px' }}
-                >
-                  Save Template
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Floating Studio Toast Feedback */}
-      {studioToast && (
-        <div
-          className="cp-toast"
-          role="status"
-          aria-live="polite"
-          style={{
-            position: 'absolute',
-            bottom: '74px',
-            right: '28px',
-            backgroundColor: '#161616',
-            color: '#FFFFFF',
-            border: '1px solid #33333B',
-            borderRadius: 'var(--radius-sm)',
-            padding: '10px 16px',
-            fontSize: '12px',
-            fontWeight: 500,
-            boxShadow: 'var(--shadow-popover)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            zIndex: 100,
-          }}
-        >
-          <Check size={14} color="#10B981" aria-hidden="true" />
-          <span>{studioToast}</span>
-        </div>
-      )}
+      {/* Floating Studio Toast Feedback (shared Toast primitive) */}
+      <Toast
+        open={Boolean(studioToast)}
+        toastKey={studioToast?.id}
+        message={studioToast?.message ?? ''}
+        kind="success"
+        durationMs={3000}
+        scoped
+        onDismiss={() => setStudioToast(null)}
+      />
     </div>
   );
 };

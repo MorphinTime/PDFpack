@@ -13,9 +13,7 @@ import {
   Trash2,
   Layers,
   FileText,
-  Loader2,
   CheckSquare,
-  Square,
   RefreshCw,
   Flame,
   Copy,
@@ -30,6 +28,9 @@ import { formatBytes, getErrorMessage } from '../lib/format';
 import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
+import { Checkbox, getSelectAllState, cycleSortDirection, type SortDirection } from './ui';
+import { SlidingPuzzleLoader } from './ui/CreativeLoaders';
+import { ButtonProgressFill } from './ui/InteractiveEffects';
 import { RollingNumber } from './RollingNumber';
 
 export const VaultManagerModal: React.FC = () => {
@@ -76,7 +77,7 @@ export const VaultManagerModal: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tabGroupRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useModalFocusTrap(vaultModalOpen && !isOrientationModalOpen && !batchModalOpen, dialogRef);
+  const confirmEmptyDialogRef = useRef<HTMLDivElement>(null);
 
   const handleUploadInputChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -106,10 +107,14 @@ export const VaultManagerModal: React.FC = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isAddingBulkToPack, setIsAddingBulkToPack] = useState(false);
   const [confirmEmptyOpen, setConfirmEmptyOpen] = useState(false);
+  const confirmEmptyPresence = useModalPresence(confirmEmptyOpen);
+  useModalFocusTrap(vaultModalOpen && !isOrientationModalOpen && !batchModalOpen && !confirmEmptyOpen, dialogRef);
+  useModalFocusTrap(confirmEmptyOpen, confirmEmptyDialogRef, { autoFocus: false });
   const [emptyConfirmationText, setEmptyConfirmationText] = useState('');
   const [downloadingDocId, setDownloadingDocId] = useState<string | null>(null);
   const [copiedText, setCopiedText] = useState<string | null>(null);
-  const [hoveredRowId, setHoveredRowId] = useState<string | null>(null);
+  const [sortKey, setSortKey] = useState<'filename' | 'pages' | 'pack' | null>(null);
+  const [sortDir, setSortDir] = useState<SortDirection>('none');
   const [openMenu, setOpenMenu] = useState<{
     docId: string;
     top: number;
@@ -240,9 +245,9 @@ export const VaultManagerModal: React.FC = () => {
     return { total, audited, warnings, inPack };
   }, [vaultDocuments, workpackSheets]);
 
-  // Filtered document list
+  // Filtered + sorted document list
   const filteredDocuments = useMemo(() => {
-    return vaultDocuments.filter((doc) => {
+    const filtered = vaultDocuments.filter((doc) => {
       // Search query filter
       if (searchFilter.trim()) {
         const query = searchFilter.toLowerCase().trim();
@@ -264,7 +269,30 @@ export const VaultManagerModal: React.FC = () => {
       }
       return true;
     });
-  }, [vaultDocuments, searchFilter, activeTab, workpackSheets]);
+
+    if (!sortKey || sortDir === 'none') return filtered;
+    const mult = sortDir === 'ascending' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      if (sortKey === 'filename') return a.filename.localeCompare(b.filename) * mult;
+      if (sortKey === 'pages') return ((a.total_pages || 0) - (b.total_pages || 0)) * mult;
+      const aPack = workpackSheets.filter((s) => s.documentId === a.document_id).length;
+      const bPack = workpackSheets.filter((s) => s.documentId === b.document_id).length;
+      return (aPack - bPack) * mult;
+    });
+  }, [vaultDocuments, searchFilter, activeTab, workpackSheets, sortKey, sortDir]);
+
+  const handleSort = useCallback((key: 'filename' | 'pages' | 'pack') => {
+    if (sortKey !== key) {
+      setSortKey(key);
+      setSortDir('ascending');
+      return;
+    }
+    const next = cycleSortDirection(sortDir);
+    setSortDir(next);
+    if (next === 'none') setSortKey(null);
+  }, [sortKey, sortDir]);
+
+  const selectAllState = getSelectAllState(selectedIds.length, filteredDocuments.length);
 
 
 
@@ -432,9 +460,6 @@ export const VaultManagerModal: React.FC = () => {
           flexDirection: 'column',
           overflow: 'hidden',
           fontFamily: 'var(--font-sans)',
-          borderRadius: 'var(--radius-sm)',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.22), 0 0 1px rgba(0, 0, 0, 0.3)',
-          border: '1px solid var(--neutral-1)',
           backgroundColor: 'var(--surface-alt)',
           position: 'relative',
         }}
@@ -461,9 +486,9 @@ export const VaultManagerModal: React.FC = () => {
               style={{
                 width: '40px',
                 height: '40px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                border: '1px solid rgba(229, 50, 45, 0.22)',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--danger-surface)',
+                border: '1px solid var(--danger-border)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -516,20 +541,11 @@ export const VaultManagerModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setVaultModal(false)}
-              className="btn-ghost"
-              title="Close Vault Console (Esc)"
-              style={{
-                height: '32px',
-                width: '32px',
-                padding: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--muted)',
-                borderRadius: '6px',
-              }}
+              className="ui-modal-close"
+              aria-label="Close vault"
+              title="Close (Esc)"
             >
-              <X size={18} />
+              <X size={18} strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -568,7 +584,7 @@ export const VaultManagerModal: React.FC = () => {
                 height: '36px',
                 width: '320px',
                 boxSizing: 'border-box',
-                transition: 'border-color 0.15s ease',
+                transition: 'border-color var(--dur-fast) var(--ease-standard)',
               }}
             >
               <Search size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
@@ -647,7 +663,7 @@ export const VaultManagerModal: React.FC = () => {
                   border: 'none',
                   borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
-                  fontSize: '12.5px',
+                  fontSize: '13px',
                   fontWeight: activeTab === 'ALL' ? 600 : 500,
                   color: activeTab === 'ALL' ? 'var(--ink)' : 'var(--muted)',
                   cursor: 'pointer',
@@ -687,7 +703,7 @@ export const VaultManagerModal: React.FC = () => {
                   border: 'none',
                   borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
-                  fontSize: '12.5px',
+                  fontSize: '13px',
                   fontWeight: activeTab === 'AUDITED' ? 600 : 500,
                   color: activeTab === 'AUDITED' ? 'var(--success-text)' : 'var(--muted)',
                   cursor: 'pointer',
@@ -728,7 +744,7 @@ export const VaultManagerModal: React.FC = () => {
                   border: 'none',
                   borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
-                  fontSize: '12.5px',
+                  fontSize: '13px',
                   fontWeight: activeTab === 'WARNINGS' ? 600 : 500,
                   color: activeTab === 'WARNINGS' ? 'var(--status-warning)' : 'var(--muted)',
                   cursor: 'pointer',
@@ -769,7 +785,7 @@ export const VaultManagerModal: React.FC = () => {
                   border: 'none',
                   borderRadius: 'var(--radius-xs)',
                   padding: '0 12px',
-                  fontSize: '12.5px',
+                  fontSize: '13px',
                   fontWeight: activeTab === 'IN_PACK' ? 600 : 500,
                   color: activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)',
                   cursor: 'pointer',
@@ -816,21 +832,12 @@ export const VaultManagerModal: React.FC = () => {
               style={{
                 height: '36px',
                 padding: '0 14px',
-                fontSize: '12.5px',
-                fontWeight: 600,
-                color: 'var(--ink)',
-                border: '1px solid var(--neutral-1)',
-                borderRadius: '6px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                backgroundColor: 'var(--canvas)',
-                boxSizing: 'border-box',
+                fontSize: '13px',
                 whiteSpace: 'nowrap',
               }}
               title="Upload one or more PDF files"
             >
-              <Upload size={14} style={{ flexShrink: 0 }} />
+              <Upload size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
               <span>Upload PDF</span>
             </button>
 
@@ -844,20 +851,12 @@ export const VaultManagerModal: React.FC = () => {
                 height: '36px',
                 padding: '0 14px',
                 fontSize: '13px',
-                fontWeight: 500,
                 color: 'var(--muted)',
-                border: '1px solid var(--neutral-1)',
-                borderRadius: 'var(--radius-sm)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                backgroundColor: 'var(--canvas)',
-                boxSizing: 'border-box',
                 whiteSpace: 'nowrap',
               }}
               title="Empty all files from the vault"
             >
-              <Flame size={14} strokeWidth={1.5} color="var(--muted)" style={{ flexShrink: 0 }} />
+              <Flame size={14} strokeWidth={1.5} aria-hidden="true" style={{ flexShrink: 0 }} />
               <span>Empty vault</span>
             </button>
           </div>
@@ -877,7 +876,7 @@ export const VaultManagerModal: React.FC = () => {
               justifyContent: 'space-between',
               gap: '16px',
               flexShrink: 0,
-              animation: 'fadeIn 150ms var(--ease-standard)',
+              animation: 'fadeIn var(--dur-fast) var(--ease-standard)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -933,21 +932,15 @@ export const VaultManagerModal: React.FC = () => {
                   height: '32px',
                   padding: '0 12px',
                   fontSize: '12px',
-                  fontWeight: 500,
-                  color: 'var(--ink)',
-                  backgroundColor: 'var(--surface-alt)',
-                  border: '1px solid var(--neutral-1)',
-                  borderRadius: 'var(--radius-sm)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
                   gap: '6px',
                 }}
                 title="Add all pages from selected PDFs to the WorkPack"
               >
+                <ButtonProgressFill active={isAddingBulkToPack} />
                 {isAddingBulkToPack ? (
-                  <Loader2 size={13} className="spin-slow" />
+                  <SlidingPuzzleLoader size="xs" />
                 ) : (
-                  <Layers size={13} />
+                  <Layers size={13} aria-hidden="true" />
                 )}
                 <span>Add Selected Sheets to WorkPack</span>
               </button>
@@ -957,25 +950,19 @@ export const VaultManagerModal: React.FC = () => {
                 type="button"
                 onClick={handleBulkDelete}
                 disabled={isDeleting}
-                className="btn-ghost"
+                className="btn-secondary"
                 style={{
                   height: '32px',
                   padding: '0 12px',
                   fontSize: '12px',
-                  fontWeight: 600,
-                  color: '#B91C1C',
-                  backgroundColor: '#FEE2E2',
-                  border: '1px solid #FECACA',
-                  borderRadius: '5px',
-                  display: 'inline-flex',
-                  alignItems: 'center',
                   gap: '6px',
                 }}
               >
+                <ButtonProgressFill active={isDeleting} />
                 {isDeleting ? (
-                  <Loader2 size={13} className="spin-slow" />
+                  <SlidingPuzzleLoader size="xs" />
                 ) : (
-                  <Trash2 size={13} />
+                  <Trash2 size={13} aria-hidden="true" />
                 )}
                 <span>Purge Selected ({selectedIds.length})</span>
               </button>
@@ -1028,7 +1015,7 @@ export const VaultManagerModal: React.FC = () => {
                   type="button"
                   onClick={() => setSearchFilter('')}
                   className="btn-secondary"
-                  style={{ marginTop: '8px', height: '36px', padding: '0 16px', fontSize: '12.5px' }}
+                  style={{ marginTop: '8px', height: '36px', padding: '0 16px', fontSize: '13px' }}
                 >
                   Clear Search Filter
                 </button>
@@ -1044,67 +1031,83 @@ export const VaultManagerModal: React.FC = () => {
               )}
             </div>
           ) : (
-            <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12.5px' }}>
+            <table className="ui-datatable">
               <thead>
-                <tr
-                  style={{
-                    backgroundColor: 'var(--surface-alt)',
-                    borderBottom: '1px solid var(--neutral-1)',
-                    position: 'sticky',
-                    top: 0,
-                    zIndex: 10,
-                  }}
-                >
-                  {/* Select All Checkbox */}
+                <tr>
+                  {/* Select All Checkbox (supports unchecked / checked / indeterminate) */}
                   <th style={{ width: '48px', padding: '12px 0', textAlign: 'center' }}>
-                    <button
-                      type="button"
-                      onClick={handleSelectAll}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        padding: 0,
-                        margin: '0 auto',
-                        color: selectedIds.length > 0 ? 'var(--primary)' : 'var(--muted)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                      title={selectedIds.length === filteredDocuments.length ? 'Deselect all' : 'Select all'}
-                    >
-                      {selectedIds.length === filteredDocuments.length && filteredDocuments.length > 0 ? (
-                        <CheckSquare size={17} color="var(--primary)" />
-                      ) : selectedIds.length > 0 ? (
-                        <CheckSquare size={17} color="var(--primary)" />
-                      ) : (
-                        <Square size={17} />
-                      )}
-                    </button>
+                    <div style={{ display: 'flex', justifyContent: 'center' }}>
+                      <Checkbox
+                        checked={selectAllState === 'checked'}
+                        indeterminate={selectAllState === 'indeterminate'}
+                        disabled={filteredDocuments.length === 0}
+                        ariaLabel={selectAllState === 'checked' ? 'Deselect all documents' : 'Select all documents'}
+                        onChange={handleSelectAll}
+                      />
+                    </div>
                   </th>
 
                   {/* Thumbnail */}
-                  <th style={{ width: '78px', padding: '12px 8px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px' }}>
+                  <th style={{ width: '78px', padding: '12px 8px' }}>
                     Preview
                   </th>
 
-                  {/* Document & Metadata */}
-                  <th style={{ width: 'auto', padding: '12px 16px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px' }}>
-                    File name
+                  {/* Document & Metadata (Sortable) */}
+                  <th
+                    style={{ width: 'auto', padding: '12px 16px' }}
+                    aria-sort={sortKey === 'filename' ? sortDir : 'none'}
+                  >
+                    <button
+                      type="button"
+                      className="ui-sort-btn"
+                      data-active={sortKey === 'filename' && sortDir !== 'none' ? 'true' : undefined}
+                      onClick={() => handleSort('filename')}
+                    >
+                      <span>File name</span>
+                      <span aria-hidden="true" style={{ fontSize: '11px' }}>
+                        {sortKey === 'filename' && sortDir === 'ascending' ? '↑' : sortKey === 'filename' && sortDir === 'descending' ? '↓' : '↕'}
+                      </span>
+                    </button>
                   </th>
 
-                  {/* Sheets */}
-                  <th style={{ width: '116px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px', whiteSpace: 'nowrap' }}>
-                    Sheets
+                  {/* Sheets (Sortable) */}
+                  <th
+                    style={{ width: '116px', padding: '12px 14px' }}
+                    aria-sort={sortKey === 'pages' ? sortDir : 'none'}
+                  >
+                    <button
+                      type="button"
+                      className="ui-sort-btn"
+                      data-active={sortKey === 'pages' && sortDir !== 'none' ? 'true' : undefined}
+                      onClick={() => handleSort('pages')}
+                    >
+                      <span>Sheets</span>
+                      <span aria-hidden="true" style={{ fontSize: '11px' }}>
+                        {sortKey === 'pages' && sortDir === 'ascending' ? '↑' : sortKey === 'pages' && sortDir === 'descending' ? '↓' : '↕'}
+                      </span>
+                    </button>
                   </th>
 
-                  {/* WorkPack Binder Status */}
-                  <th style={{ width: '164px', padding: '12px 14px', color: 'var(--muted)', fontWeight: 500, fontSize: '12px', whiteSpace: 'nowrap' }}>
-                    WorkPack
+                  {/* WorkPack Binder Status (Sortable) */}
+                  <th
+                    style={{ width: '164px', padding: '12px 14px' }}
+                    aria-sort={sortKey === 'pack' ? sortDir : 'none'}
+                  >
+                    <button
+                      type="button"
+                      className="ui-sort-btn"
+                      data-active={sortKey === 'pack' && sortDir !== 'none' ? 'true' : undefined}
+                      onClick={() => handleSort('pack')}
+                    >
+                      <span>WorkPack</span>
+                      <span aria-hidden="true" style={{ fontSize: '11px' }}>
+                        {sortKey === 'pack' && sortDir === 'ascending' ? '↑' : sortKey === 'pack' && sortDir === 'descending' ? '↓' : '↕'}
+                      </span>
+                    </button>
                   </th>
 
                   {/* Management Actions */}
-                  <th style={{ width: '80px', padding: '12px 16px', textAlign: 'center', color: 'var(--muted)', fontWeight: 500, fontSize: '12px', whiteSpace: 'nowrap' }}>
+                  <th style={{ width: '80px', padding: '12px 16px', textAlign: 'center' }}>
                     Actions
                   </th>
                 </tr>
@@ -1114,55 +1117,31 @@ export const VaultManagerModal: React.FC = () => {
                   const isSelected = selectedIds.includes(doc.document_id);
                   const isCurrent = activeDoc?.document_id === doc.document_id;
                   const packSheetsCount = workpackSheets.filter((s) => s.documentId === doc.document_id).length;
-                  const isHovered = hoveredRowId === doc.document_id;
 
                   const shaPreview = doc.sha256 ? `${doc.sha256.slice(0, 10)}...${doc.sha256.slice(-6)}` : null;
 
                   return (
                     <tr
                       key={doc.document_id}
-                      onMouseEnter={() => setHoveredRowId(doc.document_id)}
-                      onMouseLeave={() => setHoveredRowId(null)}
-                      style={{
-                        borderBottom: '1px solid var(--neutral-1)',
-                        backgroundColor: isSelected
-                          ? 'rgba(229, 50, 45, 0.04)'
-                          : isCurrent
-                            ? '#FBFBFE'
-                            : isHovered
-                              ? 'var(--surface-alt)'
-                              : 'transparent',
-                        transition: 'background-color 0.1s ease',
-                      }}
+                      className="ui-tr"
+                      data-selected={isSelected ? 'true' : undefined}
+                      data-current={isCurrent ? 'true' : undefined}
                     >
                       {/* Checkbox */}
                       <td style={{ padding: '12px 0', textAlign: 'center' }}>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSelect(doc.document_id)}
-                          style={{
-                            background: 'none',
-                            border: 'none',
-                            cursor: 'pointer',
-                            padding: 0,
-                            margin: '0 auto',
-                            color: isSelected ? 'var(--primary)' : 'var(--muted)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          {isSelected ? (
-                            <CheckSquare size={17} color="var(--primary)" />
-                          ) : (
-                            <Square size={17} />
-                          )}
-                        </button>
+                        <div style={{ display: 'flex', justifyContent: 'center' }}>
+                          <Checkbox
+                            checked={isSelected}
+                            ariaLabel={`Select ${doc.filename}`}
+                            onChange={() => handleToggleSelect(doc.document_id)}
+                          />
+                        </div>
                       </td>
 
                       {/* Crisp Drawing Thumbnail */}
                       <td style={{ padding: '10px 8px' }}>
-                        <div
+                        <button
+                          type="button"
                           onClick={() => {
                             loadDocumentById(doc.document_id);
                             setVaultModal(false);
@@ -1170,6 +1149,7 @@ export const VaultManagerModal: React.FC = () => {
                           style={{
                             width: '52px',
                             height: '38px',
+                            padding: 0,
                             borderRadius: '4px',
                             backgroundColor: '#EAEAF0',
                             border: isCurrent ? '1.5px solid var(--primary)' : '1px solid var(--neutral-1)',
@@ -1179,30 +1159,37 @@ export const VaultManagerModal: React.FC = () => {
                             justifyContent: 'center',
                             cursor: 'pointer',
                             position: 'relative',
-                            boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+                            boxShadow: 'var(--shadow-sm)',
                           }}
+                          aria-label={`Open ${doc.filename}`}
                           title="Click to open drawing in CAD workstation"
                         >
                           <img
                             src={getPageThumbnailUrl(doc.document_id, 1)}
-                            alt="Drawing sheet preview"
+                            alt=""
                             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             onError={(e) => {
                               e.currentTarget.style.display = 'none';
                             }}
                           />
-                        </div>
+                        </button>
                       </td>
 
                       {/* Document Details & Hash */}
                       <td style={{ padding: '12px 16px', overflow: 'hidden' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                          <span
+                          <button
+                            type="button"
                             onClick={() => {
                               loadDocumentById(doc.document_id);
                               setVaultModal(false);
                             }}
                             style={{
+                              border: 'none',
+                              background: 'transparent',
+                              padding: 0,
+                              textAlign: 'left',
+                              fontFamily: 'var(--font-sans)',
                               fontSize: '14px',
                               fontWeight: 500,
                               color: isCurrent ? 'var(--primary)' : 'var(--ink)',
@@ -1211,27 +1198,15 @@ export const VaultManagerModal: React.FC = () => {
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
                               minWidth: 0,
+                              borderRadius: '2px',
                             }}
                             title={doc.filename}
                           >
                             {doc.filename}
-                          </span>
+                          </button>
 
                           {isCurrent && (
-                            <span
-                              style={{
-                                fontSize: '11px',
-                                fontWeight: 500,
-                                alignItems: 'center',
-                                padding: '2px 6px',
-                                borderRadius: 'var(--radius-xs)',
-                                backgroundColor: 'var(--danger-surface)',
-                                color: 'var(--primary)',
-                                border: '1px solid var(--danger-border)',
-                                flexShrink: 0,
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
+                            <span className="ui-chip ui-chip--sm" data-selected="true">
                               Open
                             </span>
                           )}
@@ -1253,25 +1228,32 @@ export const VaultManagerModal: React.FC = () => {
                           ) : null}
 
                           {shaPreview && (
-                            <div
+                            <button
+                              type="button"
                               onClick={(e) => handleCopyHash(doc.sha256, e)}
                               style={{
+                                border: 'none',
+                                background: 'transparent',
+                                padding: 0,
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '4px',
                                 fontFamily: 'var(--font-mono)',
+                                fontSize: '11px',
                                 cursor: 'pointer',
-                                color: copiedText === doc.sha256 ? '#047857' : 'var(--muted)',
+                                color: copiedText === doc.sha256 ? 'var(--success-text)' : 'var(--muted)',
+                                borderRadius: '2px',
                               }}
+                              aria-label={`Copy SHA-256 checksum for ${doc.filename}`}
                               title="Click to copy full SHA-256 checksum"
                             >
                               <span>SHA: {shaPreview}</span>
                               {copiedText === doc.sha256 ? (
-                                <Check size={11} color="#047857" />
+                                <Check size={11} color="var(--success-text)" aria-hidden="true" />
                               ) : (
-                                <Copy size={11} />
+                                <Copy size={11} aria-hidden="true" />
                               )}
-                            </div>
+                            </button>
                           )}
 
                           <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--faint)' }}>
@@ -1298,7 +1280,7 @@ export const VaultManagerModal: React.FC = () => {
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '5px',
-                              fontSize: '11.5px',
+                              fontSize: '12px',
                               fontWeight: 600,
                               padding: '3px 8px',
                               borderRadius: '4px',
@@ -1330,7 +1312,7 @@ export const VaultManagerModal: React.FC = () => {
                           title="Actions"
                         >
                           {downloadingDocId === doc.document_id ? (
-                            <Loader2 size={15} className="spin-slow" />
+                            <SlidingPuzzleLoader size="xs" />
                           ) : (
                             <MoreVertical size={16} />
                           )}
@@ -1442,7 +1424,7 @@ export const VaultManagerModal: React.FC = () => {
                   }}
                 >
                   {isDownloading ? (
-                    <Loader2 size={14} className="spin-slow" color="var(--muted)" style={{ flexShrink: 0 }} />
+                    <SlidingPuzzleLoader size="xs" style={{ color: 'var(--muted)', flexShrink: 0 }} />
                   ) : (
                     <Download size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
                   )}
@@ -1511,120 +1493,183 @@ export const VaultManagerModal: React.FC = () => {
         </div>
 
         {/* ==========================================================================
-            7. SAFETY PURGE CONFIRMATION MODAL
+            7. SAFETY PURGE CONFIRMATION MODAL (portaled to body to escape transform trap)
             ========================================================================== */}
-        {confirmEmptyOpen && (
-          <div
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(22, 22, 22, 0.65)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 300,
-              animation: 'fadeIn 0.15s ease-out',
-            }}
-          >
+        {confirmEmptyPresence.shouldRender &&
+          typeof window !== 'undefined' &&
+          createPortal(
             <div
-              style={{
-                width: '500px',
-                maxWidth: '92vw',
-                backgroundColor: 'var(--surface-alt)',
-                border: '1px solid var(--primary)',
-                borderRadius: 'var(--radius-md)',
-                padding: '24px',
-                boxShadow: 'var(--shadow-popover)',
+              className={`modal-backdrop${confirmEmptyPresence.isExiting ? ' modal-backdrop--exiting' : ''}`}
+              style={{ zIndex: 'var(--z-confirm)' }}
+              onClick={() => {
+                if (!isDeleting) {
+                  setConfirmEmptyOpen(false);
+                  setEmptyConfirmationText('');
+                }
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: 'var(--danger-text)', marginBottom: '12px' }}>
+              <div
+                ref={confirmEmptyDialogRef}
+                tabIndex={-1}
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="vault-purge-title"
+                className={`modal-surface${confirmEmptyPresence.isExiting ? ' modal-surface--exiting' : ''}`}
+                style={{
+                  width: '440px',
+                  maxWidth: '94vw',
+                  fontFamily: 'var(--font-sans)',
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {/* Header (matches ConfirmModal / WipeDataModal anatomy) */}
                 <div
                   style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: 'var(--radius-sm)',
-                    backgroundColor: 'var(--danger-surface)',
-                    border: '1px solid var(--danger-border)',
+                    padding: '16px 20px',
+                    borderBottom: '1px solid var(--neutral-1)',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    backgroundColor: 'var(--surface-alt)',
                   }}
                 >
-                  <Flame size={18} strokeWidth={1.5} color="var(--primary)" />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: 'var(--radius-full)',
+                        backgroundColor: 'var(--danger-surface)',
+                        border: '1px solid var(--danger-border)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--primary)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Flame size={17} strokeWidth={1.75} aria-hidden="true" />
+                    </div>
+                    <h3
+                      id="vault-purge-title"
+                      style={{ fontSize: '16px', fontWeight: 600, margin: 0, color: 'var(--ink)' }}
+                    >
+                      Empty entire vault?
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => {
+                      setConfirmEmptyOpen(false);
+                      setEmptyConfirmationText('');
+                    }}
+                    className="ui-modal-close"
+                    aria-label="Close confirmation dialog"
+                    title="Close (Esc)"
+                  >
+                    <X size={18} strokeWidth={1.75} aria-hidden="true" />
+                  </button>
                 </div>
-                <div>
-                  <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0, color: 'var(--danger-text-strong)' }}>
-                    Empty entire vault?
-                  </h3>
+
+                {/* Body */}
+                <div
+                  style={{
+                    padding: '18px 20px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                    backgroundColor: 'var(--canvas)',
+                  }}
+                >
+                  <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: 1.5, margin: 0 }}>
+                    This permanently deletes <strong>all {vaultDocuments.length} PDFs</strong>, their checksums, search indexes, and WorkPack sheets.
+                  </p>
+
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: 'var(--danger-surface-soft)',
+                      border: '1px solid var(--danger-border)',
+                      fontSize: '12px',
+                      color: 'var(--danger-text)',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    You cannot undo this.
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <label
+                      htmlFor="vault-purge-input"
+                      style={{ fontSize: '12px', fontWeight: 500, color: 'var(--body)' }}
+                    >
+                      Type <strong>PURGE ALL</strong> to confirm
+                    </label>
+                    <input
+                      id="vault-purge-input"
+                      type="text"
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      value={emptyConfirmationText}
+                      onChange={(e) => setEmptyConfirmationText(e.target.value)}
+                      placeholder="PURGE ALL"
+                      autoFocus
+                      className="cp-input"
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        fontSize: '13px',
+                        fontFamily: 'var(--font-mono)',
+                        fontWeight: 500,
+                        backgroundColor: 'var(--surface)',
+                        color: 'var(--ink)',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Footer */}
+                <div
+                  style={{
+                    padding: '12px 20px',
+                    borderTop: '1px solid var(--neutral-1)',
+                    backgroundColor: 'var(--surface-alt)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-end',
+                    gap: '8px',
+                  }}
+                >
+                  <button
+                    type="button"
+                    disabled={isDeleting}
+                    onClick={() => {
+                      setConfirmEmptyOpen(false);
+                      setEmptyConfirmationText('');
+                    }}
+                    className="btn-ghost"
+                    style={{ height: '34px', padding: '0 14px', fontSize: '13px' }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={emptyConfirmationText.trim().toUpperCase() !== 'PURGE ALL' || isDeleting}
+                    onClick={handleConfirmEmptyVault}
+                    className="btn-primary"
+                    style={{ height: '34px', padding: '0 16px', fontSize: '13px' }}
+                  >
+                    {isDeleting ? 'Emptying...' : 'Empty vault'}
+                  </button>
                 </div>
               </div>
-
-              <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: '1.5', margin: '0 0 16px 0' }}>
-                This permanently deletes <strong>all {vaultDocuments.length} PDFs</strong>, their checksums, search indexes, and WorkPack sheets. You cannot undo this action.
-              </p>
-
-              <div style={{ marginBottom: '20px', backgroundColor: 'var(--danger-surface)', padding: '12px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--danger-border)' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--danger-text-strong)', marginBottom: '8px' }}>
-                  Type <strong>PURGE ALL</strong> to confirm
-                </label>
-                <input
-                  type="text"
-                  value={emptyConfirmationText}
-                  onChange={(e) => setEmptyConfirmationText(e.target.value)}
-                  placeholder="PURGE ALL"
-                  autoFocus
-                  className="cp-input"
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    fontSize: '13px',
-                    border: '1px solid var(--primary)',
-                    borderRadius: 'var(--radius-xs)',
-                    fontWeight: 600,
-                    backgroundColor: 'var(--surface)',
-                    color: 'var(--danger-text-strong)',
-                  }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmEmptyOpen(false);
-                    setEmptyConfirmationText('');
-                  }}
-                  className="btn-secondary"
-                  style={{ height: '36px', padding: '0 16px', fontSize: '12.5px' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={emptyConfirmationText.trim().toUpperCase() !== 'PURGE ALL' || isDeleting}
-                  onClick={handleConfirmEmptyVault}
-                  className="btn-primary"
-                  style={{
-                    height: '36px',
-                    padding: '0 18px',
-                    fontSize: '12.5px',
-                    fontWeight: 600,
-                    backgroundColor: emptyConfirmationText.trim().toUpperCase() === 'PURGE ALL' ? '#DC2626' : '#E5E7EB',
-                    color: emptyConfirmationText.trim().toUpperCase() === 'PURGE ALL' ? '#FFFFFF' : '#9CA3AF',
-                    border: 'none',
-                    cursor: emptyConfirmationText.trim().toUpperCase() === 'PURGE ALL' ? 'pointer' : 'not-allowed',
-                  }}
-                >
-                  {isDeleting ? 'Purging Vault...' : 'Confirm Total Vault Purge'}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            window.document.body
+          )}
       </div>
     </div>
   );

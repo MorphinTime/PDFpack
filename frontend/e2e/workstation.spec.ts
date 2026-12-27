@@ -1,0 +1,113 @@
+import { expect, test } from '@playwright/test';
+import path from 'node:path';
+
+const password = process.env.E2E_PASSWORD || '';
+const samplePdf = path.resolve(__dirname, '../../tests/corpus/digital_sample.pdf');
+
+test.describe('PDFpack authenticated workstation workflow', () => {
+  test.skip(!password, 'Set E2E_PASSWORD to run authenticated end-to-end workflow tests.');
+
+  test('upload, index, search, highlight, and lossless export round-trip', async ({ page }) => {
+    test.setTimeout(60_000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    let uploadedDocId: string | null = null;
+    let workstationSessionId: string | null = null;
+    page.on('response', async (res) => {
+      const wsHeader = res.request().headers()['x-workstation-session-id'];
+      if (wsHeader) workstationSessionId = wsHeader;
+      if (
+        res.request().method() === 'POST' &&
+        res.url().includes('/api/v1/documents') &&
+        !res.url().includes('/offload') &&
+        !res.url().includes('/index') &&
+        res.status() < 300
+      ) {
+        try {
+          const data = (await res.json()) as { document_id?: string; id?: string };
+          const id = data.document_id || data.id;
+          if (id) uploadedDocId = id;
+        } catch {
+          // Ignore non-JSON upload responses (e.g. chunk ACK).
+        }
+      }
+    });
+
+    try {
+      await page.goto('/login');
+      await page.locator('input[type="password"]').fill(password);
+      await page.getByRole('button', { name: /open pdfpack/i }).click();
+      await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+
+      // Dismiss the first-run PDFpack Guide dialog if it appears.
+      const closeGuideBtn = page.getByRole('button', { name: /close guide/i });
+      if (await closeGuideBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
+        await closeGuideBtn.click();
+      }
+
+      const singleInput = page.locator('input[type="file"][accept=".pdf"]:not([multiple])').first();
+      await singleInput.setInputFiles(samplePdf);
+
+      const confirmBtn = page.locator('.orient-btn-confirm');
+      await expect(confirmBtn).toBeVisible({ timeout: 15_000 });
+      await confirmBtn.click();
+
+      const searchInput = page.locator('input[type="search"]').first();
+      await expect(searchInput).toBeVisible({ timeout: 20_000 });
+
+      // Ensure the guide dialog is dismissed if it popped in after upload.
+      if (await closeGuideBtn.isVisible().catch(() => false)) {
+        await closeGuideBtn.click();
+      }
+
+      // Wait briefly for native text indexing to finish (3-page digital PDF).
+      await expect
+        .poll(
+          async () => {
+            await searchInput.fill('PT-001A');
+            await searchInput.press('Enter');
+            return page.locator('.pane-card-item').count();
+          },
+          { timeout: 30_000, intervals: [1500, 2000, 2500] }
+        )
+        .toBeGreaterThan(0);
+
+      // Select first match to activate highlight overlay on the PDF canvas.
+      await page.locator('.pane-card-item').first().click();
+      await expect(page.locator('#active-search-hit, .hit-focus-box').first()).toBeVisible({
+        timeout: 10_000,
+      });
+
+      // Add matched sheet to WorkPack and trigger lossless export.
+      const addWorkpackBtn = page
+        .getByRole('button', { name: /add sheet \d+ to workpack|add to workpack/i })
+        .first();
+      await expect(addWorkpackBtn).toBeVisible({ timeout: 10_000 });
+      await addWorkpackBtn.click();
+      const exportBtn = page.getByRole('button', { name: /export workpack/i }).first();
+      await expect(exportBtn).toBeEnabled({ timeout: 10_000 });
+      await exportBtn.click();
+
+      // Confirm export completes cleanly and offers download/open.
+      await expect(
+        page.getByRole('button', { name: /download|open pdf/i }).or(
+          page.getByRole('link', { name: /download|open pdf/i })
+        ).first()
+      ).toBeVisible({ timeout: 30_000 });
+      expect(consoleErrors).toEqual([]);
+    } finally {
+      if (uploadedDocId) {
+        await page.request
+          .delete(`/api/v1/documents/${uploadedDocId}`, {
+            headers: workstationSessionId
+              ? { 'X-Workstation-Session-Id': workstationSessionId }
+              : undefined,
+          })
+          .catch(() => undefined);
+      }
+    }
+  });
+});

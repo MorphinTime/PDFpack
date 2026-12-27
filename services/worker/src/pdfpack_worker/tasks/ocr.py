@@ -15,6 +15,7 @@ import pytesseract
 
 from pdfpack_common.coordinates import CoordinateTransform, deduplicate_spatial_regions
 from pdfpack_common.models import BoundingBox, PageTextRegion
+from pdfpack_common.settings import get_ocr_page_timeout_seconds
 from pdfpack_common.normalizer import TagNormalizer
 
 
@@ -186,8 +187,12 @@ class TiledOCREngine:
         from PIL import ImageStat
         try:
             stat = ImageStat.Stat(img)
-            if max(stat.var) < 15.0:
-                # Fast skip: tile is blank white space or solid margin, zero text present
+            # Only skip truly blank/uniform tiles. Thin CAD/title-block text on white
+            # backgrounds (like small drawing numbers) can have variance < 15.0!
+            # Use extrema spread + very low variance threshold so sparse text is never skipped.
+            extrema = stat.extrema  # list of (min, max) per channel
+            max_spread = max((hi - lo) for lo, hi in extrema) if extrema else 0
+            if max(stat.var) < 2.0 and max_spread < 25:
                 return
         except Exception:
             pass
@@ -208,7 +213,7 @@ class TiledOCREngine:
                 tile_offset_x=tile_offset_x,
                 tile_offset_y=tile_offset_y,
                 out_regions=out_regions,
-                enable_line_thinning=False,
+                enable_line_thinning=True,
             )
             return
 
@@ -273,26 +278,36 @@ class TiledOCREngine:
         out_regions: List[Dict[str, Any]],
         enable_line_thinning: bool = False,
     ) -> None:
-        # Standard sparse text PSM 11 is optimal for engineering drawings and documents
+        # Standard sparse text PSM 11 is optimal for engineering drawings and documents;
+        # PSM 6 (single uniform block) also helps dense title blocks / drawing-number boxes
+        # where PSM 11 can skip a line immediately beneath a thick border rule.
         ocr_configs = ["--psm 11"]
         images_to_test = [img]
 
         # Border-thinning filter: expands white pixels to dissolve 1-pixel circular borders and table lines
-        # Only needed on blueprint horizontal pass where bubble tags appear
-        if enable_line_thinning and angle == 0:
+        if enable_line_thinning:
             try:
                 line_thinned = img.convert("L").filter(ImageFilter.MaxFilter(3))
                 images_to_test.append(line_thinned)
             except Exception:
                 pass
+            # High-contrast grayscale pass recovers faint / thin title-block strokes
+            try:
+                from PIL import ImageOps
+                enhanced = ImageOps.autocontrast(img.convert("L"), cutoff=1)
+                images_to_test.append(enhanced)
+            except Exception:
+                pass
 
-        seen_words_in_tile = set()
+        # Track best (normalized_text, x//5, y//5, angle) -> index in out_regions so
+        # higher-confidence passes (e.g. autocontrast/line-thinned) can upgrade earlier reads
+        # and distinct text at the same slot is preserved for downstream NMS/matching.
+        seen_words_in_tile: Dict[Tuple[str, int, int, int], float] = {}
 
         for cur_img in images_to_test:
             for cfg in ocr_configs:
                 try:
-                    import os
-                    timeout_sec = int(os.getenv("OCR_PAGE_TIMEOUT_SECONDS", str(DEFAULT_OCR_TIMEOUT_SECONDS)))
+                    timeout_sec = get_ocr_page_timeout_seconds()
                     data = pytesseract.image_to_data(
                         cur_img,
                         config=cfg,
@@ -312,7 +327,7 @@ class TiledOCREngine:
                     word = data["text"][i].strip()
                     conf = float(data["conf"][i])
 
-                    if not word or conf < 30.0:
+                    if not word or conf < 20.0:
                         continue
 
                     norm = TagNormalizer.normalize_text(word) or word.upper()
@@ -324,11 +339,13 @@ class TiledOCREngine:
                     w = data["width"][i]
                     h = data["height"][i]
 
-                    # Deduplicate within tile if identical word and bbox
+                    # Deduplicate within tile only if identical text & near-identical box,
+                    # keeping the higher-confidence reading
                     w_key = (norm, x // 5, y // 5, angle)
-                    if w_key in seen_words_in_tile:
+                    prev_conf = seen_words_in_tile.get(w_key)
+                    if prev_conf is not None and conf <= prev_conf:
                         continue
-                    seen_words_in_tile.add(w_key)
+                    seen_words_in_tile[w_key] = conf
 
                     # Map rotated pixel coords back to original unrotated tile coordinates
                     if angle == 90:

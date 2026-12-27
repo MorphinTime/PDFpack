@@ -119,7 +119,7 @@ class EventBus:
             yield ": connected\n\n"
 
             try:
-                doc = repo.get_document(UUID(document_id))
+                doc = await asyncio.to_thread(repo.get_document, UUID(document_id))
                 if doc:
                     status_val = doc.get("status")
                     if hasattr(status_val, "value"):

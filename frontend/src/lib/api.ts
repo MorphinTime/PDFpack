@@ -1,4 +1,13 @@
-import { DocumentMeta, SearchResponse, SearchSuggestResponse, SearchScope, ExportResponse, MatchTier } from '../types';
+import {
+  DocumentMeta,
+  SearchResponse,
+  SearchSuggestResponse,
+  SearchScope,
+  SearchRequestOptions,
+  ExportResponse,
+  MatchTier,
+} from '../types';
+import { buildSuggestUrl } from './searchOptions';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
 
@@ -7,13 +16,56 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
  * Guarantees that multiple engineers accessing the vault from different browsers/machines
  * have completely isolated, private document rosters and cannot view, edit, or purge each other's files.
  */
+function createCryptoHex(byteCount: number = 16): string {
+  const bytes = new Uint8Array(byteCount);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  throw new Error('Cryptographically secure random generator is unavailable in this browser.');
+}
+
+function createIdempotencyKey(prefix: string): string {
+  const token =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '')
+      : createCryptoHex(16);
+  return `${prefix}_${token}`;
+}
+
+function extractApiErrorMessage(errJson: unknown, fallback: string): string {
+  if (errJson && typeof errJson === 'object') {
+    const obj = errJson as {
+      error?: { message?: unknown };
+      detail?: unknown;
+    };
+    if (typeof obj.error?.message === 'string' && obj.error.message.trim()) {
+      return obj.error.message;
+    }
+    if (typeof obj.detail === 'string' && obj.detail.trim()) {
+      return obj.detail;
+    }
+    if (obj.detail && typeof obj.detail === 'object') {
+      const nested = (obj.detail as { message?: unknown }).message;
+      if (typeof nested === 'string' && nested.trim()) {
+        return nested;
+      }
+      return JSON.stringify(obj.detail);
+    }
+  }
+  return fallback;
+}
+
+let redirectingToLogin = false;
+
 export function getWorkstationSessionId(): string {
   if (typeof window === 'undefined') return 'server_session';
   let id = localStorage.getItem('pdfpack_workstation_session_id');
   if (!id || id.length < 16) {
-    const randomHex = typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID().replace(/-/g, '')
-      : Math.random().toString(36).substring(2) + Date.now().toString(36);
+    const randomHex =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '')
+        : createCryptoHex(16);
     id = `ws_${randomHex}`;
     localStorage.setItem('pdfpack_workstation_session_id', id);
   }
@@ -42,8 +94,12 @@ export async function apiFetch(input: string | URL | Request, init?: RequestInit
   };
   const res = await fetch(input, options);
   if (res.status === 401 && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-    const from = window.location.pathname + window.location.search;
-    window.location.href = `/login?from=${encodeURIComponent(from)}`;
+    if (!redirectingToLogin) {
+      redirectingToLogin = true;
+      const from = window.location.pathname + window.location.search;
+      window.location.href = `/login?from=${encodeURIComponent(from)}`;
+    }
+    throw new Error('Your session expired. Redirecting to sign in.');
   }
   return res;
 }
@@ -72,12 +128,43 @@ export function getPageThumbnailUrl(
   return `${API_BASE}/documents/${docId}/pages/${pageNumber}/thumbnail`;
 }
 
+function buildSearchPayload(
+  query: string,
+  modes: MatchTier[],
+  includeFuzzy: boolean,
+  caseSensitive: boolean,
+  options?: SearchRequestOptions
+) {
+  return {
+    query: query.trim(),
+    modes,
+    include_fuzzy: includeFuzzy,
+    case_sensitive: caseSensitive,
+    ...(options?.searchType ? { search_type: options.searchType } : {}),
+    ...(options?.fuzzyMaxDistance ? { fuzzy_max_distance: options.fuzzyMaxDistance } : {}),
+    ...(typeof options?.proximityDistance === 'number' && options.proximityDistance > 0
+      ? { proximity_distance: options.proximityDistance }
+      : {}),
+    ...(options?.proximityMetric ? { proximity_metric: options.proximityMetric } : {}),
+    ...(options?.sortBy ? { sort_by: options.sortBy } : {}),
+    ...(options?.filters ? { filters: options.filters } : {}),
+    ...(typeof options?.limit === 'number' ? { limit: options.limit } : {}),
+    ...(typeof options?.offset === 'number' ? { offset: options.offset } : {}),
+    ...(options?.searchRunId ? { search_run_id: options.searchRunId } : {}),
+    ...(typeof options?.includeAll === 'boolean' ? { include_all: options.includeAll } : {}),
+    ...(typeof options?.includeFacets === 'boolean' ? { include_facets: options.includeFacets } : {}),
+    ...(typeof options?.includeContext === 'boolean' ? { include_context: options.includeContext } : {}),
+    ...(typeof options?.explain === 'boolean' ? { explain: options.explain } : {}),
+  };
+}
+
 export async function searchDocument(
   docId: string,
   query: string,
   modes: MatchTier[],
   includeFuzzy: boolean,
-  caseSensitive = false
+  caseSensitive = false,
+  options?: SearchRequestOptions
 ): Promise<SearchResponse> {
   if (!docId || !query.trim()) {
     return {
@@ -93,17 +180,12 @@ export async function searchDocument(
   const res = await apiFetch(`${API_BASE}/documents/${docId}/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      query: query.trim(),
-      modes,
-      include_fuzzy: includeFuzzy,
-      case_sensitive: caseSensitive,
-    }),
+    body: JSON.stringify(buildSearchPayload(query, modes, includeFuzzy, caseSensitive, options)),
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Search request failed' }));
-    throw new Error(err.detail || 'Search request failed');
+    const err = await res.json().catch(() => null);
+    throw new Error(extractApiErrorMessage(err, 'Search request failed'));
   }
 
   return await res.json();
@@ -113,7 +195,8 @@ export async function searchVault(
   query: string,
   modes: MatchTier[],
   includeFuzzy: boolean,
-  caseSensitive = false
+  caseSensitive = false,
+  options?: SearchRequestOptions
 ): Promise<SearchResponse> {
   if (!query.trim()) {
     return {
@@ -129,17 +212,12 @@ export async function searchVault(
   const res = await apiFetch(`${API_BASE}/vault/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      query: query.trim(),
-      modes,
-      include_fuzzy: includeFuzzy,
-      case_sensitive: caseSensitive,
-    }),
+    body: JSON.stringify(buildSearchPayload(query, modes, includeFuzzy, caseSensitive, options)),
   });
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Vault search request failed' }));
-    throw new Error(err.detail || 'Vault search request failed');
+    const err = await res.json().catch(() => null);
+    throw new Error(extractApiErrorMessage(err, 'Vault search request failed'));
   }
 
   return await res.json();
@@ -150,7 +228,8 @@ export async function fetchSearchSuggestions(
   query: string,
   docId?: string,
   limit?: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sourceFilter: 'ALL' | 'NATIVE' | 'OCR' = 'ALL'
 ): Promise<SearchSuggestResponse> {
   const trimmed = query.trim();
   const empty: SearchSuggestResponse = {
@@ -169,14 +248,7 @@ export async function fetchSearchSuggestions(
     return empty;
   }
 
-  const params = new URLSearchParams({ q: query });
-  if (typeof limit === 'number' && limit > 0) {
-    params.set('limit', String(limit));
-  }
-  const url =
-    scope === 'ALL_VAULT'
-      ? `${API_BASE}/vault/suggest?${params.toString()}`
-      : `${API_BASE}/documents/${docId}/suggest?${params.toString()}`;
+  const url = buildSuggestUrl(API_BASE, scope, query, docId, limit, sourceFilter);
 
   const res = await apiFetch(url, { method: 'GET', signal });
   if (!res.ok) {
@@ -373,18 +445,21 @@ export async function getVaultStats(): Promise<VaultStats> {
 
 export async function bulkDeleteVaultDocuments(
   documentIds: string[]
-): Promise<{ status: string; deleted_count: number; deleted_ids: string[] }> {
+): Promise<{ status: string; deleted_count: number; deleted_ids: string[]; failed_ids?: string[] }> {
   // Instantly terminate client-side SSE/polling pipelines for these documents
   documentIds.forEach((id) => abortActivePipeline(id));
 
   const res = await apiFetch(`${API_BASE}/vault/bulk-delete`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': createIdempotencyKey('bulkdel'),
+    },
     body: JSON.stringify({ document_ids: documentIds }),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Failed to bulk delete documents' }));
-    throw new Error(err.detail || 'Bulk deletion failed');
+    const err = await res.json().catch(() => null);
+    throw new Error(extractApiErrorMessage(err, 'Bulk deletion failed'));
   }
   return await res.json();
 }
@@ -395,12 +470,15 @@ export async function emptyVault(): Promise<{ status: string; purged_count: numb
 
   const res = await apiFetch(`${API_BASE}/vault/empty`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': createIdempotencyKey('empty'),
+    },
     body: JSON.stringify({ confirm: true }),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: 'Failed to empty vault' }));
-    throw new Error(err.detail || 'Failed to empty vault');
+    const err = await res.json().catch(() => null);
+    throw new Error(extractApiErrorMessage(err, 'Failed to empty vault'));
   }
   return await res.json();
 }
@@ -532,28 +610,25 @@ export async function exportMultiDocumentWorkPack(
 
   const res = await apiFetch(`${API_BASE}/workpack/export`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': createIdempotencyKey('wpexport'),
+    },
     body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
     let errDetail = 'Work pack export failed';
-    let errJson: { detail?: string | { message?: string } } | null = null;
+    let errJson: { detail?: string | { message?: string }; error?: { message?: string; details?: unknown } } | null = null;
     try {
       errJson = await res.json();
-      if (errJson?.detail) {
-        if (typeof errJson.detail === 'object') {
-          errDetail = errJson.detail.message || JSON.stringify(errJson.detail);
-        } else {
-          errDetail = errJson.detail;
-        }
-      }
+      errDetail = extractApiErrorMessage(errJson, errDetail);
     } catch {
       // Non-JSON response
     }
     const err: ApiError = new Error(errDetail);
     err.status = res.status;
-    err.details = errJson?.detail;
+    err.details = errJson?.detail ?? errJson?.error?.details;
     throw err;
   }
 
@@ -593,7 +668,10 @@ export async function exportWorkPack(
 
   const res = await apiFetch(`${API_BASE}/documents/${docId}/export`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': createIdempotencyKey('export'),
+    },
     body: JSON.stringify(payload),
   });
 
@@ -601,13 +679,7 @@ export async function exportWorkPack(
     let errDetail = 'Work pack export failed';
     try {
       const errJson = await res.json();
-      if (errJson.detail) {
-        if (typeof errJson.detail === 'object') {
-          errDetail = errJson.detail.message || JSON.stringify(errJson.detail);
-        } else {
-          errDetail = errJson.detail;
-        }
-      }
+      errDetail = extractApiErrorMessage(errJson, errDetail);
     } catch {
       // Not JSON
     }
@@ -930,10 +1002,14 @@ export async function uploadDocument(
     }
 
     let completeRes: Response;
+    const completeIdemKey = `upload_${uploadId}`;
     try {
       completeRes = await apiFetch(`${API_BASE}/documents/upload/complete`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': completeIdemKey,
+        },
         signal,
         body: JSON.stringify({
           upload_id: uploadId,
@@ -953,12 +1029,15 @@ export async function uploadDocument(
     }
 
     if (!completeRes.ok) {
-      const err = await completeRes.json().catch(() => ({ detail: 'Failed to finalize chunked upload' }));
-      throw new Error(err.detail || 'Failed to finalize chunked upload');
+      const err = await completeRes.json().catch(() => null);
+      throw new Error(extractApiErrorMessage(err, 'Failed to finalize chunked upload'));
     }
 
     const completeData = await completeRes.json();
     docId = completeData.document_id;
+    if (completeData.queue_message && onProgress) {
+      onProgress(92, completeData.queue_message);
+    }
     control?.onDocumentCreated?.(docId);
 
   } else {
@@ -1021,7 +1100,7 @@ export async function uploadDocument(
         } else {
           try {
             const err = JSON.parse(xhr.responseText);
-            reject(new Error(err.detail || 'Upload failed'));
+            reject(new Error(extractApiErrorMessage(err, 'Upload failed')));
           } catch {
             reject(new Error(`Upload failed with HTTP ${xhr.status}`));
           }

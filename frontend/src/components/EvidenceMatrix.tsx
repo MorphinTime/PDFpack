@@ -9,7 +9,14 @@ import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay
 import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverlay';
 import { ExportMarkupBar } from './ExportMarkupBar';
 import { RollingNumber } from './RollingNumber';
-import { buildZeroResultTips } from './searchGuide';
+import { prefersReducedMotion } from '../lib/motion';
+import { buildZeroResultTips, SEARCH_MODES } from './searchGuide';
+import {
+  formatHitOriginLabel,
+  formatHitSourceLabel,
+  getMatchTierExplanation,
+} from '../lib/searchOptions';
+import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   Target,
   Search,
@@ -38,11 +45,15 @@ export const EvidenceMatrix: React.FC = () => {
     setSearchScope,
     exactOnly,
     includeFuzzy,
+    searchError,
+    loadMoreError,
+    isLoadingMoreHits,
+    loadMoreHits,
+    loadAllRemainingHits,
     enableFuzzyAndSearch,
     searchResponse,
     activeHitIndex,
     setActiveHit,
-    markHitVerified,
     clearSearch,
     exportMarkupStyle,
     excludedHitIndicesForExport,
@@ -69,11 +80,15 @@ export const EvidenceMatrix: React.FC = () => {
     setSearchScope: s.setSearchScope,
     exactOnly: s.exactOnly,
     includeFuzzy: s.includeFuzzy,
+    searchError: s.searchError,
+    loadMoreError: s.loadMoreError,
+    isLoadingMoreHits: s.isLoadingMoreHits,
+    loadMoreHits: s.loadMoreHits,
+    loadAllRemainingHits: s.loadAllRemainingHits,
     enableFuzzyAndSearch: s.enableFuzzyAndSearch,
     searchResponse: s.searchResponse,
     activeHitIndex: s.activeHitIndex,
     setActiveHit: s.setActiveHit,
-    markHitVerified: s.markHitVerified,
     clearSearch: s.clearSearch,
     exportMarkupStyle: s.exportMarkupStyle,
     excludedHitIndicesForExport: s.excludedHitIndicesForExport,
@@ -95,6 +110,59 @@ export const EvidenceMatrix: React.FC = () => {
 
   const hitListContainerRef = React.useRef<HTMLDivElement>(null);
   const hitCardRefs = React.useRef<Map<number, HTMLDivElement>>(new Map());
+  const infiniteSentinelRef = React.useRef<HTMLDivElement>(null);
+  const hasMoreHits = Boolean(searchResponse.pagination?.has_more);
+  const {
+    shouldVirtualize: shouldVirtualizeHits,
+    startIdx: hitStartIdx,
+    endIdx: hitEndIdx,
+    topSpacerHeight: hitTopSpacer,
+    bottomSpacerHeight: hitBottomSpacer,
+    onScroll: onHitListScroll,
+    scrollToEstimatedIndex: scrollToHitIndex,
+  } = useVirtualWindow({
+    itemCount: searchResponse.hits.length,
+    containerRef: hitListContainerRef,
+    threshold: 40,
+    rowStridePx: 112,
+    overscanRows: 8,
+    resetKey: `${searchResponse.search_run_id ?? ''}:${isEvidenceMatrixCollapsed}`,
+    scrollResetKey: searchResponse.search_run_id ?? '',
+  });
+
+  // Infinite scroll: prefetch the next batch smoothly as the user nears the bottom.
+  // Pauses while loading, collapsed, or after an error so failed calls never spin.
+  React.useEffect(() => {
+    if (isEvidenceMatrixCollapsed || !hasMoreHits || isLoadingMoreHits || loadMoreError) {
+      return;
+    }
+    const root = hitListContainerRef.current;
+    const sentinel = infiniteSentinelRef.current;
+    if (!root || !sentinel || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMoreHits();
+        }
+      },
+      {
+        root,
+        rootMargin: '0px 0px 320px 0px',
+        threshold: 0,
+      }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [
+    isEvidenceMatrixCollapsed,
+    hasMoreHits,
+    isLoadingMoreHits,
+    loadMoreError,
+    searchResponse.hits.length,
+    loadMoreHits,
+  ]);
 
   // Auto-scroll the active match card to the vertical center of the pane
   // whenever activeHitIndex changes (click, Page Rail, PDF Viewport, WorkPack, or keyboard nav).
@@ -104,12 +172,16 @@ export const EvidenceMatrix: React.FC = () => {
     if (isEvidenceMatrixCollapsed || activeHitIndex < 0) return;
 
     const container = hitListContainerRef.current;
+    if (!container) return;
     const card = hitCardRefs.current.get(activeHitIndex);
-    if (!container || !card) return;
+    if (!card) {
+      if (shouldVirtualizeHits && activeHitIndex < searchResponse.hits.length) {
+        scrollToHitIndex(activeHitIndex, 'auto');
+      }
+      return;
+    }
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const prefersReduced = prefersReducedMotion();
 
     const getCardOffsetTop = (el: HTMLElement): number => {
       if (el.offsetParent === container) return el.offsetTop;
@@ -234,7 +306,7 @@ export const EvidenceMatrix: React.FC = () => {
       container.removeEventListener('pointerdown', onUserScrollIntent);
       targetDrawer?.removeEventListener('transitionend', onDrawerTransitionEnd);
     };
-  }, [activeHitIndex, searchResponse.search_run_id, isEvidenceMatrixCollapsed]);
+  }, [activeHitIndex, searchResponse.search_run_id, searchResponse.hits.length, isEvidenceMatrixCollapsed, shouldVirtualizeHits, scrollToHitIndex]);
 
   // Smart zero-result diagnostics helper
   const getZeroResultConfig = () => {
@@ -379,24 +451,6 @@ export const EvidenceMatrix: React.FC = () => {
   const workpackPageSet = new Set(
     workpackSheets.map((s) => `${s.documentId}::${s.pageNumber}`)
   );
-  const formatSearchType = (value?: string) => {
-    if (!value) return 'Auto';
-    const map: Record<string, string> = {
-      AUTO: 'Auto',
-      WORD: 'Word',
-      TAG: 'Tag',
-      NUMBER: 'Number',
-      'SPEC / SYMBOL': 'Spec / symbol',
-      PHRASE: 'Phrase',
-      REGEX: 'Regex',
-      FUZZY: 'Fuzzy',
-      BOOLEAN: 'Boolean',
-      PROXIMITY: 'Proximity',
-      WILDCARD: 'Wildcard',
-    };
-    const key = value.toUpperCase();
-    return map[key] ?? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase().replace(/_/g, ' ');
-  };
 
   return (
     <section
@@ -426,7 +480,7 @@ export const EvidenceMatrix: React.FC = () => {
         <span
           style={{
             writingMode: 'vertical-rl',
-            fontSize: '11.5px',
+            fontSize: '12px',
             fontWeight: 600,
             color: 'var(--ink)',
           }}
@@ -487,21 +541,31 @@ export const EvidenceMatrix: React.FC = () => {
           }}
         >
           {/* Left: Primary Match Count */}
-          <span
-            style={{
-              fontSize: '13px',
-              fontWeight: 600,
-              lineHeight: 1.2,
-              color: 'var(--ink)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              minWidth: 0,
-            }}
-          >
-            <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />{' '}
-            {searchResponse.total_hits === 1 ? 'match' : 'matches'}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+            <span
+              style={{
+                fontSize: '13px',
+                fontWeight: 600,
+                lineHeight: 1.2,
+                color: 'var(--ink)',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                minWidth: 0,
+              }}
+            >
+              <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />{' '}
+              {searchResponse.total_hits === 1 ? 'match' : 'matches'}
+            </span>
+            {hasMoreHits && (
+              <span
+                className="search-loaded-pill"
+                title={`${searchResponse.hits.length} of ${searchResponse.total_hits} matches loaded. Scroll to load more.`}
+              >
+                <RollingNumber value={searchResponse.hits.length} ariaLive="off" /> loaded
+              </span>
+            )}
+          </div>
 
           {/* Right: Collapse Action */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
@@ -524,7 +588,15 @@ export const EvidenceMatrix: React.FC = () => {
           markupStyle={exportMarkupStyle}
           includedCount={includedHitsCount}
           totalCount={searchResponse.hits.length}
-          onSelectAll={() => includeAllHitsForExport(allHitIndices)}
+          onSelectAll={async () => {
+            if (hasMoreHits) {
+              const ok = await loadAllRemainingHits();
+              if (!ok) return;
+              includeAllHitsForExport();
+              return;
+            }
+            includeAllHitsForExport(allHitIndices);
+          }}
           onSelectNone={() => excludeAllHitsForExport(allHitIndices)}
         />
       )}
@@ -532,6 +604,7 @@ export const EvidenceMatrix: React.FC = () => {
       {/* Hit Cards List */}
       <div
         ref={hitListContainerRef}
+        onScroll={onHitListScroll}
         style={{
           position: 'relative',
           flex: 1,
@@ -570,6 +643,30 @@ export const EvidenceMatrix: React.FC = () => {
               <span>Search entire vault</span>
               <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
             </button>
+          </div>
+        ) : searchError ? (
+          <div className="search-error-banner" role="alert">
+            <div className="search-error-head">
+              <AlertCircle size={15} aria-hidden="true" />
+              <span>Check search syntax</span>
+            </div>
+            <p className="search-error-message">{searchError}</p>
+            <div className="search-error-actions">
+              <button
+                type="button"
+                className="header-search-opt-pill"
+                onClick={() => setTutorialModal(true, 2)}
+              >
+                Open search guide
+              </button>
+              <button
+                type="button"
+                className="header-search-opt-pill"
+                onClick={clearSearch}
+              >
+                Clear search
+              </button>
+            </div>
           </div>
         ) : searchResponse.hits.length === 0 ? (
           isSearching ? (
@@ -702,7 +799,7 @@ export const EvidenceMatrix: React.FC = () => {
                     {/* Subtitle / scope description */}
                     <p
                       style={{
-                        fontSize: '11.5px',
+                        fontSize: '12px',
                         color: 'var(--muted)',
                         lineHeight: '1.5',
                         textAlign: 'center',
@@ -719,7 +816,7 @@ export const EvidenceMatrix: React.FC = () => {
                           display: 'flex',
                           alignItems: 'center',
                           gap: '8px',
-                          fontSize: '10px',
+                          fontSize: '11px',
                           color: 'var(--faint)',
                           fontFamily: 'var(--font-mono)',
                           flexWrap: 'wrap',
@@ -910,7 +1007,7 @@ export const EvidenceMatrix: React.FC = () => {
                       className="search-recovery-guide-link"
                       onClick={() => setTutorialModal(true, 2)}
                     >
-                      See all 7 search modes
+                      See all {SEARCH_MODES.length} search modes
                     </button>
                   </div>
                 </div>
@@ -969,7 +1066,12 @@ export const EvidenceMatrix: React.FC = () => {
             </div>
           )
         ) : (
-          searchResponse.hits.map((hit, idx) => {
+          <>
+          {hitTopSpacer > 0 && (
+            <div aria-hidden="true" style={{ height: `${hitTopSpacer}px`, flexShrink: 0 }} />
+          )}
+          {searchResponse.hits.slice(hitStartIdx, hitEndIdx).map((hit, localIdx) => {
+            const idx = hitStartIdx + localIdx;
             const globalIndex = idx;
             const isTarget = activeHitIndex === idx;
             const badge = getTierBadge(hit.match_tier);
@@ -1015,38 +1117,26 @@ export const EvidenceMatrix: React.FC = () => {
                 }
               >
                 <div
-                  className={`pane-card-item${isTarget ? ' pane-card-item--active' : ''}`}
+                  className={`pane-card-item ui-card${isTarget ? ' pane-card-item--active' : ''}`}
+                  tabIndex={0}
+                  data-selected={isTarget ? 'true' : undefined}
                   onClick={() => setActiveHit(globalIndex >= 0 ? globalIndex : idx)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveHit(globalIndex >= 0 ? globalIndex : idx);
+                    }
+                  }}
                   style={{
-                    borderRadius: '6px',
+                    borderRadius: 'var(--radius-sm)',
                     padding: '9px 10px 9px 12px',
-                    backgroundColor: isTarget ? '#FFFFFF' : '#FAFAFC',
-                    border: isTarget
-                      ? '1px solid rgba(229, 50, 45, 0.35)'
-                      : '1px solid var(--neutral-1)',
-                    boxShadow: isTarget
-                      ? 'inset 3px 0 0 var(--primary), 0 1px 4px rgba(15, 23, 42, 0.06)'
-                      : 'none',
-                    opacity: 1,
-                    cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '4px',
+                    cursor: 'pointer',
                     position: 'relative',
                   }}
-                onMouseEnter={(e) => {
-                  if (!isTarget) {
-                    e.currentTarget.style.backgroundColor = '#FFFFFF';
-                    e.currentTarget.style.borderColor = '#C4C4D0';
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  if (!isTarget) {
-                    e.currentTarget.style.backgroundColor = '#FAFAFC';
-                    e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                  }
-                }}
-              >
+                >
                 {/* Row 1: Matched text (+ non-native dot) and read-only status chips when collapsed */}
                 <div
                   style={{
@@ -1068,7 +1158,7 @@ export const EvidenceMatrix: React.FC = () => {
                   >
                     <span
                       style={{
-                        fontSize: '13.5px',
+                        fontSize: '14px',
                         fontWeight: 600,
                         color: 'var(--ink)',
                         textDecoration: 'none',
@@ -1098,7 +1188,7 @@ export const EvidenceMatrix: React.FC = () => {
                   </div>
 
                   {/* Read-only status tags on unselected cards; interactive toggles live inside the expanded drawer */}
-                  {!isTarget ? (
+                  {!isTarget && (
                     <div
                       style={{
                         display: 'inline-flex',
@@ -1125,25 +1215,7 @@ export const EvidenceMatrix: React.FC = () => {
                         </span>
                       )}
                     </div>
-                  ) : isNotableTier ? (
-                    <span
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        fontSize: '10.5px',
-                        fontWeight: 500,
-                        color: badge.color,
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <span>{badge.label}</span>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
-                        <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
-                      </span>
-                    </span>
-                  ) : null}
+                  )}
                 </div>
 
                 {/* Row 2: Dedicated full-width filename + sheet number in both collapsed and selected states */}
@@ -1186,7 +1258,7 @@ export const EvidenceMatrix: React.FC = () => {
                   <span
                     style={{
                       fontFamily: 'var(--font-mono)',
-                      fontSize: '10.5px',
+                      fontSize: '11px',
                       fontWeight: 500,
                       color: isTarget ? 'var(--ink)' : 'var(--muted)',
                       whiteSpace: 'nowrap',
@@ -1209,7 +1281,7 @@ export const EvidenceMatrix: React.FC = () => {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: '11px',
                               fontWeight: 500,
                               color: 'var(--faint)',
                               lineHeight: 1.2,
@@ -1218,6 +1290,7 @@ export const EvidenceMatrix: React.FC = () => {
                             Match
                           </span>
                           <span
+                            title={getMatchTierExplanation(hit.match_tier, confidencePct)}
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
@@ -1240,7 +1313,7 @@ export const EvidenceMatrix: React.FC = () => {
                               aria-hidden="true"
                             />
                             <span>{badge.label}</span>
-                            <span style={{ fontFamily: 'var(--font-mono)' }}>
+                            <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
                               <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
                             </span>
                           </span>
@@ -1249,13 +1322,13 @@ export const EvidenceMatrix: React.FC = () => {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: '11px',
                               fontWeight: 500,
                               color: 'var(--faint)',
                               lineHeight: 1.2,
                             }}
                           >
-                            Type
+                            Found in
                           </span>
                           <span
                             style={{
@@ -1268,7 +1341,7 @@ export const EvidenceMatrix: React.FC = () => {
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            {hit.is_phrase ? 'Phrase' : 'Single term'}
+                            {formatHitOriginLabel(hit)}
                           </span>
                         </div>
 
@@ -1284,20 +1357,19 @@ export const EvidenceMatrix: React.FC = () => {
                         >
                           <span
                             style={{
-                              fontSize: '10.5px',
+                              fontSize: '11px',
                               fontWeight: 500,
                               color: 'var(--faint)',
                               lineHeight: 1.2,
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            Search mode
+                            Source
                           </span>
                           <span
                             style={{
                               fontSize: '12px',
                               fontWeight: 600,
-                              fontFamily: 'var(--font-mono)',
                               color: 'var(--ink)',
                               lineHeight: 1.3,
                               whiteSpace: 'nowrap',
@@ -1305,7 +1377,7 @@ export const EvidenceMatrix: React.FC = () => {
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            {formatSearchType(searchResponse.search_type_applied)}
+                            {formatHitSourceLabel(hit)}
                           </span>
                         </div>
                       </div>
@@ -1432,83 +1504,118 @@ export const EvidenceMatrix: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Real Surrounding Context (only when actual sentence/table text exists) */}
-                {hasRealContext && (
-                  <div
-                    style={{
-                      fontSize: '11px',
-                      color: 'var(--muted)',
-                      lineHeight: '1.35',
-                      fontFamily: 'var(--font-sans)',
-                      marginTop: '2px',
-                      paddingTop: '4px',
-                      borderTop: '1px solid var(--neutral-1)',
-                      wordBreak: 'break-word',
-                    }}
-                  >
-                    {hit.context_snippet}
+                {/* Spec equivalence & fuzzy edit distance badges */}
+                {(hit.matched_spec?.equivalence || (typeof hit.edit_distance === 'number' && hit.edit_distance > 0)) && (
+                  <div className="hit-card-extra-badges">
+                    {hit.matched_spec?.equivalence && (
+                      <span className="hit-card-mini-badge" title="Equivalent nominal pipe size">
+                        {hit.matched_spec.equivalence}
+                      </span>
+                    )}
+                    {typeof hit.edit_distance === 'number' && hit.edit_distance > 0 && (
+                      <span className="hit-card-mini-badge" title="Character edits from your query">
+                        {hit.edit_distance} {hit.edit_distance === 1 ? 'edit' : 'edits'}
+                      </span>
+                    )}
                   </div>
                 )}
 
-                {/* Optical Lookalike Disambiguation & Verification Gate */}
-                {hit.requires_verification && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '4px 8px',
-                      marginTop: '2px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: '#FEF9E7',
-                      border: '1px solid rgba(217, 119, 6, 0.35)',
-                    }}
-                  >
-                    <span style={{ fontSize: '11px', color: '#B45309', fontWeight: 500, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <AlertCircle size={12} color="#D97706" />
-                      <span>Verify OCR match</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async (e) => {
-                        e.stopPropagation();
-                        const targetDocId = hit.document_id || document?.document_id;
-                        if (targetDocId) {
-                          try {
-                            const { verifySearchHit } = await import('../lib/api');
-                            await verifySearchHit(
-                              targetDocId,
-                              hit.page_number,
-                              hit.matched_text,
-                              'ACCEPTED',
-                              'Lead Engineer'
-                            );
-                            markHitVerified(idx);
-                            setActiveHit(idx);
-                          } catch (err) {
-                            console.error('Failed to verify hit:', err);
-                          }
-                        }
-                      }}
-                      style={{
-                        padding: '2px 8px',
-                        borderRadius: 'var(--radius-xs)',
-                        fontSize: '11px',
-                        fontWeight: 500,
-                        backgroundColor: 'var(--success-text)',
-                        color: '#ffffff',
-                        border: 'none',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {hit.verification_status === 'ACCEPTED' ? 'Verified' : 'Verify'}
-                    </button>
+                {/* Real Surrounding Context (with highlighted match offsets) */}
+                {hasRealContext && (
+                  <div className="hit-card-context">
+                    {(() => {
+                      const offs = hit.highlight_offsets;
+                      if (!offs || offs.length === 0) return hit.context_snippet;
+                      const [h0, h1] = offs[0];
+                      if (h0 < 0 || h1 <= h0 || h1 > hit.context_snippet.length) {
+                        return hit.context_snippet;
+                      }
+                      return (
+                        <>
+                          {hit.context_snippet.slice(0, h0)}
+                          <mark className="hit-card-context-mark">
+                            {hit.context_snippet.slice(h0, h1)}
+                          </mark>
+                          {hit.context_snippet.slice(h1)}
+                        </>
+                      );
+                    })()}
                   </div>
                 )}
+
                 </div>
               </div>
             );
-          })
+          })}
+          {hitBottomSpacer > 0 && (
+            <div aria-hidden="true" style={{ height: `${hitBottomSpacer}px`, flexShrink: 0 }} />
+          )}
+          {hasMoreHits && (
+            <div
+              ref={infiniteSentinelRef}
+              className="search-infinite-footer"
+              role="status"
+              aria-live="polite"
+            >
+              {loadMoreError ? (
+                <div className="search-infinite-error">
+                  <span className="search-infinite-error-text">
+                    <AlertCircle size={13} aria-hidden="true" />
+                    <span>{loadMoreError}</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="search-infinite-action-btn"
+                    onClick={() => void loadMoreHits()}
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : isLoadingMoreHits ? (
+                <div className="search-infinite-loading">
+                  <span className="block-hop-loader" aria-hidden="true">
+                    <span className="block-hop-dot" />
+                    <span className="block-hop-dot" />
+                    <span className="block-hop-dot" />
+                  </span>
+                  <span className="search-infinite-status">
+                    Loading more matches…{' '}
+                    <span className="search-infinite-count">
+                      {searchResponse.hits.length} / {searchResponse.total_hits}
+                    </span>
+                  </span>
+                </div>
+              ) : (
+                <div className="search-infinite-idle">
+                  <span className="search-infinite-status">
+                    Showing{' '}
+                    <span className="search-infinite-count">
+                      {searchResponse.hits.length}
+                    </span>{' '}
+                    of{' '}
+                    <span className="search-infinite-count">
+                      {searchResponse.total_hits}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="search-infinite-action-btn"
+                    onClick={() => void loadAllRemainingHits()}
+                  >
+                    Load all
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {!hasMoreHits && searchResponse.total_hits > 200 && (
+            <div className="search-infinite-end" role="status" aria-live="polite">
+              <span className="search-infinite-end-rule" aria-hidden="true" />
+              <span>All {searchResponse.total_hits.toLocaleString()} matches loaded</span>
+              <span className="search-infinite-end-rule" aria-hidden="true" />
+            </div>
+          )}
+          </>
         )}
       </div>
       </div>

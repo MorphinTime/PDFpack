@@ -169,8 +169,8 @@ class TaskQueue:
             logger.warning("task_ack_failed", message_id=message_id, error=str(e))
 
     @classmethod
-    def route_to_dlq(cls, redis_client: redis.Redis, task: Dict[str, Any], error_msg: str) -> None:
-        """Moves an exhausted or non-retryable task to the Dead-Letter Stream."""
+    def route_to_dlq(cls, redis_client: redis.Redis, task: Dict[str, Any], error_msg: str) -> bool:
+        """Moves an exhausted or non-retryable task to the Dead-Letter Stream. Returns True on success."""
         try:
             dlq_entry = {
                 **task,
@@ -185,8 +185,29 @@ class TaskQueue:
                 attempts=task.get("attempt"),
                 error=error_msg[:300],
             )
+            return True
         except Exception as e:
             logger.error("dlq_publish_failed", error=str(e))
+            return False
+
+    @classmethod
+    def count_message_deliveries(cls, redis_client: redis.Redis, message_id: str) -> int:
+        """Returns the Redis Streams delivery count for a pending message (for poison-pill detection)."""
+        try:
+            pending = redis_client.xpending_range(
+                STREAM_NAME,
+                CONSUMER_GROUP,
+                min=message_id,
+                max=message_id,
+                count=1,
+            )
+            if pending:
+                entry = pending[0]
+                if isinstance(entry, dict):
+                    return int(entry.get("times_delivered", 1))
+        except Exception as e:
+            logger.debug("xpending_delivery_count_failed", message_id=message_id, error=str(e))
+        return 1
 
     @classmethod
     def retry_or_dlq(
@@ -198,16 +219,18 @@ class TaskQueue:
         retryable: bool = True,
     ) -> str:
         """
-        Handles failed task outcome:
+        Handles failed task outcome safely:
         - Non-retryable (validation/encryption/corrupt PDF) or exhausted attempts -> DLQ + XACK.
-        - Retryable -> re-enqueue with incremented attempt + exponential backoff delay + XACK old msg.
-        Returns 'RETRIED' or 'DLQ'.
+        - Retryable -> re-enqueue with incremented attempt + backoff + XACK old msg.
+        - Never ACKs the old message if re-enqueueing or DLQ publishing fails (retained for reclaim).
+        Returns 'RETRIED', 'DLQ', 'RETRY_FAILED', or 'DLQ_FAILED'.
         """
         attempt = int(task.get("attempt", 1))
         if (not retryable) or attempt >= MAX_TASK_ATTEMPTS:
-            cls.route_to_dlq(redis_client, task, error_msg)
-            cls.ack_task(redis_client, message_id)
-            return "DLQ"
+            if cls.route_to_dlq(redis_client, task, error_msg):
+                cls.ack_task(redis_client, message_id)
+                return "DLQ"
+            return "DLQ_FAILED"
 
         backoff_seconds = min(30, 2 ** (attempt - 1))
         logger.warning(
@@ -218,7 +241,7 @@ class TaskQueue:
             error=error_msg[:200],
         )
         time.sleep(backoff_seconds)
-        cls.publish_task(
+        published = cls.publish_task(
             document_id=UUID(task["document_id"]),
             pdf_path=task["pdf_path"],
             orientation=int(task.get("orientation", 0)),
@@ -230,8 +253,11 @@ class TaskQueue:
             attempt=attempt + 1,
             job_id=task.get("job_id"),
         )
-        cls.ack_task(redis_client, message_id)
-        return "RETRIED"
+        if published:
+            cls.ack_task(redis_client, message_id)
+            return "RETRIED"
+        logger.error("task_retry_publish_failed_retaining_pending", message_id=message_id, document_id=task.get("document_id"))
+        return "RETRY_FAILED"
 
     @classmethod
     def pop_task(cls, redis_client: redis.Redis, timeout: int = 5) -> Optional[Dict[str, Any]]:
@@ -319,22 +345,31 @@ class TaskQueue:
         target_ids = {str(did) for did in document_ids}
         removed = 0
         try:
+            batch_size = 500
             for stream in (STREAM_NAME, DLQ_STREAM_NAME):
-                try:
-                    entries = client.xrange(stream, min="-", max="+", count=2000)
-                except Exception:
-                    continue
-                to_delete: list[str] = []
-                for msg_id, fields in entries or []:
-                    raw = fields.get("payload", "{}") if isinstance(fields, dict) else "{}"
+                cursor = "-"
+                while True:
                     try:
-                        data = json.loads(raw)
+                        entries = client.xrange(stream, min=cursor, max="+", count=batch_size)
                     except Exception:
-                        continue
-                    if str(data.get("document_id", "")) in target_ids:
-                        to_delete.append(msg_id)
-                if to_delete:
-                    removed += int(client.xdel(stream, *to_delete) or 0)
+                        break
+                    if not entries:
+                        break
+                    to_delete: list[str] = []
+                    for msg_id, fields in entries:
+                        raw = fields.get("payload", "{}") if isinstance(fields, dict) else "{}"
+                        try:
+                            data = json.loads(raw)
+                        except Exception:
+                            continue
+                        if str(data.get("document_id", "")) in target_ids:
+                            to_delete.append(msg_id)
+                    if to_delete:
+                        removed += int(client.xdel(stream, *to_delete) or 0)
+                    if len(entries) < batch_size:
+                        break
+                    last_id = entries[-1][0]
+                    cursor = f"({last_id}"
 
             worker_live = cls.is_worker_fleet_active(client)
             for did in target_ids:

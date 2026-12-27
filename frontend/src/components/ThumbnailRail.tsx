@@ -10,6 +10,8 @@ import {
   subscribeSheetReturned,
 } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
+import { MOTION_EASE, prefersReducedMotion } from '../lib/motion';
+import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   AlertTriangle,
   CheckSquare,
@@ -58,6 +60,26 @@ export const ThumbnailRail: React.FC = () => {
   const [returnedItemId, setReturnedItemId] = useState<string | null>(null);
   const returnedTimerRef = useRef<number | null>(null);
 
+  // Zero-dependency window virtualization for large drawing packages (>40 sheets)
+  const ROW_STRIDE_PX = 172;
+  const allPages = React.useMemo(() => document?.pages ?? [], [document?.pages]);
+  const {
+    shouldVirtualize,
+    startIdx,
+    endIdx,
+    topSpacerHeight,
+    bottomSpacerHeight,
+    onScroll: onRailScroll,
+  } = useVirtualWindow({
+    itemCount: allPages.length,
+    containerRef: scrollContainerRef,
+    threshold: 40,
+    rowStridePx: ROW_STRIDE_PX,
+    overscanRows: 6,
+    resetKey: `${document?.document_id ?? ''}:${isThumbnailRailCollapsed}`,
+  });
+  const visiblePages = shouldVirtualize ? allPages.slice(startIdx, endIdx) : allPages;
+
   useEffect(() => {
     const unsubscribe = subscribeSheetReturned((itemId) => {
       setReturnedItemId(itemId);
@@ -82,27 +104,33 @@ export const ThumbnailRail: React.FC = () => {
     if (isThumbnailRailCollapsed) return;
     const rafId = window.requestAnimationFrame(() => {
       const container = scrollContainerRef.current;
+      if (!container) return;
       const card = pageCardRefs.current.get(activePageNumber);
-      if (!container || !card) return;
-
-      // Use layout offsetTop rather than getBoundingClientRect so active enter/pop
-      // scale/translate animations never skew the scroll target.
-      const targetScrollTop =
-        card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+      const prefersReduced = prefersReducedMotion();
+      let targetScrollTop: number;
+      if (card) {
+        // Use layout offsetTop rather than getBoundingClientRect so active enter/pop
+        // scale/translate animations never skew the scroll target.
+        targetScrollTop =
+          card.offsetTop - container.clientHeight / 2 + card.offsetHeight / 2;
+      } else if (shouldVirtualize) {
+        const pageIdx = allPages.findIndex((p) => p.page_number === activePageNumber);
+        if (pageIdx < 0) return;
+        targetScrollTop = pageIdx * ROW_STRIDE_PX - container.clientHeight / 2 + ROW_STRIDE_PX / 2;
+      } else {
+        return;
+      }
       const clampedTop = Math.max(
         0,
         Math.min(container.scrollHeight - container.clientHeight, targetScrollTop)
       );
 
       if (Math.abs(clampedTop - container.scrollTop) > 4) {
-        const prefersReduced =
-          typeof window !== 'undefined' &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         container.scrollTo({ top: clampedTop, behavior: prefersReduced ? 'auto' : 'smooth' });
       }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [activePageNumber, document?.document_id, isThumbnailRailCollapsed]);
+  }, [activePageNumber, document?.document_id, isThumbnailRailCollapsed, shouldVirtualize, allPages]);
 
   // Map hits per page (filtered to active document in vault mode)
   const hitsByPage = React.useMemo(() => {
@@ -267,6 +295,7 @@ export const ThumbnailRail: React.FC = () => {
         <div
           ref={scrollContainerRef}
           data-pages-drop="list"
+          onScroll={onRailScroll}
           style={{
             position: 'relative',
             flex: 1,
@@ -277,7 +306,10 @@ export const ThumbnailRail: React.FC = () => {
             gap: '10px',
           }}
         >
-          {(document.pages || []).map((pg, idx, arr) => {
+          {topSpacerHeight > 0 && (
+            <div aria-hidden="true" style={{ height: `${topSpacerHeight}px`, flexShrink: 0 }} />
+          )}
+          {visiblePages.map((pg, idx, arr) => {
             const isActive = pg.page_number === activePageNumber;
             const hitInfo = hitsByPage.get(pg.page_number);
             const isSelected = selectedPages.includes(pg.page_number);
@@ -307,7 +339,9 @@ export const ThumbnailRail: React.FC = () => {
                 }
               >
                 <div
-                  className={`pane-card-item${isActive ? ' pane-card-item--active' : ''}${returnedItemId === `${document.document_id}_p${pg.page_number}` ? ' rail-sheet-returned' : ''}`}
+                  className={`pane-card-item ui-card${isActive ? ' pane-card-item--active' : ''}${returnedItemId === `${document.document_id}_p${pg.page_number}` ? ' rail-sheet-returned' : ''}`}
+                  tabIndex={0}
+                  data-selected={isActive ? 'true' : undefined}
                   ref={(el) => {
                     if (el) {
                       pageCardRefs.current.set(pg.page_number, el);
@@ -316,19 +350,21 @@ export const ThumbnailRail: React.FC = () => {
                     }
                   }}
                   onClick={() => setActivePage(pg.page_number)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActivePage(pg.page_number);
+                    }
+                  }}
                   style={{
                     position: 'relative',
                     borderRadius: 'var(--radius-sm)',
                     padding: '8px',
-                    backgroundColor: 'var(--surface-alt)',
-                    border: isActive
-                      ? '1px solid var(--primary)'
+                    borderColor: isActive
+                      ? 'var(--primary)'
                       : hasWarning
-                      ? '1px solid rgba(217, 119, 6, 0.5)'
-                      : '1px solid var(--neutral-1)',
-                    boxShadow: isActive
-                      ? 'inset 0 0 0 0.5px var(--primary), var(--shadow-card)'
-                      : 'none',
+                      ? 'var(--warning-border)'
+                      : undefined,
                     cursor: 'pointer',
                     display: 'flex',
                     flexDirection: 'column',
@@ -453,7 +489,7 @@ export const ThumbnailRail: React.FC = () => {
                       maxHeight: isSideways ? '190px' : '100%',
                       objectFit: 'contain',
                       transform: effectiveRotation !== 0 ? `rotate(${effectiveRotation}deg)` : undefined,
-                      transition: 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      transition: `transform var(--dur-normal) ${MOTION_EASE.standard}`,
                     }}
                   />
                   {effectiveRotation !== 0 && (
@@ -518,6 +554,9 @@ export const ThumbnailRail: React.FC = () => {
               </div>
             );
           })}
+          {bottomSpacerHeight > 0 && (
+            <div aria-hidden="true" style={{ height: `${bottomSpacerHeight}px`, flexShrink: 0 }} />
+          )}
         </div>
       )}
       </div>

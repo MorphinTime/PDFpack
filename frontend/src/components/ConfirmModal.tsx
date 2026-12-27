@@ -210,7 +210,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             <h3
               id={titleId}
               style={{
-                fontSize: '15px',
+                fontSize: '16px',
                 fontWeight: 600,
                 color: 'var(--ink)',
                 margin: 0,
@@ -224,19 +224,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="btn-ghost"
+            className="ui-modal-close"
             aria-label="Close dialog"
-            style={{
-              height: '28px',
-              width: '28px',
-              padding: 0,
-              flexShrink: 0,
-              borderRadius: 'var(--radius-sm)',
-              border: 'none',
-              color: 'var(--muted)',
-            }}
+            title="Close (Esc)"
           >
-            <X size={16} />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 

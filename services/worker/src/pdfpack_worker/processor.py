@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 from uuid import UUID
@@ -22,6 +21,7 @@ from pdfpack_common.models import (
     PageInventoryRecord,
     PageTextRegion,
 )
+from pdfpack_common.settings import get_worker_ocr_concurrency
 from pdfpack_common.tasks import TaskQueue
 from pdfpack_common.redis_pool import get_sync_redis
 from pdfpack_common.repository import repo
@@ -100,8 +100,7 @@ class WorkerPipelineProcessor:
                 return
 
             doc_entry = repo.get_document(document_id)
-            if doc_entry:
-                doc_entry["total_pages"] = total_pages
+            repo.update_document_total_pages(document_id, total_pages)
 
             page_id_map: Dict[int, UUID] = {}
             for inv in inventory:
@@ -124,7 +123,7 @@ class WorkerPipelineProcessor:
             )
 
             # Step 3: Concurrent Page Extraction with bounded concurrency (Pillar 2: M1 Performance core alignment)
-            concurrency = int(os.getenv("WORKER_OCR_CONCURRENCY", "3"))
+            concurrency = get_worker_ocr_concurrency()
             sem = asyncio.Semaphore(concurrency)
             lock = asyncio.Lock()
             completed_count = 0
@@ -132,33 +131,62 @@ class WorkerPipelineProcessor:
             warnings: List[dict] = []
 
             def _extract_worker(p_num: int, inv_rec: PageInventoryRecord, p_id: UUID) -> List[PageTextRegion]:
-                # 1. Vector-first CAD fast path (Industry Standard): if page has native characters, extract in <15ms
-                if inv_rec.native_char_count > 20 or inv_rec.route == PageRoute.NATIVE_DIGITAL:
-                    regions = NativeExtractionEngine.extract_page_text_regions(
+                native_regions: List[PageTextRegion] = []
+                # Vector-first CAD fast path: extract native text when present
+                if inv_rec.native_char_count > 0 or inv_rec.route == PageRoute.NATIVE_DIGITAL:
+                    native_regions = NativeExtractionEngine.extract_page_text_regions(
                         pdf_path=pdf_path,
                         page_number=p_num,
                         document_id=document_id,
                         page_id=p_id,
                     )
-                    if regions:
-                        return regions
 
-                # 2. Scanned raster or empty CAD fallback: execute Tiled OCR
-                if inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED):
-                    page_orientation = (
-                        page_orientations.get(p_num, user_orientation)
-                        if page_orientations
-                        else user_orientation
+                # Never silently bypass OCR on scanned/hybrid/image-backed large drawings
+                # just because a small native stamp or footer (>20 chars) was extracted.
+                needs_ocr = (
+                    inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED)
+                    and (
+                        not native_regions
+                        or (
+                            inv_rec.embedded_images_count > 0
+                            and inv_rec.native_char_count < 150
+                        )
                     )
-                    return TiledOCREngine.process_page_ocr(
-                        pdf_path=pdf_path,
-                        page_number=p_num,
-                        document_id=document_id,
-                        page_id=p_id,
-                        user_orientation=page_orientation,
-                        is_engineering_drawing=is_engineering_drawing or inv_rec.is_large_format,
-                    )
-                return []
+                )
+                if not needs_ocr:
+                    return native_regions
+
+                page_orientation = (
+                    page_orientations.get(p_num, user_orientation)
+                    if page_orientations
+                    else user_orientation
+                )
+                ocr_regions = TiledOCREngine.process_page_ocr(
+                    pdf_path=pdf_path,
+                    page_number=p_num,
+                    document_id=document_id,
+                    page_id=p_id,
+                    user_orientation=page_orientation,
+                    is_engineering_drawing=is_engineering_drawing or inv_rec.is_large_format,
+                )
+                if not native_regions:
+                    return ocr_regions
+
+                from pdfpack_common.coordinates import calculate_iou
+
+                merged = list(native_regions)
+                base_order = len(merged)
+                for o_reg in ocr_regions:
+                    if any(
+                        n_reg.normalized_text == o_reg.normalized_text
+                        and calculate_iou(n_reg.bbox, o_reg.bbox) >= 0.50
+                        for n_reg in native_regions
+                    ):
+                        continue
+                    o_reg.reading_order = base_order
+                    merged.append(o_reg)
+                    base_order += 1
+                return merged
 
             async def _process_page_task(inv: PageInventoryRecord) -> None:
                 nonlocal completed_count

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useRef } from 'react';
+import { prefersReducedMotion } from '../../lib/motion';
 import {
   Search,
   ArrowRight,
@@ -101,7 +102,7 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
 
   useEffect(() => {
     if (pausedByTransition) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (prefersReducedMotion()) return;
 
     const t = window.setTimeout(() => {
       setPhase((prev) => PHASE_ORDER[(PHASE_ORDER.indexOf(prev) + 1) % PHASE_ORDER.length]);
@@ -115,7 +116,7 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
     timersRef.current.forEach((id) => window.clearTimeout(id));
     timersRef.current = [];
 
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reduced = prefersReducedMotion();
     if (reduced) {
       timersRef.current.push(
         window.setTimeout(() => {
@@ -174,8 +175,19 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
     if (!stage) return;
 
     const hoverFine = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reduced = prefersReducedMotion();
     if (!hoverFine || reduced) return;
+
+    let stageRect = stage.getBoundingClientRect();
+    let rigRect = rigRef.current?.getBoundingClientRect() ?? null;
+    const syncRects = () => {
+      stageRect = stage.getBoundingClientRect();
+      rigRect = rigRef.current?.getBoundingClientRect() ?? null;
+    };
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncRects) : null;
+    ro?.observe(stage);
+    if (rigRef.current) ro?.observe(rigRef.current);
 
     const flush = () => {
       rafRef.current = null;
@@ -190,11 +202,12 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
       }
     };
 
+    const onEnter = () => syncRects();
+
     const onMove = (e: PointerEvent) => {
-      const rect = stage.getBoundingClientRect();
-      const nx = (e.clientX - rect.left) / rect.width - 0.5;
-      const ny = (e.clientY - rect.top) / rect.height - 0.5;
-      const rigRect = rigRef.current?.getBoundingClientRect();
+      if (!stageRect.width || !stageRect.height) return;
+      const nx = (e.clientX - stageRect.left) / stageRect.width - 0.5;
+      const ny = (e.clientY - stageRect.top) / stageRect.height - 0.5;
       const mx = rigRect ? e.clientX - rigRect.left : 0;
       const my = rigRect ? e.clientY - rigRect.top : 0;
       pendingTiltRef.current = {
@@ -218,12 +231,17 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
       }
     };
 
+    stage.addEventListener('pointerenter', onEnter, { passive: true });
     stage.addEventListener('pointermove', onMove, { passive: true });
     stage.addEventListener('pointerleave', onLeave, { passive: true });
+    window.addEventListener('scroll', syncRects, { passive: true });
 
     return () => {
+      ro?.disconnect();
+      stage.removeEventListener('pointerenter', onEnter);
       stage.removeEventListener('pointermove', onMove);
       stage.removeEventListener('pointerleave', onLeave);
+      window.removeEventListener('scroll', syncRects);
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
     };
   }, []);
@@ -268,8 +286,6 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
 
       {/* Outer Track: Continuous incoming PDFs (left) & continuous outgoing WorkPacks (right) */}
       <div className={styles.pipelineTrack}>
-        <div className={styles.flowLineLeft} aria-hidden="true" />
-
         <div ref={rigRef} className={styles.rig}>
           {/* === 1A + 2: BUSY MULTI-PDF RUSH IN FRONT -> SHATTER INTO PAGES RAIL === */}
           <div className={styles.incomingLayer} aria-hidden="true">
@@ -415,14 +431,15 @@ export function WorkstationTheatre({ pausedByTransition = false }: WorkstationTh
                     >
                       <div className={styles.thumbTop}>
                         <span>Sheet {s.num}</span>
-                        {s.hit && <i>1 hit</i>}
                       </div>
                       <div className={styles.thumbBody}>
                         <span />
                         <span />
                         {s.hit && <em />}
                       </div>
-                      <div className={styles.thumbFoot}>Digital</div>
+                      <div className={styles.thumbFoot}>
+                        <span>{s.hit ? '1 hit' : 'Digital'}</span>
+                      </div>
                     </div>
                   ))}
                 </div>

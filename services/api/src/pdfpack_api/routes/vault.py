@@ -26,6 +26,7 @@ from pdfpack_api.auth import (
 )
 from pdfpack_api.errors import ValidationAppError
 from pdfpack_api.events import event_bus
+from pdfpack_api.metrics import metrics_registry
 from pdfpack_api.idempotency import (
     check_or_claim_idempotency,
     complete_idempotency,
@@ -33,7 +34,9 @@ from pdfpack_api.idempotency import (
 )
 from pdfpack_api.routes.auth import _is_secure_request
 from pdfpack_api.services.document_service import DocumentService
+from pdfpack_api.services.search_result_cache import search_result_cache
 from pdfpack_api.services.search_service import SearchService
+from pdfpack_api.routes.search import parse_source_types_param
 from pdfpack_common.models import (
     SearchQueryRequest,
     SearchResponse,
@@ -41,6 +44,7 @@ from pdfpack_common.models import (
     SuggestItem,
 )
 from pdfpack_common.normalizer import TagNormalizer
+from pdfpack_common.search_errors import SearchQueryError
 from pdfpack_common.tasks import TaskQueue
 import structlog
 
@@ -135,11 +139,13 @@ async def get_vault_statistics(
 async def suggest_vault_terms(
     q: str = Query(..., min_length=1, max_length=128),
     limit: int = Query(50, ge=1, le=200),
+    source_types: list[str] | None = Query(None),
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """Returns ranked autocomplete suggestions across all indexed PDFs in the tenant vault."""
     _enforce_prod_ws(identity)
     t_start = time.perf_counter()
+    parsed_sources = parse_source_types_param(source_types)
     effective_token, _ = TagNormalizer.extract_effective_suggest_token(q)
     if len(effective_token.strip()) < 2:
         elapsed_ms = (time.perf_counter() - t_start) * 1000.0
@@ -182,14 +188,19 @@ async def suggest_vault_terms(
         )
 
     raw_items, total_candidates = await asyncio.to_thread(
-        repo.suggest_terms, doc_ids, effective_token, limit
+        repo.suggest_terms, doc_ids, effective_token, limit, parsed_sources
     )
     if " " in q.strip() and not q.strip().startswith("/") and not q.strip().lower().startswith("regex:"):
-        phrase_items, _ = await asyncio.to_thread(repo.suggest_phrases, doc_ids, q, limit)
+        phrase_items, phrase_total = await asyncio.to_thread(
+            repo.suggest_phrases, doc_ids, q, limit, parsed_sources
+        )
         if phrase_items:
             seen_terms = {it["term"] for it in phrase_items}
-            raw_items = (phrase_items + [it for it in raw_items if it["term"] not in seen_terms])[:limit]
-            total_candidates = max(total_candidates, len(raw_items))
+            raw_term_count = len(raw_items)
+            deduped_terms = [it for it in raw_items if it["term"] not in seen_terms]
+            overlap = raw_term_count - len(deduped_terms)
+            raw_items = (phrase_items + deduped_terms)[:limit]
+            total_candidates = max(len(raw_items), total_candidates + phrase_total - overlap)
     elapsed_ms = (time.perf_counter() - t_start) * 1000.0
 
     return SearchSuggestResponse(
@@ -211,7 +222,17 @@ async def search_vault_documents(
     _enforce_prod_ws(identity)
     org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
     documents = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
-    return await asyncio.to_thread(SearchService.execute_vault_search, documents, request)
+    try:
+        cache_scope = (org_id, identity.workstation_id, "vault")
+        return await asyncio.to_thread(
+            SearchService.execute_vault_search,
+            documents,
+            request,
+            cache_scope_key=cache_scope,
+        )
+    except SearchQueryError as exc:
+        metrics_registry.record_search_error(exc.code)
+        raise ValidationAppError(code=exc.code, message=exc.message, details=exc.details) from exc
 
 
 @router.post("/bulk-delete")
@@ -222,11 +243,14 @@ async def bulk_delete_documents(
 ):
     """Permanently deletes multiple documents enforcing strict ownership and idempotency."""
     _enforce_prod_ws(identity)
-    idem_key, replay = check_or_claim_idempotency(request, identity, payload.model_dump(mode="json"))
+    idem_key, replay = await asyncio.to_thread(
+        check_or_claim_idempotency, request, identity, payload.model_dump(mode="json")
+    )
     if replay is not None:
         return replay
 
     deleted_ids: List[str] = []
+    failed_ids: List[str] = []
     try:
         for doc_id in payload.document_ids:
             doc = await asyncio.to_thread(repo.get_document, doc_id)
@@ -239,11 +263,13 @@ async def bulk_delete_documents(
 
             try:
                 DocumentService.cancel_pipeline(doc_id)
-                TaskQueue.cancel_document(doc_id)
-                repo.cancel_document(doc_id)
+                await asyncio.to_thread(TaskQueue.cancel_document, doc_id)
+                await asyncio.to_thread(repo.cancel_document, doc_id)
                 await asyncio.to_thread(repo.offload_document, doc_id, True)
+                search_result_cache.invalidate_document(doc_id)
                 deleted_ids.append(str(doc_id))
             except Exception as e:
+                failed_ids.append(str(doc_id))
                 logger.error("bulk_delete_item_failed", document_id=str(doc_id), error=str(e))
 
         await asyncio.to_thread(
@@ -255,17 +281,18 @@ async def bulk_delete_documents(
             "document",
             None,
             identity.workstation_id,
-            {"deleted_count": len(deleted_ids)},
+            {"deleted_count": len(deleted_ids), "failed_count": len(failed_ids)},
         )
         body = {
-            "status": "SUCCESS",
+            "status": "PARTIAL" if failed_ids else "SUCCESS",
             "deleted_count": len(deleted_ids),
             "deleted_ids": deleted_ids,
+            "failed_ids": failed_ids,
         }
-        complete_idempotency(idem_key, 200, body)
+        await asyncio.to_thread(complete_idempotency, idem_key, 200, body)
         return body
     except Exception:
-        release_idempotency(idem_key)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise
 
 
@@ -283,7 +310,9 @@ async def empty_tenant_vault(
             detail="Confirmation required. Set confirm=true to execute vault purge.",
         )
 
-    idem_key, replay = check_or_claim_idempotency(request, identity, payload.model_dump(mode="json"))
+    idem_key, replay = await asyncio.to_thread(
+        check_or_claim_idempotency, request, identity, payload.model_dump(mode="json")
+    )
     if replay is not None:
         return replay
 
@@ -299,9 +328,10 @@ async def empty_tenant_vault(
             try:
                 doc_uuid = UUID(str(doc_id))
                 DocumentService.cancel_pipeline(doc_uuid)
-                TaskQueue.cancel_document(doc_uuid)
-                repo.cancel_document(doc_uuid)
+                await asyncio.to_thread(TaskQueue.cancel_document, doc_uuid)
+                await asyncio.to_thread(repo.cancel_document, doc_uuid)
                 await asyncio.to_thread(repo.offload_document, doc_uuid, True)
+                search_result_cache.invalidate_document(doc_uuid)
                 purged_count += 1
             except Exception as e:
                 logger.error("empty_vault_item_failed", document_id=str(doc_id), error=str(e))
@@ -322,10 +352,10 @@ async def empty_tenant_vault(
             "purged_count": purged_count,
             "organization_id": identity.organization_id,
         }
-        complete_idempotency(idem_key, 200, body)
+        await asyncio.to_thread(complete_idempotency, idem_key, 200, body)
         return body
     except Exception:
-        release_idempotency(idem_key)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise
 
 
@@ -377,6 +407,7 @@ async def wipe_all_data(
     # 2. Atomically delete all DB records (including audit_logs & idempotency_keys) + VACUUM
     wipe_result = await asyncio.to_thread(repo.wipe_scope_data, org_id, ws_id)
     wiped_doc_ids = wipe_result["doc_ids"]
+    search_result_cache.invalidate_scope(org_id, ws_id)
 
     # Cancel any DB-only docs that weren't in RAM cache
     for did in wiped_doc_ids:

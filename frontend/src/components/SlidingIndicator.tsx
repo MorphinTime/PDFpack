@@ -67,14 +67,16 @@ export const SlidingPill: React.FC<SlidingPillProps> = ({
     return () => cancelAnimationFrame(id);
   }, [rect.ready]);
 
-  // Keep aligned on container resize (fonts loading, dynamic counts, window resize)
+  // Keep aligned on container or active child resize (fonts loading, dynamic counts, window resize)
   useEffect(() => {
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => measure());
     ro.observe(container);
+    const activeEl = container.querySelector<HTMLElement>('[data-sliding-active="true"]');
+    if (activeEl) ro.observe(activeEl);
     return () => ro.disconnect();
-  }, [containerRef, measure]);
+  }, [containerRef, measure, activeKey]);
 
   if (!rect.ready) return null;
 

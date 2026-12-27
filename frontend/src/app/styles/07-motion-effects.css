@@ -1,0 +1,1148 @@
+/* ==========================================================================
+   07. UNIFIED MOTION EFFECTS & 10 CREATIVE LOADERS
+   GPU-composited only (transform / translate / scale / rotate / opacity / clip-path).
+   Zero raw hex colors — strictly semantic design tokens & currentColor.
+   Full prefers-reduced-motion: reduce and pointer/hover gating included.
+   ========================================================================== */
+
+:root {
+  /* Punchier, crisp spring curves extending 01-base-tokens.css */
+  --ease-spring-punch: cubic-bezier(0.28, 1.42, 0.44, 1);
+  --ease-spring-settle: cubic-bezier(0.22, 1.24, 0.42, 1);
+  --dur-press-in: 95ms;
+}
+
+/* ==========================================================================
+   PART A: 10 CREATIVE LOADERS (ui-effect single source of truth)
+   ========================================================================== */
+
+.cl-root {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.cl-root--stack {
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cl-root--full {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+
+.cl-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.cl-status {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1.2;
+}
+
+/* 1. Gooey Orbit */
+@keyframes cl-gooey-orbit {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes cl-gooey-breathe {
+  0%, 100% { transform: scale(0.92); }
+  50% { transform: scale(1.08); }
+}
+
+.cl-gooey-sat {
+  transform-origin: 16px 16px;
+  animation: cl-gooey-orbit 1.15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.cl-gooey-core {
+  transform-origin: 16px 16px;
+  animation: cl-gooey-breathe 1.15s var(--ease-standard) infinite;
+}
+
+/* 2. Sliding Puzzle (3×3 grid) */
+.cl-puzzle {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 10%;
+}
+
+.cl-puzzle-tile {
+  border-radius: 22%;
+  background-color: currentColor;
+  animation: cl-puzzle-shift 1.4s var(--ease-standard) infinite;
+}
+
+.cl-puzzle-tile--a { animation-delay: 0ms; }
+.cl-puzzle-tile--b { animation-delay: 120ms; }
+.cl-puzzle-tile--c { animation-delay: 240ms; }
+.cl-puzzle-tile--d { animation-delay: 360ms; }
+.cl-puzzle-tile--e { animation-delay: 480ms; opacity: 0.72; }
+.cl-puzzle-tile--f { animation-delay: 600ms; }
+.cl-puzzle-tile--g { animation-delay: 720ms; }
+.cl-puzzle-tile--h { animation-delay: 840ms; opacity: 0.85; }
+
+@keyframes cl-puzzle-shift {
+  0%, 100% { opacity: 1; scale: 1; }
+  45% { opacity: 0.35; scale: 0.72; }
+  65% { opacity: 1; scale: 1.04; }
+}
+
+/* 3. Origami Fold */
+.cl-origami {
+  position: relative;
+  perspective: 120px;
+}
+
+.cl-origami-sheet {
+  position: absolute;
+  inset: 14%;
+  border-radius: 18%;
+  background-color: currentColor;
+}
+
+.cl-origami-sheet--base {
+  opacity: 0.28;
+  transform: rotate(45deg);
+}
+
+.cl-origami-sheet--fold {
+  transform: rotate(45deg);
+  animation: cl-origami-flip 1.25s var(--ease-standard) infinite;
+}
+
+@keyframes cl-origami-flip {
+  0% { transform: rotate(45deg) rotateX(0deg) rotateY(0deg); opacity: 1; }
+  35% { transform: rotate(45deg) rotateX(180deg) rotateY(0deg); opacity: 0.78; }
+  70% { transform: rotate(45deg) rotateX(180deg) rotateY(180deg); opacity: 1; }
+  100% { transform: rotate(45deg) rotateX(360deg) rotateY(180deg); opacity: 1; }
+}
+
+/* 4. Liquid Pill */
+.cl-liquid-pill {
+  position: relative;
+  border-radius: var(--radius-full);
+  background-color: color-mix(in srgb, currentColor 18%, transparent);
+  overflow: hidden;
+}
+
+.cl-liquid-pill-fill {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background-color: currentColor;
+  transform-origin: left center;
+  transition: transform 240ms var(--ease-standard);
+  overflow: hidden;
+}
+
+.cl-liquid-pill:not(.cl-liquid-pill--determinate) .cl-liquid-pill-fill {
+  animation: cl-liquid-sweep 1.35s var(--ease-standard) infinite;
+}
+
+.cl-liquid-pill-wave {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.36) 50%,
+    transparent 100%
+  );
+  animation: cl-liquid-slosh 1.05s linear infinite;
+}
+
+@keyframes cl-liquid-sweep {
+  0% { transform: translateX(-65%) scaleX(0.5); }
+  50% { transform: translateX(18%) scaleX(0.75); }
+  100% { transform: translateX(105%) scaleX(0.5); }
+}
+
+@keyframes cl-liquid-slosh {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+
+/* 5. Block Hop */
+.cl-block-hop {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cl-block-hop-item {
+  border-radius: 30%;
+  background-color: currentColor;
+  animation: cl-block-hop-bounce 680ms var(--ease-spring-punch) infinite;
+}
+
+.cl-block-hop-item:nth-child(2) { animation-delay: 110ms; }
+.cl-block-hop-item:nth-child(3) { animation-delay: 220ms; }
+
+@keyframes cl-block-hop-bounce {
+  0%, 70%, 100% { transform: translateY(0) scaleY(1); opacity: 0.68; }
+  25% { transform: translateY(-48%) scaleY(1.1); opacity: 1; }
+  45% { transform: translateY(10%) scaleY(0.86); opacity: 0.9; }
+}
+
+/* 6. Sand Timer */
+.cl-sand-timer {
+  animation: cl-sand-flip 2.4s var(--ease-standard) infinite;
+}
+
+.cl-sand-top {
+  transform-origin: 12px 10.6px;
+  animation: cl-sand-drain 2.4s linear infinite;
+}
+
+.cl-sand-bottom {
+  transform-origin: 12px 19.6px;
+  animation: cl-sand-fill 2.4s linear infinite;
+}
+
+.cl-sand-stream {
+  animation: cl-sand-trickle 1.2s ease-out infinite;
+}
+
+@keyframes cl-sand-flip {
+  0%, 72% { transform: rotate(0deg); }
+  92%, 100% { transform: rotate(180deg); }
+}
+
+@keyframes cl-sand-drain {
+  0% { transform: scaleY(1); opacity: 0.95; }
+  70%, 100% { transform: scaleY(0.08); opacity: 0.35; }
+}
+
+@keyframes cl-sand-fill {
+  0% { transform: scaleY(0.08); opacity: 0.35; }
+  70%, 100% { transform: scaleY(1); opacity: 0.95; }
+}
+
+@keyframes cl-sand-trickle {
+  0% { opacity: 0.9; transform: translateY(0); }
+  100% { opacity: 0.25; transform: translateY(1px); }
+}
+
+/* 7. Pixel Snake */
+.cl-snake {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 12%;
+}
+
+.cl-snake-cell {
+  border-radius: 25%;
+  background-color: currentColor;
+  opacity: 0.14;
+}
+
+.cl-snake-cell--path {
+  animation: cl-snake-glow 880ms var(--ease-standard) infinite;
+}
+
+@keyframes cl-snake-glow {
+  0%, 100% { opacity: 0.16; scale: 0.84; }
+  25% { opacity: 1; scale: 1.04; }
+  55% { opacity: 0.48; scale: 0.94; }
+}
+
+/* 8. Soft Dial */
+.cl-dial-knob {
+  transform-origin: 14px 14px;
+  animation: cl-dial-turn 1.1s linear infinite;
+}
+
+.cl-dial-tick {
+  opacity: 0.22;
+  animation: cl-dial-pulse 800ms var(--ease-standard) infinite;
+}
+
+@keyframes cl-dial-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes cl-dial-pulse {
+  0%, 100% { opacity: 0.22; }
+  20% { opacity: 1; }
+  55% { opacity: 0.35; }
+}
+
+/* 9. Seed Sprout */
+.cl-sprout-stem {
+  transform-origin: 16px 21px;
+  animation: cl-sprout-grow 1.8s var(--ease-spring-settle) infinite;
+}
+
+.cl-sprout-leaf--left {
+  transform-origin: 16px 15.5px;
+  animation: cl-sprout-leaf-l 1.8s var(--ease-spring-punch) infinite;
+}
+
+.cl-sprout-leaf--right {
+  transform-origin: 16px 13.5px;
+  animation: cl-sprout-leaf-r 1.8s var(--ease-spring-punch) infinite;
+}
+
+.cl-sprout-bloom {
+  transform-origin: 16px 8.5px;
+  animation: cl-sprout-bloom 1.8s var(--ease-spring-punch) infinite;
+}
+
+@keyframes cl-sprout-grow {
+  0% { transform: scaleY(0.15); opacity: 0.4; }
+  35%, 82% { transform: scaleY(1); opacity: 1; }
+  100% { transform: scaleY(0.15); opacity: 0.4; }
+}
+
+@keyframes cl-sprout-leaf-l {
+  0%, 18% { transform: scale(0.2) rotate(-24deg); opacity: 0; }
+  50%, 82% { transform: scale(1) rotate(0deg); opacity: 1; }
+  100% { transform: scale(0.2) rotate(-24deg); opacity: 0; }
+}
+
+@keyframes cl-sprout-leaf-r {
+  0%, 28% { transform: scale(0.2) rotate(24deg); opacity: 0; }
+  60%, 82% { transform: scale(1) rotate(0deg); opacity: 1; }
+  100% { transform: scale(0.2) rotate(24deg); opacity: 0; }
+}
+
+@keyframes cl-sprout-bloom {
+  0%, 42% { transform: scale(0.15); opacity: 0; }
+  68%, 82% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(0.15); opacity: 0; }
+}
+
+/* 10. Paper Plane (Infinity loop) */
+.cl-plane-trail {
+  stroke-dasharray: 28 36;
+  animation: cl-plane-dash 1.35s linear infinite;
+}
+
+.cl-plane-craft {
+  animation: cl-plane-loop 1.35s var(--ease-standard) infinite;
+}
+
+@keyframes cl-plane-dash {
+  from { stroke-dashoffset: 64; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes cl-plane-loop {
+  0% { transform: translate(7px, 13px) rotate(-42deg) scale(0.95); }
+  25% { transform: translate(18px, 6px) rotate(14deg) scale(1); }
+  50% { transform: translate(35px, 13px) rotate(42deg) scale(0.95); }
+  75% { transform: translate(22px, 20px) rotate(168deg) scale(1); }
+  100% { transform: translate(7px, 13px) rotate(318deg) scale(0.95); }
+}
+
+/* ==========================================================================
+   PART B: HIGH-CRAFT INTERACTIVE EFFECTS
+   ========================================================================== */
+
+/* 3. Magnetic Button */
+.ui-magnetic {
+  translate: 0 0;
+  transition:
+    translate 260ms var(--ease-spring-punch),
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring-punch);
+}
+
+.ui-magnetic-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: inherit;
+  translate: 0 0;
+  transition: translate 220ms var(--ease-spring-settle);
+}
+
+/* 6. Button to Progress */
+.ui-btn-progress {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.ui-btn-progress-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  transform-origin: left center;
+}
+
+.ui-btn-progress--determinate .ui-btn-progress-bar {
+  transition: transform 240ms var(--ease-standard);
+}
+
+.ui-btn-progress--indeterminate .ui-btn-progress-bar {
+  animation: cl-liquid-slosh 1.1s linear infinite;
+}
+
+/* 10. Liquid Heart */
+.ui-liquid-heart {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-full);
+  background-color: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring-punch);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ui-liquid-heart:hover:not(:disabled) {
+    border-color: var(--danger-border-strong);
+    color: var(--primary);
+  }
+}
+
+.ui-liquid-heart:active:not(:disabled) {
+  scale: var(--press-scale);
+  transition-duration: var(--dur-press-in);
+}
+
+.ui-liquid-heart:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.ui-liquid-heart[data-active='true'] {
+  border-color: var(--danger-border-strong);
+  background-color: var(--danger-surface-tint);
+  color: var(--primary);
+}
+
+.ui-liquid-heart-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ui-liquid-heart-fill-mask {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  clip-path: inset(100% 0 0 0);
+  transition: clip-path 340ms var(--ease-spring-settle);
+}
+
+.ui-liquid-heart[data-active='true'] .ui-liquid-heart-fill-mask {
+  clip-path: inset(0 0 0 0);
+  animation: ui-liquid-slosh-in 420ms var(--ease-spring-punch) both;
+}
+
+.ui-liquid-heart[data-active='true'] .ui-liquid-heart-icon {
+  animation: ui-heart-pop 340ms var(--ease-spring-punch) both;
+}
+
+@keyframes ui-liquid-slosh-in {
+  0% { clip-path: inset(100% 0 0 0); rotate: -8deg; }
+  45% { clip-path: inset(32% 0 0 0); rotate: 6deg; }
+  75% { clip-path: inset(8% 0 0 0); rotate: -2deg; }
+  100% { clip-path: inset(0 0 0 0); rotate: 0deg; }
+}
+
+@keyframes ui-heart-pop {
+  0% { scale: 0.88; }
+  55% { scale: 1.18; }
+  100% { scale: 1; }
+}
+
+.ui-liquid-heart-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 5. Skeleton Handoff (directional shimmer + smooth crossfade entry) */
+.ui-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg-surface-active);
+  animation: none;
+}
+
+.ui-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.56) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: cl-liquid-slosh 1.25s var(--ease-standard) infinite;
+}
+
+@keyframes motion-handoff-in {
+  from { opacity: 0.01; translate: 0 3px; scale: 0.99; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+
+.motion-handoff-in {
+  animation: motion-handoff-in 220ms var(--ease-standard) both;
+}
+
+/* ==========================================================================
+   PART C: PUNCHIER, SMOOTHER, MORE INTERACTIVE POLISH ACROSS ALL CONTROLS & MODALS
+   ========================================================================== */
+
+/* Fix Tooltip scale collision: standalone `scale` won't fight inline translate */
+.ui-tooltip {
+  scale: 1;
+  transition:
+    opacity var(--dur-fast) var(--ease-standard),
+    scale var(--dur-fast) var(--ease-spring-punch);
+}
+
+@starting-style {
+  .ui-tooltip {
+    opacity: 0;
+    transform: none;
+    scale: 0.92;
+  }
+}
+
+/* Punchier tactile press-and-spring across ALL buttons, tabs, chips, cards, and bespoke modal classes */
+.btn-primary,
+.btn-secondary,
+.btn-ghost,
+.btn-muted,
+.ui-page-item,
+.ui-chip--interactive,
+.ui-step-btn,
+.ui-popover-trigger,
+.header-btn,
+.header-doc-switcher,
+.header-menu-trigger,
+.cp-hdr-reset-btn,
+.cp-hdr-templates-btn,
+.cp-hdr-close-btn,
+.cp-ftr-done-btn,
+.cp-ftr-export-btn,
+.cp-tab-btn,
+.cp-seg-btn,
+.cp-add-btn,
+.cp-row-icon-btn,
+.cp-swatch-btn,
+.cp-pv-tool-btn,
+.cp-pv-icon-btn,
+.cp-pv-fit-btn,
+.cp-pv-guides-btn,
+.batch-filter-btn,
+.batch-open-btn,
+.batch-skip-btn,
+.batch-remove-btn,
+.erm-footer-btn,
+.erm-download-btn,
+.erm-rename-btn,
+.vault-action-trigger {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    scale 260ms var(--ease-spring-punch),
+    translate 260ms var(--ease-spring-punch);
+}
+
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-ghost:active:not(:disabled),
+.btn-muted:active:not(:disabled),
+.header-btn:active:not(:disabled),
+.header-doc-switcher:active:not(:disabled),
+.header-menu-trigger:active:not(:disabled),
+.cp-hdr-reset-btn:active:not(:disabled),
+.cp-hdr-templates-btn:active:not(:disabled),
+.cp-hdr-close-btn:active:not(:disabled),
+.cp-ftr-done-btn:active:not(:disabled),
+.cp-ftr-export-btn:active:not(:disabled),
+.cp-add-btn:active:not(:disabled),
+.cp-row-icon-btn:active:not(:disabled),
+.cp-swatch-btn:active:not(:disabled),
+.cp-pv-tool-btn:active:not(:disabled),
+.cp-pv-icon-btn:active:not(:disabled),
+.cp-pv-fit-btn:active:not(:disabled),
+.cp-pv-guides-btn:active:not(:disabled),
+.batch-open-btn:active:not(:disabled),
+.batch-skip-btn:active:not(:disabled),
+.batch-remove-btn:active:not(:disabled),
+.erm-footer-btn:active:not(:disabled),
+.erm-download-btn:active:not(:disabled),
+.erm-rename-btn:active:not(:disabled),
+.vault-action-trigger:active:not(:disabled) {
+  scale: 0.94;
+  transition-duration: var(--dur-press-in);
+  transition-timing-function: var(--ease-press);
+}
+
+.cp-tab-btn:active:not(:disabled),
+.cp-seg-btn:active:not(:disabled),
+.batch-filter-btn:active:not(:disabled) {
+  scale: 0.96;
+  transition-duration: var(--dur-press-in);
+  transition-timing-function: var(--ease-press);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover:not(:disabled),
+  .cp-ftr-export-btn:hover:not(:disabled),
+  .erm-download-btn:hover:not(:disabled) {
+    translate: 0 -2px;
+    box-shadow: var(--shadow-hover);
+  }
+  .btn-secondary:hover:not(:disabled),
+  .btn-ghost:hover:not(:disabled),
+  .header-btn:hover:not(:disabled),
+  .cp-hdr-reset-btn:hover:not(:disabled),
+  .cp-hdr-templates-btn:hover:not(:disabled),
+  .cp-ftr-done-btn:hover:not(:disabled),
+  .cp-add-btn:hover:not(:disabled),
+  .erm-footer-btn:hover:not(:disabled) {
+    translate: 0 -1.5px;
+    box-shadow: var(--shadow-hover);
+  }
+  .ui-card:hover:not([data-disabled='true']):not([data-selected='true']),
+  .cp-drag-card:hover:not(.cp-drag-card--dragging),
+  .cp-master-card:hover,
+  .pane-card-item:hover:not(.pane-card-item--active) {
+    translate: 0 -2px;
+    box-shadow: var(--shadow-hover);
+  }
+  .ui-page-item:hover:not(:disabled):not([aria-current='page']),
+  .cp-swatch-btn:hover:not(:disabled),
+  .cp-row-icon-btn:hover:not(:disabled),
+  .cp-pv-tool-btn:hover:not(:disabled),
+  .cp-pv-icon-btn:hover:not(:disabled) {
+    translate: 0 -1.5px;
+    scale: 1.06;
+  }
+  .ui-chip--interactive:hover:not(:disabled):not([data-selected='true']) {
+    translate: 0 -1px;
+    scale: 1.03;
+  }
+  .header-menu-trigger:hover:not(:disabled) {
+    scale: 1.06;
+  }
+  .cp-hdr-icon-tile:hover {
+    scale: 1.06;
+    rotate: -3deg;
+  }
+}
+
+/* 1. Toggle Squash boost on Switch (shared + Cover Page + Orientation), Checkbox, and Radio */
+.ui-switch-thumb--squash,
+.cp-switch-thumb--squash {
+  animation: ui-switch-squash 300ms var(--ease-spring) both;
+}
+
+.ui-check-native:checked + .ui-check-box {
+  animation: ui-check-pop 280ms var(--ease-spring) both;
+}
+
+.ui-radio-native:checked + .ui-radio-dot {
+  animation: ui-check-pop 260ms var(--ease-spring) both;
+}
+
+@keyframes ui-check-pop {
+  0% { scale: 0.84; }
+  55% { scale: 1.16; }
+  100% { scale: 1; }
+}
+
+/* 4. Tab Pill Glide — crisp leading/trailing spring feel */
+.sliding-pill--ready {
+  transition:
+    transform 280ms var(--ease-spring-soft),
+    width 280ms var(--ease-spring-soft),
+    height 280ms var(--ease-spring-soft),
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
+}
+
+/* 7. Origin-Aware Menus, Popovers, Multi-Select */
+.ui-multiselect-menu {
+  scale: 1;
+  transition:
+    opacity var(--dur-fast) var(--ease-standard),
+    scale 230ms var(--ease-spring-soft);
+}
+
+@starting-style {
+  .ui-multiselect-menu {
+    opacity: 0;
+    transform: none;
+    scale: 0.92;
+  }
+}
+
+.ui-multiselect-menu--exiting {
+  transform: none;
+  scale: 0.94;
+}
+
+/* 8. Search Expand — clearly perceptible focus lift & icon pop (matches specificity) */
+.header-search-box,
+.ui-search-wrap {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow 220ms var(--ease-spring-soft),
+    scale 240ms var(--ease-spring-soft);
+}
+
+.header-search-box:focus-within:not(.header-search-box-disabled),
+.ui-search-wrap:focus-within {
+  scale: 1.015;
+  box-shadow: 0 0 0 2px var(--primary), 0 6px 16px rgba(22, 22, 22, 0.08);
+}
+
+.header-search-box:focus-within:not(.header-search-box-disabled) .header-search-icon,
+.ui-search-wrap:focus-within .ui-search-icon {
+  color: var(--primary);
+  scale: 1.15;
+  rotate: -6deg;
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    scale 240ms var(--ease-spring),
+    rotate 240ms var(--ease-spring);
+}
+
+/* 9. Velocity Tilt smoothness on Carousel, Drawer, and Slider thumb */
+.ui-carousel-track,
+.ui-drawer {
+  transform-origin: center center;
+}
+
+.ui-carousel-track:not([data-dragging='true']),
+.ui-drawer:not([data-dragging='true']) {
+  transition:
+    rotate 260ms var(--ease-spring-settle),
+    transform var(--dur-emphasis) var(--ease-drawer);
+}
+
+/* Modals, Drawers, Toasts — crisp spring entrance, snappy exit */
+.modal-surface {
+  transition:
+    opacity 240ms var(--ease-standard),
+    transform 300ms var(--ease-spring-soft);
+}
+
+.ui-toast {
+  transition:
+    opacity 220ms var(--ease-standard),
+    transform 280ms var(--ease-spring-soft);
+}
+
+/* Inputs & Textareas — crisp focus response without layout shift */
+.ui-select,
+.ui-search-input,
+.wipe-modal-input {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+/* Data Table rows & Menu items — responsive tactile highlight */
+.ui-menu-item:active:not(:disabled),
+.header-menu-item:active:not(:disabled),
+.vault-action-item:active:not(:disabled) {
+  scale: 0.98;
+  transition-duration: var(--dur-press-in);
+}
+
+.ui-tr:active:not([data-disabled='true']),
+.batch-row:active:not(.batch-row--disabled) {
+  background-color: var(--bg-surface-active);
+}
+
+/* Stepper wake-up pop */
+.ui-step[data-state='current'] .ui-step-node {
+  animation: ui-check-pop 300ms var(--ease-spring) both;
+}
+
+/* Accordion inner settle */
+.ui-accordion-panel[data-open='true'] .ui-accordion-inner {
+  transition:
+    opacity 210ms var(--ease-standard) 45ms,
+    translate 260ms var(--ease-spring-soft) 35ms,
+    visibility 0s linear 0ms;
+}
+
+/* Cover Page Studio drag card lift & press */
+.cp-drag-card,
+.cp-master-card,
+.pane-card-item {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    scale 240ms var(--ease-spring-punch),
+    translate 240ms var(--ease-spring-punch);
+}
+
+.cp-drag-card:active:not(.cp-drag-card--dragging),
+.pane-card-item:active:not(:disabled) {
+  scale: 0.98;
+  transition-duration: var(--dur-press-in);
+}
+
+/* ==========================================================================
+   PART D: ALL REMAINING MODAL COMPONENTS (Universal Close, Template Manager,
+   Orientation, Indexing Status, Export Result, Wipe Data, Tutorial, Confirm,
+   About, Fail-Closed, Quick Save)
+   ========================================================================== */
+
+.ui-modal-close,
+.cp-tm-close-btn,
+.cp-tm-action-btn,
+.cp-tm-apply-btn,
+.cp-tm-seg-btn,
+.cp-tm-undo-btn,
+.cp-tm-accordion-trigger,
+.cp-tm-save-cta,
+.cp-tm-sub-submit,
+.orient-btn-cancel,
+.orient-btn-confirm,
+.orient-btn-quick,
+.orient-close-btn,
+.orient-filter-btn,
+.orient-mixed-btn,
+.orient-scope-btn,
+.orient-segment-btn,
+.orient-tool-btn,
+.orient-reset-link,
+.orient-override-chip,
+.idx-accordion-trigger,
+.idx-copy-btn,
+.idx-filter-tab,
+.idx-jump-btn,
+.idx-legend-btn,
+.idx-page-chip,
+.idx-range-pill,
+.idx-warning-jump-chip,
+.erm-close-btn,
+.erm-close-action,
+.erm-copy-btn,
+.erm-details-trigger,
+.erm-expand-btn,
+.erm-filename-trigger,
+.erm-icon-action,
+.erm-preview-btn,
+.wipe-modal-btn,
+.wipe-modal-close,
+.wipe-modal-submit,
+.tutorial-example-chip,
+.header-search-opt-pill,
+.btn-press-soft {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    scale 260ms var(--ease-spring-punch),
+    translate 260ms var(--ease-spring-punch);
+}
+
+.ui-modal-close:active:not(:disabled),
+.cp-tm-close-btn:active:not(:disabled),
+.cp-tm-action-btn:active:not(:disabled),
+.cp-tm-apply-btn:active:not(:disabled),
+.cp-tm-undo-btn:active:not(:disabled),
+.cp-tm-save-cta:active:not(:disabled),
+.cp-tm-sub-submit:active:not(:disabled),
+.orient-btn-cancel:active:not(:disabled),
+.orient-btn-confirm:active:not(:disabled),
+.orient-btn-quick:active:not(:disabled),
+.orient-close-btn:active:not(:disabled),
+.orient-mixed-btn:active:not(:disabled),
+.orient-tool-btn:active:not(:disabled),
+.orient-reset-link:active:not(:disabled),
+.idx-copy-btn:active:not(:disabled),
+.idx-jump-btn:active:not(:disabled),
+.idx-page-chip:active:not(:disabled),
+.idx-warning-jump-chip:active:not(:disabled),
+.erm-close-btn:active:not(:disabled),
+.erm-close-action:active:not(:disabled),
+.erm-copy-btn:active:not(:disabled),
+.erm-expand-btn:active:not(:disabled),
+.erm-icon-action:active:not(:disabled),
+.erm-preview-btn:active:not(:disabled),
+.wipe-modal-btn:active:not(:disabled),
+.wipe-modal-close:active:not(:disabled),
+.wipe-modal-submit:active:not(:disabled),
+.tutorial-example-chip:active:not(:disabled),
+.header-search-opt-pill:active:not(:disabled) {
+  scale: 0.94;
+  transition-duration: var(--dur-press-in);
+  transition-timing-function: var(--ease-press);
+}
+
+.cp-tm-seg-btn:active:not(:disabled),
+.cp-tm-accordion-trigger:active:not(:disabled),
+.orient-filter-btn:active:not(:disabled),
+.orient-scope-btn:active:not(:disabled),
+.orient-segment-btn:active:not(:disabled),
+.orient-override-chip:active:not(:disabled),
+.idx-accordion-trigger:active:not(:disabled),
+.idx-filter-tab:active:not(:disabled),
+.idx-legend-btn:active:not(:disabled),
+.idx-range-pill:active:not(:disabled),
+.erm-details-trigger:active:not(:disabled),
+.erm-filename-trigger:active:not(:disabled),
+.btn-press-soft:active:not(:disabled) {
+  scale: 0.96;
+  transition-duration: var(--dur-press-in);
+  transition-timing-function: var(--ease-press);
+}
+
+.cp-tm-row,
+.orient-file-card,
+.orient-toggle-card,
+.erm-file-card,
+.erm-sheet-row,
+.idx-card {
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    scale 240ms var(--ease-spring-punch),
+    translate 240ms var(--ease-spring-punch);
+}
+
+.cp-tm-row:active:not(:disabled),
+.erm-sheet-row:active:not(:disabled) {
+  scale: 0.985;
+  transition-duration: var(--dur-press-in);
+}
+
+.orient-switch--animate-on .orient-switch-thumb,
+.orient-switch--animate-off .orient-switch-thumb {
+  animation-duration: 300ms;
+  animation-timing-function: var(--ease-spring);
+}
+
+.idx-step-node--active {
+  animation-timing-function: var(--ease-spring);
+}
+
+.cp-input:focus-visible,
+.cp-tm-search-input:focus-visible,
+.cp-tm-field-input:focus-visible,
+.idx-jump-input:focus-visible,
+.erm-rename-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--primary), 0 4px 12px rgba(22, 22, 22, 0.08);
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow 200ms var(--ease-spring-soft);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cp-tm-apply-btn--primary:hover:not(:disabled),
+  .cp-tm-save-cta:hover:not(:disabled),
+  .cp-tm-sub-submit:hover:not(:disabled),
+  .orient-btn-confirm:hover:not(:disabled),
+  .wipe-modal-submit:hover:not(:disabled) {
+    translate: 0 -2px;
+    box-shadow: var(--shadow-hover);
+  }
+  .cp-tm-action-btn:hover:not(:disabled),
+  .cp-tm-undo-btn:hover:not(:disabled),
+  .orient-btn-cancel:hover:not(:disabled),
+  .orient-btn-quick:hover:not(:disabled),
+  .orient-mixed-btn:hover:not(:disabled),
+  .orient-tool-btn:hover:not(:disabled),
+  .idx-copy-btn:hover:not(:disabled),
+  .idx-jump-btn:hover:not(:disabled),
+  .idx-warning-jump-chip:hover:not(:disabled),
+  .erm-close-action:hover:not(:disabled),
+  .erm-copy-btn:hover:not(:disabled),
+  .erm-expand-btn:hover:not(:disabled),
+  .erm-icon-action:hover:not(:disabled),
+  .erm-preview-btn:hover:not(:disabled),
+  .wipe-modal-btn:hover:not(:disabled),
+  .tutorial-example-chip:hover:not(:disabled),
+  .header-search-opt-pill:hover:not(:disabled) {
+    translate: 0 -1.5px;
+    box-shadow: var(--shadow-hover);
+  }
+  .idx-page-chip:hover:not(:disabled),
+  .idx-range-pill:hover:not(:disabled),
+  .orient-override-chip:hover:not(:disabled) {
+    translate: 0 -1px;
+    scale: 1.06;
+  }
+  .cp-tm-row:hover:not(:disabled),
+  .orient-toggle-card:hover,
+  .erm-sheet-row:hover,
+  .idx-card:hover {
+    translate: 0 -1.5px;
+    box-shadow: var(--shadow-hover);
+  }
+  .ui-modal-close:hover:not(:disabled),
+  .cp-tm-close-btn:hover:not(:disabled),
+  .orient-close-btn:hover:not(:disabled),
+  .erm-close-btn:hover:not(:disabled),
+  .wipe-modal-close:hover:not(:disabled) {
+    scale: 1.08;
+  }
+}
+
+/* Reduced motion guard — gentle opacity fades only, no spatial motion */
+@media (prefers-reduced-motion: reduce) {
+  .cl-gooey-sat,
+  .cl-gooey-core,
+  .cl-puzzle-tile,
+  .cl-origami-sheet--fold,
+  .cl-liquid-pill-fill,
+  .cl-liquid-pill-wave,
+  .cl-block-hop-item,
+  .cl-sand-timer,
+  .cl-sand-top,
+  .cl-sand-bottom,
+  .cl-sand-stream,
+  .cl-snake-cell--path,
+  .cl-dial-knob,
+  .cl-dial-tick,
+  .cl-sprout-stem,
+  .cl-sprout-leaf,
+  .cl-sprout-bloom,
+  .cl-plane-trail,
+  .cl-plane-craft,
+  .ui-skeleton::after,
+  .ui-liquid-heart-fill-mask,
+  .ui-liquid-heart-icon,
+  .ui-btn-progress-bar,
+  .ui-check-native:checked + .ui-check-box,
+  .ui-radio-native:checked + .ui-radio-dot,
+  .ui-step[data-state='current'] .ui-step-node,
+  .cp-switch-thumb--squash,
+  .motion-handoff-in {
+    animation: none !important;
+  }
+
+  .cl-mark {
+    opacity: 0.78;
+    animation: cl-reduced-fade 1.2s var(--ease-standard) infinite !important;
+  }
+
+  .ui-magnetic,
+  .ui-magnetic-inner,
+  .header-search-box:focus-within:not(.header-search-box-disabled),
+  .ui-search-wrap:focus-within,
+  .header-search-box:focus-within:not(.header-search-box-disabled) .header-search-icon,
+  .ui-search-wrap:focus-within .ui-search-icon,
+  .btn-primary:hover:not(:disabled),
+  .btn-secondary:hover:not(:disabled),
+  .btn-ghost:hover:not(:disabled),
+  .header-btn:hover:not(:disabled),
+  .header-menu-trigger:hover:not(:disabled),
+  .cp-hdr-reset-btn:hover:not(:disabled),
+  .cp-hdr-templates-btn:hover:not(:disabled),
+  .cp-hdr-icon-tile:hover,
+  .cp-ftr-done-btn:hover:not(:disabled),
+  .cp-ftr-export-btn:hover:not(:disabled),
+  .cp-add-btn:hover:not(:disabled),
+  .cp-drag-card:hover:not(.cp-drag-card--dragging),
+  .cp-master-card:hover,
+  .cp-swatch-btn:hover:not(:disabled),
+  .cp-row-icon-btn:hover:not(:disabled),
+  .cp-pv-tool-btn:hover:not(:disabled),
+  .cp-pv-icon-btn:hover:not(:disabled),
+  .erm-footer-btn:hover:not(:disabled),
+  .erm-download-btn:hover:not(:disabled),
+  .pane-card-item:hover:not(.pane-card-item--active),
+  .cp-tm-apply-btn--primary:hover:not(:disabled),
+  .cp-tm-save-cta:hover:not(:disabled),
+  .cp-tm-sub-submit:hover:not(:disabled),
+  .cp-tm-action-btn:hover:not(:disabled),
+  .cp-tm-undo-btn:hover:not(:disabled),
+  .cp-tm-row:hover:not(:disabled),
+  .cp-tm-close-btn:hover:not(:disabled),
+  .orient-btn-confirm:hover:not(:disabled),
+  .orient-btn-cancel:hover:not(:disabled),
+  .orient-btn-quick:hover:not(:disabled),
+  .orient-mixed-btn:hover:not(:disabled),
+  .orient-tool-btn:hover:not(:disabled),
+  .orient-override-chip:hover:not(:disabled),
+  .orient-toggle-card:hover,
+  .orient-close-btn:hover:not(:disabled),
+  .idx-copy-btn:hover:not(:disabled),
+  .idx-jump-btn:hover:not(:disabled),
+  .idx-warning-jump-chip:hover:not(:disabled),
+  .idx-page-chip:hover:not(:disabled),
+  .idx-range-pill:hover:not(:disabled),
+  .idx-card:hover,
+  .erm-close-action:hover:not(:disabled),
+  .erm-copy-btn:hover:not(:disabled),
+  .erm-expand-btn:hover:not(:disabled),
+  .erm-icon-action:hover:not(:disabled),
+  .erm-preview-btn:hover:not(:disabled),
+  .erm-sheet-row:hover,
+  .erm-close-btn:hover:not(:disabled),
+  .wipe-modal-submit:hover:not(:disabled),
+  .wipe-modal-btn:hover:not(:disabled),
+  .wipe-modal-close:hover:not(:disabled),
+  .tutorial-example-chip:hover:not(:disabled),
+  .header-search-opt-pill:hover:not(:disabled),
+  .ui-modal-close:hover:not(:disabled),
+  .ui-card:hover:not([data-disabled='true']):not([data-selected='true']),
+  .ui-page-item:hover:not(:disabled):not([aria-current='page']),
+  .ui-chip--interactive:hover:not(:disabled):not([data-selected='true']) {
+    translate: none !important;
+    scale: none !important;
+    rotate: none !important;
+  }
+
+  @keyframes cl-reduced-fade {
+    0%, 100% { opacity: 0.52; }
+    50% { opacity: 0.96; }
+  }
+}

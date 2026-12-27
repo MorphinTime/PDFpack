@@ -44,11 +44,19 @@ class Settings(BaseSettings):
     MAX_FILE_SIZE_BYTES: int = 524288000  # 500 MB
     MAX_PAGE_COUNT: int = 500
     MAX_PREVIEW_PIXELS: int = 16777216  # 16 MP cap (e.g., 4096x4096)
+    MAX_SESSION_STORAGE_BYTES: int = 2147483648  # 2 GB per isolated workstation session
+    MIN_FREE_DISK_BYTES: int = 1073741824  # 1 GB safety buffer on server disk
+    MAX_PENDING_QUEUE_DEPTH: int = 200  # Soft threshold to inform user uploads are queued
 
     # Processing Limits
     OCR_PAGE_TIMEOUT_SECONDS: int = 45
     OCR_DEFAULT_DPI: int = 300
     OCR_MAX_CONCURRENT_DOCS: int = 2
+
+    @property
+    def is_production_like(self) -> bool:
+        """True for production, staging, or any environment other than development/test."""
+        return (self.ENVIRONMENT or "development").strip().lower() not in ("development", "test")
 
     @property
     def preview_dir(self) -> Path:

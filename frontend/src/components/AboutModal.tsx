@@ -119,18 +119,11 @@ export const AboutModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setAboutModal(false)}
-            className="btn-ghost"
-            style={{
-              height: '32px',
-              width: '32px',
-              padding: 0,
-              borderRadius: 'var(--radius-sm)',
-              border: 'none',
-              color: 'var(--muted)',
-            }}
-            title="Close dialog (Esc)"
+            className="ui-modal-close"
+            title="Close (Esc)"
+            aria-label="Close About dialog"
           >
-            <X size={18} />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
@@ -155,8 +148,8 @@ export const AboutModal: React.FC = () => {
                     width: '36px',
                     height: '36px',
                     borderRadius: 'var(--radius-full)',
-                    backgroundColor: '#FDF2F2',
-                    border: '1px solid rgba(229, 50, 45, 0.3)',
+                    backgroundColor: 'var(--danger-surface)',
+                    border: '1px solid var(--danger-border)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -194,7 +187,6 @@ export const AboutModal: React.FC = () => {
                   fontSize: '11px',
                   textDecoration: 'none',
                   borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'var(--canvas)',
                 }}
               >
                 <span>GitHub Profile</span>

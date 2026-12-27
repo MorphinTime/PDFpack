@@ -22,12 +22,14 @@ from pdfpack_common.redis_pool import get_sync_redis, get_async_redis
 
 logger = structlog.get_logger("pdfpack_api.auth")
 
-# Explicit RBAC permission map (single source of truth)
+# Explicit permission map (single source of truth).
+# Each isolated workstation session belongs to a single engineer who owns and may delete
+# their own session's files; safety overrides and cross-org access remain restricted.
 ROLE_PERMISSIONS: Dict[str, Set[str]] = {
     "admin": {"read", "write", "delete", "override_safety", "cross_org", "admin"},
-    "safety_officer": {"read", "write", "override_safety"},
+    "safety_officer": {"read", "write", "delete", "override_safety"},
     "lead_engineer": {"read", "write", "delete"},
-    "engineer": {"read", "write"},
+    "engineer": {"read", "write", "delete"},
 }
 
 _REVOKED_FALLBACK_MAX_KEYS = 10_000
@@ -61,7 +63,7 @@ def assert_resource_access(
     if not has_permission(identity.role, "cross_org") and res_org != identity.organization_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found_detail)
 
-    is_prod = getattr(settings, "ENVIRONMENT", "development") == "production"
+    is_prod = settings.is_production_like
     if is_prod and require_workstation_in_prod and not identity.workstation_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found_detail)
 
@@ -163,18 +165,22 @@ def is_token_revoked(jti: Optional[str]) -> bool:
     redis_url = getattr(settings, "REDIS_URL", None)
     if redis_url:
         client = get_sync_redis(redis_url, socket_timeout=1.0)
-        if client is not None:
-            try:
-                return bool(client.exists(f"pdfpack:jwt:revoked:{jti_str}"))
-            except Exception as e:
-                logger.warning("redis_jwt_revoked_check_error", error=str(e))
-                if getattr(settings, "ENVIRONMENT", "development") == "production":
-                    return True
+        if client is None:
+            if settings.is_production_like:
+                logger.warning("redis_jwt_revoked_sync_unavailable_fail_closed")
+                return True
+            return False
+        try:
+            return bool(client.exists(f"pdfpack:jwt:revoked:{jti_str}"))
+        except Exception as e:
+            logger.warning("redis_jwt_revoked_check_error", error=str(e))
+            if settings.is_production_like:
+                return True
     return False
 
 
 async def is_token_revoked_async(jti: Optional[str]) -> bool:
-    """Checks whether a JWT ID has been revoked (pooled async). Fails closed in production if Redis errors."""
+    """Checks whether a JWT ID has been revoked (pooled async). Fails closed in production if Redis is unavailable."""
     if not jti:
         return False
     jti_str = str(jti)
@@ -185,13 +191,17 @@ async def is_token_revoked_async(jti: Optional[str]) -> bool:
     redis_url = getattr(settings, "REDIS_URL", None)
     if redis_url:
         client = get_async_redis(redis_url, socket_timeout=1.0)
-        if client is not None:
-            try:
-                return bool(await client.exists(f"pdfpack:jwt:revoked:{jti_str}"))
-            except Exception as e:
-                logger.warning("redis_jwt_revoked_async_check_error", error=str(e))
-                if getattr(settings, "ENVIRONMENT", "development") == "production":
-                    return True
+        if client is None:
+            if settings.is_production_like:
+                logger.warning("redis_jwt_revoked_async_unavailable_fail_closed")
+                return True
+            return False
+        try:
+            return bool(await client.exists(f"pdfpack:jwt:revoked:{jti_str}"))
+        except Exception as e:
+            logger.warning("redis_jwt_revoked_async_check_error", error=str(e))
+            if settings.is_production_like:
+                return True
     return False
 
 
@@ -394,3 +404,15 @@ def require_role(allowed_roles: List[str]):
             )
         return identity
     return role_checker
+
+
+def require_permission(permission: str):
+    """FastAPI Dependency enforcing an explicit permission from ROLE_PERMISSIONS."""
+    async def permission_checker(identity: UserIdentity = Depends(get_current_identity)) -> UserIdentity:
+        if not has_permission(identity.role, permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access denied. Role '{identity.role}' lacks permission '{permission}'.",
+            )
+        return identity
+    return permission_checker
