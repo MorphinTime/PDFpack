@@ -12,8 +12,11 @@ from pathlib import Path
 from typing import List, Dict, Any, Set
 from uuid import UUID, uuid4
 import pymupdf
+from pdfpack_common.logger import get_logger
 from pdfpack_common.models import BoundingBox, PageTextRegion
 from pdfpack_common.normalizer import TagNormalizer
+
+logger = get_logger("pdfpack_worker.native")
 
 
 class NativeExtractionEngine:
@@ -368,8 +371,11 @@ class NativeExtractionEngine:
                                 )
                             )
                             next_order += 1
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning(
+                    "Embedded image OCR pass skipped",
+                    extra={"document_id": str(document_id), "page_number": page_number, "error": str(exc)},
+                )
 
             return regions
 

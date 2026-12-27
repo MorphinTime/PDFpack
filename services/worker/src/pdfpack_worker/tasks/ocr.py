@@ -14,9 +14,12 @@ import pymupdf
 import pytesseract
 
 from pdfpack_common.coordinates import CoordinateTransform, deduplicate_spatial_regions
+from pdfpack_common.logger import get_logger
 from pdfpack_common.models import BoundingBox, PageTextRegion
 from pdfpack_common.settings import get_ocr_page_timeout_seconds
 from pdfpack_common.normalizer import TagNormalizer
+
+logger = get_logger("pdfpack_worker.ocr")
 
 
 DEFAULT_TILE_SIZE = 2048
@@ -317,7 +320,17 @@ class TiledOCREngine:
                 except RuntimeError as timeout_err:
                     # Explicit timeout raised by pytesseract when subprocess exceeds budget
                     raise RuntimeError(f"OCR_TIMEOUT: {timeout_err}") from timeout_err
-                except Exception:
+                except pytesseract.TesseractNotFoundError:
+                    logger.error(
+                        "Tesseract OCR binary not found",
+                        extra={"config": cfg, "angle": angle},
+                    )
+                    raise
+                except Exception as exc:
+                    logger.warning(
+                        "Tesseract OCR pass failed",
+                        extra={"config": cfg, "angle": angle, "error": str(exc)},
+                    )
                     continue
 
                 n_boxes = len(data["text"])
