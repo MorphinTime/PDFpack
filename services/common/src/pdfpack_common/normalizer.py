@@ -62,6 +62,54 @@ class TagNormalizer:
         return unicodedata.normalize("NFKC", text).translate(_PUNCT_FOLD_TABLE)
 
     @staticmethod
+    def fold_diacritics(text: str) -> str:
+        """
+        Strips Unicode combining diacritical marks (category 'Mn') and returns NFC text
+        (e.g., 'café' -> 'cafe', 'e\u0301' -> 'e'). ASCII strings are returned unchanged.
+        """
+        if not text:
+            return ""
+        if text.isascii():
+            return text
+        decomposed = unicodedata.normalize("NFD", text)
+        stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+        return unicodedata.normalize("NFC", stripped)
+
+    @staticmethod
+    def fold_diacritics_with_offsets(text: str) -> Tuple[str, List[int], List[int]]:
+        """
+        Returns (folded_text, orig_starts, orig_ends) mapping each character index in
+        folded_text back to its inclusive-exclusive span in the original `text`.
+        Preserves exact verbatim spans for highlighting when text contains combining marks.
+        """
+        if not text:
+            return "", [], []
+        folded_chars: List[str] = []
+        orig_starts: List[int] = []
+        orig_ends: List[int] = []
+        for idx, ch in enumerate(text):
+            if unicodedata.category(ch) == "Mn":
+                if orig_ends:
+                    orig_ends[-1] = idx + 1
+                continue
+            nfkc_ch = unicodedata.normalize("NFKC", ch).translate(_PUNCT_FOLD_TABLE)
+            if not nfkc_ch:
+                if orig_ends:
+                    orig_ends[-1] = idx + 1
+                continue
+            decomposed = unicodedata.normalize("NFD", nfkc_ch)
+            base_chars = [c for c in decomposed if unicodedata.category(c) != "Mn"]
+            if not base_chars:
+                if orig_ends:
+                    orig_ends[-1] = idx + 1
+                continue
+            for bc in base_chars:
+                folded_chars.append(bc)
+                orig_starts.append(idx)
+                orig_ends.append(idx + 1)
+        return "".join(folded_chars), orig_starts, orig_ends
+
+    @staticmethod
     def normalize_text(text: str) -> str:
         """
         Unicode NFKC + punctuation folding, strip surrounding punctuation, case fold to uppercase.
@@ -655,7 +703,7 @@ class TagNormalizer:
         '+R3=RL13' and '+R3-RL13' -> 'R3R113'; 'F.O’MAHONY' and 'F.O'MAHONY' -> 'F0MAH0NY').
         Exact verification is still performed via confusion regex / ISA-5.1 rules.
         """
-        folded = cls.fold_punctuation(text or "").upper()
+        folded = cls.fold_diacritics(cls.fold_punctuation(text or "")).upper()
         compact = cls._SKELETON_STRIP_RE.sub("", folded)
         return compact.translate(cls._OCR_SKELETON_TABLE)
 

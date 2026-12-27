@@ -51,7 +51,7 @@ from pdfpack_common.settings import (
     get_vault_dir,
 )
 
-LEXICON_SCHEMA_VERSION = "4"
+LEXICON_SCHEMA_VERSION = "5"
 MAX_CACHED_DOCS = get_repo_max_cached_docs()
 MAX_TOMBSTONES = 1000
 

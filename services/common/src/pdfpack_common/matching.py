@@ -144,6 +144,13 @@ class MatchClassifier:
         if compact_query and len(compact_query) >= 2 and compact_query == compact_matched:
             return (MatchTier.NORMALIZED_VARIANT, MatchTierConfidence.NORMALIZED_VARIANT, 0)
 
+        # 2b. Diacritic-insensitive variant (e.g., 'cafe' <-> 'café', 'cafe\u0301' <-> 'café')
+        if not case_sensitive:
+            folded_query = TagNormalizer.fold_diacritics(norm_query)
+            folded_matched = TagNormalizer.fold_diacritics(norm_matched)
+            if (folded_query != norm_query or folded_matched != norm_matched) and folded_query == folded_matched:
+                return (MatchTier.NORMALIZED_VARIANT, MatchTierConfidence.NORMALIZED_VARIANT, 0)
+
         # 3. OCR Confusion (Lookalike characters '0'<->'O', '1'<->'I', ISA-5.1 loop disambiguation)
         if not case_sensitive and is_confusion_match(norm_query, norm_matched):
             return (MatchTier.OCR_CONFUSION, MatchTierConfidence.OCR_CONFUSION, 0)

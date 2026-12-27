@@ -19,6 +19,7 @@ from pdfpack_common.boolean_eval import (
 from pdfpack_common.fuzzy import symspell_lookup_keys
 from pdfpack_common.models import MatchTier, SearchQueryRequest, SearchType
 from pdfpack_common.normalizer import TagNormalizer
+from pdfpack_common.phrase_matcher import compile_phrase_patterns
 from pdfpack_common.regex_utils import CompiledSafeRegex, compile_safe_regex
 from pdfpack_common.search_errors import QuerySyntaxError
 from pdfpack_common.search_lexicon import extract_wildcard_literals
@@ -48,6 +49,8 @@ class SearchPlan:
     symspell_keys: Set[str] = field(default_factory=set)
     phrase_tokens: List[str] = field(default_factory=list)
     phrase_bigrams: List[str] = field(default_factory=list)
+    phrase_regex: Optional[re.Pattern[str]] = None
+    phrase_token_boundary_rxs: List[re.Pattern[str]] = field(default_factory=list)
     lookup_tokens: Set[str] = field(default_factory=set)
     skeleton_tokens: Set[str] = field(default_factory=set)
     bm25_terms: Set[str] = field(default_factory=set)
@@ -66,6 +69,18 @@ def build_lookup_tokens(raw_query: str) -> Set[str]:
         for part in re.split(r"[\s\-_/.]+", norm_q):
             if len(part) >= 2:
                 lookup_tokens.add(part)
+    # Include diacritic-folded variants so accented queries (e.g. 'café') also hit ASCII indexed terms
+    if not raw_query.isascii():
+        folded_q = TagNormalizer.fold_diacritics(raw_query)
+        if folded_q != raw_query:
+            lookup_tokens.add(folded_q)
+            lookup_tokens.add(folded_q.upper())
+            norm_folded = TagNormalizer.normalize_text(folded_q)
+            if norm_folded:
+                lookup_tokens.add(norm_folded)
+                for part in re.split(r"[\s\-_/.]+", norm_folded):
+                    if len(part) >= 2:
+                        lookup_tokens.add(part)
     return {t.upper().strip() for t in lookup_tokens if t and t.strip()}
 
 
@@ -179,6 +194,9 @@ class QueryPlanner:
             tokens = TagNormalizer.parse_phrase_tokens(raw_query)
             plan.phrase_tokens = tokens
             plan.phrase_bigrams = _build_phrase_bigrams(tokens)
+            plan.phrase_regex, plan.phrase_token_boundary_rxs = compile_phrase_patterns(
+                tokens, case_sensitive=plan.case_sensitive
+            )
             plan.lookup_tokens = {
                 t.upper() for t in tokens if t and t.strip()
             } | {
