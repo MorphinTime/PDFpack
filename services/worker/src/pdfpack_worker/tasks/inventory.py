@@ -80,8 +80,16 @@ class PageInventoryEngine:
     """
 
     @classmethod
-    def inventory_document(cls, pdf_path: Path) -> List[PageInventoryRecord]:
-        doc = pymupdf.open(str(pdf_path))
+    def inventory_document(
+        cls,
+        pdf_path: Path,
+        *,
+        doc: pymupdf.Document | None = None,
+        detect_rotation: bool = False,
+    ) -> List[PageInventoryRecord]:
+        owns_doc = doc is None
+        if owns_doc:
+            doc = pymupdf.open(str(pdf_path))
         inventory: List[PageInventoryRecord] = []
 
         try:
@@ -97,20 +105,29 @@ class PageInventoryEngine:
                 is_corrupted = is_corrupted_font_text(text)
                 char_count = 0 if is_corrupted else len(text.strip())
 
-                # Analyze image coverage
                 images = page.get_images()
                 img_count = len(images)
-                total_page_area = w * h
-                image_area = 0.0
-
-                for img in images:
-                    # Look up image rect on page if available
-                    for rect_info in page.get_image_rects(img[0]):
-                        image_area += rect_info.width * rect_info.height
-
-                coverage_ratio = min(1.0, image_area / total_page_area) if total_page_area > 0 else 0.0
                 fonts = page.get_fonts()
                 font_count = len(fonts)
+
+                # Fast path: standard-sized pages with substantial native text & fonts
+                # are guaranteed NATIVE_DIGITAL regardless of image coverage — skip
+                # expensive get_image_rects() bounding-box lookups on them.
+                min_dim = min(w, h)
+                max_dim = max(w, h)
+                is_true_large_format = (
+                    min_dim >= LARGE_FORMAT_WIDTH_THRESHOLD
+                    and max_dim >= LARGE_FORMAT_HEIGHT_THRESHOLD
+                )
+
+                coverage_ratio = 0.0
+                if images and not is_true_large_format and not (char_count > 150 and font_count > 0):
+                    total_page_area = w * h
+                    image_area = 0.0
+                    for img in images:
+                        for rect_info in page.get_image_rects(img[0]):
+                            image_area += rect_info.width * rect_info.height
+                    coverage_ratio = min(1.0, image_area / total_page_area) if total_page_area > 0 else 0.0
 
                 route = classify_page_route(
                     width_points=w,
@@ -121,7 +138,11 @@ class PageInventoryEngine:
                 )
 
                 is_large = (route == PageRoute.LARGE_DRAWING)
-                content_rot = cls.detect_page_content_rotation(page, char_count)
+                content_rot = (
+                    cls.detect_page_content_rotation(page, char_count)
+                    if detect_rotation
+                    else rot
+                )
 
                 record = PageInventoryRecord(
                     page_number=page_num,
@@ -140,7 +161,8 @@ class PageInventoryEngine:
             return inventory
 
         finally:
-            doc.close()
+            if owns_doc and doc is not None:
+                doc.close()
 
     @classmethod
     def detect_page_content_rotation(cls, page: pymupdf.Page, native_char_count: int) -> int:

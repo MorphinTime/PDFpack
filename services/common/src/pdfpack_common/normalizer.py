@@ -294,7 +294,7 @@ class TagNormalizer:
                     part_regex.append(re.escape(ch))
             expanded_parts.append("".join(part_regex))
 
-        sep_pattern = r"[\s\-_/.]?"
+        sep_pattern = r"[\s\-_/.=]{0,2}"
         inner_pattern = sep_pattern.join(expanded_parts)
         return re.compile(rf"(?<![A-Z0-9])(?:{inner_pattern})(?![A-Z0-9])", re.IGNORECASE)
 
@@ -373,9 +373,9 @@ class TagNormalizer:
         parts = []
         for char in q:
             if char == "*":
-                parts.append(r"[A-Za-z0-9_\-./]*")
+                parts.append(r"[A-Za-z0-9_\-./=]*")
             elif char == "?":
-                parts.append(r"[A-Za-z0-9_\-./]")
+                parts.append(r"[A-Za-z0-9_\-./=]")
             else:
                 parts.append(re.escape(char))
 
@@ -401,10 +401,10 @@ class TagNormalizer:
         prev_alnum_type: Optional[str] = None
         for char in q:
             if char == "*":
-                parts.append(r"[A-Za-z0-9_\-./]*")
+                parts.append(r"[A-Za-z0-9_\-./=]*")
                 prev_alnum_type = None
             elif char == "?":
-                parts.append(r"[A-Za-z0-9_\-./]")
+                parts.append(r"[A-Za-z0-9_\-./=]")
                 prev_alnum_type = None
             else:
                 cur_type: Optional[str] = None
@@ -634,21 +634,29 @@ class TagNormalizer:
         "|": "1",
         "Z": "2",
         "E": "3",
+        "£": "3",
+        "€": "3",
         "S": "5",
         "G": "6",
         "C": "6",
+        "¢": "6",
         "B": "8",
         "U": "V",
     })
 
+    _SKELETON_STRIP_RE = re.compile(r"[\s\-_/.='\"+]+")
+
     @classmethod
     def ocr_skeleton(cls, text: str) -> str:
         """
-        Folds visually confusable OCR characters into a canonical skeleton key
-        for O(log V) index lookups (e.g. 'PT-O01A' and 'PT-001A' -> 'P1001A').
+        Folds visually confusable OCR characters and punctuation/dashes/quotes into a
+        canonical skeleton key for O(log V) index lookups (e.g. 'PT-O01A' and 'PT-001A'
+        -> 'P1001A'; 'NA0331/01—-03' and 'NA0331/01-03' -> 'NA03310103';
+        '+R3=RL13' and '+R3-RL13' -> 'R3R113'; 'F.O’MAHONY' and 'F.O'MAHONY' -> 'F0MAH0NY').
         Exact verification is still performed via confusion regex / ISA-5.1 rules.
         """
-        compact = cls.compact_suggest_term(text or "")
+        folded = cls.fold_punctuation(text or "").upper()
+        compact = cls._SKELETON_STRIP_RE.sub("", folded)
         return compact.translate(cls._OCR_SKELETON_TABLE)
 
     @classmethod

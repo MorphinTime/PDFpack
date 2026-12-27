@@ -67,3 +67,48 @@ def get_worker_max_concurrent_docs() -> int:
 
 def get_ocr_page_timeout_seconds() -> int:
     return env_int("OCR_PAGE_TIMEOUT_SECONDS", 45, minimum=5)
+
+
+def get_ocr_default_dpi() -> int:
+    val = env_int("OCR_DEFAULT_DPI", 200, minimum=120)
+    return min(val, 400)
+
+
+def get_ocr_embedded_images_mode() -> str:
+    """
+    Controls OCR on embedded raster images inside NATIVE_DIGITAL pages:
+    - 'deferred': index native text instantly, OCR large embedded images after unlock (default)
+    - 'inline': run embedded-image OCR synchronously inside native extraction
+    - 'off': skip embedded-image OCR on digital pages
+    """
+    mode = env_str("OCR_EMBEDDED_IMAGES_MODE", "deferred").lower()
+    return mode if mode in ("off", "deferred", "inline") else "deferred"
+
+
+def get_ocr_fallback_passes() -> bool:
+    """When True, runs autocontrast/line-thinning fallback only if pass 1 yields low word count."""
+    return env_bool("OCR_FALLBACK_PASSES", True)
+
+
+def get_enable_table_extraction() -> bool:
+    return env_bool("ENABLE_TABLE_EXTRACTION", True)
+
+
+def get_max_cad_drawings_for_table_scan() -> int:
+    return env_int("MAX_CAD_DRAWINGS_FOR_TABLE_SCAN", 2000, minimum=100)
+
+
+def get_sqlite_cache_kb() -> int:
+    return env_int("SQLITE_CACHE_KB", 65536, minimum=8192)
+
+
+def get_sqlite_mmap_bytes() -> int:
+    return env_int("SQLITE_MMAP_BYTES", 268435456, minimum=0)
+
+
+def get_worker_native_concurrency() -> int:
+    return env_int("WORKER_NATIVE_CONCURRENCY", 4, minimum=1)
+
+
+def get_index_batch_size() -> int:
+    return env_int("INDEX_BATCH_SIZE", 25, minimum=1)

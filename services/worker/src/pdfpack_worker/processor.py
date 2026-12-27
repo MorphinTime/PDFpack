@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Set, Tuple
 from uuid import UUID
 import pymupdf
 
@@ -21,7 +23,12 @@ from pdfpack_common.models import (
     PageInventoryRecord,
     PageTextRegion,
 )
-from pdfpack_common.settings import get_worker_ocr_concurrency
+from pdfpack_common.settings import (
+    get_index_batch_size,
+    get_ocr_embedded_images_mode,
+    get_worker_native_concurrency,
+    get_worker_ocr_concurrency,
+)
 from pdfpack_common.tasks import TaskQueue
 from pdfpack_common.redis_pool import get_sync_redis
 from pdfpack_common.repository import repo
@@ -30,6 +37,62 @@ from pdfpack_worker.tasks.native import NativeExtractionEngine
 from pdfpack_worker.tasks.ocr import TiledOCREngine
 
 logger = get_logger("pdfpack_worker.processor")
+
+_CANCEL_CACHE_TTL_SECONDS = 0.25
+_PROGRESS_THROTTLE_SECONDS = 0.12
+
+
+class _CancelChecker:
+    """Caches repository + Redis cancellation lookups briefly to avoid thousands of RTTs."""
+
+    def __init__(self, document_id: UUID, redis_client=None) -> None:
+        self._doc_id = document_id
+        self._redis = redis_client
+        self._last_check = 0.0
+        self._cancelled = False
+
+    def is_cancelled(self, force: bool = False) -> bool:
+        if self._cancelled:
+            return True
+        if repo.is_cancelled(self._doc_id):
+            self._cancelled = True
+            return True
+        now = time.monotonic()
+        if force or (now - self._last_check) >= _CANCEL_CACHE_TTL_SECONDS:
+            self._last_check = now
+            if TaskQueue.is_cancelled(self._doc_id, redis_client=self._redis):
+                self._cancelled = True
+                return True
+        return False
+
+
+class _DocumentHandlePool:
+    """Reuses one open PyMuPDF Document handle per worker thread, closing all cleanly on exit."""
+
+    def __init__(self, pdf_path: Path) -> None:
+        self._pdf_path = str(pdf_path)
+        self._local = threading.local()
+        self._lock = threading.Lock()
+        self._handles: List[pymupdf.Document] = []
+
+    def get(self) -> pymupdf.Document:
+        doc = getattr(self._local, "doc", None)
+        if doc is None or doc.is_closed:
+            doc = pymupdf.open(self._pdf_path)
+            self._local.doc = doc
+            with self._lock:
+                self._handles.append(doc)
+        return doc
+
+    def close_all(self) -> None:
+        with self._lock:
+            for doc in self._handles:
+                try:
+                    if not doc.is_closed:
+                        doc.close()
+                except Exception:
+                    pass
+            self._handles.clear()
 
 
 class WorkerPipelineProcessor:
@@ -57,6 +120,9 @@ class WorkerPipelineProcessor:
     ) -> None:
         doc_str = str(document_id)
         redis_client = get_sync_redis(socket_timeout=2.0)
+        canceller = _CancelChecker(document_id, redis_client=redis_client)
+        doc_pool = _DocumentHandlePool(pdf_path)
+        t_start = time.perf_counter()
 
         logger.info(
             "worker_pipeline_starting",
@@ -66,46 +132,105 @@ class WorkerPipelineProcessor:
             is_engineering_drawing=is_engineering_drawing,
         )
         try:
-            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+            if canceller.is_cancelled(force=True):
                 logger.info("worker_pipeline_aborted_cancelled_at_start", document_id=doc_str)
                 return
 
             repo.update_document_status(document_id, DocStatus.VALIDATING)
             await cls.emit_event(doc_str, "progress", {"stage": "VALIDATING", "percent": 5.0}, redis_client)
 
-            # Step 1: Magic bytes validation & encryption check
+            # Step 1: Magic bytes validation & encryption check (open handle once)
             with open(pdf_path, "rb") as f:
                 header = f.read(5)
                 if header != b"%PDF-":
                     raise ValueError("Security Violation: File lacks valid %PDF- magic header.")
 
+            doc_entry = repo.get_document(document_id)
             doc_inspect = pymupdf.open(str(pdf_path))
-            if doc_inspect.is_encrypted:
+            try:
+                if doc_inspect.is_encrypted:
+                    raise ValueError("Encrypted PDFs requiring passwords are not supported.")
+
+                if canceller.is_cancelled(force=True):
+                    logger.info("worker_pipeline_aborted_cancelled_before_inventory", document_id=doc_str)
+                    return
+
+                # Fast Path: Same-scope SHA-256 index reuse (<20ms on re-upload, strictly isolated)
+                if doc_entry and doc_entry.get("sha256_hash") and hasattr(repo, "find_indexed_document_by_sha256"):
+                    existing_id = repo.find_indexed_document_by_sha256(
+                        sha256_hash=doc_entry["sha256_hash"],
+                        organization_id=doc_entry.get("organization_id", "org_default"),
+                        workstation_id=doc_entry.get("workstation_id"),
+                        exclude_doc_id=document_id,
+                    )
+                    if existing_id is not None:
+                        cloned_pages = repo.clone_document_index(existing_id, document_id)
+                        if cloned_pages and cloned_pages > 0:
+                            repo.update_document_status(
+                                document_id,
+                                DocStatus.READY_FOR_SEARCH,
+                                details={
+                                    "unindexed_pages": [],
+                                    "warnings": [],
+                                    "index_reused": True,
+                                },
+                            )
+                            await cls.emit_event(
+                                doc_str,
+                                "ready_for_view",
+                                {
+                                    "document_id": doc_str,
+                                    "total_pages": cloned_pages,
+                                    "status": "READY_FOR_SEARCH",
+                                    "filename": doc_entry.get("original_filename", ""),
+                                },
+                                redis_client,
+                            )
+                            await cls.emit_event(
+                                doc_str,
+                                "complete",
+                                {
+                                    "document_id": doc_str,
+                                    "status": DocStatus.READY_FOR_SEARCH.value,
+                                    "search_ready": True,
+                                    "warnings": [],
+                                    "index_reused": True,
+                                },
+                                redis_client,
+                            )
+                            logger.info(
+                                "worker_pipeline_reused_index",
+                                document_id=doc_str,
+                                source_document_id=str(existing_id),
+                                total_pages=cloned_pages,
+                                elapsed_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
+                            )
+                            return
+
+                # Step 2: Fast Page Inventory reusing already-open Document handle
+                repo.update_document_status(document_id, DocStatus.INVENTORYING)
+                await cls.emit_event(doc_str, "progress", {"stage": "INVENTORYING", "percent": 8.0}, redis_client)
+                inventory: List[PageInventoryRecord] = PageInventoryEngine.inventory_document(
+                    pdf_path,
+                    doc=doc_inspect,
+                    detect_rotation=False,
+                )
+            finally:
                 doc_inspect.close()
-                raise ValueError("Encrypted PDFs requiring passwords are not supported.")
-            doc_inspect.close()
 
-            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
-                logger.info("worker_pipeline_aborted_cancelled_before_inventory", document_id=doc_str)
-                return
-
-            # Step 2: Page Inventory
-            repo.update_document_status(document_id, DocStatus.INVENTORYING)
-            await cls.emit_event(doc_str, "progress", {"stage": "INVENTORYING", "percent": 8.0}, redis_client)
-            inventory: List[PageInventoryRecord] = PageInventoryEngine.inventory_document(pdf_path)
             total_pages = len(inventory)
 
-            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+            if canceller.is_cancelled(force=True):
                 logger.info("worker_pipeline_aborted_cancelled_after_inventory", document_id=doc_str)
                 return
 
-            doc_entry = repo.get_document(document_id)
             repo.update_document_total_pages(document_id, total_pages)
-
-            page_id_map: Dict[int, UUID] = {}
-            for inv in inventory:
-                page_id = repo.add_page(document_id, inv)
-                page_id_map[inv.page_number] = page_id
+            if hasattr(repo, "add_pages_bulk"):
+                page_id_map: Dict[int, UUID] = repo.add_pages_bulk(document_id, inventory)
+            else:
+                page_id_map = {}
+                for inv in inventory:
+                    page_id_map[inv.page_number] = repo.add_page(document_id, inv)
 
             repo.update_document_status(document_id, DocStatus.EXTRACTING)
 
@@ -122,27 +247,88 @@ class WorkerPipelineProcessor:
                 redis_client,
             )
 
-            # Step 3: Concurrent Page Extraction with bounded concurrency (Pillar 2: M1 Performance core alignment)
-            concurrency = get_worker_ocr_concurrency()
-            sem = asyncio.Semaphore(concurrency)
-            lock = asyncio.Lock()
+            # Step 3: Dual-lane bounded extraction (Digital batch lane first, then OCR lane)
+            native_pages = [inv for inv in inventory if inv.route == PageRoute.NATIVE_DIGITAL]
+            ocr_pages = [inv for inv in inventory if inv.route != PageRoute.NATIVE_DIGITAL]
+            embedded_mode = get_ocr_embedded_images_mode()
+            batch_size = get_index_batch_size()
+            native_conc = get_worker_native_concurrency()
+            ocr_conc = get_worker_ocr_concurrency()
+
+            seen_terms: Set[str] = set()
+            orientation_hint_store: Dict[str, int] = {}
             completed_count = 0
+            last_progress_emit = 0.0
             unindexed_pages: List[int] = []
             warnings: List[dict] = []
+            lock = asyncio.Lock()
 
-            def _extract_worker(p_num: int, inv_rec: PageInventoryRecord, p_id: UUID) -> List[PageTextRegion]:
+            async def _report_page_progress(page_num: int, route_val: str, status_str: str, force: bool = False) -> None:
+                nonlocal completed_count, last_progress_emit
+                async with lock:
+                    completed_count += 1
+                    done = completed_count
+                    pct = round(10.0 + (done / max(1, total_pages)) * 85.0, 1)
+                    now = time.monotonic()
+                    should_emit = (
+                        force
+                        or total_pages <= 50
+                        or done == total_pages
+                        or (now - last_progress_emit) >= _PROGRESS_THROTTLE_SECONDS
+                    )
+                    if should_emit:
+                        last_progress_emit = now
+                if not should_emit:
+                    return
+                await cls.emit_event(
+                    doc_str,
+                    "page_done",
+                    {
+                        "page_number": page_num,
+                        "route": route_val,
+                        "status": status_str,
+                        "pages_completed": done,
+                        "pages_total": total_pages,
+                        "percent": pct,
+                    },
+                    redis_client,
+                )
+                await cls.emit_event(
+                    doc_str,
+                    "progress",
+                    {
+                        "stage": "EXTRACTING",
+                        "pages_total": total_pages,
+                        "pages_completed": done,
+                        "pages_warning": len(unindexed_pages),
+                        "percent": pct,
+                    },
+                    redis_client,
+                )
+
+            def _extract_native_only(inv_rec: PageInventoryRecord, p_id: UUID) -> List[PageTextRegion]:
+                return NativeExtractionEngine.extract_page_text_regions(
+                    pdf_path=pdf_path,
+                    page_number=inv_rec.page_number,
+                    document_id=document_id,
+                    page_id=p_id,
+                    doc=doc_pool.get(),
+                    run_embedded_ocr=(embedded_mode == "inline"),
+                )
+
+            def _extract_ocr_or_hybrid(inv_rec: PageInventoryRecord, p_id: UUID) -> List[PageTextRegion]:
+                doc_handle = doc_pool.get()
                 native_regions: List[PageTextRegion] = []
-                # Vector-first CAD fast path: extract native text when present
-                if inv_rec.native_char_count > 0 or inv_rec.route == PageRoute.NATIVE_DIGITAL:
+                if inv_rec.native_char_count > 0:
                     native_regions = NativeExtractionEngine.extract_page_text_regions(
                         pdf_path=pdf_path,
-                        page_number=p_num,
+                        page_number=inv_rec.page_number,
                         document_id=document_id,
                         page_id=p_id,
+                        doc=doc_handle,
+                        run_embedded_ocr=False,
                     )
 
-                # Never silently bypass OCR on scanned/hybrid/image-backed large drawings
-                # just because a small native stamp or footer (>20 chars) was extracted.
                 needs_ocr = (
                     inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED)
                     and (
@@ -157,17 +343,19 @@ class WorkerPipelineProcessor:
                     return native_regions
 
                 page_orientation = (
-                    page_orientations.get(p_num, user_orientation)
+                    page_orientations.get(inv_rec.page_number, user_orientation)
                     if page_orientations
                     else user_orientation
                 )
                 ocr_regions = TiledOCREngine.process_page_ocr(
                     pdf_path=pdf_path,
-                    page_number=p_num,
+                    page_number=inv_rec.page_number,
                     document_id=document_id,
                     page_id=p_id,
                     user_orientation=page_orientation,
                     is_engineering_drawing=is_engineering_drawing or inv_rec.is_large_format,
+                    doc=doc_handle,
+                    orientation_hint_store=orientation_hint_store,
                 )
                 if not native_regions:
                     return ocr_regions
@@ -188,97 +376,190 @@ class WorkerPipelineProcessor:
                     base_order += 1
                 return merged
 
-            async def _process_page_task(inv: PageInventoryRecord) -> None:
-                nonlocal completed_count
-                if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
-                    return
+            # Lane A: Fast batched native digital pages (instant searchability)
+            # Note: PyMuPDF Document handles are NOT thread-safe across concurrent calls
+            # on the same Document, so each thread gets its own handle via _DocumentHandlePool.
+            if native_pages:
+                native_sem = asyncio.Semaphore(native_conc)
+                for start_idx in range(0, len(native_pages), batch_size):
+                    if canceller.is_cancelled():
+                        logger.info("worker_pipeline_aborted_cancelled_native_batch", document_id=doc_str)
+                        return
+                    chunk = native_pages[start_idx : start_idx + batch_size]
 
-                page_num = inv.page_number
-                page_id = page_id_map[page_num]
+                    async def _run_native(inv: PageInventoryRecord) -> Tuple[PageInventoryRecord, List[PageTextRegion] | None, str | None]:
+                        if canceller.is_cancelled():
+                            return inv, None, "__CANCELLED__"
+                        try:
+                            async with native_sem:
+                                if canceller.is_cancelled():
+                                    return inv, None, "__CANCELLED__"
+                                regs = await asyncio.to_thread(_extract_native_only, inv, page_id_map[inv.page_number])
+                                return inv, regs, None
+                        except Exception as ex:
+                            return inv, None, str(ex)
 
-                try:
-                    async with sem:
-                        if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                    results = await asyncio.gather(*[_run_native(inv) for inv in chunk])
+                    if canceller.is_cancelled():
+                        return
+
+                    batch_regions: List[PageTextRegion] = []
+                    batch_statuses: List[Tuple[int, PageStatus, str | None]] = []
+                    for inv, regs, err in results:
+                        if err == "__CANCELLED__":
                             return
-                        regions = await asyncio.to_thread(_extract_worker, page_num, inv, page_id)
+                        if err is not None:
+                            batch_statuses.append((inv.page_number, PageStatus.PARTIAL_WARNING, err))
+                            unindexed_pages.append(inv.page_number)
+                            warnings.append({"page": inv.page_number, "code": "EXTRACTION_FAILED", "detail": err})
+                        elif regs:
+                            batch_regions.extend(regs)
+                            batch_statuses.append((inv.page_number, PageStatus.INDEXED, None))
+                        else:
+                            batch_statuses.append((inv.page_number, PageStatus.SKIPPED, None))
 
-                    if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
-                        return
-
-                    if regions:
-                        repo.add_regions(document_id, regions)
-                        repo.update_page_status(document_id, page_num, PageStatus.INDEXED)
+                    if hasattr(repo, "add_regions_and_statuses_batch"):
+                        repo.add_regions_and_statuses_batch(
+                            document_id,
+                            batch_regions,
+                            batch_statuses,
+                            seen_terms=seen_terms,
+                            defer_stats=True,
+                            update_memory_cache=False,
+                        )
                     else:
-                        repo.update_page_status(document_id, page_num, PageStatus.SKIPPED)
+                        if batch_regions:
+                            repo.add_regions(document_id, batch_regions)
+                        for p_num, st, warn in batch_statuses:
+                            repo.update_page_status(document_id, p_num, st, warning=warn)
 
-                except Exception as ex:
-                    if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                    for inv, _regs, err in results[:-1]:
+                        await _report_page_progress(
+                            inv.page_number,
+                            inv.route.value,
+                            "PARTIAL_WARNING" if err else "INDEXED",
+                        )
+                    if results:
+                        last_inv, _last_regs, last_err = results[-1]
+                        await _report_page_progress(
+                            last_inv.page_number,
+                            last_inv.route.value,
+                            "PARTIAL_WARNING" if last_err else "INDEXED",
+                            force=True,
+                        )
+
+            # Lane B: Bounded concurrent OCR / hybrid / large-drawing pages
+            if ocr_pages:
+                ocr_sem = asyncio.Semaphore(ocr_conc)
+
+                async def _process_ocr_page(inv: PageInventoryRecord) -> None:
+                    if canceller.is_cancelled():
                         return
-                    # Fail-closed semantics: mark page with warning, don't abort entire job
-                    repo.update_page_status(
-                        document_id,
+                    page_num = inv.page_number
+                    page_id = page_id_map[page_num]
+                    failed = False
+                    try:
+                        async with ocr_sem:
+                            if canceller.is_cancelled():
+                                return
+                            regions = await asyncio.to_thread(_extract_ocr_or_hybrid, inv, page_id)
+                        if canceller.is_cancelled():
+                            return
+                        if regions:
+                            repo.add_regions(
+                                document_id,
+                                regions,
+                                seen_terms=seen_terms,
+                                defer_stats=True,
+                                update_memory_cache=False,
+                            )
+                            repo.update_page_status(document_id, page_num, PageStatus.INDEXED)
+                        else:
+                            repo.update_page_status(document_id, page_num, PageStatus.SKIPPED)
+                    except Exception as ex:
+                        if canceller.is_cancelled():
+                            return
+                        failed = True
+                        repo.update_page_status(
+                            document_id,
+                            page_num,
+                            PageStatus.PARTIAL_WARNING,
+                            warning=str(ex),
+                        )
+                        async with lock:
+                            unindexed_pages.append(page_num)
+                            warnings.append({"page": page_num, "code": "EXTRACTION_FAILED", "detail": str(ex)})
+
+                    if canceller.is_cancelled():
+                        return
+                    await _report_page_progress(
                         page_num,
-                        PageStatus.PARTIAL_WARNING,
-                        warning=str(ex),
+                        inv.route.value,
+                        "PARTIAL_WARNING" if failed else "INDEXED",
+                        force=(total_pages <= 50),
                     )
-                    async with lock:
-                        unindexed_pages.append(page_num)
-                        warnings.append({"page": page_num, "code": "EXTRACTION_FAILED", "detail": str(ex)})
 
-                if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
-                    return
+                await asyncio.gather(*[_process_ocr_page(inv) for inv in ocr_pages])
 
-                async with lock:
-                    completed_count += 1
-                    done = completed_count
-                    pct = round(10.0 + (done / total_pages) * 85.0, 1)
+            # Lane C: Deferred embedded-image OCR on NATIVE_DIGITAL pages (preserves full search quality)
+            if embedded_mode == "deferred" and native_pages and not canceller.is_cancelled():
+                pages_with_images = [inv for inv in native_pages if inv.embedded_images_count > 0]
+                if pages_with_images:
+                    emb_sem = asyncio.Semaphore(max(1, min(ocr_conc, 2)))
 
-                await cls.emit_event(
-                    doc_str,
-                    "page_done",
-                    {
-                        "page_number": page_num,
-                        "route": inv.route.value,
-                        "status": "INDEXED" if page_num not in unindexed_pages else "PARTIAL_WARNING",
-                        "pages_completed": done,
-                        "pages_total": total_pages,
-                        "percent": pct,
-                    },
-                    redis_client,
-                )
-                await cls.emit_event(
-                    doc_str,
-                    "progress",
-                    {
-                        "stage": "EXTRACTING",
-                        "pages_total": total_pages,
-                        "pages_completed": done,
-                        "pages_warning": len(unindexed_pages),
-                        "percent": pct,
-                    },
-                    redis_client,
-                )
+                    def _run_emb_ocr(inv_rec: PageInventoryRecord) -> List[PageTextRegion]:
+                        return NativeExtractionEngine.extract_embedded_image_ocr(
+                            pdf_path=pdf_path,
+                            page_number=inv_rec.page_number,
+                            document_id=document_id,
+                            page_id=page_id_map[inv_rec.page_number],
+                            doc=doc_pool.get(),
+                        )
 
-            # Prioritize native digital pages first for instantaneous search availability
-            sorted_inventory = sorted(
-                inventory,
-                key=lambda x: 0 if x.route == PageRoute.NATIVE_DIGITAL else 1,
-            )
-            tasks = [_process_page_task(inv) for inv in sorted_inventory]
-            await asyncio.gather(*tasks)
+                    async def _process_emb(inv: PageInventoryRecord) -> List[PageTextRegion]:
+                        if canceller.is_cancelled():
+                            return []
+                        try:
+                            async with emb_sem:
+                                if canceller.is_cancelled():
+                                    return []
+                                return await asyncio.to_thread(_run_emb_ocr, inv)
+                        except Exception as ex:
+                            logger.debug("deferred_embedded_ocr_failed", page=inv.page_number, error=str(ex))
+                            return []
 
-            if repo.is_cancelled(document_id) or TaskQueue.is_cancelled(document_id):
+                    for start_idx in range(0, len(pages_with_images), batch_size):
+                        if canceller.is_cancelled():
+                            return
+                        chunk = pages_with_images[start_idx : start_idx + batch_size]
+                        emb_results = await asyncio.gather(*[_process_emb(inv) for inv in chunk])
+                        merged_emb: List[PageTextRegion] = []
+                        for regs in emb_results:
+                            if regs:
+                                merged_emb.extend(regs)
+                        if merged_emb and not canceller.is_cancelled():
+                            repo.add_regions(
+                                document_id,
+                                merged_emb,
+                                seen_terms=seen_terms,
+                                defer_stats=True,
+                                update_memory_cache=False,
+                            )
+
+            if canceller.is_cancelled(force=True):
                 logger.info("worker_pipeline_aborted_cancelled_before_finalize", document_id=doc_str)
                 return
 
-            # Step 4: Finalize
+            # Step 4: Finalize BM25 stats once & publish completion
+            if hasattr(repo, "finalize_document_search_stats"):
+                repo.finalize_document_search_stats(document_id)
+
             final_status = DocStatus.COMPLETED_WITH_WARNINGS if unindexed_pages else DocStatus.READY_FOR_SEARCH
             repo.update_document_status(
                 document_id,
                 final_status,
                 details={"unindexed_pages": unindexed_pages, "warnings": warnings},
             )
-
 
             await cls.emit_event(
                 doc_str,
@@ -291,7 +572,16 @@ class WorkerPipelineProcessor:
                 },
                 redis_client,
             )
-            logger.info("worker_pipeline_finished", document_id=doc_str, final_status=final_status.value)
+            logger.info(
+                "worker_pipeline_finished",
+                document_id=doc_str,
+                final_status=final_status.value,
+                total_pages=total_pages,
+                native_pages=len(native_pages),
+                ocr_pages=len(ocr_pages),
+                warnings_count=len(warnings),
+                elapsed_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
+            )
 
         except asyncio.CancelledError:
             logger.info("worker_pipeline_cancelled", document_id=doc_str)
@@ -305,3 +595,5 @@ class WorkerPipelineProcessor:
             )
             await cls.emit_event(doc_str, "error", {"document_id": doc_str, "error": str(err)}, redis_client)
             raise
+        finally:
+            doc_pool.close_all()

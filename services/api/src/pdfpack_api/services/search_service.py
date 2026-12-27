@@ -394,7 +394,7 @@ class SearchService:
         """
         if not doc_ids:
             return {}, "SKELETON"
-        if any(ch in raw_pattern for ch in " \t-_/."):
+        if any(ch in raw_pattern for ch in " \t-_/.+="):
             return None, "FULL_SCAN"
 
         from pdfpack_common.search_lexicon import extract_wildcard_literals
@@ -491,7 +491,9 @@ class SearchService:
                 return repo.get_vault_candidate_pages(doc_ids, toks, match_any=False)
             return None
         if isinstance(leaf, TermNode):
-            if re.search(r'["#%+/&°\'±]', leaf.text):
+            has_leaf_sym = bool(re.search(r'["#%+/&°\'±]', leaf.text))
+            has_foldable_punct = bool(re.search(r"[-/'\"+\u2013\u2014\u2018\u2019\u201c\u201d\u2044]", leaf.text))
+            if has_leaf_sym and plan.case_sensitive and not has_foldable_punct and not plan.include_fuzzy:
                 if len(leaf.text) >= 3 and hasattr(repo, "search_fts_literal_pages"):
                     return repo.search_fts_literal_pages(doc_ids, [leaf.text], match_any=True)
                 return None
@@ -524,6 +526,13 @@ class SearchService:
                     return None
             else:
                 return None
+
+            if has_leaf_sym and len(leaf.text) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+                fts = repo.search_fts_literal_pages(doc_ids, [leaf.text], match_any=True)
+                if fts is not None:
+                    for d_u, pages in fts.items():
+                        if pages:
+                            merged.setdefault(d_u, set()).update(pages)
 
             if plan.include_fuzzy and hasattr(repo, "get_symspell_candidate_pages"):
                 compact_leaf = TagNormalizer.compact_suggest_term(leaf.text)
@@ -603,10 +612,15 @@ class SearchService:
                 return None, "FULL_SCAN"
             return pruned_map.get(doc_id, set()), "AST_POSTINGS"
 
-        # EXACT | WORD | TAG | NUMBER | SPEC / SYMBOL | FUZZY
-        if plan.has_special_symbols:
-            # Symbol tokens (3/4", +24V, #101, 100%, P&ID) may be stripped in normalized lexicon:
-            # prune only via FTS5 trigram when >= 3 chars, else scan safely to prevent false negatives.
+        # Symbol queries containing +, /, ', ", -, etc. can still match OCR lookalikes or
+        # foldable typographic punctuation in search_terms; keep TRIGRAM strictly for exact
+        # literal-only symbol searches (no OCR confusion, no fuzzy, no foldable punctuation).
+        has_foldable_punct = bool(re.search(r"[-/'\"+\u2013\u2014\u2018\u2019\u201c\u201d\u2044]", plan.raw_query))
+        if plan.has_special_symbols and (
+            plan.effective_mode == "EXACT"
+            and not has_foldable_punct
+            and not plan.include_fuzzy
+        ):
             if len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
                 fts = repo.search_fts_literal_pages([doc_id], [plan.raw_query], match_any=True)
                 if fts is not None:
@@ -620,8 +634,13 @@ class SearchService:
         if plan.include_fuzzy and not plan.symspell_keys:
             return None, "FULL_SCAN"
 
-        # Fast path: skip skeleton DB round-trip when doc_word_index is hot and exact pages exist
-        # (still run skeleton check if OCR_CONFUSION might hit additional pages)
+        # Include FTS5 trigram hits as a supplemental union for raw symbol queries (e.g. 3/4", P&ID, +24V)
+        if plan.has_special_symbols and len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+            fts = repo.search_fts_literal_pages([doc_id], [plan.raw_query], match_any=True)
+            if fts is not None:
+                pages_union.update(fts.get(doc_id, set()))
+                strategy = "TRIGRAM"
+
         has_lex = True
         base_pages = repo.get_candidate_pages(doc_id, plan.lookup_tokens, match_any=True)
         if base_pages is not None:
@@ -905,7 +924,12 @@ class SearchService:
                 return None, "PER_DOC_AST"
             return pruned_map, "AST_POSTINGS"
 
-        if plan.has_special_symbols:
+        has_foldable_punct = bool(re.search(r"[-/'\"+\u2013\u2014\u2018\u2019\u201c\u201d\u2044]", plan.raw_query))
+        if plan.has_special_symbols and (
+            plan.effective_mode == "EXACT"
+            and not has_foldable_punct
+            and not plan.include_fuzzy
+        ):
             if len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
                 fts = repo.search_fts_literal_pages(doc_ids, [plan.raw_query], match_any=True)
                 if fts is not None:
@@ -925,6 +949,11 @@ class SearchService:
             if merged is None:
                 return None, "FULL_SCAN"
             strategy = "SKELETON" if plan.skeleton_tokens else "POSTINGS"
+            if plan.has_special_symbols and len(plan.raw_query) >= 3 and hasattr(repo, "search_fts_literal_pages"):
+                fts = repo.search_fts_literal_pages(doc_ids, [plan.raw_query], match_any=True)
+                if fts is not None:
+                    for d_u, pages in fts.items():
+                        merged.setdefault(d_u, set()).update(pages)
             if plan.include_fuzzy and plan.symspell_keys and hasattr(repo, "get_symspell_candidate_pages"):
                 sym = repo.get_symspell_candidate_pages(doc_ids, plan.symspell_keys)
                 if sym is None:
@@ -1222,8 +1251,8 @@ class SearchService:
                             d = damerau_levenshtein_distance(q_compact, t_compact, max_dist=token_max)
                             if d <= token_max:
                                 best_d = d
-                        if best_d is None and (" " in t_cmp or "\t" in t_cmp):
-                            for tok in re.split(r"[\s,;()\[\]{}]+", t_cmp):
+                        if best_d is None and any(ch in t_cmp for ch in (" ", "\t", "-", "_", "/", "=")):
+                            for tok in re.split(r"[\s,;()\[\]{}\-_/=]+", t_cmp):
                                 tc = (
                                     re.sub(r"[\s\-_/.]+", "", tok)
                                     if case_sensitive

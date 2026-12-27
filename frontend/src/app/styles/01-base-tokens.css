@@ -113,6 +113,7 @@
   --success-text: #047857;
   --warning-surface: #FEF9E7;
   --warning-border: rgba(180, 83, 9, 0.42);
+  --warning-border-strong: #FCD34D;
   --warning-text: #92400E;
   --switch-track-off: #8C8C99;    /* 3.31:1 on white — fixes 1.47:1 fail */
   --switch-track-off-hover: #707078;
@@ -164,14 +165,29 @@
 
   /* Five-Tier Match Hierarchy (refined for bright neutral canvas) */
   --tier-1-native: #059669;    /* EXACT_NATIVE - Emerald */
+  --tier-1-surface: var(--success-surface);
+  --tier-1-text: var(--success-text);
+  --tier-1-border: var(--success-border);
   --tier-1-glow: rgba(5, 150, 105, 0.15);
   --tier-2-ocr: #0284C7;       /* EXACT_OCR - Sky */
+  --tier-2-surface: #F0F9FF;
+  --tier-2-text: #0369A1;
+  --tier-2-border: rgba(2, 132, 199, 0.3);
   --tier-2-glow: rgba(2, 132, 199, 0.15);
   --tier-3-norm: #D97706;      /* NORMALIZED_VARIANT - Amber */
+  --tier-3-surface: var(--warning-surface);
+  --tier-3-text: #B45309;
+  --tier-3-border: rgba(217, 119, 6, 0.3);
   --tier-3-glow: rgba(217, 119, 6, 0.15);
   --tier-4-conf: #7C3AED;      /* OCR_CONFUSION - Violet */
+  --tier-4-surface: #F5F3FF;
+  --tier-4-text: #6D28D9;
+  --tier-4-border: rgba(124, 58, 237, 0.3);
   --tier-4-glow: rgba(124, 58, 237, 0.15);
   --tier-5-fuzzy: #EA580C;     /* FUZZY_CANDIDATE - Orange */
+  --tier-5-surface: #FFF7ED;
+  --tier-5-text: #C2410C;
+  --tier-5-border: rgba(234, 88, 12, 0.3);
   --tier-5-glow: rgba(234, 88, 12, 0.15);
 
   --status-warning: #B45309;
@@ -302,25 +318,26 @@ body {
   box-shadow: var(--shadow-btn-primary);
   transition:
     background-color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    transform var(--dur-normal) var(--ease-spring);
+    scale var(--dur-normal) var(--ease-standard);
 }
 
 .btn-primary svg {
-  transition: transform var(--dur-normal) var(--ease-spring);
+  transition: transform var(--dur-fast) var(--ease-standard);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .btn-primary:hover:not(:disabled) {
     background-color: var(--primary-hover);
     box-shadow: var(--shadow-btn-primary-hover);
-    transform: none;
   }
 }
 
 .btn-primary:active:not(:disabled) {
   background-color: var(--primary-active);
   box-shadow: var(--shadow-btn-primary-press);
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .btn-primary:focus-visible {
@@ -357,12 +374,11 @@ body {
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
     background-color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    transform var(--dur-normal) var(--ease-spring);
+    scale var(--dur-normal) var(--ease-standard);
 }
 
 .btn-secondary svg {
-  transition: transform var(--dur-normal) var(--ease-spring);
+  transition: transform var(--dur-fast) var(--ease-standard);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -371,7 +387,6 @@ body {
     color: var(--primary-hover);
     background-color: var(--danger-surface-tint);
     box-shadow: var(--shadow-btn-hover);
-    transform: none;
   }
 }
 
@@ -379,6 +394,9 @@ body {
   color: var(--ink);
   background-color: var(--canvas);
   box-shadow: none;
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .btn-secondary:focus-visible {
@@ -412,12 +430,11 @@ body {
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
-    box-shadow var(--dur-fast) var(--ease-standard),
-    transform var(--dur-normal) var(--ease-spring);
+    scale var(--dur-normal) var(--ease-standard);
 }
 
 .btn-ghost svg {
-  transition: transform var(--dur-normal) var(--ease-spring);
+  transition: transform var(--dur-fast) var(--ease-standard);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -425,12 +442,14 @@ body {
     background-color: var(--canvas);
     border-color: var(--border-hover);
     box-shadow: var(--shadow-btn-rest);
-    transform: none;
   }
 }
 
 .btn-ghost:active:not(:disabled) {
   background-color: var(--bg-surface-active);
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .btn-ghost:focus-visible {
@@ -462,11 +481,11 @@ body {
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
-    transform var(--dur-normal) var(--ease-spring);
+    scale var(--dur-normal) var(--ease-standard);
 }
 
 .btn-muted svg {
-  transition: transform var(--dur-normal) var(--ease-spring);
+  transition: transform var(--dur-fast) var(--ease-standard);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -478,6 +497,9 @@ body {
 
 .btn-muted:active:not(:disabled) {
   background-color: var(--bg-surface-active);
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .btn-muted:focus-visible {
@@ -917,6 +939,26 @@ body {
     transition-duration: var(--hold-duration, 1600ms) !important;
   }
 
+  .side-pane,
+  .side-pane--collapsed {
+    transition-duration: 0.01ms !important;
+  }
+
+  .side-pane-inner,
+  .side-pane--collapsed .side-pane-inner,
+  .pane-card-slot,
+  .pane-card-item,
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost,
+  .btn-muted,
+  .header-btn,
+  .header-doc-switcher,
+  .header-menu-trigger,
+  .cp-drag-card,
+  .erm-file-card,
+  .idx-card,
+  .ui-accordion-inner,
   .modal-surface,
   .modal-surface--exiting,
   .header-menu-popover,

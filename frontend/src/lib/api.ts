@@ -849,7 +849,7 @@ export async function triggerDocumentIndexing(
   return await res.json();
 }
 
-const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks for high reliability and memory bound
+const CHUNK_SIZE = 16 * 1024 * 1024; // 16 MB chunks (3x fewer HTTP round-trips on large PDFs)
 
 
 export class UploadCancelledError extends Error {
@@ -983,7 +983,7 @@ export async function uploadDocument(
       }
     };
 
-    const workers = [workerPool(), workerPool()];
+    const workers = [workerPool(), workerPool(), workerPool(), workerPool()];
     await Promise.all(workers);
 
     if (signal?.aborted) {

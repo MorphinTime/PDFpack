@@ -9,6 +9,7 @@ import { launchSheetFlight, launchSheetReturnFlight } from './SheetFlightOverlay
 import { launchCadStampFlight, triggerMarkupButtonPulse } from './CadStampOverlay';
 import { ExportMarkupBar } from './ExportMarkupBar';
 import { RollingNumber } from './RollingNumber';
+import { BlockHopLoader } from './ui/CreativeLoaders';
 import { prefersReducedMotion } from '../lib/motion';
 import { buildZeroResultTips, SEARCH_MODES } from './searchGuide';
 import {
@@ -318,12 +319,12 @@ export const EvidenceMatrix: React.FC = () => {
     if (reason === 'TIMEOUT') {
       return {
         icon: <Clock size={24} strokeWidth={1.5} color="var(--status-warning)" />,
-        iconBg: 'rgba(217, 119, 6, 0.08)',
-        iconBorder: 'rgba(217, 119, 6, 0.2)',
+        iconBg: 'var(--warning-surface)',
+        iconBorder: 'var(--warning-border)',
         title: 'Search timed out',
-        titleColor: '#B45309',
+        titleColor: 'var(--tier-3-text)',
         subtitle: 'The regex pattern exceeded the 1.5s budget',
-        badge: { label: 'Timeout', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+        badge: { label: 'Timeout', bg: 'var(--warning-surface)', color: 'var(--tier-3-text)', border: '1px solid var(--warning-border-strong)' },
       };
     }
 
@@ -331,24 +332,24 @@ export const EvidenceMatrix: React.FC = () => {
       if (reason === 'NO_INDEXED_CONTENT' || vaultDocuments.length === 0) {
         return {
           icon: <Database size={24} strokeWidth={1.5} color="var(--status-warning)" />,
-          iconBg: 'rgba(217, 119, 6, 0.08)',
-          iconBorder: 'rgba(217, 119, 6, 0.2)',
+          iconBg: 'var(--warning-surface)',
+          iconBorder: 'var(--warning-border)',
           title: 'No indexed vault content',
-          titleColor: '#B45309',
+          titleColor: 'var(--tier-3-text)',
           subtitle: 'Upload PDFs and index them to search across the vault',
-          badge: { label: 'Empty vault', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+          badge: { label: 'Empty vault', bg: 'var(--warning-surface)', color: 'var(--tier-3-text)', border: '1px solid var(--warning-border-strong)' },
         };
       }
 
       if (reason === 'PARTIAL_COVERAGE') {
         return {
           icon: <ShieldAlert size={24} strokeWidth={1.5} color="var(--status-warning)" />,
-          iconBg: 'rgba(217, 119, 6, 0.08)',
-          iconBorder: 'rgba(217, 119, 6, 0.2)',
+          iconBg: 'var(--warning-surface)',
+          iconBorder: 'var(--warning-border)',
           title: 'No matches in vault',
-          titleColor: '#92400E',
+          titleColor: 'var(--warning-text)',
           subtitle: `Scanned ${pagesScanned} ${pagesScanned === 1 ? 'sheet' : 'sheets'}. Some sheets could not be read.`,
-          badge: { label: 'Partial coverage', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+          badge: { label: 'Partial coverage', bg: 'var(--warning-surface)', color: 'var(--tier-3-text)', border: '1px solid var(--warning-border-strong)' },
         };
       }
 
@@ -365,25 +366,25 @@ export const EvidenceMatrix: React.FC = () => {
 
     if (reason === 'NO_INDEXED_CONTENT') {
       return {
-        icon: <ShieldAlert size={24} color="#D97706" />,
-        iconBg: 'rgba(217, 119, 6, 0.08)',
-        iconBorder: 'rgba(217, 119, 6, 0.2)',
+        icon: <ShieldAlert size={24} color="var(--tier-3-norm)" />,
+        iconBg: 'var(--warning-surface)',
+        iconBorder: 'var(--warning-border)',
         title: 'No indexed text',
-        titleColor: '#B45309',
+        titleColor: 'var(--tier-3-text)',
         subtitle: 'Index this PDF first to search its pages',
-        badge: { label: 'Not indexed', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+        badge: { label: 'Not indexed', bg: 'var(--warning-surface)', color: 'var(--tier-3-text)', border: '1px solid var(--warning-border-strong)' },
       };
     }
 
     if (reason === 'PARTIAL_COVERAGE') {
       return {
-        icon: <ShieldAlert size={24} color="#D97706" />,
-        iconBg: 'rgba(217, 119, 6, 0.08)',
-        iconBorder: 'rgba(217, 119, 6, 0.2)',
+        icon: <ShieldAlert size={24} color="var(--tier-3-norm)" />,
+        iconBg: 'var(--warning-surface)',
+        iconBorder: 'var(--warning-border)',
         title: 'No matches found',
-        titleColor: '#92400E',
+        titleColor: 'var(--warning-text)',
         subtitle: `Checked ${pagesScanned} indexed page${pagesScanned !== 1 ? 's' : ''}. ${unindexedCount} could not be read.`,
-        badge: { label: 'Partial coverage', bg: '#FEF9E7', color: '#B45309', border: '1px solid #FCD34D' },
+        badge: { label: 'Partial coverage', bg: 'var(--warning-surface)', color: 'var(--tier-3-text)', border: '1px solid var(--warning-border-strong)' },
       };
     }
 
@@ -395,7 +396,7 @@ export const EvidenceMatrix: React.FC = () => {
       title: 'No matches found',
       titleColor: 'var(--ink)',
       subtitle: `Checked ${pagesScanned} page${pagesScanned !== 1 ? 's' : ''}. "${query}" was not found.`,
-      badge: { label: 'Full coverage', bg: '#F0FDF4', color: '#059669', border: '1px solid rgba(5, 150, 105, 0.25)' },
+      badge: { label: 'Full coverage', bg: 'var(--tier-1-surface)', color: 'var(--tier-1-text)', border: '1px solid var(--tier-1-border)' },
     };
   };
 
@@ -404,42 +405,42 @@ export const EvidenceMatrix: React.FC = () => {
       case 'EXACT_NATIVE':
         return {
           label: 'Native',
-          bg: 'var(--success-surface)',
-          color: 'var(--success-text)',
-          dotColor: '#059669',
-          border: '1px solid var(--success-border)',
+          bg: 'var(--tier-1-surface)',
+          color: 'var(--tier-1-text)',
+          dotColor: 'var(--tier-1-native)',
+          border: '1px solid var(--tier-1-border)',
         };
       case 'EXACT_OCR':
         return {
           label: 'OCR',
-          bg: '#F0F9FF',
-          color: '#0369A1',
-          dotColor: '#0284C7',
-          border: '1px solid rgba(2, 132, 199, 0.3)',
+          bg: 'var(--tier-2-surface)',
+          color: 'var(--tier-2-text)',
+          dotColor: 'var(--tier-2-ocr)',
+          border: '1px solid var(--tier-2-border)',
         };
       case 'NORMALIZED_VARIANT':
         return {
           label: 'Variant',
-          bg: '#FEF9E7',
-          color: '#B45309',
-          dotColor: '#D97706',
-          border: '1px solid rgba(217, 119, 6, 0.3)',
+          bg: 'var(--tier-3-surface)',
+          color: 'var(--tier-3-text)',
+          dotColor: 'var(--tier-3-norm)',
+          border: '1px solid var(--tier-3-border)',
         };
       case 'OCR_CONFUSION':
         return {
           label: 'Lookalike',
-          bg: '#F5F3FF',
-          color: '#6D28D9',
-          dotColor: '#7C3AED',
-          border: '1px solid rgba(124, 58, 237, 0.3)',
+          bg: 'var(--tier-4-surface)',
+          color: 'var(--tier-4-text)',
+          dotColor: 'var(--tier-4-conf)',
+          border: '1px solid var(--tier-4-border)',
         };
       case 'FUZZY_CANDIDATE':
         return {
           label: 'Fuzzy',
-          bg: '#FFF7ED',
-          color: '#C2410C',
-          dotColor: '#EA580C',
-          border: '1px solid rgba(234, 88, 12, 0.3)',
+          bg: 'var(--tier-5-surface)',
+          color: 'var(--tier-5-text)',
+          dotColor: 'var(--tier-5-fuzzy)',
+          border: '1px solid var(--tier-5-border)',
         };
     }
   };
@@ -456,8 +457,8 @@ export const EvidenceMatrix: React.FC = () => {
     <section
       className={`side-pane side-pane--right${isEvidenceMatrixCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isEvidenceMatrixCollapsed ? '44px' : '340px',
-        minWidth: isEvidenceMatrixCollapsed ? '44px' : '340px',
+        width: isEvidenceMatrixCollapsed ? '44px' : 'var(--right-panel-width)',
+        minWidth: isEvidenceMatrixCollapsed ? '44px' : 'var(--right-panel-width)',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
         borderRight: '1px solid var(--neutral-1)',
@@ -512,7 +513,7 @@ export const EvidenceMatrix: React.FC = () => {
         className="side-pane-inner"
         aria-hidden={isEvidenceMatrixCollapsed}
         style={{
-          width: '340px',
+          width: 'var(--right-panel-width)',
         }}
       >
       {/* Pane Header Cockpit */}
@@ -670,39 +671,21 @@ export const EvidenceMatrix: React.FC = () => {
           </div>
         ) : searchResponse.hits.length === 0 ? (
           isSearching ? (
-            // Searching in-progress pulse state
-            <div
-              style={{
-                padding: '36px 16px',
-                textAlign: 'center',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '12px',
-              }}
-            >
-                <div
-                  style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--surface-alt)',
-                    border: '1px solid var(--neutral-1)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Search size={20} color="var(--primary)" className="spin-slow" />
+            // Searching skeleton handoff matching real hit-card height
+            <div className="evidence-searching" role="status" aria-live="polite" aria-busy="true">
+              <div className="evidence-searching-status">
+                <BlockHopLoader size="sm" style={{ color: 'var(--primary)' }} />
+                <span>{searchScope === 'ALL_VAULT' ? 'Searching vault...' : 'Searching pages...'}</span>
+              </div>
+              {[0, 1, 2].map((skeletonIdx) => (
+                <div key={skeletonIdx} className="evidence-skeleton-card" aria-hidden="true">
+                  <div className="evidence-skeleton-row">
+                    <div className="ui-skeleton evidence-skeleton-bar evidence-skeleton-bar--title" />
+                    <div className="ui-skeleton evidence-skeleton-bar evidence-skeleton-bar--pill" />
+                  </div>
+                  <div className="ui-skeleton evidence-skeleton-bar evidence-skeleton-bar--meta" />
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'center' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)' }}>
-                    {searchScope === 'ALL_VAULT' ? 'Searching vault' : 'Searching pages'}
-                  </span>
-                  <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                    {searchScope === 'ALL_VAULT' ? 'Checking all vault PDFs' : 'Checking indexed text'}
-                  </span>
-                </div>
+              ))}
             </div>
           ) : lastSearchQuery || searchQuery.trim() ? (
             // Smart zero-result diagnostic panel
@@ -823,64 +806,24 @@ export const EvidenceMatrix: React.FC = () => {
                           justifyContent: 'center',
                         }}
                       >
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '3px',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            backgroundColor: 'var(--surface-alt)',
-                            border: '1px solid var(--neutral-1)',
-                          }}
-                        >
+                        <span className="evidence-telemetry-chip">
                           <Clock size={9} />
                           <RollingNumber value={Math.round(searchResponse.execution_time_ms)} suffix="ms" ariaLive="off" />
                         </span>
                         {searchScope === 'ALL_VAULT' && (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              backgroundColor: 'var(--surface-alt)',
-                              border: '1px solid var(--neutral-1)',
-                            }}
-                          >
+                          <span className="evidence-telemetry-chip">
                             <Database size={9} />
                             <RollingNumber value={searchResponse.documents_scanned ?? vaultDocuments.length} suffix=" docs" ariaLive="off" />
                           </span>
                         )}
                         {(searchResponse.pages_scanned ?? 0) > 0 && (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              backgroundColor: 'var(--surface-alt)',
-                              border: '1px solid var(--neutral-1)',
-                            }}
-                          >
+                          <span className="evidence-telemetry-chip">
                             <Target size={9} />
                             <RollingNumber value={searchResponse.pages_scanned ?? 0} suffix=" pg" ariaLive="off" />
                           </span>
                         )}
                         {(searchResponse.regions_scanned ?? 0) > 0 && (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              backgroundColor: 'var(--surface-alt)',
-                              border: '1px solid var(--neutral-1)',
-                            }}
-                          >
+                          <span className="evidence-telemetry-chip">
                             <ScanSearch size={9} />
                             <RollingNumber value={(searchResponse.regions_scanned ?? 0).toLocaleString()} suffix=" rgn" ariaLive="off" />
                           </span>
@@ -971,33 +914,8 @@ export const EvidenceMatrix: React.FC = () => {
                       )}
                     <button
                       type="button"
-                      className="btn-press-soft"
+                      className="evidence-clear-btn"
                       onClick={clearSearch}
-                      style={{
-                        width: '100%',
-                        height: '32px',
-                        borderRadius: 'var(--radius-xs)',
-                        border: '1px solid var(--neutral-1)',
-                        backgroundColor: 'var(--surface-alt)',
-                        color: 'var(--muted)',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                      }}
-                      onMouseEnter={(e) => {
-                        e.currentTarget.style.backgroundColor = 'var(--canvas)';
-                        e.currentTarget.style.color = 'var(--ink)';
-                        e.currentTarget.style.borderColor = '#B8B8C6';
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-                        e.currentTarget.style.color = 'var(--muted)';
-                        e.currentTarget.style.borderColor = 'var(--neutral-1)';
-                      }}
                     >
                       <X size={12} strokeWidth={2} />
                       Clear search
