@@ -130,6 +130,19 @@ def get_ocr_enable_rapidocr_second_opinion() -> bool:
     return env_bool("OCR_ENABLE_RAPIDOCR_SECOND_OPINION", False)
 
 
+def is_semantic_search_enabled() -> bool:
+    """Opt-in isolated semantic 'related pages' search (False by default)."""
+    return env_bool("ENABLE_SEMANTIC_SEARCH", False)
+
+
+def get_semantic_model_name() -> str:
+    return env_str("SEMANTIC_MODEL_NAME", "BAAI/bge-small-en-v1.5") or "BAAI/bge-small-en-v1.5"
+
+
+def get_semantic_model_cache_dir() -> str:
+    return env_str("SEMANTIC_MODEL_CACHE_DIR", "/data/models/fastembed") or "/data/models/fastembed"
+
+
 def get_enable_table_extraction() -> bool:
     return env_bool("ENABLE_TABLE_EXTRACTION", True)
 

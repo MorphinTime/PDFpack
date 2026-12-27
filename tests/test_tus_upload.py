@@ -51,7 +51,8 @@ def test_tus_flag_off_by_default(monkeypatch):
 
     feat = client.get("/api/v1/documents/features", headers=headers)
     assert feat.status_code == 200
-    assert feat.json() == {"hash_precheck": False, "tus_upload": False}
+    assert feat.json()["hash_precheck"] is False
+    assert feat.json()["tus_upload"] is False
 
     assert client.options("/api/v1/documents/tus", headers=headers).status_code == 404
     assert client.post("/api/v1/documents/tus", headers={**headers, "Upload-Length": "100"}).status_code == 404

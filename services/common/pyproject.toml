@@ -18,6 +18,10 @@ fast = [
     "rapidfuzz==4.0.1",
     "google-re2==1.1.20261208",
 ]
+semantic = [
+    "fastembed==0.10.0",
+    "sqlite-vec==0.1.9",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

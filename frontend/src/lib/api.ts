@@ -753,6 +753,37 @@ export interface UploadOptions {
 export interface DocumentFeatureFlags {
   hash_precheck: boolean;
   tus_upload: boolean;
+  semantic_search: boolean;
+}
+
+export interface SemanticSearchHit {
+  document_id: string;
+  filename: string;
+  page_number: number;
+  score: number;
+  snippet: string;
+}
+
+export async function searchSemanticPages(
+  query: string,
+  documentId?: string,
+  limit: number = 5
+): Promise<SemanticSearchHit[]> {
+  try {
+    const url = documentId
+      ? `${API_BASE}/documents/${documentId}/semantic-search`
+      : `${API_BASE}/documents/semantic-search`;
+    const res = await apiFetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, limit }),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { results?: SemanticSearchHit[] };
+    return Array.isArray(data.results) ? data.results : [];
+  } catch {
+    return [];
+  }
 }
 
 export interface ExistingHashDocument {
@@ -771,14 +802,15 @@ export interface CheckHashResponse {
 export async function getDocumentFeatureFlags(): Promise<DocumentFeatureFlags> {
   try {
     const res = await apiFetch(`${API_BASE}/documents/features`);
-    if (!res.ok) return { hash_precheck: false, tus_upload: false };
+    if (!res.ok) return { hash_precheck: false, tus_upload: false, semantic_search: false };
     const data = (await res.json()) as Partial<DocumentFeatureFlags>;
     return {
       hash_precheck: Boolean(data.hash_precheck),
       tus_upload: Boolean(data.tus_upload),
+      semantic_search: Boolean(data.semantic_search),
     };
   } catch {
-    return { hash_precheck: false, tus_upload: false };
+    return { hash_precheck: false, tus_upload: false, semantic_search: false };
   }
 }
 

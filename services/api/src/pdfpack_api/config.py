@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     # Additive Pipeline Upgrade Feature Flags (all default OFF)
     ENABLE_HASH_PRECHECK: bool = False
     ENABLE_TUS_UPLOAD: bool = False
+    ENABLE_SEMANTIC_SEARCH: bool = False
 
     @property
     def is_production_like(self) -> bool:

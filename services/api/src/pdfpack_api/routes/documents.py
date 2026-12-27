@@ -131,6 +131,10 @@ def _is_tus_upload_enabled() -> bool:
     return bool(getattr(settings, "ENABLE_TUS_UPLOAD", False))
 
 
+def _is_semantic_search_enabled() -> bool:
+    return bool(getattr(settings, "ENABLE_SEMANTIC_SEARCH", False))
+
+
 _TUS_VERSION = "1.0.0"
 _TUS_EXTENSIONS = "creation,checksum,expiration,termination"
 _TUS_CHECKSUM_ALGORITHMS = "sha256"
@@ -1111,6 +1115,7 @@ async def get_document_features(
     return {
         "hash_precheck": _is_hash_precheck_enabled(),
         "tus_upload": _is_tus_upload_enabled(),
+        "semantic_search": _is_semantic_search_enabled(),
     }
 
 
@@ -1814,6 +1819,12 @@ async def delete_document_from_vault(
     await asyncio.to_thread(repo.cancel_document, document_id)
 
     result = await asyncio.to_thread(repo.offload_document, document_id, True)
+    try:
+        from pdfpack_common.semantic_store import delete_document_embeddings
+
+        await asyncio.to_thread(delete_document_embeddings, repo, document_id)
+    except Exception:
+        pass
     search_result_cache.invalidate_document(document_id)
     await asyncio.to_thread(
         repo.record_audit_log,
