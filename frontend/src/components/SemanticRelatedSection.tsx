@@ -20,7 +20,14 @@ export const SemanticRelatedSection: React.FC = () => {
   const loadDocumentById = useWorkstationStore((s) => s.loadDocumentById);
 
   const [enabled, setEnabled] = useState(false);
-  const [hits, setHits] = useState<SemanticSearchHit[]>([]);
+  const [searchState, setSearchState] = useState<{ key: string; hits: SemanticSearchHit[] }>({
+    key: '',
+    hits: [],
+  });
+
+  const trimmedQuery = searchQuery.trim();
+  const targetDoc = searchScope === 'ALL_VAULT' ? undefined : documentId;
+  const requestKey = enabled && trimmedQuery ? `${targetDoc ?? 'ALL_VAULT'}::${trimmedQuery}` : '';
 
   useEffect(() => {
     let active = true;
@@ -33,21 +40,21 @@ export const SemanticRelatedSection: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!enabled || !searchQuery.trim()) {
-      setHits([]);
+    if (!requestKey) {
       return;
     }
     let cancelled = false;
-    const targetDoc = searchScope === 'ALL_VAULT' ? undefined : documentId;
-    void searchSemanticPages(searchQuery.trim(), targetDoc, 5).then((results) => {
-      if (!cancelled) setHits(results);
+    void searchSemanticPages(trimmedQuery, targetDoc, 5).then((results) => {
+      if (!cancelled) setSearchState({ key: requestKey, hits: results });
     });
     return () => {
       cancelled = true;
     };
-  }, [enabled, searchQuery, searchScope, documentId]);
+  }, [requestKey, trimmedQuery, targetDoc]);
 
-  if (!enabled || !searchQuery.trim() || hits.length === 0) {
+  const hits = requestKey && searchState.key === requestKey ? searchState.hits : [];
+
+  if (!requestKey || hits.length === 0) {
     return null;
   }
 
