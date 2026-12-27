@@ -58,6 +58,11 @@ def is_hash_precheck_enabled() -> bool:
     return env_bool("ENABLE_HASH_PRECHECK", False)
 
 
+def is_tus_upload_enabled() -> bool:
+    """Opt-in tus 1.0.0 resumable upload endpoints (False by default)."""
+    return env_bool("ENABLE_TUS_UPLOAD", False)
+
+
 def get_repo_max_cached_docs() -> int:
     return env_int("REPO_MAX_CACHED_DOCS", 12, minimum=1)
 

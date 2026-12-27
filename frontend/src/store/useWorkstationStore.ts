@@ -1306,11 +1306,15 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       return;
     }
 
-    // Optional duplicate check behind server-side ENABLE_HASH_PRECHECK flag (default OFF).
+    // Optional duplicate check & tus resumable upload behind server-side flags (all default OFF).
     // Any failure, unsupported browser API, or disabled flag silently continues normal upload.
-    if (!options.skipHashPrecheck) {
+    let effectiveOptions: UploadOptions = options;
+    if (!options.skipHashPrecheck || options.useTusUpload === undefined) {
       const flags = await getDocumentFeatureFlags();
-      if (flags.hash_precheck) {
+      if (flags.tus_upload) {
+        effectiveOptions = { ...effectiveOptions, useTusUpload: true };
+      }
+      if (!options.skipHashPrecheck && flags.hash_precheck) {
         set({
           isUploading: true,
           uploadProgress: 2,
@@ -1342,7 +1346,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
               uploadDetails: null,
               duplicateUploadPrompt: {
                 file,
-                options,
+                options: effectiveOptions,
                 sha256,
                 existing: check.document,
               },
@@ -1421,7 +1425,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
             window.history.replaceState({}, '', url.toString());
           }
         },
-        options
+        effectiveOptions
       );
 
       // Full extraction completed

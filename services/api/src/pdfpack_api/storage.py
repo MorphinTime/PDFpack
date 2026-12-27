@@ -219,26 +219,208 @@ class StorageVault:
             raise
 
     def cleanup_expired_sessions(self, max_age_hours: int = 2) -> int:
-        """Purges abandoned chunk directories older than max_age_hours to prevent disk exhaustion."""
-        chunks_root = self.base_dir / "chunks"
-        if not chunks_root.exists():
-            return 0
-
+        """Purges abandoned chunk and tus upload directories older than max_age_hours."""
         purged = 0
         cutoff = time.time() - (max_age_hours * 3600)
-        try:
-            for session_dir in chunks_root.iterdir():
-                if session_dir.is_dir():
+        for root in (self.base_dir / "chunks", self.base_dir / "tus"):
+            if not root.exists():
+                continue
+            try:
+                for session_dir in list(root.iterdir()):
+                    if not session_dir.is_dir():
+                        continue
                     stat = session_dir.stat()
                     if stat.st_mtime < cutoff:
-                        for p in session_dir.iterdir():
+                        for p in list(session_dir.iterdir()):
                             if p.is_file():
                                 p.unlink(missing_ok=True)
-                        session_dir.rmdir()
+                        try:
+                            session_dir.rmdir()
+                        except OSError:
+                            pass
                         purged += 1
-        except Exception:
-            pass
+            except Exception:
+                pass
         return purged
+
+    # ------------------------------------------------------------------
+    # tus 1.0.0 Resumable Upload Session Storage (isolated under /tus/)
+    # ------------------------------------------------------------------
+
+    def _tus_dir(self, upload_id: str) -> Path:
+        return self.base_dir / "tus" / upload_id
+
+    def count_active_tus_sessions(self, workstation_id: Optional[str], organization_id: str) -> int:
+        tus_root = self.base_dir / "tus"
+        if not tus_root.exists():
+            return 0
+        count = 0
+        for session_dir in tus_root.iterdir():
+            if not session_dir.is_dir():
+                continue
+            meta_file = session_dir / SESSION_META_FILENAME
+            if not meta_file.exists():
+                continue
+            try:
+                meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                if meta.get("organization_id") == organization_id and meta.get("workstation_id") == workstation_id:
+                    count += 1
+            except Exception:
+                continue
+        return count
+
+    def init_tus_session(
+        self,
+        upload_id: str,
+        filename: str,
+        total_size: int,
+        organization_id: str,
+        workstation_id: Optional[str],
+        orientation: int = 0,
+        is_engineering_drawing: bool = False,
+        skip_indexing: bool = False,
+        page_orientations: Optional[dict[int, int]] = None,
+        max_sessions: int = MAX_CONCURRENT_CHUNK_SESSIONS_PER_WS,
+        ttl_hours: int = 2,
+    ) -> dict:
+        if self.count_active_tus_sessions(workstation_id, organization_id) >= max_sessions:
+            raise ValueError(f"Too many active upload sessions (limit: {max_sessions}).")
+        session_dir = self._tus_dir(upload_id)
+        session_dir.mkdir(parents=True, exist_ok=True)
+        now = time.time()
+        meta = {
+            "upload_id": upload_id,
+            "filename": filename,
+            "total_size": total_size,
+            "offset": 0,
+            "organization_id": organization_id,
+            "workstation_id": workstation_id,
+            "orientation": orientation,
+            "is_engineering_drawing": is_engineering_drawing,
+            "skip_indexing": skip_indexing,
+            "page_orientations": page_orientations or {},
+            "created_at": now,
+            "expires_at": now + (ttl_hours * 3600),
+        }
+        (session_dir / "data.part").write_bytes(b"")
+        (session_dir / SESSION_META_FILENAME).write_text(json.dumps(meta), encoding="utf-8")
+        return meta
+
+    def get_tus_session(self, upload_id: str) -> Optional[dict]:
+        session_dir = self._tus_dir(upload_id)
+        meta_file = session_dir / SESSION_META_FILENAME
+        if not meta_file.exists():
+            return None
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+            data_file = session_dir / "data.part"
+            if data_file.exists():
+                meta["offset"] = data_file.stat().st_size
+            return meta
+        except Exception:
+            return None
+
+    def append_tus_chunk(
+        self,
+        upload_id: str,
+        expected_offset: int,
+        data: bytes,
+        max_total_bytes: int,
+    ) -> int:
+        """
+        Atomically appends bytes at expected_offset after checking bounds and %PDF- header.
+        Raises FileNotFoundError (missing), ValueError (bad offset or non-PDF),
+        or OverflowError (size exceeded) without corrupting stored bytes.
+        """
+        session_dir = self._tus_dir(upload_id)
+        meta_file = session_dir / SESSION_META_FILENAME
+        data_file = session_dir / "data.part"
+        if not meta_file.exists() or not data_file.exists():
+            raise FileNotFoundError(f"tus upload session '{upload_id}' not found.")
+
+        current_offset = data_file.stat().st_size
+        if current_offset != expected_offset:
+            raise ValueError(f"OFFSET_MISMATCH:{current_offset}")
+
+        if current_offset + len(data) > max_total_bytes:
+            raise OverflowError(f"Upload exceeds declared size limit of {max_total_bytes} bytes.")
+
+        if current_offset == 0 and len(data) >= 5 and data[:5] != b"%PDF-":
+            self.cleanup_tus_session(upload_id)
+            raise ValueError("Security Violation: File lacks valid %PDF- magic header.")
+
+        with open(data_file, "ab") as f:
+            f.write(data)
+            new_offset = current_offset + len(data)
+            f.flush()
+
+        # Verify magic header once at least 5 bytes have arrived across tiny PATCHes
+        if new_offset >= 5 and current_offset < 5:
+            with open(data_file, "rb") as check_f:
+                if check_f.read(5) != b"%PDF-":
+                    self.cleanup_tus_session(upload_id)
+                    raise ValueError("Security Violation: File lacks valid %PDF- magic header.")
+
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        meta["offset"] = new_offset
+        meta_file.write_text(json.dumps(meta), encoding="utf-8")
+        try:
+            os.utime(session_dir, None)
+        except OSError:
+            pass
+        return new_offset
+
+    def finalize_tus_session(
+        self,
+        upload_id: str,
+        max_bytes: int = settings.MAX_FILE_SIZE_BYTES,
+    ) -> Tuple[str, Path, int]:
+        """Commits completed tus data.part into CAS vault with SHA-256 and %PDF- check."""
+        session_dir = self._tus_dir(upload_id)
+        data_file = session_dir / "data.part"
+        if not data_file.exists():
+            raise ValueError(f"tus upload session '{upload_id}' not found.")
+
+        hasher = hashlib.sha256()
+        total_bytes = 0
+        with open(data_file, "rb", buffering=IO_CHUNK_SIZE) as in_f:
+            header = in_f.read(5)
+            if header != b"%PDF-":
+                self.cleanup_tus_session(upload_id)
+                raise ValueError("Security Violation: Assembled file lacks valid %PDF- header.")
+            total_bytes += len(header)
+            hasher.update(header)
+            while chunk := in_f.read(IO_CHUNK_SIZE):
+                total_bytes += len(chunk)
+                if total_bytes > max_bytes:
+                    raise ValueError(f"Uploaded file exceeds limit of {max_bytes} bytes.")
+                hasher.update(chunk)
+
+        sha256_hash = hasher.hexdigest()
+        final_path = self.get_storage_path(sha256_hash)
+        final_path.parent.mkdir(parents=True, exist_ok=True)
+        if final_path.exists():
+            data_file.unlink(missing_ok=True)
+        else:
+            data_file.replace(final_path)
+            try:
+                os.chmod(final_path, 0o400)
+            except OSError:
+                pass
+        self.cleanup_tus_session(upload_id)
+        return (sha256_hash, final_path, total_bytes)
+
+    def cleanup_tus_session(self, upload_id: str) -> None:
+        """Removes temporary files and metadata for a single tus upload session only."""
+        session_dir = self._tus_dir(upload_id)
+        if session_dir.exists():
+            for p in list(session_dir.iterdir()):
+                if p.is_file():
+                    p.unlink(missing_ok=True)
+            try:
+                session_dir.rmdir()
+            except OSError:
+                pass
 
     def cleanup_expired_exports(self, max_age_days: int = 7) -> int:
         """Purges old exported work pack PDFs older than max_age_days and marks DB records EXPIRED."""
@@ -541,7 +723,7 @@ class StorageVault:
                     if self.secure_unlink(entry):
                         purged_files += 1
             elif entry.is_dir():
-                if entry.name in ("chunks", "previews"):
+                if entry.name in ("chunks", "tus", "previews"):
                     continue
                 if entry.name == "exports":
                     for exp in list(entry.glob("*")):

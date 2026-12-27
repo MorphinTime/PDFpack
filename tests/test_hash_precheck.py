@@ -66,7 +66,7 @@ def test_hash_precheck_flag_off_by_default(monkeypatch):
 
     feat = client.get("/api/v1/documents/features", headers=headers)
     assert feat.status_code == 200
-    assert feat.json() == {"hash_precheck": False}
+    assert feat.json()["hash_precheck"] is False
 
     dummy_sha = "a" * 64
     r_check = client.post("/api/v1/documents/check-hash", json={"sha256": dummy_sha}, headers=headers)

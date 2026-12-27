@@ -747,10 +747,12 @@ export interface UploadOptions {
   skipIndexing?: boolean;
   pageOrientations?: Record<number, number>;
   skipHashPrecheck?: boolean;
+  useTusUpload?: boolean;
 }
 
 export interface DocumentFeatureFlags {
   hash_precheck: boolean;
+  tus_upload: boolean;
 }
 
 export interface ExistingHashDocument {
@@ -769,13 +771,14 @@ export interface CheckHashResponse {
 export async function getDocumentFeatureFlags(): Promise<DocumentFeatureFlags> {
   try {
     const res = await apiFetch(`${API_BASE}/documents/features`);
-    if (!res.ok) return { hash_precheck: false };
+    if (!res.ok) return { hash_precheck: false, tus_upload: false };
     const data = (await res.json()) as Partial<DocumentFeatureFlags>;
     return {
       hash_precheck: Boolean(data.hash_precheck),
+      tus_upload: Boolean(data.tus_upload),
     };
   } catch {
-    return { hash_precheck: false };
+    return { hash_precheck: false, tus_upload: false };
   }
 }
 
@@ -947,10 +950,44 @@ export async function uploadDocument(
     throw new UploadCancelledError();
   }
 
-  let docId: string;
+  let docId = '';
   const startTime = Date.now();
 
-  if (file.size > CHUNK_SIZE) {
+  if (file.size > CHUNK_SIZE && options?.useTusUpload) {
+    try {
+      const { uploadFileViaTus } = await import('./tusUpload');
+      const tusRes = await uploadFileViaTus({
+        file,
+        endpoint: `${API_BASE}/documents/tus`,
+        workstationSessionId: getWorkstationSessionId(),
+        orientation: options.orientation,
+        isEngineeringDrawing: options.isEngineeringDrawing,
+        skipIndexing: options.skipIndexing,
+        pageOrientations: options.pageOrientations,
+        signal,
+        onProgress: (pct, uploadedBytes, totalBytes, speedMBps) => {
+          onProgress?.(pct, 'UPLOADING (RESUMABLE)', {
+            speedMBps,
+            uploadedBytes,
+            totalBytes,
+            isChunked: true,
+          });
+        },
+      });
+      docId = tusRes.documentId;
+      control?.onDocumentCreated?.(docId);
+    } catch (err: unknown) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw new UploadCancelledError();
+      }
+      // Automatic fallback to standard chunked upload on any tus failure.
+      docId = '';
+    }
+  }
+
+  if (docId) {
+    // Completed via tus; jump straight to SSE/polling pipeline monitoring.
+  } else if (file.size > CHUNK_SIZE) {
     // -------------------------------------------------------------------------
     // Method 1: Robust Resumable Chunked Multipart Upload
     // -------------------------------------------------------------------------

@@ -6,10 +6,13 @@ Strictly implements Docs/Architecture.md Section 6.1 (Endpoints 1 & 2).
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import json
 import re
 import shutil
 import time
+from email.utils import formatdate
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -122,6 +125,112 @@ def _validate_sha256_hex(raw: str) -> str:
 
 def _is_hash_precheck_enabled() -> bool:
     return bool(getattr(settings, "ENABLE_HASH_PRECHECK", False))
+
+
+def _is_tus_upload_enabled() -> bool:
+    return bool(getattr(settings, "ENABLE_TUS_UPLOAD", False))
+
+
+_TUS_VERSION = "1.0.0"
+_TUS_EXTENSIONS = "creation,checksum,expiration,termination"
+_TUS_CHECKSUM_ALGORITHMS = "sha256"
+
+
+def _tus_base_headers() -> dict[str, str]:
+    return {
+        "Tus-Resumable": _TUS_VERSION,
+        "Tus-Version": _TUS_VERSION,
+        "Tus-Extension": _TUS_EXTENSIONS,
+        "Tus-Checksum-Algorithm": _TUS_CHECKSUM_ALGORITHMS,
+        "Tus-Max-Size": str(settings.MAX_FILE_SIZE_BYTES),
+    }
+
+
+def _parse_tus_metadata(header_value: str | None) -> dict[str, str]:
+    result: dict[str, str] = {}
+    if not header_value:
+        return result
+    for pair in header_value.split(","):
+        item = pair.strip()
+        if not item:
+            continue
+        parts = item.split(" ", 1)
+        key = parts[0].strip()
+        if not key:
+            continue
+        if len(parts) == 2 and parts[1].strip():
+            try:
+                result[key] = base64.b64decode(parts[1].strip()).decode("utf-8")
+            except Exception:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Invalid base64 value in Upload-Metadata for key '{key}'.",
+                )
+        else:
+            result[key] = ""
+    return result
+
+
+def _verify_tus_checksum(header_value: str | None, data: bytes) -> None:
+    if not header_value:
+        return
+    parts = header_value.strip().split(" ", 1)
+    if len(parts) != 2:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Malformed Upload-Checksum header.")
+    algo, expected_b64 = parts[0].strip().lower(), parts[1].strip()
+    if algo != "sha256":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported checksum algorithm: {algo}.")
+    actual_b64 = base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
+    if actual_b64 != expected_b64:
+        raise HTTPException(status_code=460, detail="Checksum mismatch.")
+
+
+async def _finalize_assembled_upload(
+    background_tasks: BackgroundTasks,
+    filename: str,
+    sha256_hash: str,
+    vault_path: Path,
+    file_size: int,
+    identity: UserIdentity,
+    orientation: int = 0,
+    is_engineering_drawing: bool = False,
+    skip_indexing: bool = False,
+    page_orientations: Any = None,
+) -> dict[str, Any]:
+    """Shared completion path for chunked multipart and tus uploads."""
+    doc_id = uuid4()
+    await asyncio.to_thread(
+        repo.create_document,
+        doc_id,
+        filename,
+        str(vault_path),
+        sha256_hash,
+        file_size,
+        identity.organization_id,
+        identity.user_id,
+        identity.workstation_id,
+    )
+    page_overrides = _normalize_page_orientations(page_orientations)
+    queued, queue_message = await asyncio.to_thread(
+        _dispatch_indexing_task,
+        background_tasks,
+        doc_id,
+        vault_path,
+        orientation,
+        is_engineering_drawing,
+        skip_indexing,
+        page_overrides,
+    )
+    body: dict[str, Any] = {
+        "document_id": str(doc_id),
+        "status": "QUEUED" if queue_message else "VALIDATING",
+        "sha256": sha256_hash,
+        "sse_stream_url": f"/api/v1/documents/{doc_id}/events",
+        "queued": queued,
+    }
+    if queue_message:
+        body["queue_message"] = queue_message
+    return body
 
 
 router = APIRouter(prefix="/documents", tags=["Documents"])
@@ -787,41 +896,18 @@ async def complete_chunked_upload(
             expected_chunks,
             declared_total,
         )
-        doc_id = uuid4()
-
-        await asyncio.to_thread(
-            repo.create_document,
-            doc_id,
-            payload.filename,
-            str(vault_path),
-            sha256_hash,
-            file_size,
-            identity.organization_id,
-            identity.user_id,
-            identity.workstation_id,
+        body = await _finalize_assembled_upload(
+            background_tasks=background_tasks,
+            filename=payload.filename,
+            sha256_hash=sha256_hash,
+            vault_path=vault_path,
+            file_size=file_size,
+            identity=identity,
+            orientation=payload.orientation,
+            is_engineering_drawing=payload.is_engineering_drawing,
+            skip_indexing=payload.skip_indexing,
+            page_orientations=payload.page_orientations,
         )
-
-        page_overrides = _normalize_page_orientations(payload.page_orientations)
-        queued, queue_message = await asyncio.to_thread(
-            _dispatch_indexing_task,
-            background_tasks,
-            doc_id,
-            vault_path,
-            payload.orientation,
-            payload.is_engineering_drawing,
-            payload.skip_indexing,
-            page_overrides,
-        )
-
-        body: dict[str, Any] = {
-            "document_id": str(doc_id),
-            "status": "QUEUED" if queue_message else "VALIDATING",
-            "sha256": sha256_hash,
-            "sse_stream_url": f"/api/v1/documents/{doc_id}/events",
-            "queued": queued,
-        }
-        if queue_message:
-            body["queue_message"] = queue_message
         await asyncio.to_thread(complete_idempotency, idem_key, status.HTTP_202_ACCEPTED, body)
         return body
     except (HTTPException, InsufficientStorageError, ServiceUnavailableError):
@@ -1024,7 +1110,234 @@ async def get_document_features(
     _ = identity
     return {
         "hash_precheck": _is_hash_precheck_enabled(),
+        "tus_upload": _is_tus_upload_enabled(),
     }
+
+
+@router.options("/tus", status_code=status.HTTP_204_NO_CONTENT)
+async def tus_options():
+    if not _is_tus_upload_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+    return Response(status_code=status.HTTP_204_NO_CONTENT, headers=_tus_base_headers())
+
+
+@router.post("/tus", status_code=status.HTTP_201_CREATED)
+async def tus_create_upload(
+    request: Request,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    if not _is_tus_upload_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+
+    await asyncio.to_thread(storage_vault.cleanup_expired_sessions, 2)
+
+    raw_length = request.headers.get("upload-length")
+    if raw_length is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing Upload-Length header.")
+    try:
+        total_size = int(raw_length)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Upload-Length header.")
+    if total_size < 1:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Upload-Length must be positive.")
+    if total_size > settings.MAX_FILE_SIZE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File exceeds maximum size limit of {settings.MAX_FILE_SIZE_BYTES} bytes.",
+        )
+
+    meta = _parse_tus_metadata(request.headers.get("upload-metadata"))
+    filename = (meta.get("filename") or "").strip()
+    if not filename or not filename.lower().endswith(".pdf"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid file format. Only PDF documents are supported.",
+        )
+
+    if settings.is_production_like and not identity.workstation_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Workstation session header is required.",
+        )
+
+    await asyncio.to_thread(_enforce_upload_capacity, identity, total_size)
+
+    try:
+        orientation = int(meta.get("orientation", "0")) % 360
+    except ValueError:
+        orientation = 0
+    is_eng = str(meta.get("is_engineering_drawing", "false")).strip().lower() in ("1", "true", "yes")
+    skip_idx = str(meta.get("skip_indexing", "false")).strip().lower() in ("1", "true", "yes")
+    page_orientations = _normalize_page_orientations(meta.get("page_orientations"))
+
+    upload_id = str(uuid4())
+    try:
+        session = await asyncio.to_thread(
+            storage_vault.init_tus_session,
+            upload_id,
+            filename,
+            total_size,
+            identity.organization_id,
+            identity.workstation_id,
+            orientation,
+            is_eng,
+            skip_idx,
+            page_orientations,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(e))
+
+    headers = {
+        "Tus-Resumable": _TUS_VERSION,
+        "Location": f"/api/v1/documents/tus/{upload_id}",
+        "Upload-Offset": "0",
+        "Upload-Expires": formatdate(session["expires_at"], usegmt=True),
+    }
+    return Response(status_code=status.HTTP_201_CREATED, headers=headers)
+
+
+@router.head("/tus/{upload_id}", status_code=status.HTTP_200_OK)
+async def tus_head_upload(
+    upload_id: str,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    if not _is_tus_upload_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+    try:
+        UUID(upload_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload session not found or expired.")
+
+    session = await asyncio.to_thread(storage_vault.get_tus_session, upload_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload session not found or expired.")
+    _check_chunk_session_access(session, identity)
+
+    headers = {
+        "Tus-Resumable": _TUS_VERSION,
+        "Upload-Offset": str(session["offset"]),
+        "Upload-Length": str(session["total_size"]),
+        "Upload-Expires": formatdate(session["expires_at"], usegmt=True),
+        "Cache-Control": "no-store",
+    }
+    return Response(status_code=status.HTTP_200_OK, headers=headers)
+
+
+@router.patch("/tus/{upload_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def tus_patch_upload(
+    upload_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    if not _is_tus_upload_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+    try:
+        UUID(upload_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload session not found or expired.")
+
+    session = await asyncio.to_thread(storage_vault.get_tus_session, upload_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload session not found or expired.")
+    _check_chunk_session_access(session, identity)
+
+    content_type = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    if content_type != "application/offset+octet-stream":
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Content-Type must be application/offset+octet-stream.",
+        )
+
+    raw_offset = request.headers.get("upload-offset")
+    if raw_offset is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing Upload-Offset header.")
+    try:
+        expected_offset = int(raw_offset)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid Upload-Offset header.")
+
+    if expected_offset != int(session["offset"]):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Upload-Offset does not match current offset.")
+
+    chunk_data = await request.body()
+    # Verify optional SHA-256 checksum BEFORE appending any bytes (460 on mismatch).
+    _verify_tus_checksum(request.headers.get("upload-checksum"), chunk_data)
+
+    total_size = min(int(session["total_size"]), settings.MAX_FILE_SIZE_BYTES)
+    try:
+        new_offset = await asyncio.to_thread(
+            storage_vault.append_tus_chunk,
+            upload_id,
+            expected_offset,
+            chunk_data,
+            total_size,
+        )
+    except FileNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload session not found or expired.")
+    except OverflowError as e:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(e))
+    except ValueError as e:
+        msg = str(e)
+        if msg.startswith("OFFSET_MISMATCH:"):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Upload-Offset conflict.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+
+    headers = {
+        "Tus-Resumable": _TUS_VERSION,
+        "Upload-Offset": str(new_offset),
+        "Upload-Expires": formatdate(session["expires_at"], usegmt=True),
+    }
+
+    if new_offset == int(session["total_size"]):
+        try:
+            sha256_hash, vault_path, file_size = await asyncio.to_thread(
+                storage_vault.finalize_tus_session,
+                upload_id,
+                total_size,
+            )
+            body = await _finalize_assembled_upload(
+                background_tasks=background_tasks,
+                filename=session["filename"],
+                sha256_hash=sha256_hash,
+                vault_path=vault_path,
+                file_size=file_size,
+                identity=identity,
+                orientation=int(session.get("orientation", 0)),
+                is_engineering_drawing=bool(session.get("is_engineering_drawing", False)),
+                skip_indexing=bool(session.get("skip_indexing", False)),
+                page_orientations=session.get("page_orientations"),
+            )
+            headers["X-Document-Id"] = body["document_id"]
+            headers["X-Document-Status"] = body["status"]
+        except (HTTPException, InsufficientStorageError, ServiceUnavailableError):
+            raise
+        except Exception as e:
+            await asyncio.to_thread(storage_vault.cleanup_tus_session, upload_id)
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT, headers=headers)
+
+
+@router.delete("/tus/{upload_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def tus_delete_upload(
+    upload_id: str,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    if not _is_tus_upload_enabled():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
+    try:
+        UUID(upload_id)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload session not found or expired.")
+
+    session = await asyncio.to_thread(storage_vault.get_tus_session, upload_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload session not found or expired.")
+    _check_chunk_session_access(session, identity)
+
+    await asyncio.to_thread(storage_vault.cleanup_tus_session, upload_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT, headers={"Tus-Resumable": _TUS_VERSION})
 
 
 def _find_scoped_indexed_doc_by_sha256(sha256_hash: str, identity: UserIdentity) -> tuple[UUID | None, dict | None]:
