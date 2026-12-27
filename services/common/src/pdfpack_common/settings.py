@@ -125,6 +125,11 @@ def get_ocr_enable_deskew() -> bool:
     return env_bool("OCR_ENABLE_DESKEW", False)
 
 
+def get_ocr_enable_rapidocr_second_opinion() -> bool:
+    """Opt-in RapidOCR second opinion on low-yield/low-confidence Tesseract pages (False by default)."""
+    return env_bool("OCR_ENABLE_RAPIDOCR_SECOND_OPINION", False)
+
+
 def get_enable_table_extraction() -> bool:
     return env_bool("ENABLE_TABLE_EXTRACTION", True)
 

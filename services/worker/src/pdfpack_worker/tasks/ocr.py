@@ -22,6 +22,7 @@ from pdfpack_common.settings import (
     get_ocr_default_dpi,
     get_ocr_enable_denoise_fallback,
     get_ocr_enable_deskew,
+    get_ocr_enable_rapidocr_second_opinion,
     get_ocr_fallback_passes,
     get_ocr_enable_sauvola_fallback,
     get_ocr_page_timeout_seconds,
@@ -467,6 +468,28 @@ class TiledOCREngine:
                         region_kind="OCR_WORD",
                     )
                 )
+
+            if get_ocr_enable_rapidocr_second_opinion():
+                hi_count_total = sum(
+                    1 for r in final_regions if float(r.confidence or 0.0) >= HIGH_CONF_WORD_SCORE
+                )
+                if hi_count_total < LOW_YIELD_HI_CONF_THRESHOLD:
+                    try:
+                        from pdfpack_worker.tasks.ocr_rapid import run_rapidocr_second_opinion
+
+                        extra_regions = run_rapidocr_second_opinion(
+                            page=page,
+                            transform=transform,
+                            document_id=document_id,
+                            page_id=page_id,
+                            existing_regions=final_regions,
+                            dpi=effective_dpi,
+                            timeout_seconds=get_ocr_page_timeout_seconds(),
+                        )
+                        if extra_regions:
+                            final_regions.extend(extra_regions)
+                    except Exception as exc:
+                        logger.warning("rapidocr_hook_failed_keeping_tesseract", error=str(exc))
 
             return final_regions
 
