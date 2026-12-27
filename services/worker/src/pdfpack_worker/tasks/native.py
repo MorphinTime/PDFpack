@@ -308,7 +308,7 @@ class NativeExtractionEngine:
 
                         from PIL import Image, ImageStat
                         import pytesseract
-                        tile_img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                        tile_img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
 
                         # Fast variance guard: skip uniform/solid color images in <0.1ms without invoking Tesseract
                         try:

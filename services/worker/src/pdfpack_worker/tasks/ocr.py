@@ -82,7 +82,7 @@ class TiledOCREngine:
                 # Render full page raster
                 mat = pymupdf.Matrix(scale, scale)
                 pix = page.get_pixmap(matrix=mat, alpha=False)
-                img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
 
                 cls._run_ocr_passes(
                     img=img,
@@ -124,7 +124,7 @@ class TiledOCREngine:
                         # Render only this tile directly into a small pixmap (<16MB RAM)
                         mat = pymupdf.Matrix(scale, scale)
                         pix = page.get_pixmap(matrix=mat, clip=clip_rect, alpha=False)
-                        tile_img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                        tile_img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
 
                         cls._run_ocr_passes(
                             img=tile_img,
