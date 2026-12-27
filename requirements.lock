@@ -12,6 +12,7 @@ certifi==2026.11.20
 click==8.5.1
 fastapi==0.168.5
 flatbuffers==26.12.11
+google-re2==1.1.20261208
 greenlet==3.5.6
 h11==0.16.0
 httpcore==1.0.9
@@ -34,6 +35,7 @@ pymupdf_layout==2.3
 pytesseract==0.3.13
 python-dotenv==1.2.5
 python-multipart==0.0.37
+rapidfuzz==4.0.1
 redis==8.2.1
 starlette==1.11.2
 structlog==26.1.0

@@ -63,6 +63,16 @@ def is_tus_upload_enabled() -> bool:
     return env_bool("ENABLE_TUS_UPLOAD", False)
 
 
+def is_rapidfuzz_enabled() -> bool:
+    """RapidFuzz C++/SIMD OSA edit-distance backend (True by default; falls back to Python if missing)."""
+    return env_bool("ENABLE_RAPIDFUZZ", True)
+
+
+def is_re2_regex_enabled() -> bool:
+    """Opt-in Google RE2 linear-time regex matcher backend (False by default)."""
+    return env_bool("ENABLE_RE2_REGEX", False)
+
+
 def get_repo_max_cached_docs() -> int:
     return env_int("REPO_MAX_CACHED_DOCS", 12, minimum=1)
 

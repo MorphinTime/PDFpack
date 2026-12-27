@@ -13,5 +13,11 @@ dependencies = [
     "structlog>=24.1.0",
 ]
 
+[project.optional-dependencies]
+fast = [
+    "rapidfuzz==4.0.1",
+    "google-re2==1.1.20261208",
+]
+
 [tool.setuptools.packages.find]
 where = ["src"]
