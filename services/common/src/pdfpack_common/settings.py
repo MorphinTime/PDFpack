@@ -90,7 +90,7 @@ def get_ocr_page_timeout_seconds() -> int:
 
 
 def get_ocr_default_dpi() -> int:
-    val = env_int("OCR_DEFAULT_DPI", 200, minimum=120)
+    val = env_int("OCR_DEFAULT_DPI", 300, minimum=120)
     return min(val, 400)
 
 
