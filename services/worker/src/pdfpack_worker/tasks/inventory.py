@@ -31,6 +31,12 @@ def is_corrupted_font_text(text: str) -> bool:
 LARGE_FORMAT_WIDTH_THRESHOLD = 17.0 * 72.0   # 1224 points
 LARGE_FORMAT_HEIGHT_THRESHOLD = 22.0 * 72.0  # 1584 points
 
+# A3+ engineering drawing threshold (~11.69" x 16.54" in 72 DPI points)
+A3_WIDTH_THRESHOLD = 840.0
+A3_HEIGHT_THRESHOLD = 1190.0
+CAD_VECTOR_DRAWING_MIN_PATHS = 300
+CAD_VECTOR_SPARSE_CHAR_MAX = 2500
+
 
 def classify_page_route(
     width_points: float,
@@ -38,6 +44,7 @@ def classify_page_route(
     char_count: int,
     image_coverage_ratio: float,
     font_count: int,
+    drawing_count: int = 0,
 ) -> PageRoute:
     """
     Route Classification Matrix per Section 3.2:
@@ -54,6 +61,16 @@ def classify_page_route(
     # 1. True large-format check (ANSI D/E, ISO A2/A1/A0 P&ID drawings)
     if is_true_large_format:
         return PageRoute.LARGE_DRAWING
+
+    # 1b. A3+ CAD/vector drawing heuristic: many vector paths + sparse/moderate native text
+    is_a3_plus_cad = (
+        min_dim >= A3_WIDTH_THRESHOLD
+        and max_dim >= A3_HEIGHT_THRESHOLD
+        and drawing_count >= CAD_VECTOR_DRAWING_MIN_PATHS
+        and char_count <= CAD_VECTOR_SPARSE_CHAR_MAX
+    )
+    if is_a3_plus_cad:
+        return PageRoute.HYBRID_MIXED
 
     # 2. Native Digital Check (e.g. standard reports, continuous statements, specifications)
     if char_count > 150 and font_count > 0:
@@ -131,12 +148,15 @@ class PageInventoryEngine:
                             image_area += rect_info.width * rect_info.height
                     coverage_ratio = min(1.0, image_area / total_page_area) if total_page_area > 0 else 0.0
 
+                drawing_count = len(page.get_drawings())
+
                 route = classify_page_route(
                     width_points=w,
                     height_points=h,
                     char_count=char_count,
                     image_coverage_ratio=coverage_ratio,
                     font_count=font_count,
+                    drawing_count=drawing_count,
                 )
 
                 is_large = (route == PageRoute.LARGE_DRAWING)

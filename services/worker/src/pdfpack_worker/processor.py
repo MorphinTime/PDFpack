@@ -333,6 +333,7 @@ class WorkerPipelineProcessor:
                     inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED)
                     and (
                         not native_regions
+                        or inv_rec.route == PageRoute.HYBRID_MIXED
                         or inv_rec.native_char_count < 150
                     )
                 )

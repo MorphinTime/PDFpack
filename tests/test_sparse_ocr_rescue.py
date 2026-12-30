@@ -42,6 +42,18 @@ def test_classify_page_route_dense_native_returns_native_digital():
     assert route == PageRoute.NATIVE_DIGITAL
 
 
+def test_classify_page_route_a3_cad_vector_drawing_returns_hybrid_mixed():
+    route = classify_page_route(
+        width_points=1191.0,
+        height_points=842.0,
+        char_count=1470,
+        image_coverage_ratio=0.0,
+        font_count=3,
+        drawing_count=500,
+    )
+    assert route == PageRoute.HYBRID_MIXED
+
+
 def test_classify_page_route_zero_chars_returns_scanned_raster():
     route = classify_page_route(
         width_points=612.0,
