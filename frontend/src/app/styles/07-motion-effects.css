@@ -90,8 +90,8 @@
 
 .cl-puzzle-tile--a { animation-delay: 0ms; }
 .cl-puzzle-tile--b { animation-delay: 120ms; }
-.cl-puzzle-tile--c { animation-delay: 240ms; }
-.cl-puzzle-tile--d { animation-delay: 360ms; }
+.cl-puzzle-tile--c { animation-delay: var(--dur-normal); }
+.cl-puzzle-tile--d { animation-delay: var(--dur-emphasis); }
 .cl-puzzle-tile--e { animation-delay: 480ms; opacity: 0.72; }
 .cl-puzzle-tile--f { animation-delay: 600ms; }
 .cl-puzzle-tile--g { animation-delay: 720ms; }
@@ -149,7 +149,7 @@
   border-radius: var(--radius-full);
   background-color: currentColor;
   transform-origin: left center;
-  transition: transform 240ms var(--ease-standard);
+  transition: transform var(--dur-normal) var(--ease-standard);
   overflow: hidden;
 }
 
@@ -193,7 +193,7 @@
 }
 
 .cl-block-hop-item:nth-child(2) { animation-delay: 110ms; }
-.cl-block-hop-item:nth-child(3) { animation-delay: 220ms; }
+.cl-block-hop-item:nth-child(3) { animation-delay: var(--dur-normal); }
 
 @keyframes cl-block-hop-bounce {
   0%, 70%, 100% { transform: translateY(0) scaleY(1); opacity: 0.68; }
@@ -362,7 +362,7 @@
 .ui-magnetic {
   translate: 0 0;
   transition:
-    translate 260ms var(--ease-spring-punch),
+    translate var(--dur-emphasis) var(--ease-spring-punch),
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
@@ -375,7 +375,7 @@
   justify-content: center;
   gap: inherit;
   translate: 0 0;
-  transition: translate 220ms var(--ease-spring-settle);
+  transition: translate var(--dur-normal) var(--ease-spring-settle);
 }
 
 /* 6. Button to Progress */
@@ -402,7 +402,7 @@
 }
 
 .ui-btn-progress--determinate .ui-btn-progress-bar {
-  transition: transform 240ms var(--ease-standard);
+  transition: transform var(--dur-normal) var(--ease-standard);
 }
 
 .ui-btn-progress--indeterminate .ui-btn-progress-bar {
@@ -471,7 +471,7 @@
 
 .ui-liquid-heart[data-active='true'] .ui-liquid-heart-fill-mask {
   clip-path: inset(0 0 0 0);
-  animation: ui-liquid-slosh-in 420ms var(--ease-spring-punch) both;
+  animation: ui-liquid-slosh-in var(--dur-emphasis) var(--ease-spring-punch) both;
 }
 
 .ui-liquid-heart[data-active='true'] .ui-liquid-heart-icon {
@@ -524,7 +524,7 @@
 }
 
 .motion-handoff-in {
-  animation: motion-handoff-in 220ms var(--ease-standard) both;
+  animation: motion-handoff-in var(--dur-normal) var(--ease-standard) both;
 }
 
 /* ==========================================================================
@@ -644,7 +644,7 @@
 /* 1. Toggle Squash boost on Switch (shared + Cover Page + Orientation), Checkbox, and Radio */
 .ui-switch-thumb--squash,
 .cp-switch-thumb--squash {
-  animation: ui-switch-squash 300ms var(--ease-spring) both;
+  animation: ui-switch-squash var(--dur-emphasis) var(--ease-spring) both;
 }
 
 .ui-check-native:checked + .ui-check-box {
@@ -652,7 +652,7 @@
 }
 
 .ui-radio-native:checked + .ui-radio-dot {
-  animation: ui-check-pop 260ms var(--ease-spring) both;
+  animation: ui-check-pop var(--dur-emphasis) var(--ease-spring) both;
 }
 
 @keyframes ui-check-pop {
@@ -664,9 +664,9 @@
 /* 4. Tab Pill Glide — crisp ease-out settle, zero wobble on frequent switches */
 .sliding-pill--ready {
   transition:
-    transform 220ms var(--ease-standard),
-    width 220ms var(--ease-standard),
-    height 220ms var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard),
+    width var(--dur-normal) var(--ease-standard),
+    height var(--dur-normal) var(--ease-standard),
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard);
 }
@@ -723,7 +723,7 @@
 .ui-carousel-track:not([data-dragging='true']),
 .ui-drawer:not([data-dragging='true']) {
   transition:
-    rotate 240ms var(--ease-standard),
+    rotate var(--dur-normal) var(--ease-standard),
     transform var(--dur-emphasis) var(--ease-drawer);
 }
 
@@ -731,13 +731,13 @@
 .modal-surface {
   transition:
     opacity 200ms var(--ease-standard),
-    transform 240ms var(--ease-standard);
+    transform var(--dur-normal) var(--ease-standard);
 }
 
 .ui-toast {
   transition:
     opacity 200ms var(--ease-standard),
-    transform 240ms var(--ease-standard);
+    transform var(--dur-normal) var(--ease-standard);
 }
 
 /* Inputs & Textareas — crisp border feedback; focus rings appear instantly */
@@ -764,14 +764,14 @@
 
 /* Stepper wake-up pop */
 .ui-step[data-state='current'] .ui-step-node {
-  animation: ui-check-pop 300ms var(--ease-spring) both;
+  animation: ui-check-pop var(--dur-emphasis) var(--ease-spring) both;
 }
 
 /* Accordion inner settle */
 .ui-accordion-panel[data-open='true'] .ui-accordion-inner {
   transition:
     opacity 180ms var(--ease-standard) 35ms,
-    translate 220ms var(--ease-standard) 25ms,
+    translate var(--dur-normal) var(--ease-standard) 25ms,
     visibility 0s linear 0ms;
 }
 
@@ -920,7 +920,7 @@
 
 .orient-switch--animate-on .orient-switch-thumb,
 .orient-switch--animate-off .orient-switch-thumb {
-  animation-duration: 240ms;
+  animation-duration: var(--dur-normal);
   animation-timing-function: var(--ease-standard);
 }
 

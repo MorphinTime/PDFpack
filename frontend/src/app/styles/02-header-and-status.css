@@ -1917,7 +1917,7 @@
 }
 
 .block-hop-dot:nth-child(3) {
-  animation-delay: 220ms;
+  animation-delay: var(--dur-normal);
 }
 
 @keyframes block-hop {
@@ -2429,11 +2429,11 @@
 }
 
 .header-search-scope-sheen--right {
-  animation: scope-pill-sheen-right 420ms var(--ease-standard) both;
+  animation: scope-pill-sheen-right var(--dur-emphasis) var(--ease-standard) both;
 }
 
 .header-search-scope-sheen--left {
-  animation: scope-pill-sheen-left 420ms var(--ease-standard) both;
+  animation: scope-pill-sheen-left var(--dur-emphasis) var(--ease-standard) both;
 }
 
 /* Active icon follow-through pop */
@@ -4292,7 +4292,7 @@
 }
 
 .motion-spin-once {
-  animation: motionSpinOnce 420ms var(--ease-standard);
+  animation: motionSpinOnce var(--dur-emphasis) var(--ease-standard);
 }
 
 .motion-dropdown-tl {

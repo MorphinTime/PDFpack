@@ -1103,7 +1103,7 @@
 
 /* ==========================================================================
    11. ACCORDION / COLLAPSIBLE (Default, Hover, Focus, Expanded, Collapsed, Disabled)
-   Unified 260ms grid-row reveal + delayed inner fade
+   Unified var(--dur-emphasis) grid-row reveal + delayed inner fade
    ========================================================================== */
 
 .ui-accordion {

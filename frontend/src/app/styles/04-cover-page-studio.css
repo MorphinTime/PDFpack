@@ -891,7 +891,7 @@
 }
 
 .cp-hdr-reset-icon--spin {
-  animation: cp-spin-ccw 420ms var(--ease-standard) both;
+  animation: cp-spin-ccw var(--dur-emphasis) var(--ease-standard) both;
 }
 
 .cp-hdr-divider {
@@ -1352,11 +1352,11 @@
 }
 
 .cp-glide-sheen--right {
-  animation: cp-pill-sheen-r 360ms var(--ease-standard) both;
+  animation: cp-pill-sheen-r var(--dur-emphasis) var(--ease-standard) both;
 }
 
 .cp-glide-sheen--left {
-  animation: cp-pill-sheen-l 360ms var(--ease-standard) both;
+  animation: cp-pill-sheen-l var(--dur-emphasis) var(--ease-standard) both;
 }
 
 /* Scrollable Editor Body */
@@ -2242,7 +2242,7 @@
   animation: cp-swatch-check-pop var(--dur-emphasis) var(--ease-spring) both;
 }
 
-/* Shared List Slot (Staggered Cascade + 240ms Collapse Delete for Fields & Sign-off) */
+/* Shared List Slot (Staggered Cascade + var(--dur-normal) Collapse Delete for Fields & Sign-off) */
 .cp-list-slot {
   overflow: visible;
   max-height: 260px;
@@ -2495,7 +2495,7 @@
 .cp-seal-tick {
   stroke-dasharray: 18;
   stroke-dashoffset: 0;
-  animation: cp-seal-tick-draw var(--dur-normal) var(--ease-standard) 260ms both;
+  animation: cp-seal-tick-draw var(--dur-normal) var(--ease-standard) var(--dur-emphasis) both;
 }
 
 .cp-seal-title {
@@ -4087,7 +4087,7 @@
 }
 
 .cp-pv-ruler-nudge {
-  animation: cp-pv-ruler-nudge 320ms var(--ease-spring-soft) both;
+  animation: cp-pv-ruler-nudge var(--dur-emphasis) var(--ease-spring-soft) both;
 }
 
 .cp-pv-fit-btn {
@@ -4201,9 +4201,9 @@
   position: relative;
   flex-shrink: 0;
   transition:
-    width 220ms var(--ease-standard),
-    height 220ms var(--ease-standard);
-  animation: cp-pv-sheet-in 320ms var(--ease-standard) both;
+    width var(--dur-normal) var(--ease-standard),
+    height var(--dur-normal) var(--ease-standard);
+  animation: cp-pv-sheet-in var(--dur-emphasis) var(--ease-standard) both;
 }
 
 .cp-pv-sizer--instant {
@@ -4227,7 +4227,7 @@
   color: #0F172A;
   font-family: Helvetica, Arial, sans-serif;
   overflow: hidden;
-  transition: transform 220ms var(--ease-standard);
+  transition: transform var(--dur-normal) var(--ease-standard);
 }
 
 .cp-pv-sheet--instant {
@@ -4243,8 +4243,8 @@
   flex-direction: column;
   background-color: #FFFFFF;
   transition:
-    inset 220ms var(--ease-standard),
-    border-color 220ms var(--ease-standard);
+    inset var(--dur-normal) var(--ease-standard),
+    border-color var(--dur-normal) var(--ease-standard);
 }
 
 /* Clickable editable regions on the sheet */
@@ -4343,7 +4343,7 @@
 }
 
 .cp-pv-block-in {
-  animation: cp-pv-block-in 220ms var(--ease-standard) both;
+  animation: cp-pv-block-in var(--dur-normal) var(--ease-standard) both;
 }
 
 /* 1. Header Block (matches exporter.py 70 pt height, flush to frame) */
@@ -4358,7 +4358,7 @@
   justify-content: center;
   gap: 5px;
   flex-shrink: 0;
-  transition: border-bottom-color 220ms var(--ease-standard);
+  transition: border-bottom-color var(--dur-normal) var(--ease-standard);
 }
 
 .cp-pv-sheet-title {
@@ -4610,12 +4610,12 @@
   position: absolute;
   background-color: rgba(2, 132, 199, 0.08);
   transition:
-    top 220ms var(--ease-standard),
-    right 220ms var(--ease-standard),
-    bottom 220ms var(--ease-standard),
-    left 220ms var(--ease-standard),
-    width 220ms var(--ease-standard),
-    height 220ms var(--ease-standard);
+    top var(--dur-normal) var(--ease-standard),
+    right var(--dur-normal) var(--ease-standard),
+    bottom var(--dur-normal) var(--ease-standard),
+    left var(--dur-normal) var(--ease-standard),
+    width var(--dur-normal) var(--ease-standard),
+    height var(--dur-normal) var(--ease-standard);
 }
 
 .cp-pv-guide-band--top {
@@ -4641,13 +4641,13 @@
 .cp-pv-guide-outer {
   position: absolute;
   border: 1px dashed rgba(2, 132, 199, 0.72);
-  transition: inset 220ms var(--ease-standard);
+  transition: inset var(--dur-normal) var(--ease-standard);
 }
 
 .cp-pv-guide-safe {
   position: absolute;
   border: 1px dashed rgba(2, 132, 199, 0.34);
-  transition: inset 220ms var(--ease-standard);
+  transition: inset var(--dur-normal) var(--ease-standard);
 }
 
 .cp-pv-guide-label {
@@ -4664,8 +4664,8 @@
   white-space: nowrap;
   box-shadow: var(--shadow-sm);
   transition:
-    left 220ms var(--ease-standard),
-    top 220ms var(--ease-standard);
+    left var(--dur-normal) var(--ease-standard),
+    top var(--dur-normal) var(--ease-standard);
 }
 
 /* Excluded Overlay */
@@ -4711,7 +4711,7 @@
   text-align: center;
   gap: 8px;
   color: #F4F4F6;
-  animation: cp-pv-excluded-card-in 260ms var(--ease-spring-soft) both;
+  animation: cp-pv-excluded-card-in var(--dur-emphasis) var(--ease-spring-soft) both;
 }
 
 .cp-pv-excluded-icon {

@@ -62,7 +62,7 @@
 
 .pane-card-slot {
   transform-origin: center top;
-  animation: pane-card-enter 220ms var(--ease-standard) backwards;
+  animation: pane-card-enter var(--dur-normal) var(--ease-standard) backwards;
   animation-delay: calc(min(var(--card-i, 0), 6) * 28ms);
   transition:
     opacity var(--dur-fast) var(--ease-standard) calc(min(var(--card-i, 0), 6) * 20ms + 20ms),
@@ -602,7 +602,7 @@
 }
 
 .spring-width--ready {
-  transition: width 360ms var(--ease-spring-soft);
+  transition: width var(--dur-emphasis) var(--ease-spring-soft);
 }
 
 .spring-width-inner {
@@ -1357,7 +1357,7 @@
   width: 100%;
   box-sizing: border-box;
   text-align: left;
-  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 220ms both;
+  animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) var(--dur-normal) both;
 }
 
 /* ==========================================================================
@@ -1480,7 +1480,7 @@
 .workpack-count-bump {
   display: inline-block;
   transform-origin: center center;
-  animation: workpack-count-bump 360ms var(--ease-spring) both;
+  animation: workpack-count-bump var(--dur-emphasis) var(--ease-spring) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1893,11 +1893,11 @@
 }
 
 .export-batch-sheen[data-sheen='right'] {
-  animation: export-batch-sheen-right 420ms var(--ease-standard) both;
+  animation: export-batch-sheen-right var(--dur-emphasis) var(--ease-standard) both;
 }
 
 .export-batch-sheen[data-sheen='left'] {
-  animation: export-batch-sheen-left 420ms var(--ease-standard) both;
+  animation: export-batch-sheen-left var(--dur-emphasis) var(--ease-standard) both;
 }
 
 /* Segmented buttons (both stay interactive; active uses high-contrast white on solid pill) */
