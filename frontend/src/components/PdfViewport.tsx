@@ -1596,6 +1596,7 @@ export const PdfViewport: React.FC = () => {
                 }}
                 onAnimationEnd={clearActionFlash('zoomReset')}
                 aria-label="Reset zoom to 100%"
+                style={{ minWidth: '48px', padding: '0 6px', whiteSpace: 'nowrap' }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                   <ZoomReadout ref={zoomReadoutRef} zoom={zoom} />
@@ -1724,8 +1725,9 @@ export const PdfViewport: React.FC = () => {
               aria-haspopup="listbox"
             >
               <SlidersHorizontal size={13} color={resolutionDropdownOpen ? 'var(--primary)' : 'var(--muted)'} />
-              <span style={{ fontFamily: 'var(--font-mono)', display: 'inline-flex', alignItems: 'center' }}>
-                <RollingNumber value={previewDpi} suffix=" DPI" ariaLive="off" />
+              <span style={{ fontFamily: 'var(--font-mono)', display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }}>
+                <RollingNumber value={previewDpi} ariaLive="off" />
+                <span>&nbsp;DPI</span>
               </span>
               <ChevronDown
                 size={11}

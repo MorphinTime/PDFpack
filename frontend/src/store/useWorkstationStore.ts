@@ -135,9 +135,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   tutorialInitialStep: 0,
   coverPageModalOpen: false,
   isVaultPaneCollapsed: false,
-  isThumbnailRailCollapsed: false,
-  isEvidenceMatrixCollapsed: false,
-  isWorkPackManifestCollapsed: false,
+  isThumbnailRailCollapsed: true,
+  isEvidenceMatrixCollapsed: true,
+  isWorkPackManifestCollapsed: true,
   pendingUploadFile: null,
   isOrientationModalOpen: false,
   duplicateUploadPrompt: null,
@@ -343,36 +343,33 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }),
   hydratePaneLayout: () => {
     if (typeof window === 'undefined') return;
-    const isLaptop = window.innerWidth <= 1400;
     try {
       const raw = localStorage.getItem(PANE_LAYOUT_STORAGE_KEY);
-      if (!raw) {
-        if (isLaptop) {
-          set({
-            isVaultPaneCollapsed: false,
-            isThumbnailRailCollapsed: true,
-            isEvidenceMatrixCollapsed: true,
-            isWorkPackManifestCollapsed: true,
-          });
-        }
-        return;
-      }
+      if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<PaneLayoutState>;
-      if (isLaptop) {
-        set({
-          isVaultPaneCollapsed: Boolean(parsed.isVaultPaneCollapsed),
-          isThumbnailRailCollapsed: true,
-          isEvidenceMatrixCollapsed: true,
-          isWorkPackManifestCollapsed: true,
-        });
-        return;
-      }
-      set({
+      const layout: PaneLayoutState = {
         isVaultPaneCollapsed: Boolean(parsed.isVaultPaneCollapsed),
         isThumbnailRailCollapsed: Boolean(parsed.isThumbnailRailCollapsed),
         isEvidenceMatrixCollapsed: Boolean(parsed.isEvidenceMatrixCollapsed),
         isWorkPackManifestCollapsed: Boolean(parsed.isWorkPackManifestCollapsed),
-      });
+      };
+      // Enforce max 2 expanded panes on restore
+      const keys: (keyof PaneLayoutState)[] = [
+        'isVaultPaneCollapsed',
+        'isEvidenceMatrixCollapsed',
+        'isThumbnailRailCollapsed',
+        'isWorkPackManifestCollapsed',
+      ];
+      let openCount = keys.filter((k) => !layout[k]).length;
+      if (openCount > 2) {
+        for (const k of ['isWorkPackManifestCollapsed', 'isThumbnailRailCollapsed', 'isVaultPaneCollapsed'] as const) {
+          if (openCount > 2 && !layout[k]) {
+            layout[k] = true;
+            openCount--;
+          }
+        }
+      }
+      set(layout);
     } catch {
       // Ignore malformed stored preferences
     }

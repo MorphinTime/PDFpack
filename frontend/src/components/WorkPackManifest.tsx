@@ -1251,16 +1251,18 @@ export const WorkPackManifest: React.FC = () => {
           style={{
             width: '100%',
             height: '44px',
-            fontSize: '14px',
+            fontSize: '13.5px',
             fontWeight: 500,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
           }}
         >
           {isExporting ? (
             <>Exporting WorkPack...</>
           ) : (
             <>
-              <Download size={16} strokeWidth={1.5} />
-              <span>
+              <Download size={16} strokeWidth={1.5} style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 Export WorkPack ({workpackSheets.length} {workpackSheets.length === 1 ? 'sheet' : 'sheets'}
                 {uniqueDocIds.length > 1 ? ` · ${uniqueDocIds.length} files` : ''})
               </span>

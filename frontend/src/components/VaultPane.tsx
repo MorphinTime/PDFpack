@@ -306,31 +306,6 @@ export const VaultPane: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isUploading}
-              className="ui-btn-press"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '5px 9px',
-                borderRadius: 'var(--radius-sm)',
-                border: 'none',
-                backgroundColor: 'var(--primary)',
-                color: '#ffffff',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                cursor: isUploading ? 'wait' : 'pointer',
-                opacity: isUploading ? 0.7 : 1,
-              }}
-              title="Upload PDFs to Vault"
-            >
-              <Upload size={12} />
-              <span>{isUploading ? 'Uploading…' : 'Upload PDF'}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={handleRefresh}
               className="ui-icon-btn"
               title="Refresh Vault list"
