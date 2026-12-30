@@ -47,6 +47,7 @@ class SearchPlan:
     leaf_confusion_wildcards: dict[str, re.Pattern[str]] = field(default_factory=dict)
     spec_query: Optional[SpecQuery] = None
     symspell_keys: Set[str] = field(default_factory=set)
+    fuzzy_compact_terms: Set[str] = field(default_factory=set)
     phrase_tokens: List[str] = field(default_factory=list)
     phrase_bigrams: List[str] = field(default_factory=list)
     phrase_regex: Optional[re.Pattern[str]] = None
@@ -208,6 +209,7 @@ class QueryPlanner:
                     c = TagNormalizer.compact_suggest_term(tok)
                     if len(c) >= 3:
                         plan.symspell_keys.update(symspell_lookup_keys(c, fuzzy_max_dist))
+                        plan.fuzzy_compact_terms.add(c)
 
         else:
             # EXACT, WORD, TAG, NUMBER, SPEC / SYMBOL, FUZZY
@@ -221,5 +223,6 @@ class QueryPlanner:
                 compact = TagNormalizer.compact_suggest_term(raw_query)
                 if len(compact) >= 3:
                     plan.symspell_keys = symspell_lookup_keys(compact, fuzzy_max_dist)
+                    plan.fuzzy_compact_terms.add(compact)
 
         return plan

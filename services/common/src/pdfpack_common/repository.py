@@ -1323,13 +1323,6 @@ class DurableRepository:
                 )
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO search_term_deletes (document_id, delete_key, term_norm)
-                    SELECT ?, delete_key, term_norm FROM search_term_deletes WHERE document_id = ?
-                    """,
-                    (dst_str, src_str),
-                )
-                conn.execute(
-                    """
                     INSERT OR REPLACE INTO search_bigram_pages (document_id, phrase_norm, page_number, hit_count, source_mask)
                     SELECT ?, phrase_norm, page_number, hit_count, source_mask FROM search_bigram_pages WHERE document_id = ?
                     """,
@@ -1803,22 +1796,8 @@ class DurableRepository:
                 agg_rows,
             )
 
-        # Upsert SymSpell deletion-neighborhood keys ONLY for newly seen terms in this doc
         if seen_terms is not None:
-            new_term_meta = {t: m for t, m in term_meta.items() if t not in seen_terms}
-            seen_terms.update(new_term_meta.keys())
-        else:
-            new_term_meta = term_meta
-        if new_term_meta:
-            del_rows = build_symspell_delete_rows(doc_id_str, new_term_meta, max_dist=2)
-            if del_rows:
-                conn.executemany(
-                    """
-                    INSERT OR IGNORE INTO search_term_deletes (document_id, delete_key, term_norm)
-                    VALUES (?, ?, ?)
-                    """,
-                    del_rows,
-                )
+            seen_terms.update(term_meta.keys())
 
         # Upsert canonical engineering specs for O(log N) range/unit queries
         spec_records = aggregate_specs_from_regions(regions, page_map)
@@ -2305,35 +2284,30 @@ class DurableRepository:
                             if ocr_rows:
                                 _merge_rows(ocr_rows, "OCR_CONFUSION", 2, exact_norm=q_clean, exact_compact=q_compact)
 
-                        # 5. O(k) SymSpell deletion-neighborhood fuzzy lookup (Damerau-Levenshtein <= 1)
-                        from pdfpack_common.fuzzy import damerau_levenshtein_distance, symspell_lookup_keys
+                        # 5. In-memory RapidFuzz OSA fuzzy lookup (Damerau-Levenshtein <= 1) over search_terms
+                        from pdfpack_common.fuzzy import damerau_levenshtein_distance
 
-                        del_keys = list(symspell_lookup_keys(q_compact, max_dist=1))
+                        q_len = len(q_compact)
                         fuzzy_rows: List[sqlite3.Row] = []
-                        if del_keys:
+                        if q_len >= 2:
+                            cur.execute(
+                                f"""
+                                SELECT document_id, term_norm, term_compact, display_term,
+                                       term_kind, hit_count, page_count, source_mask
+                                FROM search_terms
+                                WHERE document_id IN ({placeholders})
+                                  AND LENGTH(term_compact) BETWEEN ? AND ?
+                                """,
+                                (*doc_strs, max(1, q_len - 1), q_len + 1),
+                            )
                             seen_fuzzy: Set[Tuple[str, str]] = set()
-                            for i in range(0, len(del_keys), 300):
-                                dk_chunk = del_keys[i : i + 300]
-                                dk_ph = ",".join("?" for _ in dk_chunk)
-                                cur.execute(
-                                    f"""
-                                    SELECT st.document_id, st.term_norm, st.term_compact, st.display_term,
-                                           st.term_kind, st.hit_count, st.page_count, st.source_mask
-                                    FROM search_term_deletes std
-                                    JOIN search_terms st
-                                      ON st.document_id = std.document_id AND st.term_norm = std.term_norm
-                                    WHERE std.document_id IN ({placeholders})
-                                      AND std.delete_key COLLATE BINARY IN ({dk_ph})
-                                    """,
-                                    (*doc_strs, *dk_chunk),
-                                )
-                                for row in cur.fetchall():
-                                    rk = (row["document_id"], row["term_norm"])
-                                    if rk in seen_fuzzy or row["term_norm"] in candidates:
-                                        continue
-                                    if damerau_levenshtein_distance(q_compact, row["term_compact"], max_dist=1) <= 1:
-                                        seen_fuzzy.add(rk)
-                                        fuzzy_rows.append(row)
+                            for row in cur.fetchall():
+                                rk = (row["document_id"], row["term_norm"])
+                                if rk in seen_fuzzy or row["term_norm"] in candidates:
+                                    continue
+                                if damerau_levenshtein_distance(q_compact, row["term_compact"], max_dist=1) <= 1:
+                                    seen_fuzzy.add(rk)
+                                    fuzzy_rows.append(row)
                         if fuzzy_rows:
                             _merge_rows(fuzzy_rows, "FUZZY", 1, exact_norm=q_clean, exact_compact=q_compact)
         except Exception as e:
@@ -2636,6 +2610,90 @@ class DurableRepository:
                 return cur.fetchone() is None
         except Exception:
             return False
+
+    def get_fuzzy_candidate_pages(
+        self,
+        document_ids: List[UUID],
+        compact_queries: Set[str],
+        max_dist: int = 2,
+    ) -> Optional[Dict[UUID, Set[int]]]:
+        """In-memory RapidFuzz OSA candidate page lookup over search_terms -> search_term_pages."""
+        if not document_ids or not compact_queries:
+            return None
+        queries = sorted(q for q in compact_queries if q and len(q) >= 3)
+        if not queries:
+            return None
+        doc_strs = [str(d) for d in document_ids]
+        doc_ph = ",".join("?" for _ in doc_strs)
+        result: Dict[UUID, Set[int]] = {}
+        try:
+            from pdfpack_common.fuzzy import damerau_levenshtein_distance
+
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    f"""
+                    SELECT document_id, term_norm, term_compact
+                    FROM search_terms
+                    WHERE document_id IN ({doc_ph})
+                    """,
+                    (*doc_strs,),
+                )
+                matched_by_doc: Dict[str, List[str]] = {}
+                for row in cur.fetchall():
+                    t_norm = row["term_norm"] or ""
+                    tc = row["term_compact"] or ""
+                    candidates_for_row: List[str] = [tc] if tc else []
+                    if any(ch in t_norm for ch in ("/", "=", "-", "_", ".")):
+                        for sub in re.split(r"[^A-Z0-9]+", t_norm.upper()):
+                            if len(sub) >= 3:
+                                candidates_for_row.append(sub)
+                    matched = False
+                    for q in queries:
+                        q_len = len(q)
+                        for cand in candidates_for_row:
+                            if abs(len(cand) - q_len) <= max_dist and damerau_levenshtein_distance(q, cand, max_dist=max_dist) <= max_dist:
+                                matched_by_doc.setdefault(row["document_id"], []).append(t_norm)
+                                matched = True
+                                break
+                        if matched:
+                            break
+
+                for d_str, t_norms in matched_by_doc.items():
+                    d_uuid = UUID(str(d_str))
+                    unique_norms = list(dict.fromkeys(t_norms))
+                    for i in range(0, len(unique_norms), 400):
+                        chunk = unique_norms[i : i + 400]
+                        t_ph = ",".join("?" for _ in chunk)
+                        cur.execute(
+                            f"""
+                            SELECT DISTINCT page_number
+                            FROM search_term_pages
+                            WHERE document_id = ? AND term_norm IN ({t_ph})
+                            """,
+                            (d_str, *chunk),
+                        )
+                        for p_row in cur.fetchall():
+                            result.setdefault(d_uuid, set()).add(int(p_row["page_number"]))
+
+                if not result:
+                    cur.execute(
+                        f"""
+                        SELECT d.id
+                        FROM documents d
+                        WHERE d.id IN ({doc_ph})
+                          AND EXISTS (SELECT 1 FROM text_regions tr WHERE tr.document_id = d.id LIMIT 1)
+                          AND NOT EXISTS (SELECT 1 FROM search_terms st WHERE st.document_id = d.id LIMIT 1)
+                        LIMIT 1
+                        """,
+                        (*doc_strs,),
+                    )
+                    if cur.fetchone() is not None:
+                        return None
+            return result
+        except Exception as e:
+            logger.debug("fuzzy_candidate_pages_fallback", error=str(e))
+            return None
 
     def get_symspell_candidate_pages(
         self,

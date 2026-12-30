@@ -536,12 +536,17 @@ class SearchService:
                         if pages:
                             merged.setdefault(d_u, set()).update(pages)
 
-            if plan.include_fuzzy and hasattr(repo, "get_symspell_candidate_pages"):
+            if plan.include_fuzzy:
                 compact_leaf = TagNormalizer.compact_suggest_term(leaf.text)
                 if len(compact_leaf) >= 3:
-                    fr = repo.get_symspell_candidate_pages(
-                        doc_ids, symspell_lookup_keys(compact_leaf, plan.fuzzy_max_distance)
-                    )
+                    if hasattr(repo, "get_fuzzy_candidate_pages"):
+                        fr = repo.get_fuzzy_candidate_pages(doc_ids, {compact_leaf}, plan.fuzzy_max_distance)
+                    elif hasattr(repo, "get_symspell_candidate_pages"):
+                        fr = repo.get_symspell_candidate_pages(
+                            doc_ids, symspell_lookup_keys(compact_leaf, plan.fuzzy_max_distance)
+                        )
+                    else:
+                        fr = None
                     if fr is None:
                         return None
                     for d_u, pages in fr.items():
@@ -743,13 +748,20 @@ class SearchService:
                 pages_union.update(sk_res.get(doc_id, set()))
                 strategy = "SKELETON"
 
-        # O(k) SymSpell deletion-neighborhood pruning for fuzzy search (distance 1-2 + transpositions)
-        if plan.include_fuzzy and plan.symspell_keys and hasattr(repo, "get_symspell_candidate_pages"):
-            sym_res = repo.get_symspell_candidate_pages([doc_id], plan.symspell_keys)
-            if sym_res is None:
-                return None, "FULL_SCAN"
-            pages_union.update(sym_res.get(doc_id, set()))
-            strategy = "SYMSPELL"
+        # RapidFuzz in-memory pruning for fuzzy search (distance 1-2 + transpositions)
+        if plan.include_fuzzy:
+            if plan.fuzzy_compact_terms and hasattr(repo, "get_fuzzy_candidate_pages"):
+                sym_res = repo.get_fuzzy_candidate_pages([doc_id], plan.fuzzy_compact_terms, plan.fuzzy_max_distance)
+                if sym_res is None:
+                    return None, "FULL_SCAN"
+                pages_union.update(sym_res.get(doc_id, set()))
+                strategy = "SYMSPELL"
+            elif plan.symspell_keys and hasattr(repo, "get_symspell_candidate_pages"):
+                sym_res = repo.get_symspell_candidate_pages([doc_id], plan.symspell_keys)
+                if sym_res is None:
+                    return None, "FULL_SCAN"
+                pages_union.update(sym_res.get(doc_id, set()))
+                strategy = "SYMSPELL"
 
         return pages_union, strategy
 
@@ -1024,13 +1036,21 @@ class SearchService:
                 if fts is not None:
                     for d_u, pages in fts.items():
                         merged.setdefault(d_u, set()).update(pages)
-            if plan.include_fuzzy and plan.symspell_keys and hasattr(repo, "get_symspell_candidate_pages"):
-                sym = repo.get_symspell_candidate_pages(doc_ids, plan.symspell_keys)
-                if sym is None:
-                    return None, "FULL_SCAN"
-                for d_u, pages in sym.items():
-                    merged.setdefault(d_u, set()).update(pages)
-                strategy = "SYMSPELL"
+            if plan.include_fuzzy:
+                if plan.fuzzy_compact_terms and hasattr(repo, "get_fuzzy_candidate_pages"):
+                    sym = repo.get_fuzzy_candidate_pages(doc_ids, plan.fuzzy_compact_terms, plan.fuzzy_max_distance)
+                    if sym is None:
+                        return None, "FULL_SCAN"
+                    for d_u, pages in sym.items():
+                        merged.setdefault(d_u, set()).update(pages)
+                    strategy = "SYMSPELL"
+                elif plan.symspell_keys and hasattr(repo, "get_symspell_candidate_pages"):
+                    sym = repo.get_symspell_candidate_pages(doc_ids, plan.symspell_keys)
+                    if sym is None:
+                        return None, "FULL_SCAN"
+                    for d_u, pages in sym.items():
+                        merged.setdefault(d_u, set()).update(pages)
+                    strategy = "SYMSPELL"
             return merged, strategy
 
         return None, "FULL_SCAN"
