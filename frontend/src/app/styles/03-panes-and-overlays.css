@@ -146,14 +146,17 @@
   cursor: pointer;
   color: var(--muted);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transition:
     opacity var(--dur-fast) var(--ease-standard),
-    background-color var(--dur-fast) var(--ease-standard);
+    background-color var(--dur-fast) var(--ease-standard),
+    visibility 0ms linear var(--dur-fast);
 }
 
 .side-pane--collapsed .side-pane-strip {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
   transition:
     opacity var(--dur-normal) var(--ease-standard) 80ms,

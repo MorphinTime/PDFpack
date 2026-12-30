@@ -115,51 +115,8 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
           <h2 className="viewport-empty-title">Open a PDF</h2>
           <span className="viewport-empty-divider" aria-hidden="true" />
           <p className="viewport-empty-subtitle">
-            Drop a file here, or pick one PDF or a batch to upload to the vault
+            Drop a PDF file here, or select a file from Vault on the left.
           </p>
-
-          <div className="viewport-empty-actions">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                singleFileInputRef.current?.click();
-              }}
-              className="btn-primary viewport-empty-action-btn"
-              title="Select one PDF to open right away"
-            >
-              <FileText size={16} />
-              <span>Select PDF</span>
-            </button>
-
-            <button
-              type="button"
-              className="btn-ghost viewport-empty-action-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                batchFileInputRef.current?.click();
-              }}
-              title="Upload multiple PDFs to the vault"
-            >
-              <UploadCloud size={16} />
-              <span>Batch upload</span>
-            </button>
-
-            {vaultDocCount > 0 && (
-              <button
-                type="button"
-                className="btn-ghost viewport-empty-action-btn viewport-empty-action-btn--vault"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenVault();
-                }}
-                title="Open vault"
-              >
-                <Database size={15} color="var(--primary)" />
-                <span>Open vault ({vaultDocCount})</span>
-              </button>
-            )}
-          </div>
 
           <span className="viewport-empty-meta">PDF only · Up to 500 MB per file</span>
 

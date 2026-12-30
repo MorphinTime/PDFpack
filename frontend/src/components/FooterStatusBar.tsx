@@ -617,10 +617,6 @@ export const FooterStatusBar: React.FC = () => {
             </span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
             <span>{formatPageRouteLabel(currentPage.route)}</span>
-            <span style={{ color: 'var(--neutral-1)' }}>•</span>
-            <span style={{ color: 'var(--body)', fontWeight: 500 }}>
-              <RollingNumber value={previewDpi} suffix=" DPI" ariaLive="off" />
-            </span>
           </div>
         )}
       </div>
@@ -635,11 +631,7 @@ export const FooterStatusBar: React.FC = () => {
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
           <kbd style={kbdStyle}>Space</kbd>
-          <span style={{ color: 'var(--muted)' }}>Select page</span>
-        </span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-          <kbd style={kbdStyle}>E</kbd>
-          <span style={{ color: 'var(--muted)' }}>Export pack</span>
+          <span style={{ color: 'var(--muted)' }}>Select sheet</span>
         </span>
       </div>
     </footer>
