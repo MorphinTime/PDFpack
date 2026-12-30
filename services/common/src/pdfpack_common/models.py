@@ -161,7 +161,7 @@ class PageInventoryRecord(BaseModel):
 # ------------------------------------------------------------------------------
 
 class SearchFilters(BaseModel):
-    page_numbers: Optional[List[int]] = Field(default=None, max_length=500)
+    page_numbers: Optional[List[int]] = Field(default=None, max_length=2000)
     document_ids: Optional[List[UUID]] = Field(default=None, max_length=200)
     source_types: Optional[List[Literal["NATIVE", "OCR"]]] = None
     region_kinds: Optional[List[str]] = Field(default=None, max_length=16)
@@ -373,7 +373,7 @@ class MarkupStyle(str, enum.Enum):
 
 
 class ExportRequest(BaseModel):
-    selected_pages: List[int] = Field(..., min_length=1, max_length=500)
+    selected_pages: List[int] = Field(..., min_length=1, max_length=2000)
     preserve_order: bool = True
     insert_manifest_cover: bool = True
     allow_duplicates: bool = False
@@ -412,7 +412,7 @@ class WorkPackSheetExportItem(BaseModel):
 
 
 class MultiDocumentExportRequest(BaseModel):
-    items: List[WorkPackSheetExportItem] = Field(..., min_length=1, max_length=500)
+    items: List[WorkPackSheetExportItem] = Field(..., min_length=1, max_length=2000)
     title: Optional[str] = "PDFpack Industrial Work Pack"
     preserve_order: bool = True
     insert_manifest_cover: bool = True

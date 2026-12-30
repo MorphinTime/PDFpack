@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     VAULT_DIR: Path = Path("/tmp/pdfpack_vault")
     PREVIEW_DIR: Optional[Path] = None
     MAX_FILE_SIZE_BYTES: int = 524288000  # 500 MB
-    MAX_PAGE_COUNT: int = 500
+    MAX_PAGE_COUNT: int = 2000
     MAX_PREVIEW_PIXELS: int = 16777216  # 16 MP cap (e.g., 4096x4096)
     MAX_SESSION_STORAGE_BYTES: int = 2147483648  # 2 GB per isolated workstation session
     MIN_FREE_DISK_BYTES: int = 1073741824  # 1 GB safety buffer on server disk

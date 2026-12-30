@@ -782,8 +782,8 @@ class LosslessExportEngine:
         if not allow_duplicates:
             selected_pages = list(dict.fromkeys(selected_pages))
 
-        if len(selected_pages) > 500:
-            raise ValueError(f"Exceeded maximum export limit of 500 pages (requested: {len(selected_pages)}).")
+        if len(selected_pages) > 2000:
+            raise ValueError(f"Exceeded maximum export limit of 2000 pages (requested: {len(selected_pages)}).")
 
         # Step 1: Verify source PDF integrity
         actual_source_sha256 = cls.calculate_sha256(source_pdf_path)
@@ -1020,8 +1020,8 @@ class LosslessExportEngine:
                     deduped.append(item)
             items = deduped
 
-        if len(items) > 500:
-            raise ValueError(f"Exceeded maximum export limit of 500 pages (requested: {len(items)}).")
+        if len(items) > 2000:
+            raise ValueError(f"Exceeded maximum export limit of 2000 pages (requested: {len(items)}).")
 
         # Step 1: Verify all constituent source PDF integrity & open documents
         unique_sources: Dict[Any, Dict[str, Any]] = {}
