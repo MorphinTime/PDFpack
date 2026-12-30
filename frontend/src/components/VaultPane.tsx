@@ -208,7 +208,7 @@ export const VaultPane: React.FC = () => {
         position: 'relative',
         overflow: 'hidden',
         transition:
-          'width 260ms var(--ease-out-expo), min-width 260ms var(--ease-out-expo)',
+          'width var(--dur-emphasis) var(--ease-standard), min-width var(--dur-emphasis) var(--ease-standard)',
         fontFamily: 'var(--font-sans)',
       }}
     >
