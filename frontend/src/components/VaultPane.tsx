@@ -232,7 +232,7 @@ export const VaultPane: React.FC = () => {
         aria-label="Expand Vault panel"
       >
         <span className="pane-expand-icon" aria-hidden="true">
-          <PanelLeftOpen size={15} />
+          <PanelLeftOpen size={16} />
         </span>
         <span
           style={{
@@ -327,21 +327,11 @@ export const VaultPane: React.FC = () => {
             <button
               type="button"
               onClick={toggleVaultPane}
-              className="ui-icon-btn"
+              className="pane-collapse-btn pane-collapse-btn--left"
               title="Collapse Vault panel"
               aria-label="Collapse Vault panel"
-              style={{
-                padding: '5px',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--neutral-1)',
-                backgroundColor: 'var(--surface)',
-                color: 'var(--muted)',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-              }}
             >
-              <PanelLeftClose size={13} />
+              <PanelLeftClose size={16} />
             </button>
           </div>
         </div>

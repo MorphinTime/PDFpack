@@ -251,7 +251,7 @@ export const WorkPackManifest: React.FC = () => {
         aria-label="Expand WorkPack"
       >
         <span className="pane-expand-icon" aria-hidden="true">
-          <PanelRightOpen size={15} />
+          <PanelRightOpen size={16} />
         </span>
         <span
           style={{
@@ -393,7 +393,7 @@ export const WorkPackManifest: React.FC = () => {
               title="Collapse WorkPack Compiler"
               aria-label="Collapse WorkPack Compiler"
             >
-              <PanelRightClose size={15} />
+              <PanelRightClose size={16} />
             </button>
           </div>
         </div>

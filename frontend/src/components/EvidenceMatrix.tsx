@@ -484,7 +484,7 @@ export const EvidenceMatrix: React.FC = () => {
         aria-label="Expand Matches panel"
       >
         <span className="pane-expand-icon" aria-hidden="true">
-          <PanelRightOpen size={15} />
+          <PanelRightOpen size={16} />
         </span>
         <span
           style={{
@@ -623,7 +623,7 @@ export const EvidenceMatrix: React.FC = () => {
               title="Collapse Matches panel"
               aria-label="Collapse Matches panel"
             >
-              <PanelRightClose size={15} />
+              <PanelRightClose size={16} />
             </button>
           </div>
         </div>

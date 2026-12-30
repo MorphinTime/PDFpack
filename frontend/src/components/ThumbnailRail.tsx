@@ -167,7 +167,7 @@ export const ThumbnailRail: React.FC = () => {
         aria-label="Expand Pages rail"
       >
         <span className="pane-expand-icon" aria-hidden="true">
-          <PanelLeftOpen size={15} />
+          <PanelLeftOpen size={16} />
         </span>
         <span
           style={{
@@ -262,7 +262,7 @@ export const ThumbnailRail: React.FC = () => {
             title="Collapse Pages rail"
             aria-label="Collapse Pages rail"
           >
-            <PanelLeftClose size={15} />
+            <PanelLeftClose size={16} />
           </button>
         </div>
       </div>
