@@ -502,9 +502,23 @@ export const EvidenceMatrix: React.FC = () => {
               padding: '2px 5px',
               lineHeight: 1.1,
             }}
-            title={`${searchResponse.total_hits} matches`}
+            title={(() => {
+              const lookalike = searchResponse.hits.filter(
+                (h) => h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE'
+              ).length;
+              const exact = Math.max(0, searchResponse.total_hits - lookalike);
+              return lookalike > 0 ? `${exact} exact, ${lookalike} lookalike` : `${exact} matches`;
+            })()}
           >
-            <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />
+            <RollingNumber
+              value={(() => {
+                const lookalike = searchResponse.hits.filter(
+                  (h) => h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE'
+                ).length;
+                return Math.max(0, searchResponse.total_hits - lookalike);
+              })()}
+              ariaLive="polite"
+            />
           </span>
         )}
       </button>
@@ -556,9 +570,33 @@ export const EvidenceMatrix: React.FC = () => {
                 minWidth: 0,
               }}
             >
-              <RollingNumber value={searchResponse.total_hits} ariaLive="polite" />{' '}
-              {searchResponse.total_hits === 1 ? 'match' : 'matches'}
+              {(() => {
+                const lookalike = searchResponse.hits.filter(
+                  (h) => h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE'
+                ).length;
+                const exact = Math.max(0, searchResponse.total_hits - lookalike);
+                return (
+                  <>
+                    <RollingNumber value={exact} ariaLive="polite" />{' '}
+                    {exact === 1 ? 'match' : 'matches'}
+                  </>
+                );
+              })()}
             </span>
+            {(() => {
+              const lookalike = searchResponse.hits.filter(
+                (h) => h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE'
+              ).length;
+              if (lookalike <= 0) return null;
+              return (
+                <span
+                  className="search-loaded-pill"
+                  title={`${lookalike} OCR lookalike or fuzzy ${lookalike === 1 ? 'match' : 'matches'}`}
+                >
+                  +{lookalike} lookalike
+                </span>
+              );
+            })()}
             {hasMoreHits && (
               <span
                 className="search-loaded-pill"
