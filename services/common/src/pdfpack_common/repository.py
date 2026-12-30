@@ -1298,6 +1298,103 @@ class DurableRepository:
         except Exception as e:
             logger.error("durable_update_page_status_failed", error=str(e))
 
+    def _resolve_page_map(
+        self,
+        conn: sqlite3.Connection,
+        doc_id: UUID,
+        regions: List[PageTextRegion],
+        page_meta_map: Dict[Any, int],
+    ) -> Dict[str, int]:
+        missing_pids = {str(r.page_id) for r in regions if r.page_id not in page_meta_map}
+        resolved_page_map: Dict[str, int] = {str(k): int(v) for k, v in page_meta_map.items()}
+        if missing_pids:
+            missing_list = list(missing_pids)
+            cur = conn.cursor()
+            for i in range(0, len(missing_list), 500):
+                chunk = missing_list[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                cur.execute(
+                    f"SELECT id, page_number FROM pages WHERE document_id = ? AND id IN ({placeholders})",
+                    (str(doc_id), *chunk),
+                )
+                for row in cur.fetchall():
+                    resolved_page_map[str(row["id"])] = int(row["page_number"])
+        return resolved_page_map
+
+    def _add_regions_with_conn(
+        self,
+        conn: sqlite3.Connection,
+        doc_id: UUID,
+        new_regions: List[PageTextRegion],
+        page_meta_map: Dict[Any, int],
+        *,
+        seen_terms: Optional[Set[str]] = None,
+        seen_phrases: Optional[Set[str]] = None,
+        defer_stats: bool = False,
+        include_lexicon: bool = True,
+    ) -> None:
+        data = [
+            (
+                str(r.id),
+                str(doc_id),
+                str(r.page_id),
+                r.source_type,
+                r.raw_text,
+                r.normalized_text,
+                r.bbox.x,
+                r.bbox.y,
+                r.bbox.width,
+                r.bbox.height,
+                r.confidence if r.confidence is not None else 1.0,
+                r.reading_order,
+                r.region_kind,
+            )
+            for r in new_regions
+        ]
+        conn.executemany(
+            """
+            INSERT OR REPLACE INTO text_regions
+            (id, document_id, page_id, source_type, raw_text, normalized_text, bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order, region_kind)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            data,
+        )
+
+        try:
+            fts_data = [
+                (
+                    r.raw_text,
+                    r.normalized_text,
+                    str(doc_id),
+                    page_meta_map.get(r.page_id, 1),
+                    str(r.id),
+                )
+                for r in new_regions
+                if (r.raw_text and r.raw_text.strip()) or (r.normalized_text and r.normalized_text.strip())
+            ]
+            if fts_data:
+                conn.executemany(
+                    """
+                    INSERT INTO text_regions_fts (raw_text, normalized_text, document_id, page_number, region_id)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    fts_data,
+                )
+        except Exception as fts_insert_err:
+            logger.warning("fts_insert_skipped", document_id=str(doc_id), error=str(fts_insert_err))
+
+        if include_lexicon:
+            resolved_page_map = self._resolve_page_map(conn, doc_id, new_regions, page_meta_map)
+            self._upsert_search_terms_with_conn(
+                conn,
+                str(doc_id),
+                new_regions,
+                resolved_page_map,
+                seen_terms=seen_terms,
+                seen_phrases=seen_phrases,
+                defer_stats=defer_stats,
+            )
+
     def add_regions(
         self,
         doc_id: UUID,
@@ -1307,6 +1404,7 @@ class DurableRepository:
         seen_phrases: Optional[Set[str]] = None,
         defer_stats: bool = False,
         update_memory_cache: bool = True,
+        include_lexicon: bool = True,
     ) -> None:
         if not new_regions:
             return
@@ -1339,82 +1437,52 @@ class DurableRepository:
 
         try:
             with self._get_connection() as conn:
-                data = [
-                    (
-                        str(r.id),
-                        str(doc_id),
-                        str(r.page_id),
-                        r.source_type,
-                        r.raw_text,
-                        r.normalized_text,
-                        r.bbox.x,
-                        r.bbox.y,
-                        r.bbox.width,
-                        r.bbox.height,
-                        r.confidence if r.confidence is not None else 1.0,
-                        r.reading_order,
-                        r.region_kind,
-                    )
-                    for r in new_regions
-                ]
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO text_regions
-                    (id, document_id, page_id, source_type, raw_text, normalized_text, bbox_x, bbox_y, bbox_width, bbox_height, confidence, reading_order, region_kind)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    data,
+                self._add_regions_with_conn(
+                    conn,
+                    doc_id,
+                    new_regions,
+                    page_meta_map,
+                    seen_terms=seen_terms,
+                    seen_phrases=seen_phrases,
+                    defer_stats=defer_stats,
+                    include_lexicon=include_lexicon,
                 )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_add_regions_failed", error=str(e))
 
-                try:
-                    fts_data = [
-                        (
-                            r.raw_text,
-                            r.normalized_text,
-                            str(doc_id),
-                            page_meta_map.get(r.page_id, 1),
-                            str(r.id),
-                        )
-                        for r in new_regions
-                        if (r.raw_text and r.raw_text.strip()) or (r.normalized_text and r.normalized_text.strip())
-                    ]
-                    if fts_data:
-                        conn.executemany(
-                            """
-                            INSERT INTO text_regions_fts (raw_text, normalized_text, document_id, page_number, region_id)
-                            VALUES (?, ?, ?, ?, ?)
-                            """,
-                            fts_data,
-                        )
-                except Exception as fts_insert_err:
-                    logger.warning("fts_insert_skipped", document_id=str(doc_id), error=str(fts_insert_err))
-
-                # Resolve missing page_id -> page_number mappings from SQLite if cache was cold
-                missing_pids = {str(r.page_id) for r in new_regions if r.page_id not in page_meta_map}
-                resolved_page_map: Dict[str, int] = {str(k): int(v) for k, v in page_meta_map.items()}
-                if missing_pids:
-                    placeholders = ",".join("?" for _ in missing_pids)
-                    cur = conn.cursor()
-                    cur.execute(
-                        f"SELECT id, page_number FROM pages WHERE document_id = ? AND id IN ({placeholders})",
-                        (str(doc_id), *missing_pids),
-                    )
-                    for row in cur.fetchall():
-                        resolved_page_map[str(row["id"])] = int(row["page_number"])
-
+    def upsert_search_terms(
+        self,
+        doc_id: UUID,
+        regions: List[PageTextRegion],
+        *,
+        seen_terms: Optional[Set[str]] = None,
+        seen_phrases: Optional[Set[str]] = None,
+        defer_stats: bool = False,
+    ) -> None:
+        """Upserts search_terms / SymSpell / bigrams for regions in a single SQLite transaction."""
+        if not regions:
+            return
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
+        page_meta_map = {
+            p["id"]: p.get("page_number", 1)
+            for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), [])
+        }
+        try:
+            with self._get_connection() as conn:
+                resolved_page_map = self._resolve_page_map(conn, doc_id, regions, page_meta_map)
                 self._upsert_search_terms_with_conn(
                     conn,
                     str(doc_id),
-                    new_regions,
+                    regions,
                     resolved_page_map,
                     seen_terms=seen_terms,
                     seen_phrases=seen_phrases,
                     defer_stats=defer_stats,
                 )
-
                 conn.commit()
         except Exception as e:
-            logger.error("durable_add_regions_failed", error=str(e))
+            logger.error("durable_upsert_search_terms_failed", error=str(e))
 
     def add_regions_and_statuses_batch(
         self,
@@ -1425,24 +1493,73 @@ class DurableRepository:
         seen_terms: Optional[Set[str]] = None,
         defer_stats: bool = True,
         update_memory_cache: bool = True,
+        include_lexicon: bool = True,
     ) -> None:
         """
-        Commits a batch of pages' text regions, FTS rows, lexicon entries, and page statuses
-        in two bulk SQLite transactions (regions/index, then page statuses).
+        Commits a batch of pages' text regions, FTS rows, optional lexicon entries, and page statuses
+        in ONE single SQLite transaction.
         """
         if not regions and not page_statuses:
             return
         doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
-        if regions:
-            self.add_regions(
-                doc_uuid,
-                regions,
-                seen_terms=seen_terms,
-                defer_stats=defer_stats,
-                update_memory_cache=update_memory_cache,
-            )
+        page_meta_map = {
+            p["id"]: p.get("page_number", 1)
+            for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), [])
+        }
+        if regions and update_memory_cache:
+            if doc_uuid not in self.regions:
+                self.regions[doc_uuid] = []
+            self.regions[doc_uuid].extend(regions)
+            self._evict_region_cache_if_needed()
+            p_cache = self.regions_by_page_cache.setdefault(doc_uuid, {})
+            w_index = self.doc_word_index.setdefault(doc_uuid, {})
+            for r in regions:
+                p_num = page_meta_map.get(r.page_id, 1)
+                p_cache.setdefault(p_num, []).append(r)
+                if r.normalized_text:
+                    w_index.setdefault(r.normalized_text, set()).add(p_num)
+                    for sub in re.split(r"[\s\-_/.]+", r.normalized_text):
+                        if sub and len(sub) >= 2:
+                            w_index.setdefault(sub, set()).add(p_num)
+                if r.raw_text:
+                    w_index.setdefault(r.raw_text.upper().strip(), set()).add(p_num)
+
         if page_statuses:
-            self.update_page_statuses_bulk(doc_uuid, page_statuses)
+            update_map = {p_num: (st, warn) for p_num, st, warn in page_statuses}
+            for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), []):
+                hit = update_map.get(p["page_number"])
+                if hit is not None:
+                    p["status"] = hit[0]
+                    p["warning_details"] = hit[1]
+
+        try:
+            with self._get_connection() as conn:
+                if regions:
+                    self._add_regions_with_conn(
+                        conn,
+                        doc_uuid,
+                        regions,
+                        page_meta_map,
+                        seen_terms=seen_terms,
+                        defer_stats=defer_stats,
+                        include_lexicon=include_lexicon,
+                    )
+                if page_statuses:
+                    rows = [
+                        (st.value if hasattr(st, "value") else str(st), warn, str(doc_uuid), p_num)
+                        for p_num, st, warn in page_statuses
+                    ]
+                    conn.executemany(
+                        """
+                        UPDATE pages
+                        SET status = ?, warning_details = ?
+                        WHERE document_id = ? AND page_number = ?
+                        """,
+                        rows,
+                    )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_add_regions_and_statuses_batch_failed", error=str(e))
 
     @staticmethod
     def _prefix_upper_bound(prefix: str) -> str:

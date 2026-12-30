@@ -110,22 +110,25 @@ class WorkerPipelineProcessor:
                     logger.warning("deferred_background_task_failed", error=str(res))
 
     @classmethod
-    async def _run_deferred_embedded_ocr(
+    async def _run_deferred_post_ready(
         cls,
         document_id: UUID,
         pdf_path: Path,
+        deferred_lexicon_regions: List[PageTextRegion],
         pages_with_images: List[PageInventoryRecord],
         page_id_map: Dict[int, UUID],
+        seen_terms: Set[str],
         ocr_conc: int,
         batch_size: int,
     ) -> None:
-        """Background Lane C: OCRs embedded raster images after native search unlock and merges regions."""
+        """Background Lane C: upserts deferred search_terms lexicon and embedded-image OCR after READY_FOR_SEARCH."""
         doc_str = str(document_id)
         t0 = time.perf_counter()
         emb_doc_pool = _DocumentHandlePool(pdf_path)
         emb_canceller = _CancelChecker(document_id)
         emb_sem = asyncio.Semaphore(max(1, min(ocr_conc, 2)))
         total_merged = 0
+        lexicon_upserted = 0
 
         def _run_emb_ocr(inv_rec: PageInventoryRecord) -> List[PageTextRegion]:
             return NativeExtractionEngine.extract_embedded_image_ocr(
@@ -149,6 +152,17 @@ class WorkerPipelineProcessor:
                 return []
 
         try:
+            if deferred_lexicon_regions and not emb_canceller.is_cancelled():
+                if hasattr(repo, "upsert_search_terms"):
+                    await asyncio.to_thread(
+                        repo.upsert_search_terms,
+                        document_id,
+                        deferred_lexicon_regions,
+                        seen_terms=seen_terms,
+                        defer_stats=False,
+                    )
+                    lexicon_upserted = len(deferred_lexicon_regions)
+
             for start_idx in range(0, len(pages_with_images), batch_size):
                 if emb_canceller.is_cancelled():
                     return
@@ -159,27 +173,30 @@ class WorkerPipelineProcessor:
                     if regs:
                         merged_emb.extend(regs)
                 if merged_emb and not emb_canceller.is_cancelled():
-                    repo.add_regions(
+                    await asyncio.to_thread(
+                        repo.add_regions,
                         document_id,
                         merged_emb,
+                        seen_terms=seen_terms,
                         defer_stats=True,
                         update_memory_cache=True,
                     )
                     total_merged += len(merged_emb)
 
-            if total_merged > 0 and not emb_canceller.is_cancelled():
+            if (lexicon_upserted > 0 or total_merged > 0) and not emb_canceller.is_cancelled():
                 if hasattr(repo, "finalize_document_search_stats"):
-                    repo.finalize_document_search_stats(document_id)
+                    await asyncio.to_thread(repo.finalize_document_search_stats, document_id)
 
             logger.info(
-                "deferred_embedded_ocr_completed",
+                "deferred_post_ready_completed",
                 document_id=doc_str,
-                pages=len(pages_with_images),
+                lexicon_regions=lexicon_upserted,
+                emb_pages=len(pages_with_images),
                 regions_merged=total_merged,
                 elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
             )
         except Exception as exc:
-            logger.warning("deferred_embedded_ocr_background_error", document_id=doc_str, error=str(exc))
+            logger.warning("deferred_post_ready_background_error", document_id=doc_str, error=str(exc))
         finally:
             emb_doc_pool.close_all()
 
@@ -459,11 +476,15 @@ class WorkerPipelineProcessor:
                     base_order += 1
                 return merged
 
-            # Lane A: Fast batched native digital pages (instant searchability)
+            # Lane A: Fast batched native digital pages (instant searchability, single DB transaction)
             # Note: PyMuPDF Document handles are NOT thread-safe across concurrent calls
             # on the same Document, so each thread gets its own handle via _DocumentHandlePool.
+            deferred_lexicon_regions: List[PageTextRegion] = []
             if native_pages:
                 native_sem = asyncio.Semaphore(native_conc)
+                all_native_regions: List[PageTextRegion] = []
+                all_native_statuses: List[Tuple[int, PageStatus, str | None]] = []
+
                 for start_idx in range(0, len(native_pages), batch_size):
                     if canceller.is_cancelled():
                         logger.info("worker_pipeline_aborted_cancelled_native_batch", document_id=doc_str)
@@ -486,35 +507,18 @@ class WorkerPipelineProcessor:
                     if canceller.is_cancelled():
                         return
 
-                    batch_regions: List[PageTextRegion] = []
-                    batch_statuses: List[Tuple[int, PageStatus, str | None]] = []
                     for inv, regs, err in results:
                         if err == "__CANCELLED__":
                             return
                         if err is not None:
-                            batch_statuses.append((inv.page_number, PageStatus.PARTIAL_WARNING, err))
+                            all_native_statuses.append((inv.page_number, PageStatus.PARTIAL_WARNING, err))
                             unindexed_pages.append(inv.page_number)
                             warnings.append({"page": inv.page_number, "code": "EXTRACTION_FAILED", "detail": err})
                         elif regs:
-                            batch_regions.extend(regs)
-                            batch_statuses.append((inv.page_number, PageStatus.INDEXED, None))
+                            all_native_regions.extend(regs)
+                            all_native_statuses.append((inv.page_number, PageStatus.INDEXED, None))
                         else:
-                            batch_statuses.append((inv.page_number, PageStatus.SKIPPED, None))
-
-                    if hasattr(repo, "add_regions_and_statuses_batch"):
-                        repo.add_regions_and_statuses_batch(
-                            document_id,
-                            batch_regions,
-                            batch_statuses,
-                            seen_terms=seen_terms,
-                            defer_stats=True,
-                            update_memory_cache=False,
-                        )
-                    else:
-                        if batch_regions:
-                            repo.add_regions(document_id, batch_regions)
-                        for p_num, st, warn in batch_statuses:
-                            repo.update_page_status(document_id, p_num, st, warning=warn)
+                            all_native_statuses.append((inv.page_number, PageStatus.SKIPPED, None))
 
                     for inv, _regs, err in results[:-1]:
                         await _report_page_progress(
@@ -530,6 +534,23 @@ class WorkerPipelineProcessor:
                             "PARTIAL_WARNING" if last_err else "INDEXED",
                             force=True,
                         )
+
+                if hasattr(repo, "add_regions_and_statuses_batch"):
+                    repo.add_regions_and_statuses_batch(
+                        document_id,
+                        all_native_regions,
+                        all_native_statuses,
+                        seen_terms=seen_terms,
+                        defer_stats=True,
+                        update_memory_cache=False,
+                        include_lexicon=False,
+                    )
+                    deferred_lexicon_regions = all_native_regions
+                else:
+                    if all_native_regions:
+                        repo.add_regions(document_id, all_native_regions)
+                    for p_num, st, warn in all_native_statuses:
+                        repo.update_page_status(document_id, p_num, st, warning=warn)
 
             # Lane B: Bounded concurrent OCR / hybrid / large-drawing pages
             if ocr_pages:
@@ -627,23 +648,28 @@ class WorkerPipelineProcessor:
                 redis_client,
             )
 
-            # Lane C: Truly deferred background embedded-image OCR on NATIVE_DIGITAL pages
-            # Runs after READY_FOR_SEARCH so native text is searchable immediately and OCR regions merge later.
-            if embedded_mode == "deferred" and native_pages and not canceller.is_cancelled():
-                pages_with_images = [inv for inv in native_pages if inv.embedded_images_count > 0]
-                if pages_with_images:
-                    bg_task = asyncio.create_task(
-                        cls._run_deferred_embedded_ocr(
-                            document_id=document_id,
-                            pdf_path=pdf_path,
-                            pages_with_images=pages_with_images,
-                            page_id_map=page_id_map,
-                            ocr_conc=ocr_conc,
-                            batch_size=batch_size,
-                        )
+            # Lane C: Truly deferred background lexicon upsert + embedded-image OCR on NATIVE_DIGITAL pages
+            # Runs after READY_FOR_SEARCH so native text is searchable immediately with zero loss.
+            pages_with_images = (
+                [inv for inv in native_pages if inv.embedded_images_count > 0]
+                if (embedded_mode == "deferred" and native_pages)
+                else []
+            )
+            if (deferred_lexicon_regions or pages_with_images) and not canceller.is_cancelled():
+                bg_task = asyncio.create_task(
+                    cls._run_deferred_post_ready(
+                        document_id=document_id,
+                        pdf_path=pdf_path,
+                        deferred_lexicon_regions=deferred_lexicon_regions,
+                        pages_with_images=pages_with_images,
+                        page_id_map=page_id_map,
+                        seen_terms=seen_terms,
+                        ocr_conc=ocr_conc,
+                        batch_size=batch_size,
                     )
-                    cls._background_tasks.add(bg_task)
-                    bg_task.add_done_callback(cls._background_tasks.discard)
+                )
+                cls._background_tasks.add(bg_task)
+                bg_task.add_done_callback(cls._background_tasks.discard)
             logger.info(
                 "worker_pipeline_finished",
                 document_id=doc_str,
