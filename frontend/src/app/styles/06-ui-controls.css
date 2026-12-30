@@ -974,8 +974,9 @@
   line-height: 1.25;
   text-align: left;
   display: flex;
+  flex-direction: row-reverse;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
   gap: 8px;
   cursor: pointer;
   transition:

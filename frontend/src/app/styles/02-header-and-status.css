@@ -3660,7 +3660,10 @@
 
 .header-menu-item-main {
   display: inline-flex;
+  flex-direction: row-reverse;
   align-items: center;
+  justify-content: space-between;
+  width: 100%;
   gap: 9px;
   min-width: 0;
 }
