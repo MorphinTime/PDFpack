@@ -706,7 +706,7 @@ export const VaultPane: React.FC = () => {
                         fontFamily: 'var(--font-mono)',
                       }}
                     >
-                      <span>{doc.total_pages}p</span>
+                      <span>{doc.total_pages} {doc.total_pages === 1 ? 'sheet' : 'sheets'}</span>
                       <span>•</span>
                       <span>{formatBytes(doc.file_size_bytes)}</span>
                       {isActive && (
@@ -819,7 +819,7 @@ export const VaultPane: React.FC = () => {
                         }}
                       >
                         <FilePlus size={13} />
-                        <span>Add all pages to WorkPack</span>
+                        <span>Add all sheets to WorkPack</span>
                       </button>
 
                       <button

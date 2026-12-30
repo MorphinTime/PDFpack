@@ -298,7 +298,7 @@ class SearchService:
             coverage_status = "FULL_COVERAGE"
 
         # 8. Sort & compute facets over full post-NMS filtered result set
-        cls._sort_hits(hits, request.sort_by, include_filename=False)
+        cls._sort_hits(hits, request.sort_by, include_filename=False, query=request.query)
         total_hits = len(hits)
         facets = cls._build_facets(hits) if request.include_facets else None
 
@@ -867,7 +867,7 @@ class SearchService:
                 logger.warning("vault_search_doc_failed", doc_id=str(doc_id), error=str(exc))
                 continue
 
-        cls._sort_hits(all_hits, request.sort_by, include_filename=True)
+        cls._sort_hits(all_hits, request.sort_by, include_filename=True, query=request.query)
         total_hits = len(all_hits)
         facets = cls._build_facets(all_hits) if request.include_facets else None
 
@@ -2069,10 +2069,18 @@ class SearchService:
             h.requires_verification = False
 
     @classmethod
-    def _sort_hits(cls, hits: List[SearchHit], sort_by: SearchSortBy, include_filename: bool) -> None:
+    def _sort_hits(
+        cls,
+        hits: List[SearchHit],
+        sort_by: SearchSortBy,
+        include_filename: bool,
+        query: str = "",
+    ) -> None:
+        q_stripped = query.strip()
         if sort_by == SearchSortBy.RELEVANCE:
             hits.sort(
                 key=lambda h: (
+                    0 if (q_stripped and h.matched_text.strip() == q_stripped) else 1,
                     -(h.relevance_score or 0.0),
                     -h.confidence,
                     h.filename or "" if include_filename else "",

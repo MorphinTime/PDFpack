@@ -237,25 +237,28 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   toggleVaultPane: () =>
     set((state) => {
       const nextCollapsed = !state.isVaultPaneCollapsed;
+      const isLaptop = typeof window !== 'undefined' && window.innerWidth < 1440;
       if (!nextCollapsed) {
         get().refreshVaultDocuments();
         get().refreshVaultStats();
       }
       const next = {
         isVaultPaneCollapsed: nextCollapsed,
-        isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+        isThumbnailRailCollapsed: !nextCollapsed && isLaptop ? true : state.isThumbnailRailCollapsed,
         isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
-        isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+        isWorkPackManifestCollapsed: !nextCollapsed && isLaptop ? true : state.isWorkPackManifestCollapsed,
       };
       persistPaneLayout(next);
-      return { isVaultPaneCollapsed: nextCollapsed };
+      return next;
     }),
 
   toggleThumbnailRail: () =>
     set((state) => {
+      const nextCollapsed = !state.isThumbnailRailCollapsed;
+      const isLaptop = typeof window !== 'undefined' && window.innerWidth < 1440;
       const next = {
-        isVaultPaneCollapsed: state.isVaultPaneCollapsed,
-        isThumbnailRailCollapsed: !state.isThumbnailRailCollapsed,
+        isVaultPaneCollapsed: !nextCollapsed && isLaptop ? true : state.isVaultPaneCollapsed,
+        isThumbnailRailCollapsed: nextCollapsed,
         isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
         isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
       };
@@ -264,22 +267,26 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }),
   toggleEvidenceMatrix: () =>
     set((state) => {
+      const nextCollapsed = !state.isEvidenceMatrixCollapsed;
+      const isLaptop = typeof window !== 'undefined' && window.innerWidth < 1440;
       const next = {
-        isVaultPaneCollapsed: state.isVaultPaneCollapsed,
+        isVaultPaneCollapsed: !nextCollapsed && isLaptop ? true : state.isVaultPaneCollapsed,
         isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
-        isEvidenceMatrixCollapsed: !state.isEvidenceMatrixCollapsed,
-        isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+        isEvidenceMatrixCollapsed: nextCollapsed,
+        isWorkPackManifestCollapsed: !nextCollapsed && isLaptop ? true : state.isWorkPackManifestCollapsed,
       };
       persistPaneLayout(next);
       return next;
     }),
   toggleWorkPackManifest: () =>
     set((state) => {
+      const nextCollapsed = !state.isWorkPackManifestCollapsed;
+      const isLaptop = typeof window !== 'undefined' && window.innerWidth < 1440;
       const next = {
-        isVaultPaneCollapsed: state.isVaultPaneCollapsed,
+        isVaultPaneCollapsed: !nextCollapsed && isLaptop ? true : state.isVaultPaneCollapsed,
         isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
-        isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
-        isWorkPackManifestCollapsed: !state.isWorkPackManifestCollapsed,
+        isEvidenceMatrixCollapsed: !nextCollapsed && isLaptop ? true : state.isEvidenceMatrixCollapsed,
+        isWorkPackManifestCollapsed: nextCollapsed,
       };
       persistPaneLayout(next);
       return next;

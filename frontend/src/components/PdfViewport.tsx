@@ -1519,7 +1519,7 @@ export const PdfViewport: React.FC = () => {
     <main
       style={{
         flex: 1,
-        minWidth: '340px',
+        minWidth: 'min(560px, 45vw)',
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
         backgroundColor: '#EBEBEF',
         position: 'relative',
