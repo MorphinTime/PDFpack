@@ -1272,9 +1272,8 @@ export const WorkPackManifest: React.FC = () => {
           ) : (
             <>
               <Download size={16} strokeWidth={1.5} style={{ flexShrink: 0 }} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                Export WorkPack ({workpackSheets.length} {workpackSheets.length === 1 ? 'sheet' : 'sheets'}
-                {uniqueDocIds.length > 1 ? ` · ${uniqueDocIds.length} files` : ''})
+              <span style={{ whiteSpace: 'nowrap' }}>
+                Export WorkPack
               </span>
             </>
           )}

@@ -549,6 +549,8 @@ export const VaultPane: React.FC = () => {
           style={{
             flex: 1,
             overflowY: 'auto',
+            scrollbarWidth: 'thin',
+            scrollbarColor: 'var(--neutral-2) transparent',
             padding: '6px 8px',
             display: 'flex',
             flexDirection: 'column',

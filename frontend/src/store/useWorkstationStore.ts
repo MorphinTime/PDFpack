@@ -331,13 +331,20 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         state.isThumbnailRailCollapsed &&
         state.isEvidenceMatrixCollapsed &&
         state.isWorkPackManifestCollapsed;
-      const nextValue = !allCollapsed;
-      const next = {
-        isVaultPaneCollapsed: nextValue,
-        isThumbnailRailCollapsed: nextValue,
-        isEvidenceMatrixCollapsed: nextValue,
-        isWorkPackManifestCollapsed: nextValue,
-      };
+      // Max 2 panes expanded at a time: expanding opens Vault + Matches
+      const next = allCollapsed
+        ? {
+            isVaultPaneCollapsed: false,
+            isThumbnailRailCollapsed: true,
+            isEvidenceMatrixCollapsed: false,
+            isWorkPackManifestCollapsed: true,
+          }
+        : {
+            isVaultPaneCollapsed: true,
+            isThumbnailRailCollapsed: true,
+            isEvidenceMatrixCollapsed: true,
+            isWorkPackManifestCollapsed: true,
+          };
       persistPaneLayout(next);
       return next;
     }),
@@ -2148,14 +2155,27 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   setVaultModal: (open: boolean) => {
     set((state) => {
       const nextCollapsed = !open;
+      let nextThumb = state.isThumbnailRailCollapsed;
+      let nextWorkPack = state.isWorkPackManifestCollapsed;
+      if (!nextCollapsed) {
+        nextThumb = true;
+        if (!state.isEvidenceMatrixCollapsed && !nextWorkPack) {
+          nextWorkPack = true;
+        }
+      }
       const next = {
         isVaultPaneCollapsed: nextCollapsed,
-        isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+        isThumbnailRailCollapsed: nextThumb,
         isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
-        isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+        isWorkPackManifestCollapsed: nextWorkPack,
       };
       persistPaneLayout(next);
-      return { vaultModalOpen: open, isVaultPaneCollapsed: nextCollapsed };
+      return {
+        vaultModalOpen: open,
+        isVaultPaneCollapsed: nextCollapsed,
+        isThumbnailRailCollapsed: nextThumb,
+        isWorkPackManifestCollapsed: nextWorkPack,
+      };
     });
     if (open) {
       get().refreshVaultDocuments();

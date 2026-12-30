@@ -5022,7 +5022,9 @@
   background-color: var(--surface-alt);
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 28px 32px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--neutral-2) transparent;
+  padding: 24px 28px 36px;
   min-height: 0;
   overscroll-behavior: contain;
 }

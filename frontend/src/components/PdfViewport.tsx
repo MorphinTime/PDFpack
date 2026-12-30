@@ -1544,7 +1544,8 @@ export const PdfViewport: React.FC = () => {
       <div
         style={{
           width: '100%',
-          scrollbarWidth: 'none',
+          scrollbarWidth: 'thin',
+          scrollbarColor: 'var(--neutral-2) transparent',
           height: 'var(--pane-header-height)',
           minHeight: 'var(--pane-header-height)',
           borderBottom: '1px solid var(--neutral-1)',
@@ -1596,7 +1597,7 @@ export const PdfViewport: React.FC = () => {
                 }}
                 onAnimationEnd={clearActionFlash('zoomReset')}
                 aria-label="Reset zoom to 100%"
-                style={{ minWidth: '48px', padding: '0 6px', whiteSpace: 'nowrap' }}
+                style={{ minWidth: '54px', padding: '0 8px', whiteSpace: 'nowrap' }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                   <ZoomReadout ref={zoomReadoutRef} zoom={zoom} />
