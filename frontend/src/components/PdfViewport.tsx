@@ -1039,8 +1039,8 @@ export const PdfViewport: React.FC = () => {
   // Fit Sheet (Window) handler
   const handleFitPage = useCallback(() => {
     if (!containerRef.current) return;
-    const availW = containerRef.current.clientWidth - 32;
-    const availH = containerRef.current.clientHeight - 32;
+    const availW = containerRef.current.clientWidth - VIEWPORT_MAT_PAD * 2 - 8;
+    const availH = containerRef.current.clientHeight - VIEWPORT_MAT_PAD * 2 - 8;
     const effW = isRotated90or270 ? currentPage.height_points : currentPage.width_points;
     const effH = isRotated90or270 ? currentPage.width_points : currentPage.height_points;
     if (effW > 0 && effH > 0 && availW > 0 && availH > 0) {
@@ -1530,7 +1530,7 @@ export const PdfViewport: React.FC = () => {
     <main
       style={{
         flex: 1,
-        minWidth: 'min(560px, 45vw)',
+        minWidth: 0,
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
         backgroundColor: '#EBEBEF',
         position: 'relative',

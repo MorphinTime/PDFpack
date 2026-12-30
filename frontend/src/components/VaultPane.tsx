@@ -197,8 +197,8 @@ export const VaultPane: React.FC = () => {
       data-collapsed={isVaultPaneCollapsed ? 'true' : 'false'}
       aria-label="Vault"
       style={{
-        width: isVaultPaneCollapsed ? '44px' : 'clamp(240px, 20vw, 300px)',
-        minWidth: isVaultPaneCollapsed ? '44px' : 'clamp(240px, 20vw, 300px)',
+        width: isVaultPaneCollapsed ? '44px' : 'clamp(210px, 18vw, 270px)',
+        minWidth: isVaultPaneCollapsed ? '44px' : 'clamp(210px, 18vw, 270px)',
         flexShrink: 0,
         height: '100%',
         backgroundColor: 'var(--surface)',
@@ -269,7 +269,7 @@ export const VaultPane: React.FC = () => {
       <div
         className="side-pane-inner"
         aria-hidden={isVaultPaneCollapsed}
-        style={{ width: 'clamp(240px, 20vw, 300px)' }}
+        style={{ width: 'clamp(210px, 18vw, 270px)' }}
       >
         {/* Header */}
         <div

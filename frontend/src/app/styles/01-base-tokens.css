@@ -198,8 +198,8 @@
   --header-height: 60px;
   --pane-header-height: 56px;
   --footer-height: 36px;
-  --left-rail-width: 240px;
-  --right-panel-width: clamp(270px, 23vw, 340px);
+  --left-rail-width: clamp(180px, 16vw, 220px);
+  --right-panel-width: clamp(240px, 20vw, 300px);
 
   /* Motion — one unified drafting curve, dedicated exit, and 5 exact duration steps */
   --pane-empty-top: clamp(72px, 17vh, 180px);
