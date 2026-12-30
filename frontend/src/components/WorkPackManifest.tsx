@@ -412,15 +412,24 @@ export const WorkPackManifest: React.FC = () => {
             gap: '8px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-            <ListOrdered size={13} color="var(--muted)" />
-            <span style={{ fontSize: '11px', color: 'var(--muted)', fontWeight: 500 }}>
-              {workpackSheets.length > 1 ? 'Drag handle to sequence' : '1 Sheet selected'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+            <ListOrdered size={13} color="var(--muted)" style={{ flexShrink: 0 }} />
+            <span
+              style={{
+                fontSize: '11px',
+                color: 'var(--muted)',
+                fontWeight: 500,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {workpackSheets.length > 1 ? 'Drag to reorder' : '1 Sheet selected'}
             </span>
           </div>
 
           {workpackSheets.length > 1 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
               <button
                 type="button"
                 className="btn-press"
@@ -433,6 +442,7 @@ export const WorkPackManifest: React.FC = () => {
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',
+                  whiteSpace: 'nowrap',
                   backgroundColor: 'var(--surface-alt)',
                   border: '1px solid var(--neutral-1)',
                   borderRadius: 'var(--radius-xs)',

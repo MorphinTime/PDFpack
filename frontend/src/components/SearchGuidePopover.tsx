@@ -380,6 +380,7 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
       className="motion-dropdown-tr header-search-filter-menu"
       role="dialog"
       aria-label="Search filters"
+      style={{ maxHeight: 'calc(100vh - var(--header-height) - 24px)', overflowY: 'auto' }}
     >
       {/* Header */}
       <div className="cp-tmpl-menu-head header-search-filter-head">

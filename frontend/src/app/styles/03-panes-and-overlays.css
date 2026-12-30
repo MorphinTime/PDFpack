@@ -36,10 +36,12 @@
 
 .side-pane--collapsed .side-pane-inner {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transition:
-    opacity var(--dur-exit) var(--ease-exit) 120ms,
-    transform var(--dur-exit) var(--ease-exit) 80ms;
+    opacity var(--dur-instant) var(--ease-exit),
+    transform var(--dur-exit) var(--ease-exit),
+    visibility 0ms linear var(--dur-instant);
 }
 
 /* Staggered card load (top -> bottom) & offload (bottom -> top) wrapper.
