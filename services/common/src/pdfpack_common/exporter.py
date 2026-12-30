@@ -189,6 +189,64 @@ def _apply_workpack_toc(
         _exporter_logger.warning("export_set_toc_failed", error=str(exc))
 
 
+def _canonical_bbox_to_page_rect(
+    page: pymupdf.Page,
+    bx: float,
+    by: float,
+    bw: float,
+    bh: float,
+    pad: float = 0.0,
+) -> pymupdf.Rect:
+    """Convert canonical bottom-left visual PDF bbox to PyMuPDF unrotated page rect."""
+    page_h = page.rect.height
+    y0 = page_h - by - bh
+    y1 = page_h - by
+    rect = pymupdf.Rect(bx - pad, y0 - pad, bx + bw + pad, y1 + pad)
+    if int(page.rotation) % 360 != 0:
+        rect = rect * page.derotation_matrix
+    return rect
+
+
+def _apply_hit_markup(curr_page: pymupdf.Page, h: Any, markup_style: str) -> int:
+    """Draw and annotate a single search hit on a PyMuPDF page, returning annotations added."""
+    bbox_data = h.get("bbox") if isinstance(h, dict) else getattr(h, "bbox", None)
+    if not bbox_data:
+        return 0
+
+    bx = float(bbox_data["x"] if isinstance(bbox_data, dict) else getattr(bbox_data, "x", 0.0))
+    by = float(bbox_data["y"] if isinstance(bbox_data, dict) else getattr(bbox_data, "y", 0.0))
+    bw = float(bbox_data["width"] if isinstance(bbox_data, dict) else getattr(bbox_data, "width", 0.0))
+    bh = float(bbox_data["height"] if isinstance(bbox_data, dict) else getattr(bbox_data, "height", 0.0))
+    matched_text = str(h.get("matched_text") if isinstance(h, dict) else getattr(h, "matched_text", ""))
+    tier = str(h.get("match_tier") if isinstance(h, dict) else getattr(h, "match_tier", ""))
+
+    hit_color_str = h.get("color") if isinstance(h, dict) else getattr(h, "color", None)
+    hit_style = h.get("style") if isinstance(h, dict) else getattr(h, "style", None)
+    eff_style = hit_style if hit_style in ("HIGHLIGHT", "CALLOUT_BOX", "BOX") else markup_style
+    if eff_style == "BOX":
+        eff_style = "CALLOUT_BOX"
+
+    if eff_style == "HIGHLIGHT":
+        rect = _canonical_bbox_to_page_rect(curr_page, bx, by, bw, bh, pad=0.0)
+        hl_rgb = _hex_to_rgb(hit_color_str, default=(1.0, 0.88, 0.2))
+        curr_page.draw_rect(rect, color=hl_rgb, fill=hl_rgb, fill_opacity=0.32, width=0)
+        annot = curr_page.add_highlight_annot(rect)
+        annot.set_colors(stroke=hl_rgb)
+        annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
+        annot.update()
+        return 1
+
+    rect = _canonical_bbox_to_page_rect(curr_page, bx, by, bw, bh, pad=2.0)
+    box_rgb = _hex_to_rgb(hit_color_str, default=(0.88, 0.2, 0.2))
+    curr_page.draw_rect(rect, color=box_rgb, width=1.5)
+    annot = curr_page.add_rect_annot(rect)
+    annot.set_colors(stroke=box_rgb)
+    annot.set_border(width=1.5)
+    annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
+    annot.update()
+    return 1
+
+
 class LosslessExportEngine:
     """
     Slices pages directly from the immutable master PDF container using byte-level stream
@@ -803,56 +861,7 @@ class LosslessExportEngine:
                 # Apply visual annotations for hits on this page
                 if markup_style != "NONE" and p in hits_by_page:
                     for h in hits_by_page[p]:
-                        bbox_data = h.get("bbox") if isinstance(h, dict) else getattr(h, "bbox", None)
-                        if not bbox_data:
-                            continue
-
-                        bx = float(bbox_data["x"] if isinstance(bbox_data, dict) else getattr(bbox_data, "x", 0.0))
-                        by = float(bbox_data["y"] if isinstance(bbox_data, dict) else getattr(bbox_data, "y", 0.0))
-                        bw = float(bbox_data["width"] if isinstance(bbox_data, dict) else getattr(bbox_data, "width", 0.0))
-                        bh = float(bbox_data["height"] if isinstance(bbox_data, dict) else getattr(bbox_data, "height", 0.0))
-                        matched_text = str(h.get("matched_text") if isinstance(h, dict) else getattr(h, "matched_text", ""))
-                        tier = str(h.get("match_tier") if isinstance(h, dict) else getattr(h, "match_tier", ""))
-
-                        # Convert canonical bottom-left PDF coordinates to PyMuPDF top-left coordinates
-                        page_h = curr_page.rect.height
-                        y0 = page_h - by - bh
-                        y1 = page_h - by
-                        x0 = bx
-                        x1 = bx + bw
-
-                        hit_color_str = h.get("color") if isinstance(h, dict) else getattr(h, "color", None)
-                        hit_style = h.get("style") if isinstance(h, dict) else getattr(h, "style", None)
-
-                        # Determine effective style for this hit
-                        eff_style = hit_style if hit_style in ("HIGHLIGHT", "CALLOUT_BOX", "BOX") else markup_style
-                        if eff_style == "BOX":
-                            eff_style = "CALLOUT_BOX"
-
-                        if eff_style == "HIGHLIGHT":
-                            rect = pymupdf.Rect(x0, y0, x1, y1)
-                            hl_rgb = _hex_to_rgb(hit_color_str, default=(1.0, 0.88, 0.2))
-                            # Visible vector highlight
-                            curr_page.draw_rect(rect, color=hl_rgb, fill=hl_rgb, fill_opacity=0.32, width=0)
-                            # Standard PDF interactive annotation
-                            annot = curr_page.add_highlight_annot(rect)
-                            annot.set_colors(stroke=hl_rgb)
-                            annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
-                            annot.update()
-                            annotations_count += 1
-                        else:
-                            # CALLOUT_BOX
-                            rect = pymupdf.Rect(x0 - 2, y0 - 2, x1 + 2, y1 + 2)
-                            box_rgb = _hex_to_rgb(hit_color_str, default=(0.88, 0.2, 0.2))
-                            # Visible vector rectangle (guarantees exact color rendering across all viewers)
-                            curr_page.draw_rect(rect, color=box_rgb, width=1.5)
-                            # Standard PDF interactive annotation
-                            annot = curr_page.add_rect_annot(rect)
-                            annot.set_colors(stroke=box_rgb)
-                            annot.set_border(width=1.5)
-                            annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
-                            annot.update()
-                            annotations_count += 1
+                        annotations_count += _apply_hit_markup(curr_page, h, markup_style)
 
             # Optional Warning Watermark Banner on content pages
             if warning_watermark:
@@ -1158,54 +1167,7 @@ class LosslessExportEngine:
                     hits = item.get("highlight_hits") or []
                     if markup_style != "NONE" and hits:
                         for h in hits:
-                            bbox_data = h.get("bbox") if isinstance(h, dict) else getattr(h, "bbox", None)
-                            if not bbox_data:
-                                continue
-                            bx = float(bbox_data["x"] if isinstance(bbox_data, dict) else getattr(bbox_data, "x", 0.0))
-                            by = float(bbox_data["y"] if isinstance(bbox_data, dict) else getattr(bbox_data, "y", 0.0))
-                            bw = float(bbox_data["width"] if isinstance(bbox_data, dict) else getattr(bbox_data, "width", 0.0))
-                            bh = float(bbox_data["height"] if isinstance(bbox_data, dict) else getattr(bbox_data, "height", 0.0))
-                            matched_text = str(h.get("matched_text") if isinstance(h, dict) else getattr(h, "matched_text", ""))
-                            tier = str(h.get("match_tier") if isinstance(h, dict) else getattr(h, "match_tier", ""))
-
-                            page_h = curr_page.rect.height
-                            y0 = page_h - by - bh
-                            y1 = page_h - by
-                            x0 = bx
-                            x1 = bx + bw
-
-                            hit_color_str = h.get("color") if isinstance(h, dict) else getattr(h, "color", None)
-                            hit_style = h.get("style") if isinstance(h, dict) else getattr(h, "style", None)
-
-                            # Determine effective style for this hit
-                            eff_style = hit_style if hit_style in ("HIGHLIGHT", "CALLOUT_BOX", "BOX") else markup_style
-                            if eff_style == "BOX":
-                                eff_style = "CALLOUT_BOX"
-
-                            if eff_style == "HIGHLIGHT":
-                                rect = pymupdf.Rect(x0, y0, x1, y1)
-                                hl_rgb = _hex_to_rgb(hit_color_str, default=(1.0, 0.88, 0.2))
-                                # Visible vector highlight
-                                curr_page.draw_rect(rect, color=hl_rgb, fill=hl_rgb, fill_opacity=0.32, width=0)
-                                # Standard PDF interactive annotation
-                                annot = curr_page.add_highlight_annot(rect)
-                                annot.set_colors(stroke=hl_rgb)
-                                annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
-                                annot.update()
-                                annotations_count += 1
-                            else:
-                                # CALLOUT_BOX
-                                rect = pymupdf.Rect(x0 - 2, y0 - 2, x1 + 2, y1 + 2)
-                                box_rgb = _hex_to_rgb(hit_color_str, default=(0.88, 0.2, 0.2))
-                                # Visible vector rectangle (guarantees exact color rendering across all viewers)
-                                curr_page.draw_rect(rect, color=box_rgb, width=1.5)
-                                # Standard PDF interactive annotation
-                                annot = curr_page.add_rect_annot(rect)
-                                annot.set_colors(stroke=box_rgb)
-                                annot.set_border(width=1.5)
-                                annot.set_info(title="PDFpack Evidence", content=f"Query Match: {matched_text} [{tier}]")
-                                annot.update()
-                                annotations_count += 1
+                            annotations_count += _apply_hit_markup(curr_page, h, markup_style)
 
                 # Optional Safety Warning Watermark
                 if warning_watermark:
