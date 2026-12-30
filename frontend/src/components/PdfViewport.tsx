@@ -846,7 +846,7 @@ export const PdfViewport: React.FC = () => {
       return;
     }
 
-    const placeBelow = hitRect.top - containerRect.top < 42;
+    const placeBelow = containerRect.bottom - hitRect.bottom >= 42;
     const rawTop = placeBelow
       ? hitRect.bottom - containerRect.top + 8
       : hitRect.top - containerRect.top - 8;
