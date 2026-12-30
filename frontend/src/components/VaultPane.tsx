@@ -703,21 +703,51 @@ export const VaultPane: React.FC = () => {
                     >
                       <div
                         style={{
-                          padding: '5px 8px',
+                          padding: '6px 8px',
                           fontSize: '10.5px',
                           color: 'var(--muted)',
                           borderBottom: '1px solid var(--neutral-1)',
                           marginBottom: '2px',
                           display: 'flex',
+                          flexWrap: 'wrap',
                           alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '6px',
+                          gap: '4px 6px',
+                          lineHeight: 1.35,
                         }}
                       >
                         <span>{formatBytes(doc.file_size_bytes)}</span>
+                        <span>•</span>
                         <span>
-                          {isActive ? 'Active' : inPackCount > 0 ? `${inPackCount} in WorkPack` : `${doc.total_pages} sheets`}
+                          {doc.total_pages} {doc.total_pages === 1 ? 'sheet' : 'sheets'}
                         </span>
+                        {doc.status && (
+                          <>
+                            <span>•</span>
+                            <span>
+                              {doc.status === 'READY_FOR_SEARCH'
+                                ? 'Ready'
+                                : doc.status === 'PARTIAL_WARNING'
+                                  ? 'Partial'
+                                  : doc.status === 'FAILED'
+                                    ? 'Failed'
+                                    : 'Indexing'}
+                            </span>
+                          </>
+                        )}
+                        {isActive && (
+                          <>
+                            <span>•</span>
+                            <span style={{ fontWeight: 600, color: 'var(--primary)' }}>Active</span>
+                          </>
+                        )}
+                        {inPackCount > 0 && (
+                          <>
+                            <span>•</span>
+                            <span style={{ fontWeight: 600, color: 'var(--success, #16a34a)' }}>
+                              {inPackCount} in WorkPack
+                            </span>
+                          </>
+                        )}
                       </div>
                       <button
                         type="button"
