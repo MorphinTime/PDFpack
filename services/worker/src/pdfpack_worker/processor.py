@@ -98,6 +98,91 @@ class _DocumentHandlePool:
 class WorkerPipelineProcessor:
     """Processes document inventory and extraction tasks within worker fleet."""
 
+    _background_tasks: Set[asyncio.Task] = set()
+
+    @classmethod
+    async def drain_background_tasks(cls) -> None:
+        """Waits for any pending background embedded-OCR tasks to complete."""
+        if cls._background_tasks:
+            results = await asyncio.gather(*list(cls._background_tasks), return_exceptions=True)
+            for res in results:
+                if isinstance(res, Exception):
+                    logger.warning("deferred_background_task_failed", error=str(res))
+
+    @classmethod
+    async def _run_deferred_embedded_ocr(
+        cls,
+        document_id: UUID,
+        pdf_path: Path,
+        pages_with_images: List[PageInventoryRecord],
+        page_id_map: Dict[int, UUID],
+        ocr_conc: int,
+        batch_size: int,
+    ) -> None:
+        """Background Lane C: OCRs embedded raster images after native search unlock and merges regions."""
+        doc_str = str(document_id)
+        t0 = time.perf_counter()
+        emb_doc_pool = _DocumentHandlePool(pdf_path)
+        emb_canceller = _CancelChecker(document_id)
+        emb_sem = asyncio.Semaphore(max(1, min(ocr_conc, 2)))
+        total_merged = 0
+
+        def _run_emb_ocr(inv_rec: PageInventoryRecord) -> List[PageTextRegion]:
+            return NativeExtractionEngine.extract_embedded_image_ocr(
+                pdf_path=pdf_path,
+                page_number=inv_rec.page_number,
+                document_id=document_id,
+                page_id=page_id_map[inv_rec.page_number],
+                doc=emb_doc_pool.get(),
+            )
+
+        async def _process_emb(inv: PageInventoryRecord) -> List[PageTextRegion]:
+            if emb_canceller.is_cancelled():
+                return []
+            try:
+                async with emb_sem:
+                    if emb_canceller.is_cancelled():
+                        return []
+                    return await asyncio.to_thread(_run_emb_ocr, inv)
+            except Exception as ex:
+                logger.debug("deferred_embedded_ocr_failed", page=inv.page_number, error=str(ex))
+                return []
+
+        try:
+            for start_idx in range(0, len(pages_with_images), batch_size):
+                if emb_canceller.is_cancelled():
+                    return
+                chunk = pages_with_images[start_idx : start_idx + batch_size]
+                emb_results = await asyncio.gather(*[_process_emb(inv) for inv in chunk])
+                merged_emb: List[PageTextRegion] = []
+                for regs in emb_results:
+                    if regs:
+                        merged_emb.extend(regs)
+                if merged_emb and not emb_canceller.is_cancelled():
+                    repo.add_regions(
+                        document_id,
+                        merged_emb,
+                        defer_stats=True,
+                        update_memory_cache=True,
+                    )
+                    total_merged += len(merged_emb)
+
+            if total_merged > 0 and not emb_canceller.is_cancelled():
+                if hasattr(repo, "finalize_document_search_stats"):
+                    repo.finalize_document_search_stats(document_id)
+
+            logger.info(
+                "deferred_embedded_ocr_completed",
+                document_id=doc_str,
+                pages=len(pages_with_images),
+                regions_merged=total_merged,
+                elapsed_ms=round((time.perf_counter() - t0) * 1000.0, 2),
+            )
+        except Exception as exc:
+            logger.warning("deferred_embedded_ocr_background_error", document_id=doc_str, error=str(exc))
+        finally:
+            emb_doc_pool.close_all()
+
     @classmethod
     async def emit_event(cls, document_id: str, event_type: str, data: dict, redis_client=None) -> None:
         """Publishes progress and page events to Redis Pub/Sub channel for API SSE broadcast."""
@@ -499,56 +584,11 @@ class WorkerPipelineProcessor:
 
                 await asyncio.gather(*[_process_ocr_page(inv) for inv in ocr_pages])
 
-            # Lane C: Deferred embedded-image OCR on NATIVE_DIGITAL pages (preserves full search quality)
-            if embedded_mode == "deferred" and native_pages and not canceller.is_cancelled():
-                pages_with_images = [inv for inv in native_pages if inv.embedded_images_count > 0]
-                if pages_with_images:
-                    emb_sem = asyncio.Semaphore(max(1, min(ocr_conc, 2)))
-
-                    def _run_emb_ocr(inv_rec: PageInventoryRecord) -> List[PageTextRegion]:
-                        return NativeExtractionEngine.extract_embedded_image_ocr(
-                            pdf_path=pdf_path,
-                            page_number=inv_rec.page_number,
-                            document_id=document_id,
-                            page_id=page_id_map[inv_rec.page_number],
-                            doc=doc_pool.get(),
-                        )
-
-                    async def _process_emb(inv: PageInventoryRecord) -> List[PageTextRegion]:
-                        if canceller.is_cancelled():
-                            return []
-                        try:
-                            async with emb_sem:
-                                if canceller.is_cancelled():
-                                    return []
-                                return await asyncio.to_thread(_run_emb_ocr, inv)
-                        except Exception as ex:
-                            logger.debug("deferred_embedded_ocr_failed", page=inv.page_number, error=str(ex))
-                            return []
-
-                    for start_idx in range(0, len(pages_with_images), batch_size):
-                        if canceller.is_cancelled():
-                            return
-                        chunk = pages_with_images[start_idx : start_idx + batch_size]
-                        emb_results = await asyncio.gather(*[_process_emb(inv) for inv in chunk])
-                        merged_emb: List[PageTextRegion] = []
-                        for regs in emb_results:
-                            if regs:
-                                merged_emb.extend(regs)
-                        if merged_emb and not canceller.is_cancelled():
-                            repo.add_regions(
-                                document_id,
-                                merged_emb,
-                                seen_terms=seen_terms,
-                                defer_stats=True,
-                                update_memory_cache=False,
-                            )
-
             if canceller.is_cancelled(force=True):
                 logger.info("worker_pipeline_aborted_cancelled_before_finalize", document_id=doc_str)
                 return
 
-            # Step 4: Finalize BM25 stats once & publish completion
+            # Step 4: Finalize BM25 stats once & publish completion so native/OCR text is searchable immediately
             if hasattr(repo, "finalize_document_search_stats"):
                 repo.finalize_document_search_stats(document_id)
 
@@ -586,6 +626,24 @@ class WorkerPipelineProcessor:
                 },
                 redis_client,
             )
+
+            # Lane C: Truly deferred background embedded-image OCR on NATIVE_DIGITAL pages
+            # Runs after READY_FOR_SEARCH so native text is searchable immediately and OCR regions merge later.
+            if embedded_mode == "deferred" and native_pages and not canceller.is_cancelled():
+                pages_with_images = [inv for inv in native_pages if inv.embedded_images_count > 0]
+                if pages_with_images:
+                    bg_task = asyncio.create_task(
+                        cls._run_deferred_embedded_ocr(
+                            document_id=document_id,
+                            pdf_path=pdf_path,
+                            pages_with_images=pages_with_images,
+                            page_id_map=page_id_map,
+                            ocr_conc=ocr_conc,
+                            batch_size=batch_size,
+                        )
+                    )
+                    cls._background_tasks.add(bg_task)
+                    bg_task.add_done_callback(cls._background_tasks.discard)
             logger.info(
                 "worker_pipeline_finished",
                 document_id=doc_str,

@@ -110,7 +110,7 @@ class NativeExtractionEngine:
             doc = pymupdf.open(str(pdf_path))
         regions: List[PageTextRegion] = []
         should_ocr_images = (
-            (get_ocr_embedded_images_mode() != "off")
+            (get_ocr_embedded_images_mode() == "inline")
             if run_embedded_ocr is None
             else bool(run_embedded_ocr)
         )

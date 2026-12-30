@@ -74,6 +74,7 @@ def test_native_annotation_and_redline_extraction(tmp_path: Path):
         page_number=1,
         document_id=doc_id,
         page_id=page_id,
+        run_embedded_ocr=True,
     )
 
     texts = [r.raw_text for r in regions]
@@ -111,6 +112,7 @@ def test_table_row_composite_extraction(tmp_path: Path):
         page_number=1,
         document_id=doc_id,
         page_id=page_id,
+        run_embedded_ocr=True,
     )
 
     # Check that individual cells and/or composite rows were extracted
@@ -149,6 +151,7 @@ def test_dual_pass_embedded_image_extraction(tmp_path: Path):
         page_number=1,
         document_id=doc_id,
         page_id=page_id,
+        run_embedded_ocr=True,
     )
 
     # Both digital vector text and embedded image OCR text must be present

@@ -264,3 +264,65 @@ def test_inventory_reuses_open_document_handle(tmp_path):
         assert not open_doc.is_closed
     finally:
         open_doc.close()
+
+
+def test_deferred_embedded_ocr_unlocks_native_search_before_background_merge(tmp_path, monkeypatch):
+    """In deferred mode, native text unlocks READY_FOR_SEARCH first and embedded OCR merges in background."""
+    import asyncio
+    from PIL import Image, ImageDraw
+    from pdfpack_worker.processor import WorkerPipelineProcessor
+
+    monkeypatch.setenv("OCR_EMBEDDED_IMAGES_MODE", "deferred")
+
+    pdf_path = tmp_path / "deferred_emb.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    for row in range(6):
+        page.insert_text((72, 60 + row * 14), f"INSTRUMENT INDEX PUMP P-202A LINE {row} SPECIFICATION DATA", fontsize=11)
+
+    img = Image.new("RGB", (320, 100), color="white")
+    draw = ImageDraw.Draw(img)
+    draw.text((20, 35), "TAG: P-202B", fill="black")
+    img_path = tmp_path / "plate.png"
+    img.save(str(img_path))
+    page.insert_image(pymupdf.Rect(72, 180, 272, 280), filename=str(img_path))
+    doc.save(str(pdf_path))
+    doc.close()
+
+    # 1. Direct native extraction with run_embedded_ocr=None skips inline embedded OCR in deferred mode
+    direct_regs = NativeExtractionEngine.extract_page_text_regions(
+        pdf_path=pdf_path,
+        page_number=1,
+        document_id=uuid4(),
+        page_id=uuid4(),
+    )
+    assert any("P-202A" in r.normalized_text for r in direct_regs)
+    assert not any(r.region_kind == "OCR_WORD" for r in direct_regs)
+
+    # 2. Full pipeline unlocks READY_FOR_SEARCH first, then merges embedded OCR in background
+    doc_id = uuid4()
+    repo.create_document(
+        doc_id=doc_id,
+        filename="deferred_emb.pdf",
+        storage_path=str(pdf_path),
+        sha256=uuid4().hex,
+        file_size=pdf_path.stat().st_size,
+        organization_id="org_deferred_test",
+        workstation_id="ws_deferred_1",
+    )
+    try:
+        async def _run():
+            await WorkerPipelineProcessor.process_document(document_id=doc_id, pdf_path=pdf_path)
+            doc_meta = repo.get_document(doc_id)
+            assert doc_meta["status"] == DocStatus.READY_FOR_SEARCH.value
+            initial_regs = repo.get_regions(doc_id)
+            assert any("P-202A" in r.normalized_text for r in initial_regs)
+
+            await WorkerPipelineProcessor.drain_background_tasks()
+            merged_regs = repo.get_regions(doc_id)
+            assert len(merged_regs) >= len(initial_regs)
+            assert any(r.region_kind == "OCR_WORD" for r in merged_regs)
+
+        asyncio.run(_run())
+    finally:
+        repo.offload_document(doc_id, purge_vault=False)
