@@ -249,12 +249,12 @@ class DurableRepository:
                 pg_cols = {col["name"] if isinstance(col, sqlite3.Row) else col[1] for col in cursor.fetchall()}
                 if "token_count" not in pg_cols:
                     cursor.execute("ALTER TABLE pages ADD COLUMN token_count INTEGER NOT NULL DEFAULT 0;")
-                cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc ON text_regions(document_id);")
+                cursor.execute("DROP INDEX IF EXISTS idx_regions_doc;")
+                cursor.execute("DROP INDEX IF EXISTS idx_regions_page;")
+                cursor.execute("DROP INDEX IF EXISTS idx_regions_doc_kind;")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_norm ON text_regions(document_id, normalized_text);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_raw ON text_regions(document_id, raw_text);")
-                cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_page ON text_regions(page_id);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_page ON text_regions(document_id, page_id, reading_order);")
-                cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_kind ON text_regions(document_id, region_kind);")
                 try:
                     cursor.execute("""
                     CREATE VIRTUAL TABLE IF NOT EXISTS text_regions_fts USING fts5(
