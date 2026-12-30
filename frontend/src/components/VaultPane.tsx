@@ -700,7 +700,8 @@ export const VaultPane: React.FC = () => {
                       style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '6px',
+                        flexWrap: 'wrap',
+                        gap: '4px 6px',
                         fontSize: '10.5px',
                         color: 'var(--muted)',
                         fontFamily: 'var(--font-mono)',

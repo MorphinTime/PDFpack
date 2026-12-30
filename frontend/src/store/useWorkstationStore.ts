@@ -329,7 +329,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         set({
           isVaultPaneCollapsed: Boolean(parsed.isVaultPaneCollapsed),
           isThumbnailRailCollapsed: true,
-          isEvidenceMatrixCollapsed: !parsed.isVaultPaneCollapsed ? true : Boolean(parsed.isEvidenceMatrixCollapsed),
+          isEvidenceMatrixCollapsed: true,
           isWorkPackManifestCollapsed: true,
         });
         return;

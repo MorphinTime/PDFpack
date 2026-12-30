@@ -160,8 +160,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 auto;
-  min-width: 320px;
+  flex: 1 1 200px;
+  min-width: 180px;
   max-width: 680px;
   margin: 0;
 }
@@ -2605,7 +2605,7 @@
 
 @media (max-width: 1180px) {
   .header-search-form {
-    min-width: 280px;
+    min-width: 160px;
     gap: 6px;
   }
 
