@@ -573,27 +573,9 @@ export const VaultPane: React.FC = () => {
               <FileText size={24} color="var(--muted)" />
               <span>
                 {vaultDocuments.length === 0
-                  ? 'No PDFs in Vault yet.'
+                  ? 'No PDFs in Vault yet. Use Upload PDF in the top bar.'
                   : 'No files match this filter.'}
               </span>
-              {vaultDocuments.length === 0 && (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: 'none',
-                    backgroundColor: 'var(--primary)',
-                    color: '#ffffff',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Upload PDF
-                </button>
-              )}
             </div>
           ) : (
             filteredDocs.map((doc) => {

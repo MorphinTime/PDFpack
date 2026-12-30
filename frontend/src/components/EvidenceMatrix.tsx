@@ -614,32 +614,8 @@ export const EvidenceMatrix: React.FC = () => {
             )}
           </div>
 
-          {/* Right: Exact-only toggle & Collapse Action */}
+          {/* Right: Collapse Action */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
-            <button
-              type="button"
-              onClick={toggleExactOnly}
-              aria-pressed={exactOnly}
-              title={
-                exactOnly
-                  ? 'Exact-only mode ON (click to include variants and lookalikes)'
-                  : 'Exact-only mode OFF (click to hide lookalikes)'
-              }
-              style={{
-                padding: '3px 7px',
-                fontSize: '11px',
-                fontWeight: 600,
-                borderRadius: 'var(--radius-xs)',
-                border: exactOnly
-                  ? '1px solid var(--primary-border)'
-                  : '1px solid var(--neutral-1)',
-                backgroundColor: exactOnly ? 'var(--primary-surface)' : 'var(--surface)',
-                color: exactOnly ? 'var(--primary)' : 'var(--muted)',
-                cursor: 'pointer',
-              }}
-            >
-              Exact only
-            </button>
             <button
               type="button"
               className="pane-collapse-btn pane-collapse-btn--right"
