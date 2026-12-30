@@ -68,8 +68,10 @@ def classify_page_route(
         return PageRoute.HYBRID_MIXED
 
     # 5. Deterministic fallback
-    if char_count > 0:
+    if char_count > 150:
         return PageRoute.NATIVE_DIGITAL
+    if char_count > 0:
+        return PageRoute.HYBRID_MIXED
     return PageRoute.SCANNED_RASTER
 
 

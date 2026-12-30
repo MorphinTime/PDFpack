@@ -333,10 +333,7 @@ class WorkerPipelineProcessor:
                     inv_rec.route in (PageRoute.SCANNED_RASTER, PageRoute.LARGE_DRAWING, PageRoute.HYBRID_MIXED)
                     and (
                         not native_regions
-                        or (
-                            inv_rec.embedded_images_count > 0
-                            and inv_rec.native_char_count < 150
-                        )
+                        or inv_rec.native_char_count < 150
                     )
                 )
                 if not needs_ocr:
