@@ -115,13 +115,14 @@ class WorkerPipelineProcessor:
         document_id: UUID,
         pdf_path: Path,
         deferred_lexicon_regions: List[PageTextRegion],
+        deferred_lexicon_pages: List[int],
         pages_with_images: List[PageInventoryRecord],
         page_id_map: Dict[int, UUID],
         seen_terms: Set[str],
         ocr_conc: int,
         batch_size: int,
     ) -> None:
-        """Background Lane C: upserts deferred search_terms lexicon and embedded-image OCR after READY_FOR_SEARCH."""
+        """Background Lane C: upserts deferred search_terms lexicon (streaming per 50 pages) and embedded OCR."""
         doc_str = str(document_id)
         t0 = time.perf_counter()
         emb_doc_pool = _DocumentHandlePool(pdf_path)
@@ -162,6 +163,22 @@ class WorkerPipelineProcessor:
                         defer_stats=False,
                     )
                     lexicon_upserted = len(deferred_lexicon_regions)
+            elif deferred_lexicon_pages and hasattr(repo, "upsert_search_terms") and hasattr(repo, "get_regions_for_pages"):
+                for p_start in range(0, len(deferred_lexicon_pages), 50):
+                    if emb_canceller.is_cancelled():
+                        return
+                    p_chunk = deferred_lexicon_pages[p_start : p_start + 50]
+                    regs_map = await asyncio.to_thread(repo.get_regions_for_pages, document_id, set(p_chunk))
+                    chunk_regs = [r for p_num in p_chunk for r in regs_map.get(p_num, ())]
+                    if chunk_regs:
+                        await asyncio.to_thread(
+                            repo.upsert_search_terms,
+                            document_id,
+                            chunk_regs,
+                            seen_terms=seen_terms,
+                            defer_stats=False,
+                        )
+                        lexicon_upserted += len(chunk_regs)
 
             for start_idx in range(0, len(pages_with_images), batch_size):
                 if emb_canceller.is_cancelled():
@@ -327,7 +344,7 @@ class WorkerPipelineProcessor:
                 return
 
             has_ocr_pages = any(inv.route != PageRoute.NATIVE_DIGITAL for inv in inventory)
-            use_single_commit = (not has_ocr_pages) and hasattr(repo, "commit_document_ready")
+            use_single_commit = (not has_ocr_pages) and (total_pages <= 50) and hasattr(repo, "commit_document_ready")
             if use_single_commit:
                 page_id_map = {inv.page_number: uuid4() for inv in inventory}
             else:
@@ -481,20 +498,21 @@ class WorkerPipelineProcessor:
                     base_order += 1
                 return merged
 
-            # Lane A: Fast batched native digital pages (instant searchability, single DB transaction)
-            # Note: PyMuPDF Document handles are NOT thread-safe across concurrent calls
-            # on the same Document, so each thread gets its own handle via _DocumentHandlePool.
+            # Lane A: Fast batched native digital pages
+            # Small native docs (<=50p) commit once via commit_document_ready; larger docs stream per 50 pages to bound RAM.
             deferred_lexicon_regions: List[PageTextRegion] = []
+            deferred_lexicon_pages: List[int] = []
+            all_native_regions: List[PageTextRegion] = []
+            all_native_statuses: List[Tuple[int, PageStatus, str | None]] = []
             if native_pages:
                 native_sem = asyncio.Semaphore(native_conc)
-                all_native_regions: List[PageTextRegion] = []
-                all_native_statuses: List[Tuple[int, PageStatus, str | None]] = []
+                lane_a_batch = len(native_pages) if use_single_commit else max(batch_size, 50)
 
-                for start_idx in range(0, len(native_pages), batch_size):
+                for start_idx in range(0, len(native_pages), lane_a_batch):
                     if canceller.is_cancelled():
                         logger.info("worker_pipeline_aborted_cancelled_native_batch", document_id=doc_str)
                         return
-                    chunk = native_pages[start_idx : start_idx + batch_size]
+                    chunk = native_pages[start_idx : start_idx + lane_a_batch]
 
                     async def _run_native(inv: PageInventoryRecord) -> Tuple[PageInventoryRecord, List[PageTextRegion] | None, str | None]:
                         if canceller.is_cancelled():
@@ -512,18 +530,21 @@ class WorkerPipelineProcessor:
                     if canceller.is_cancelled():
                         return
 
+                    batch_regions: List[PageTextRegion] = []
+                    batch_statuses: List[Tuple[int, PageStatus, str | None]] = []
                     for inv, regs, err in results:
                         if err == "__CANCELLED__":
                             return
                         if err is not None:
-                            all_native_statuses.append((inv.page_number, PageStatus.PARTIAL_WARNING, err))
+                            batch_statuses.append((inv.page_number, PageStatus.PARTIAL_WARNING, err))
                             unindexed_pages.append(inv.page_number)
                             warnings.append({"page": inv.page_number, "code": "EXTRACTION_FAILED", "detail": err})
                         elif regs:
-                            all_native_regions.extend(regs)
-                            all_native_statuses.append((inv.page_number, PageStatus.INDEXED, None))
+                            batch_regions.extend(regs)
+                            batch_statuses.append((inv.page_number, PageStatus.INDEXED, None))
+                            deferred_lexicon_pages.append(inv.page_number)
                         else:
-                            all_native_statuses.append((inv.page_number, PageStatus.SKIPPED, None))
+                            batch_statuses.append((inv.page_number, PageStatus.SKIPPED, None))
 
                     for inv, _regs, err in results[:-1]:
                         await _report_page_progress(
@@ -540,27 +561,25 @@ class WorkerPipelineProcessor:
                             force=True,
                         )
 
-                if use_single_commit:
-                    deferred_lexicon_regions = all_native_regions
-                elif hasattr(repo, "add_regions_and_statuses_batch"):
-                    repo.add_regions_and_statuses_batch(
-                        document_id,
-                        all_native_regions,
-                        all_native_statuses,
-                        seen_terms=seen_terms,
-                        defer_stats=True,
-                        update_memory_cache=False,
-                        include_lexicon=False,
-                    )
-                    deferred_lexicon_regions = all_native_regions
-                else:
-                    if all_native_regions:
-                        repo.add_regions(document_id, all_native_regions)
-                    for p_num, st, warn in all_native_statuses:
-                        repo.update_page_status(document_id, p_num, st, warning=warn)
-            else:
-                all_native_regions = []
-                all_native_statuses = []
+                    if use_single_commit:
+                        all_native_regions.extend(batch_regions)
+                        all_native_statuses.extend(batch_statuses)
+                        deferred_lexicon_regions = all_native_regions
+                    elif hasattr(repo, "add_regions_and_statuses_batch"):
+                        repo.add_regions_and_statuses_batch(
+                            document_id,
+                            batch_regions,
+                            batch_statuses,
+                            seen_terms=seen_terms,
+                            defer_stats=True,
+                            update_memory_cache=False,
+                            include_lexicon=False,
+                        )
+                    else:
+                        if batch_regions:
+                            repo.add_regions(document_id, batch_regions)
+                        for p_num, st, warn in batch_statuses:
+                            repo.update_page_status(document_id, p_num, st, warning=warn)
 
             # Lane B: Bounded concurrent OCR / hybrid / large-drawing pages
             if ocr_pages:
@@ -681,12 +700,13 @@ class WorkerPipelineProcessor:
                 if (embedded_mode == "deferred" and native_pages)
                 else []
             )
-            if (deferred_lexicon_regions or pages_with_images) and not canceller.is_cancelled():
+            if (deferred_lexicon_regions or deferred_lexicon_pages or pages_with_images) and not canceller.is_cancelled():
                 bg_task = asyncio.create_task(
                     cls._run_deferred_post_ready(
                         document_id=document_id,
                         pdf_path=pdf_path,
                         deferred_lexicon_regions=deferred_lexicon_regions,
+                        deferred_lexicon_pages=deferred_lexicon_pages,
                         pages_with_images=pages_with_images,
                         page_id_map=page_id_map,
                         seen_terms=seen_terms,

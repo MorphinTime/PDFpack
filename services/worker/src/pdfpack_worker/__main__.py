@@ -78,6 +78,15 @@ async def _execute_stream_item(client, msg_id: str, task: dict, sem: asyncio.Sem
             deliveries=deliveries,
             message_id=msg_id,
         )
+        consumer_tag = f"{socket.gethostname()}-{os.getpid()}"
+        lease_stop = False
+
+        async def _lease_keeper() -> None:
+            while not lease_stop:
+                await asyncio.to_thread(TaskQueue.refresh_task_lease, client, msg_id, consumer_tag)
+                await asyncio.sleep(HEARTBEAT_INTERVAL_SECONDS)
+
+        lease_task = asyncio.create_task(_lease_keeper())
         try:
             doc_id = UUID(doc_id_str)
             pdf_path = Path(pdf_path_str)
@@ -114,6 +123,14 @@ async def _execute_stream_item(client, msg_id: str, task: dict, sem: asyncio.Sem
                 retryable=is_retryable,
                 error=err_text[:300],
             )
+        finally:
+            lease_stop = True
+            lease_task.cancel()
+            try:
+                await lease_task
+            except asyncio.CancelledError:
+                pass
+            await asyncio.to_thread(TaskQueue.release_task_lease, client, msg_id)
 
 
 async def run_worker() -> None:

@@ -24,6 +24,8 @@ STREAM_NAME = "pdfpack:streams:document_pipeline"
 DLQ_STREAM_NAME = "pdfpack:streams:document_pipeline:dlq"
 CONSUMER_GROUP = "pdfpack_workers"
 HEARTBEAT_KEY = "pdfpack:worker:fleet:heartbeat"
+LEASE_KEY_PREFIX = "pdfpack:stream:lease:"
+LEASE_TTL_SECONDS = 60
 SCHEMA_VERSION = 1
 MAX_TASK_ATTEMPTS = 3
 CLAIM_MIN_IDLE_MS = 120_000  # 2 minutes before reclaiming orphaned jobs from crashed workers
@@ -114,6 +116,22 @@ class TaskQueue:
             return False
 
     @classmethod
+    def refresh_task_lease(cls, redis_client: redis.Redis, msg_id: str, consumer_name: str) -> None:
+        """Refreshes an in-flight lease so active long-running jobs are never reclaimed by XAUTOCLAIM."""
+        try:
+            redis_client.setex(f"{LEASE_KEY_PREFIX}{msg_id}", LEASE_TTL_SECONDS, consumer_name)
+        except Exception as e:
+            logger.debug("task_lease_refresh_failed", message_id=msg_id, error=str(e))
+
+    @classmethod
+    def release_task_lease(cls, redis_client: redis.Redis, msg_id: str) -> None:
+        """Releases an in-flight lease when task execution finishes."""
+        try:
+            redis_client.delete(f"{LEASE_KEY_PREFIX}{msg_id}")
+        except Exception as e:
+            logger.debug("task_lease_release_failed", message_id=msg_id, error=str(e))
+
+    @classmethod
     def pop_stream_task(
         cls,
         redis_client: redis.Redis,
@@ -122,25 +140,33 @@ class TaskQueue:
     ) -> Optional[Tuple[str, Dict[str, Any]]]:
         """
         Reads one task from the Redis Stream consumer group.
-        First attempts to reclaim orphaned in-flight messages from crashed workers via XAUTOCLAIM.
+        First attempts to reclaim orphaned in-flight messages from crashed workers (idle > CLAIM_MIN_IDLE_MS and no active lease).
         """
         cls.ensure_consumer_group(redis_client)
         try:
-            # 1. Reclaim orphaned messages left pending > CLAIM_MIN_IDLE_MS
-            reclaimed = redis_client.xautoclaim(
-                STREAM_NAME,
-                CONSUMER_GROUP,
-                consumer_name,
-                min_idle_time=CLAIM_MIN_IDLE_MS,
-                start_id="0-0",
-                count=1,
-            )
-            if reclaimed and len(reclaimed) >= 2 and reclaimed[1]:
-                msg_id, fields = reclaimed[1][0]
-                raw = fields.get("payload", "{}")
-                data = json.loads(raw)
-                logger.warning("task_reclaimed_from_crashed_worker", message_id=msg_id, document_id=data.get("document_id"))
-                return (msg_id, data)
+            # 1. Inspect pending entries; only reclaim messages whose worker lease has expired
+            pending = redis_client.xpending_range(STREAM_NAME, CONSUMER_GROUP, "-", "+", 10)
+            for entry in pending or ():
+                mid = entry.get("message_id")
+                idle_ms = int(entry.get("time_since_delivered", 0) or 0)
+                if not mid or idle_ms < CLAIM_MIN_IDLE_MS:
+                    continue
+                if redis_client.exists(f"{LEASE_KEY_PREFIX}{mid}"):
+                    continue
+                claimed = redis_client.xclaim(
+                    STREAM_NAME,
+                    CONSUMER_GROUP,
+                    consumer_name,
+                    min_idle_time=CLAIM_MIN_IDLE_MS,
+                    message_ids=[mid],
+                )
+                if claimed:
+                    msg_id, fields = claimed[0]
+                    raw = fields.get("payload", "{}")
+                    data = json.loads(raw)
+                    cls.refresh_task_lease(redis_client, msg_id, consumer_name)
+                    logger.warning("task_reclaimed_from_crashed_worker", message_id=msg_id, document_id=data.get("document_id"))
+                    return (msg_id, data)
 
             # 2. Read next new message
             entries = redis_client.xreadgroup(
@@ -155,6 +181,7 @@ class TaskQueue:
                 if messages:
                     msg_id, fields = messages[0]
                     raw = fields.get("payload", "{}")
+                    cls.refresh_task_lease(redis_client, msg_id, consumer_name)
                     return (msg_id, json.loads(raw))
         except Exception as e:
             logger.error("error_reading_task_stream", error=str(e))
