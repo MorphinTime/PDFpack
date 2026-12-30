@@ -2515,8 +2515,8 @@ export const PdfViewport: React.FC = () => {
                             }}
                           />
 
-                          {/* Floating Context Tag above Selected Annotation */}
-                          <g transform={`translate(${svgX}, ${Math.max(16, svgY - 8)})`}>
+                          {/* Floating Context Tag below Selected Annotation */}
+                          <g transform={`translate(${svgX}, ${svgY + svgH + 24})`}>
                             <rect
                               x="0"
                               y="-16"
