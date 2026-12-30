@@ -26,6 +26,7 @@ export interface DocumentRotationState {
 }
 
 export interface PaneLayoutState {
+  isVaultPaneCollapsed: boolean;
   isThumbnailRailCollapsed: boolean;
   isEvidenceMatrixCollapsed: boolean;
   isWorkPackManifestCollapsed: boolean;
@@ -118,6 +119,7 @@ export interface WorkstationState {
   tutorialModalOpen: boolean;
   tutorialInitialStep: number;
   coverPageModalOpen: boolean;
+  isVaultPaneCollapsed: boolean;
   isThumbnailRailCollapsed: boolean;
   isEvidenceMatrixCollapsed: boolean;
   isWorkPackManifestCollapsed: boolean;
@@ -260,6 +262,7 @@ export interface WorkstationState {
   setVaultModal: (open: boolean) => void;
   setBatchModal: (open: boolean) => void;
   setCoverPageModal: (open: boolean) => void;
+  toggleVaultPane: () => void;
   toggleThumbnailRail: () => void;
   toggleEvidenceMatrix: () => void;
   toggleWorkPackManifest: () => void;

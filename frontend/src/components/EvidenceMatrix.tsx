@@ -1055,9 +1055,43 @@ export const EvidenceMatrix: React.FC = () => {
             const cardIdx = Math.min(idx, 9);
             const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
 
+            const isLookalikeHit =
+              hit.match_tier === 'OCR_CONFUSION' || hit.match_tier === 'FUZZY_CANDIDATE';
+            const prevHit = idx > 0 ? searchResponse.hits[idx - 1] : null;
+            const prevIsLookalike = Boolean(
+              prevHit &&
+                (prevHit.match_tier === 'OCR_CONFUSION' || prevHit.match_tier === 'FUZZY_CANDIDATE')
+            );
+            const showLookalikeDivider = isLookalikeHit && !prevIsLookalike;
+            const lookalikeSectionCount = showLookalikeDivider
+              ? searchResponse.hits.filter(
+                  (h) => h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE'
+                ).length
+              : 0;
+
             return (
+              <React.Fragment key={`${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${idx}`}>
+                {showLookalikeDivider && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '6px 10px',
+                      margin: '6px 0 4px',
+                      borderRadius: 'var(--radius-xs)',
+                      backgroundColor: 'var(--surface-alt)',
+                      border: '1px solid var(--neutral-1)',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: 'var(--muted)',
+                    }}
+                  >
+                    <span>Lookalike &amp; fuzzy matches</span>
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>{lookalikeSectionCount}</span>
+                  </div>
+                )}
               <div
-                key={`${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${idx}`}
                 ref={(el) => {
                   if (el) {
                     hitCardRefs.current.set(idx, el);
@@ -1502,6 +1536,7 @@ export const EvidenceMatrix: React.FC = () => {
 
                 </div>
               </div>
+              </React.Fragment>
             );
           })}
           {hitBottomSpacer > 0 && (

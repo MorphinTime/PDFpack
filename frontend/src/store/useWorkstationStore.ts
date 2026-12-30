@@ -134,6 +134,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   tutorialModalOpen: false,
   tutorialInitialStep: 0,
   coverPageModalOpen: false,
+  isVaultPaneCollapsed: false,
   isThumbnailRailCollapsed: false,
   isEvidenceMatrixCollapsed: false,
   isWorkPackManifestCollapsed: false,
@@ -233,9 +234,27 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   setCoverPageConfig: (config) => set({ coverPageConfig: config }),
   resetCoverPageConfig: () => set({ coverPageConfig: DEFAULT_COVER_PAGE_CONFIG }),
   setCoverPageModal: (open) => set({ coverPageModalOpen: open }),
+  toggleVaultPane: () =>
+    set((state) => {
+      const nextCollapsed = !state.isVaultPaneCollapsed;
+      if (!nextCollapsed) {
+        get().refreshVaultDocuments();
+        get().refreshVaultStats();
+      }
+      const next = {
+        isVaultPaneCollapsed: nextCollapsed,
+        isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+        isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
+        isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+      };
+      persistPaneLayout(next);
+      return { isVaultPaneCollapsed: nextCollapsed };
+    }),
+
   toggleThumbnailRail: () =>
     set((state) => {
       const next = {
+        isVaultPaneCollapsed: state.isVaultPaneCollapsed,
         isThumbnailRailCollapsed: !state.isThumbnailRailCollapsed,
         isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
         isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
@@ -246,6 +265,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   toggleEvidenceMatrix: () =>
     set((state) => {
       const next = {
+        isVaultPaneCollapsed: state.isVaultPaneCollapsed,
         isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
         isEvidenceMatrixCollapsed: !state.isEvidenceMatrixCollapsed,
         isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
@@ -256,6 +276,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   toggleWorkPackManifest: () =>
     set((state) => {
       const next = {
+        isVaultPaneCollapsed: state.isVaultPaneCollapsed,
         isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
         isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
         isWorkPackManifestCollapsed: !state.isWorkPackManifestCollapsed,
@@ -266,11 +287,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   toggleAllSidePanes: () =>
     set((state) => {
       const allCollapsed =
+        state.isVaultPaneCollapsed &&
         state.isThumbnailRailCollapsed &&
         state.isEvidenceMatrixCollapsed &&
         state.isWorkPackManifestCollapsed;
       const nextValue = !allCollapsed;
       const next = {
+        isVaultPaneCollapsed: nextValue,
         isThumbnailRailCollapsed: nextValue,
         isEvidenceMatrixCollapsed: nextValue,
         isWorkPackManifestCollapsed: nextValue,
@@ -285,6 +308,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<PaneLayoutState>;
       set({
+        isVaultPaneCollapsed: Boolean(parsed.isVaultPaneCollapsed),
         isThumbnailRailCollapsed: Boolean(parsed.isThumbnailRailCollapsed),
         isEvidenceMatrixCollapsed: Boolean(parsed.isEvidenceMatrixCollapsed),
         isWorkPackManifestCollapsed: Boolean(parsed.isWorkPackManifestCollapsed),
@@ -1085,16 +1109,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
       set({
         searchResponse: res,
-        activeHitIndex: targetHitIdx,
+        activeHitIndex: shouldSwitchDocForFirstHit ? -1 : targetHitIdx,
         activePageNumber: nextActivePage,
         excludedHitIndicesForExport: nextExcluded,
         isSearching: false,
         lastSearchQuery: q,
       });
-
-      if (shouldSwitchDocForFirstHit && firstHit?.document_id) {
-        await get().switchDocumentAndPage(firstHit.document_id, firstHit.page_number);
-      }
     } catch (err) {
       if (requestId !== activeSearchRequestId) return;
       const message =
@@ -2069,7 +2089,17 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
 
   setVaultModal: (open: boolean) => {
-    set({ vaultModalOpen: open });
+    set((state) => {
+      const nextCollapsed = !open;
+      const next = {
+        isVaultPaneCollapsed: nextCollapsed,
+        isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+        isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
+        isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+      };
+      persistPaneLayout(next);
+      return { vaultModalOpen: open, isVaultPaneCollapsed: nextCollapsed };
+    });
     if (open) {
       get().refreshVaultDocuments();
       get().refreshVaultStats();

@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { useShallow } from 'zustand/react/shallow';
 import { Header } from '../components/Header';
 import { ThumbnailRail } from '../components/ThumbnailRail';
+import { VaultPane } from '../components/VaultPane';
 import { PdfViewport } from '../components/PdfViewport';
 import { EvidenceMatrix } from '../components/EvidenceMatrix';
 import { WorkPackManifest } from '../components/WorkPackManifest';
@@ -302,7 +303,7 @@ function WorkstationContent() {
       {/* Top Header */}
       <Header />
 
-      {/* 4-Pane Industrial Workstation Layout */}
+      {/* 5-Pane Industrial Workstation Layout */}
       <div
         style={{
           flex: 1,
@@ -310,7 +311,12 @@ function WorkstationContent() {
           overflow: 'hidden',
         }}
       >
-        {/* Pane 1: Sheet Thumbnail Rail */}
+        {/* Pane 0: Vault File Explorer */}
+        <ErrorBoundary name="Vault" variant="pane">
+          <VaultPane />
+        </ErrorBoundary>
+
+        {/* Pane 1: Sheet Thumbnail Rail (Pages) */}
         <ErrorBoundary name="Thumbnail rail" variant="pane">
           <ThumbnailRail />
         </ErrorBoundary>
