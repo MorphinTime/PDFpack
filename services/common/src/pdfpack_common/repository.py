@@ -126,9 +126,9 @@ class DurableRepository:
 
     def _get_connection(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path), timeout=30.0, factory=_ClosingConnection)
+        conn = sqlite3.connect(str(self.db_path), timeout=60.0, factory=_ClosingConnection)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA busy_timeout = 30000;")
+        conn.execute("PRAGMA busy_timeout = 60000;")
         conn.execute("PRAGMA foreign_keys = ON;")
         # synchronous is per-connection in SQLite (defaults to FULL fsync/commit if omitted)
         conn.execute("PRAGMA synchronous = NORMAL;")
@@ -682,20 +682,51 @@ class DurableRepository:
         """Returns page metadata list for a document without exposing internal cache dict."""
         return list(self.pages.get(doc_id, []))
 
+    def _run_write_tx(self, op_name: str, fn: Any, max_attempts: int = 8) -> Any:
+        """Executes a SQLite write transaction with exponential backoff on lock/busy; fails loud on exhaustion."""
+        import random
+        import time
+
+        for attempt in range(max_attempts):
+            try:
+                with self._get_connection() as conn:
+                    res = fn(conn)
+                    conn.commit()
+                    return res
+            except sqlite3.OperationalError as e:
+                msg = str(e).lower()
+                is_lock = ("locked" in msg) or ("busy" in msg)
+                if is_lock and attempt + 1 < max_attempts:
+                    delay = min(10.0, 0.25 * (2 ** attempt)) + random.uniform(0.0, 0.15)
+                    logger.warning(
+                        "sqlite_write_locked_retrying",
+                        op=op_name,
+                        attempt=attempt + 1,
+                        max_attempts=max_attempts,
+                        delay_sec=round(delay, 2),
+                        error=str(e),
+                    )
+                    time.sleep(delay)
+                    continue
+                logger.error("sqlite_write_failed", op=op_name, attempt=attempt + 1, error=str(e))
+                raise
+            except Exception as e:
+                logger.error("sqlite_write_failed", op=op_name, attempt=attempt + 1, error=str(e))
+                raise
+
     def update_document_total_pages(self, doc_id: UUID, total_pages: int) -> None:
         """Persists total_pages to SQLite and keeps in-memory cache consistent."""
         doc = self.documents.get(doc_id)
         if doc is not None:
             doc["total_pages"] = int(total_pages)
-        try:
-            with self._get_connection() as conn:
-                conn.execute(
-                    "UPDATE documents SET total_pages = ? WHERE id = ?",
-                    (int(total_pages), str(doc_id)),
-                )
-                conn.commit()
-        except Exception as e:
-            logger.warning("update_document_total_pages_failed", document_id=str(doc_id), error=str(e))
+
+        def _tx(conn: sqlite3.Connection) -> None:
+            conn.execute(
+                "UPDATE documents SET total_pages = ? WHERE id = ?",
+                (int(total_pages), str(doc_id)),
+            )
+
+        self._run_write_tx("update_document_total_pages", _tx)
 
     def get_scope_storage_bytes(
         self,
@@ -825,30 +856,30 @@ class DurableRepository:
         if not persist:
             return
 
-        try:
-            total_pages = doc_entry.get("total_pages", 0) if doc_entry else 0
-            details_json = json.dumps(doc_entry.get("status_details", {})) if doc_entry else "{}"
-            with self._get_connection() as conn:
-                cursor = conn.cursor()
-                if total_pages == 0:
-                    cursor.execute("SELECT total_pages FROM documents WHERE id = ?", (str(doc_uuid),))
-                    row = cursor.fetchone()
-                    if row and row["total_pages"]:
-                        total_pages = row["total_pages"]
-                        if doc_entry:
-                            doc_entry["total_pages"] = total_pages
+        total_pages = doc_entry.get("total_pages", 0) if doc_entry else 0
+        details_json = json.dumps(doc_entry.get("status_details", {})) if doc_entry else "{}"
 
-                cursor.execute(
-                    """
-                    UPDATE documents 
-                    SET status = ?, status_details = ?, total_pages = ?
-                    WHERE id = ?
-                    """,
-                    (status_val, details_json, total_pages, str(doc_uuid)),
-                )
-                conn.commit()
-        except Exception as e:
-            logger.error("durable_update_document_status_failed", error=str(e))
+        def _tx(conn: sqlite3.Connection) -> None:
+            nonlocal total_pages
+            cursor = conn.cursor()
+            if total_pages == 0:
+                cursor.execute("SELECT total_pages FROM documents WHERE id = ?", (str(doc_uuid),))
+                row = cursor.fetchone()
+                if row and row["total_pages"]:
+                    total_pages = row["total_pages"]
+                    if doc_entry:
+                        doc_entry["total_pages"] = total_pages
+
+            cursor.execute(
+                """
+                UPDATE documents 
+                SET status = ?, status_details = ?, total_pages = ?
+                WHERE id = ?
+                """,
+                (status_val, details_json, total_pages, str(doc_uuid)),
+            )
+
+        self._run_write_tx("update_document_status", _tx)
 
     def add_page(self, doc_id: UUID, page_record: PageInventoryRecord) -> UUID:
         doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
@@ -936,19 +967,18 @@ class DurableRepository:
             ))
 
         self.pages.setdefault(doc_uuid, []).extend(new_cached)
-        try:
-            with self._get_connection() as conn:
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO pages
-                    (id, document_id, page_number, width_points, height_points, rotation_degrees, route, status, native_char_count, warning_details)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    rows,
-                )
-                conn.commit()
-        except Exception as e:
-            logger.error("durable_add_pages_bulk_failed", error=str(e))
+
+        def _tx(conn: sqlite3.Connection) -> None:
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO pages
+                (id, document_id, page_number, width_points, height_points, rotation_degrees, route, status, native_char_count, warning_details)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+
+        self._run_write_tx("add_pages_bulk", _tx)
         return page_id_map
 
     def update_page_statuses_bulk(
@@ -971,19 +1001,18 @@ class DurableRepository:
             (st.value if hasattr(st, "value") else str(st), warn, str(doc_uuid), p_num)
             for p_num, st, warn in updates
         ]
-        try:
-            with self._get_connection() as conn:
-                conn.executemany(
-                    """
-                    UPDATE pages
-                    SET status = ?, warning_details = ?
-                    WHERE document_id = ? AND page_number = ?
-                    """,
-                    rows,
-                )
-                conn.commit()
-        except Exception as e:
-            logger.error("durable_update_page_statuses_bulk_failed", error=str(e))
+
+        def _tx(conn: sqlite3.Connection) -> None:
+            conn.executemany(
+                """
+                UPDATE pages
+                SET status = ?, warning_details = ?
+                WHERE document_id = ? AND page_number = ?
+                """,
+                rows,
+            )
+
+        self._run_write_tx("update_page_statuses_bulk", _tx)
 
     @classmethod
     def _finalize_document_search_stats_with_conn(cls, conn: sqlite3.Connection, doc_id_str: str) -> None:
@@ -1014,12 +1043,10 @@ class DurableRepository:
     def finalize_document_search_stats(self, doc_id: UUID) -> None:
         """Computes and stores doc-level BM25 stats once after bulk ingestion."""
         doc_id_str = str(doc_id)
-        try:
-            with self._get_connection() as conn:
-                self._finalize_document_search_stats_with_conn(conn, doc_id_str)
-                conn.commit()
-        except Exception as e:
-            logger.warning("finalize_document_search_stats_failed", document_id=doc_id_str, error=str(e))
+        self._run_write_tx(
+            "finalize_document_search_stats",
+            lambda conn: self._finalize_document_search_stats_with_conn(conn, doc_id_str),
+        )
 
     def commit_document_ready(
         self,
@@ -1108,39 +1135,37 @@ class DurableRepository:
                     doc_entry["unindexed_pages"] = details["unindexed_pages"]
         details_json = json.dumps(doc_entry.get("status_details", {}) if doc_entry else (details or {}))
 
-        try:
-            with self._get_connection() as conn:
-                if page_rows:
-                    conn.executemany(
-                        """
-                        INSERT OR REPLACE INTO pages
-                        (id, document_id, page_number, width_points, height_points, rotation_degrees, route, status, native_char_count, warning_details)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        page_rows,
-                    )
-                if regions:
-                    self._add_regions_with_conn(
-                        conn,
-                        doc_uuid,
-                        regions,
-                        page_meta_map,
-                        seen_terms=seen_terms,
-                        defer_stats=defer_stats,
-                        include_lexicon=include_lexicon,
-                    )
-                self._finalize_document_search_stats_with_conn(conn, doc_id_str)
-                conn.execute(
+        def _tx(conn: sqlite3.Connection) -> None:
+            if page_rows:
+                conn.executemany(
                     """
-                    UPDATE documents
-                    SET status = ?, status_details = ?, total_pages = ?
-                    WHERE id = ?
+                    INSERT OR REPLACE INTO pages
+                    (id, document_id, page_number, width_points, height_points, rotation_degrees, route, status, native_char_count, warning_details)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (status_val, details_json, total_pages, doc_id_str),
+                    page_rows,
                 )
-                conn.commit()
-        except Exception as e:
-            logger.error("durable_commit_document_ready_failed", document_id=doc_id_str, error=str(e))
+            if regions:
+                self._add_regions_with_conn(
+                    conn,
+                    doc_uuid,
+                    regions,
+                    page_meta_map,
+                    seen_terms=seen_terms,
+                    defer_stats=defer_stats,
+                    include_lexicon=include_lexicon,
+                )
+            self._finalize_document_search_stats_with_conn(conn, doc_id_str)
+            conn.execute(
+                """
+                UPDATE documents
+                SET status = ?, status_details = ?, total_pages = ?
+                WHERE id = ?
+                """,
+                (status_val, details_json, total_pages, doc_id_str),
+            )
+
+        self._run_write_tx("commit_document_ready", _tx)
 
     def find_indexed_document_by_sha256(
         self,
@@ -1407,19 +1432,17 @@ class DurableRepository:
                 p["warning_details"] = warning
                 break
 
-        try:
-            with self._get_connection() as conn:
-                conn.execute(
-                    """
-                    UPDATE pages 
-                    SET status = ?, warning_details = ?
-                    WHERE document_id = ? AND page_number = ?
-                    """,
-                    (status_val, warning, str(doc_uuid), page_number),
-                )
-                conn.commit()
-        except Exception as e:
-            logger.error("durable_update_page_status_failed", error=str(e))
+        self._run_write_tx(
+            "update_page_status",
+            lambda conn: conn.execute(
+                """
+                UPDATE pages 
+                SET status = ?, warning_details = ?
+                WHERE document_id = ? AND page_number = ?
+                """,
+                (status_val, warning, str(doc_uuid), page_number),
+            ),
+        )
 
     def _resolve_page_map(
         self,
@@ -1558,21 +1581,19 @@ class DurableRepository:
                     raw_u = r.raw_text.upper().strip()
                     w_index.setdefault(raw_u, set()).add(p_num)
 
-        try:
-            with self._get_connection() as conn:
-                self._add_regions_with_conn(
-                    conn,
-                    doc_id,
-                    new_regions,
-                    page_meta_map,
-                    seen_terms=seen_terms,
-                    seen_phrases=seen_phrases,
-                    defer_stats=defer_stats,
-                    include_lexicon=include_lexicon,
-                )
-                conn.commit()
-        except Exception as e:
-            logger.error("durable_add_regions_failed", error=str(e))
+        self._run_write_tx(
+            "add_regions",
+            lambda conn: self._add_regions_with_conn(
+                conn,
+                doc_id,
+                new_regions,
+                page_meta_map,
+                seen_terms=seen_terms,
+                seen_phrases=seen_phrases,
+                defer_stats=defer_stats,
+                include_lexicon=include_lexicon,
+            ),
+        )
 
     def upsert_search_terms(
         self,
@@ -1591,21 +1612,19 @@ class DurableRepository:
             p["id"]: p.get("page_number", 1)
             for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), [])
         }
-        try:
-            with self._get_connection() as conn:
-                resolved_page_map = self._resolve_page_map(conn, doc_id, regions, page_meta_map)
-                self._upsert_search_terms_with_conn(
-                    conn,
-                    str(doc_id),
-                    regions,
-                    resolved_page_map,
-                    seen_terms=seen_terms,
-                    seen_phrases=seen_phrases,
-                    defer_stats=defer_stats,
-                )
-                conn.commit()
-        except Exception as e:
-            logger.error("durable_upsert_search_terms_failed", error=str(e))
+        def _tx(conn: sqlite3.Connection) -> None:
+            resolved_page_map = self._resolve_page_map(conn, doc_id, regions, page_meta_map)
+            self._upsert_search_terms_with_conn(
+                conn,
+                str(doc_id),
+                regions,
+                resolved_page_map,
+                seen_terms=seen_terms,
+                seen_phrases=seen_phrases,
+                defer_stats=defer_stats,
+            )
+
+        self._run_write_tx("upsert_search_terms", _tx)
 
     def add_regions_and_statuses_batch(
         self,
@@ -1655,34 +1674,32 @@ class DurableRepository:
                     p["status"] = hit[0]
                     p["warning_details"] = hit[1]
 
-        try:
-            with self._get_connection() as conn:
-                if regions:
-                    self._add_regions_with_conn(
-                        conn,
-                        doc_uuid,
-                        regions,
-                        page_meta_map,
-                        seen_terms=seen_terms,
-                        defer_stats=defer_stats,
-                        include_lexicon=include_lexicon,
-                    )
-                if page_statuses:
-                    rows = [
-                        (st.value if hasattr(st, "value") else str(st), warn, str(doc_uuid), p_num)
-                        for p_num, st, warn in page_statuses
-                    ]
-                    conn.executemany(
-                        """
-                        UPDATE pages
-                        SET status = ?, warning_details = ?
-                        WHERE document_id = ? AND page_number = ?
-                        """,
-                        rows,
-                    )
-                conn.commit()
-        except Exception as e:
-            logger.error("durable_add_regions_and_statuses_batch_failed", error=str(e))
+        def _tx(conn: sqlite3.Connection) -> None:
+            if regions:
+                self._add_regions_with_conn(
+                    conn,
+                    doc_uuid,
+                    regions,
+                    page_meta_map,
+                    seen_terms=seen_terms,
+                    defer_stats=defer_stats,
+                    include_lexicon=include_lexicon,
+                )
+            if page_statuses:
+                rows = [
+                    (st.value if hasattr(st, "value") else str(st), warn, str(doc_uuid), p_num)
+                    for p_num, st, warn in page_statuses
+                ]
+                conn.executemany(
+                    """
+                    UPDATE pages
+                    SET status = ?, warning_details = ?
+                    WHERE document_id = ? AND page_number = ?
+                    """,
+                    rows,
+                )
+
+        self._run_write_tx("add_regions_and_statuses_batch", _tx)
 
     @staticmethod
     def _prefix_upper_bound(prefix: str) -> str:

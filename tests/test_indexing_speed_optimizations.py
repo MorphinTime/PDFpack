@@ -326,3 +326,29 @@ def test_deferred_embedded_ocr_unlocks_native_search_before_background_merge(tmp
         asyncio.run(_run())
     finally:
         repo.offload_document(doc_id, purge_vault=False)
+
+
+def test_sqlite_write_tx_retries_locked_and_fails_loud(monkeypatch):
+    """_run_write_tx retries database-locked errors with backoff and raises if exhausted."""
+    import sqlite3
+    import pytest
+
+    attempts = [0]
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", lambda s: sleeps.append(s))
+
+    def _flaky_ok(conn):
+        attempts[0] += 1
+        if attempts[0] < 3:
+            raise sqlite3.OperationalError("database is locked")
+        return "ok"
+
+    assert repo._run_write_tx("test_op", _flaky_ok, max_attempts=4) == "ok"
+    assert attempts[0] == 3
+    assert len(sleeps) == 2
+
+    def _always_locked(conn):
+        raise sqlite3.OperationalError("database is locked")
+
+    with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+        repo._run_write_tx("test_fail_loud", _always_locked, max_attempts=3)
