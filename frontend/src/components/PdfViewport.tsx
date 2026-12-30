@@ -1183,7 +1183,6 @@ export const PdfViewport: React.FC = () => {
     activeHit,
     activePageNumber,
     document,
-    zoom,
     effectiveRotation,
     animateScrollTo,
   ]);
