@@ -315,22 +315,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
               className="header-menu-item"
               onClick={() => {
                 closeMenu(false);
-                setTutorialModal(true, 0);
-              }}
-            >
-              <span className="header-menu-item-main">
-                <HelpCircle size={14} aria-hidden="true" />
-                <span>Guide</span>
-              </span>
-              <span className="header-menu-shortcut" aria-hidden="true">?</span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              className="header-menu-item"
-              onClick={() => {
-                closeMenu(false);
                 setAboutModal(true);
               }}
             >

@@ -632,8 +632,8 @@ export const VaultPane: React.FC = () => {
                     position: 'relative',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '8px',
-                    padding: '8px 8px 8px 10px',
+                    gap: '6px',
+                    padding: '6px 8px',
                     borderRadius: 'var(--radius-sm)',
                     border: isActive
                       ? '1px solid var(--primary-border)'
@@ -698,40 +698,12 @@ export const VaultPane: React.FC = () => {
                     </div>
                     <div
                       style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '4px 6px',
                         fontSize: '10.5px',
                         color: 'var(--muted)',
                         fontFamily: 'var(--font-mono)',
                       }}
                     >
-                      <span>{doc.total_pages} {doc.total_pages === 1 ? 'sheet' : 'sheets'}</span>
-                      <span>•</span>
-                      <span>{formatBytes(doc.file_size_bytes)}</span>
-                      {isActive && (
-                        <span
-                          style={{
-                            fontFamily: 'var(--font-sans)',
-                            fontWeight: 600,
-                            color: 'var(--primary)',
-                          }}
-                        >
-                          Active
-                        </span>
-                      )}
-                      {inPackCount > 0 && (
-                        <span
-                          style={{
-                            fontFamily: 'var(--font-sans)',
-                            fontWeight: 600,
-                            color: 'var(--success, #16a34a)',
-                          }}
-                        >
-                          {inPackCount} in WorkPack
-                        </span>
-                      )}
+                      {doc.total_pages} {doc.total_pages === 1 ? 'sheet' : 'sheets'}
                     </div>
                   </button>
 
@@ -758,12 +730,13 @@ export const VaultPane: React.FC = () => {
                   {menuOpen && (
                     <div
                       role="menu"
+                      className="motion-dropdown-tr"
                       style={{
                         position: 'absolute',
                         right: '8px',
-                        top: '36px',
+                        top: '34px',
                         zIndex: 40,
-                        minWidth: '185px',
+                        minWidth: '195px',
                         backgroundColor: 'var(--surface)',
                         border: '1px solid var(--neutral-1)',
                         borderRadius: 'var(--radius-md)',
@@ -774,6 +747,24 @@ export const VaultPane: React.FC = () => {
                         gap: '2px',
                       }}
                     >
+                      <div
+                        style={{
+                          padding: '5px 8px',
+                          fontSize: '10.5px',
+                          color: 'var(--muted)',
+                          borderBottom: '1px solid var(--neutral-1)',
+                          marginBottom: '2px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '6px',
+                        }}
+                      >
+                        <span>{formatBytes(doc.file_size_bytes)}</span>
+                        <span>
+                          {isActive ? 'Active' : inPackCount > 0 ? `${inPackCount} in WorkPack` : `${doc.total_pages} sheets`}
+                        </span>
+                      </div>
                       <button
                         type="button"
                         role="menuitem"

@@ -237,16 +237,25 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   toggleVaultPane: () =>
     set((state) => {
       const nextCollapsed = !state.isVaultPaneCollapsed;
-      const isLaptop = typeof window !== 'undefined' && window.innerWidth < 1440;
       if (!nextCollapsed) {
         get().refreshVaultDocuments();
         get().refreshVaultStats();
       }
+      // Max 2 panes expanded at a time: expanding Vault collapses Pages and WorkPack if needed
+      let nextThumb = state.isThumbnailRailCollapsed;
+      let nextMatches = state.isEvidenceMatrixCollapsed;
+      let nextWorkPack = state.isWorkPackManifestCollapsed;
+      if (!nextCollapsed) {
+        nextThumb = true;
+        if (!nextMatches && !nextWorkPack) {
+          nextWorkPack = true;
+        }
+      }
       const next = {
         isVaultPaneCollapsed: nextCollapsed,
-        isThumbnailRailCollapsed: !nextCollapsed && isLaptop ? true : state.isThumbnailRailCollapsed,
-        isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
-        isWorkPackManifestCollapsed: !nextCollapsed && isLaptop ? true : state.isWorkPackManifestCollapsed,
+        isThumbnailRailCollapsed: nextThumb,
+        isEvidenceMatrixCollapsed: nextMatches,
+        isWorkPackManifestCollapsed: nextWorkPack,
       };
       persistPaneLayout(next);
       return next;
@@ -255,12 +264,20 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   toggleThumbnailRail: () =>
     set((state) => {
       const nextCollapsed = !state.isThumbnailRailCollapsed;
-      const isLaptop = typeof window !== 'undefined' && window.innerWidth < 1440;
+      let nextVault = state.isVaultPaneCollapsed;
+      let nextMatches = state.isEvidenceMatrixCollapsed;
+      let nextWorkPack = state.isWorkPackManifestCollapsed;
+      if (!nextCollapsed) {
+        nextVault = true;
+        if (!nextMatches && !nextWorkPack) {
+          nextWorkPack = true;
+        }
+      }
       const next = {
-        isVaultPaneCollapsed: !nextCollapsed && isLaptop ? true : state.isVaultPaneCollapsed,
+        isVaultPaneCollapsed: nextVault,
         isThumbnailRailCollapsed: nextCollapsed,
-        isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
-        isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+        isEvidenceMatrixCollapsed: nextMatches,
+        isWorkPackManifestCollapsed: nextWorkPack,
       };
       persistPaneLayout(next);
       return next;
@@ -268,12 +285,20 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   toggleEvidenceMatrix: () =>
     set((state) => {
       const nextCollapsed = !state.isEvidenceMatrixCollapsed;
-      const isLaptop = typeof window !== 'undefined' && window.innerWidth < 1440;
+      let nextVault = state.isVaultPaneCollapsed;
+      let nextThumb = state.isThumbnailRailCollapsed;
+      let nextWorkPack = state.isWorkPackManifestCollapsed;
+      if (!nextCollapsed) {
+        nextWorkPack = true;
+        if (!nextVault && !nextThumb) {
+          nextVault = true;
+        }
+      }
       const next = {
-        isVaultPaneCollapsed: !nextCollapsed && isLaptop ? true : state.isVaultPaneCollapsed,
-        isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+        isVaultPaneCollapsed: nextVault,
+        isThumbnailRailCollapsed: nextThumb,
         isEvidenceMatrixCollapsed: nextCollapsed,
-        isWorkPackManifestCollapsed: !nextCollapsed && isLaptop ? true : state.isWorkPackManifestCollapsed,
+        isWorkPackManifestCollapsed: nextWorkPack,
       };
       persistPaneLayout(next);
       return next;
@@ -281,11 +306,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   toggleWorkPackManifest: () =>
     set((state) => {
       const nextCollapsed = !state.isWorkPackManifestCollapsed;
-      const isLaptop = typeof window !== 'undefined' && window.innerWidth < 1440;
+      let nextVault = state.isVaultPaneCollapsed;
+      let nextThumb = state.isThumbnailRailCollapsed;
+      let nextMatches = state.isEvidenceMatrixCollapsed;
+      if (!nextCollapsed) {
+        nextMatches = true;
+        if (!nextVault && !nextThumb) {
+          nextVault = true;
+        }
+      }
       const next = {
-        isVaultPaneCollapsed: !nextCollapsed && isLaptop ? true : state.isVaultPaneCollapsed,
-        isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
-        isEvidenceMatrixCollapsed: !nextCollapsed && isLaptop ? true : state.isEvidenceMatrixCollapsed,
+        isVaultPaneCollapsed: nextVault,
+        isThumbnailRailCollapsed: nextThumb,
+        isEvidenceMatrixCollapsed: nextMatches,
         isWorkPackManifestCollapsed: nextCollapsed,
       };
       persistPaneLayout(next);

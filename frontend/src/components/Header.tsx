@@ -15,6 +15,8 @@ import {
   Zap,
   SlidersHorizontal,
   HelpCircle,
+  Upload,
+  FolderPlus,
 } from 'lucide-react';
 import { SearchScopeToggle } from './SearchScopeToggle';
 import { SearchGuidePopover } from './SearchGuidePopover';
@@ -42,6 +44,8 @@ export const Header: React.FC = () => {
     setSearchQuery,
     clearSearch,
     runSearch,
+    batchUploadFiles,
+    setBatchModal,
     isUploading,
     offloadActiveDocument,
     isBackgroundIndexing,
@@ -75,6 +79,8 @@ export const Header: React.FC = () => {
     setSearchQuery: s.setSearchQuery,
     clearSearch: s.clearSearch,
     runSearch: s.runSearch,
+    batchUploadFiles: s.batchUploadFiles,
+    setBatchModal: s.setBatchModal,
     isUploading: s.isUploading,
     offloadActiveDocument: s.offloadActiveDocument,
     isBackgroundIndexing: s.isBackgroundIndexing,
@@ -508,212 +514,50 @@ export const Header: React.FC = () => {
         {/* Vertical Divider */}
         <div style={{ height: '20px', width: '1px', backgroundColor: 'var(--neutral-1)', flexShrink: 0 }} />
 
-        {/* Master Document Identity Capsule & Vault Selector */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-          <div style={{ position: 'relative', minWidth: 0 }} ref={dropdownRef}>
-            <SpringWidth
-              contentKey={
-                document
-                  ? `doc-${document.document_id}`
-                  : vaultDocuments.length > 0
-                    ? 'vault-idle'
-                    : 'empty'
-              }
-            >
-              {document ? (
-                <div
-                  data-vault-drop="header-btn"
-                  className={`header-doc-capsule${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
-                >
-                  {vaultDocuments.length > 1 ? (
-                    <button
-                      type="button"
-                      className={`header-doc-switcher${vaultDropdownOpen ? ' header-doc-switcher--open' : ''}`}
-                      onClick={() => setVaultDropdownOpen(!vaultDropdownOpen)}
-                      title={`${document.filename} — click to switch PDF (${vaultDocuments.length} in vault)`}
-                      aria-expanded={vaultDropdownOpen}
-                      aria-haspopup="menu"
-                    >
-                      <span className="header-doc-icon-tile" aria-hidden="true">
-                        <FileText size={13} color="var(--primary)" />
-                      </span>
-                      <span className="header-doc-name">{document.filename}</span>
-                      <ChevronDown
-                        size={12}
-                        className="header-doc-chevron"
-                        aria-hidden="true"
-                        style={{
-                          transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
-                          transition: 'transform var(--dur-normal) var(--ease-spring-soft)',
-                        }}
-                      />
-                    </button>
-                  ) : (
-                    <div className="header-doc-identity" title={document.filename}>
-                      <span className="header-doc-icon-tile" aria-hidden="true">
-                        <FileText size={13} color="var(--primary)" />
-                      </span>
-                      <span className="header-doc-name">{document.filename}</span>
-                    </div>
-                  )}
-                </div>
-              ) : (
-              <button
-                type="button"
-                data-vault-drop="header-btn"
-                className={`header-doc-placeholder ui-popover-trigger${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
-                onClick={() => setVaultModal(true)}
-                style={{ fontFamily: 'var(--font-sans)' }}
-                title="Open Vault panel to select or upload a PDF"
-              >
-                <FileText size={14} color="var(--primary)" />
-                <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ink)', lineHeight: 1 }}>
-                  {vaultDocuments.length > 0 ? 'Select a PDF in Vault' : 'No PDF open'}
-                </span>
-              </button>
-            )}
-          </SpringWidth>
-
-          {/* Vault Dropdown Menu */}
-          {vaultDropdownOpen && vaultDocuments.length > 0 && (
-            <div
-              className="motion-dropdown-tl"
-              style={{
-                position: 'absolute',
-                top: 'calc(100% + 6px)',
-                left: 0,
-                width: '320px',
-                backgroundColor: 'var(--surface-alt)',
-                border: '1px solid var(--neutral-1)',
-                borderRadius: 'var(--radius-sm)',
-                boxShadow: 'var(--shadow-popover)',
-                zIndex: 100,
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  padding: '8px 12px',
-                  backgroundColor: 'var(--canvas)',
-                  borderBottom: '1px solid var(--neutral-1)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--muted)' }}>
-                  Vault documents (<RollingNumber value={vaultDocuments.length} ariaLive="polite" />)
-                </span>
-                <span style={{ fontSize: '11px', color: 'var(--faint)' }}>
-                  Click to inspect
-                </span>
-              </div>
-
-              <div role="menu" aria-label="Vault documents" style={{ maxHeight: '240px', overflowY: 'auto', padding: '4px' }}>
-                {vaultDocuments.map((doc) => {
-                  const isCurrent = document?.document_id === doc.document_id;
-                  const docSheetsCount = workpackSheets.filter((s) => s.documentId === doc.document_id).length;
-
-                  return (
-                    <button
-                      key={doc.document_id}
-                      type="button"
-                      role="menuitem"
-                      aria-current={isCurrent ? 'true' : undefined}
-                      data-selected={isCurrent ? 'true' : undefined}
-                      className="ui-menu-item"
-                      onClick={async () => {
-                        if (!isCurrent) {
-                          await loadDocumentById(doc.document_id);
-                        }
-                        setVaultDropdownOpen(false);
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-                        <FileText size={13} color={isCurrent ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: isCurrent ? 600 : 500,
-                              color: isCurrent ? 'var(--primary)' : 'var(--ink)',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                            title={doc.filename}
-                          >
-                            {doc.filename}
-                          </div>
-                          <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span><RollingNumber value={doc.total_pages} ariaLive="off" /> pages</span>
-                            <span>•</span>
-                            <span style={{ textTransform: 'lowercase' }}>{doc.status}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                        {docSheetsCount > 0 && (
-                          <span
-                            className="ui-chip ui-chip--sm"
-                            data-selected="true"
-                            title={`${docSheetsCount} ${docSheetsCount === 1 ? 'sheet' : 'sheets'} in WorkPack`}
-                          >
-                            <RollingNumber value={docSheetsCount} ariaLive="off" /> in pack
-                          </span>
-                        )}
-                        {isCurrent && <Check size={14} color="var(--primary)" aria-hidden="true" />}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Dropdown Footer: Open Full Vault Console */}
-              <button
-                type="button"
-                className="ui-menu-item"
-                onClick={() => {
-                  setVaultDropdownOpen(false);
-                  setVaultModal(true);
-                }}
-                style={{
-                  padding: '9px 12px',
-                  backgroundColor: 'var(--canvas)',
-                  borderTop: '1px solid var(--neutral-1)',
-                  borderRadius: 0,
-                  justifyContent: 'center',
-                  gap: '6px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: 'var(--primary)',
-                }}
-              >
-                <Database size={12} aria-hidden="true" />
-                <span>Open vault (V)</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Standalone Close PDF button (outside document capsule) */}
-        {document && (
+        {/* Primary Upload & Batch Upload Actions */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          <input
+            id="header-upload-pdf-input"
+            type="file"
+            accept=".pdf,application/pdf"
+            multiple
+            style={{ display: 'none' }}
+            onChange={async (e) => {
+              const files = Array.from(e.target.files ?? []).filter((f) =>
+                f.name.toLowerCase().endsWith('.pdf')
+              );
+              e.target.value = '';
+              if (files.length > 0) await batchUploadFiles(files);
+            }}
+          />
           <button
             type="button"
-            className="header-btn header-btn-close"
-            onClick={() => {
-              setVaultDropdownOpen(false);
-              offloadActiveDocument(false);
+            onClick={() => window.document.getElementById('header-upload-pdf-input')?.click()}
+            disabled={isUploading}
+            className="header-btn ui-btn-press"
+            style={{
+              backgroundColor: 'var(--primary)',
+              color: '#ffffff',
+              border: '1px solid var(--primary)',
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
             }}
-            title="Close this PDF and keep it in your vault"
-            aria-label={`Close ${document.filename}`}
+            title="Upload PDF to Vault"
           >
-            <X size={13} strokeWidth={2.2} aria-hidden="true" />
-            <span>Close PDF</span>
+            <Upload size={13} strokeWidth={2.2} aria-hidden="true" />
+            <span>{isUploading ? 'Uploading…' : 'Upload PDF'}</span>
           </button>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={() => setBatchModal(true)}
+            className="header-btn"
+            style={{ whiteSpace: 'nowrap' }}
+            title="Open Batch Upload"
+          >
+            <FolderPlus size={13} strokeWidth={1.8} color="var(--muted)" aria-hidden="true" />
+            <span>Batch Upload</span>
+          </button>
+        </div>
       </div>
 
       {/* Center Search Cluster: Input + Scope Segmented Control + Primary Search CTA */}
@@ -896,31 +740,8 @@ export const Header: React.FC = () => {
         </MagneticButton>
       </form>
 
-      {/* Right Actions: Export, Help & Workstation Menu */}
+      {/* Right Actions: Help & Workstation Menu */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, whiteSpace: 'nowrap' }}>
-        <button
-          type="button"
-          onClick={() => triggerExport()}
-          disabled={workpackSheets.length === 0 || isExporting}
-          className="header-btn ui-btn-press"
-          title={
-            workpackSheets.length === 0
-              ? 'Add sheets to WorkPack to export'
-              : `Export WorkPack (${workpackSheets.length} ${workpackSheets.length === 1 ? 'sheet' : 'sheets'})`
-          }
-          style={{
-            backgroundColor: workpackSheets.length > 0 ? 'var(--primary)' : 'var(--surface-alt)',
-            color: workpackSheets.length > 0 ? '#ffffff' : 'var(--muted)',
-            border: workpackSheets.length > 0 ? '1px solid var(--primary)' : '1px solid var(--neutral-1)',
-            fontWeight: 600,
-            whiteSpace: 'nowrap',
-            opacity: workpackSheets.length === 0 ? 0.65 : 1,
-            cursor: workpackSheets.length === 0 ? 'not-allowed' : 'pointer',
-          }}
-        >
-          <span>{isExporting ? 'Exporting…' : `Export${workpackSheets.length > 0 ? ` (${workpackSheets.length})` : ''}`}</span>
-        </button>
-
         {/* Visible Help Trigger */}
         <button
           type="button"
