@@ -144,7 +144,7 @@ def get_semantic_model_cache_dir() -> str:
 
 
 def get_enable_table_extraction() -> bool:
-    return env_bool("ENABLE_TABLE_EXTRACTION", True)
+    return env_bool("ENABLE_TABLE_EXTRACTION", False)
 
 
 def get_max_cad_drawings_for_table_scan() -> int:

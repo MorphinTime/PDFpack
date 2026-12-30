@@ -23,8 +23,8 @@ from pdfpack_worker.tasks.inventory import PageInventoryEngine
 from pdfpack_worker.tasks.native import NativeExtractionEngine, _page_likely_has_tables
 
 
-def test_table_prefilter_skips_plain_text_and_detects_bordered_table(tmp_path):
-    """Plain prose pages skip find_tables(); bordered grids still invoke table extraction."""
+def test_table_prefilter_skips_plain_text_and_detects_bordered_table(tmp_path, monkeypatch):
+    """Plain prose pages skip find_tables(); bordered grids invoke table extraction only when enabled."""
     pdf_path = tmp_path / "tables.pdf"
     doc = pymupdf.open()
 
@@ -48,6 +48,11 @@ def test_table_prefilter_skips_plain_text_and_detects_bordered_table(tmp_path):
     doc.save(str(pdf_path))
     doc.close()
 
+    monkeypatch.delenv("ENABLE_TABLE_EXTRACTION", raising=False)
+    with pymupdf.open(str(pdf_path)) as check_doc:
+        assert _page_likely_has_tables(check_doc[1], 30) is False
+
+    monkeypatch.setenv("ENABLE_TABLE_EXTRACTION", "true")
     with pymupdf.open(str(pdf_path)) as check_doc:
         assert _page_likely_has_tables(check_doc[0], 50) is False
         assert _page_likely_has_tables(check_doc[1], 30) is True
