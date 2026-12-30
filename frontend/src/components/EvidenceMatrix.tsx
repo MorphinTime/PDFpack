@@ -46,6 +46,7 @@ export const EvidenceMatrix: React.FC = () => {
     searchScope,
     setSearchScope,
     exactOnly,
+    toggleExactOnly,
     includeFuzzy,
     searchError,
     loadMoreError,
@@ -81,6 +82,7 @@ export const EvidenceMatrix: React.FC = () => {
     searchScope: s.searchScope,
     setSearchScope: s.setSearchScope,
     exactOnly: s.exactOnly,
+    toggleExactOnly: s.toggleExactOnly,
     includeFuzzy: s.includeFuzzy,
     searchError: s.searchError,
     loadMoreError: s.loadMoreError,
@@ -390,14 +392,19 @@ export const EvidenceMatrix: React.FC = () => {
     }
 
     // Default: NO_MATCH (clean full coverage, just no hit)
+    const hasCoverage = pagesScanned > 0;
     return {
       icon: <ScanSearch size={24} color="var(--muted)" />,
       iconBg: 'var(--canvas)',
       iconBorder: 'var(--neutral-1)',
       title: 'No matches found',
       titleColor: 'var(--ink)',
-      subtitle: `Checked ${pagesScanned} page${pagesScanned !== 1 ? 's' : ''}. "${query}" was not found.`,
-      badge: { label: 'Full coverage', bg: 'var(--tier-1-surface)', color: 'var(--tier-1-text)', border: '1px solid var(--tier-1-border)' },
+      subtitle: hasCoverage
+        ? `Checked ${pagesScanned} ${pagesScanned === 1 ? 'sheet' : 'sheets'}. "${query}" was not found.`
+        : `0 sheets checked. "${query}" was not found.`,
+      badge: hasCoverage
+        ? { label: 'Full coverage', bg: 'var(--tier-1-surface)', color: 'var(--tier-1-text)', border: '1px solid var(--tier-1-border)' }
+        : { label: 'No sheets scanned', bg: 'var(--warning-surface)', color: 'var(--tier-3-text)', border: '1px solid var(--warning-border-strong)' },
     };
   };
 
@@ -607,8 +614,32 @@ export const EvidenceMatrix: React.FC = () => {
             )}
           </div>
 
-          {/* Right: Collapse Action */}
+          {/* Right: Exact-only toggle & Collapse Action */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={toggleExactOnly}
+              aria-pressed={exactOnly}
+              title={
+                exactOnly
+                  ? 'Exact-only mode ON (click to include variants and lookalikes)'
+                  : 'Exact-only mode OFF (click to hide lookalikes)'
+              }
+              style={{
+                padding: '3px 7px',
+                fontSize: '11px',
+                fontWeight: 600,
+                borderRadius: 'var(--radius-xs)',
+                border: exactOnly
+                  ? '1px solid var(--primary-border)'
+                  : '1px solid var(--neutral-1)',
+                backgroundColor: exactOnly ? 'var(--primary-surface)' : 'var(--surface)',
+                color: exactOnly ? 'var(--primary)' : 'var(--muted)',
+                cursor: 'pointer',
+              }}
+            >
+              Exact only
+            </button>
             <button
               type="button"
               className="pane-collapse-btn pane-collapse-btn--right"
@@ -1062,6 +1093,14 @@ export const EvidenceMatrix: React.FC = () => {
               prevHit &&
                 (prevHit.match_tier === 'OCR_CONFUSION' || prevHit.match_tier === 'FUZZY_CANDIDATE')
             );
+            const showExactDivider = idx === 0 && !isLookalikeHit && searchResponse.hits.some(
+              (h) => h.match_tier === 'OCR_CONFUSION' || h.match_tier === 'FUZZY_CANDIDATE'
+            );
+            const exactSectionCount = showExactDivider
+              ? searchResponse.hits.filter(
+                  (h) => h.match_tier !== 'OCR_CONFUSION' && h.match_tier !== 'FUZZY_CANDIDATE'
+                ).length
+              : 0;
             const showLookalikeDivider = isLookalikeHit && !prevIsLookalike;
             const lookalikeSectionCount = showLookalikeDivider
               ? searchResponse.hits.filter(
@@ -1071,6 +1110,26 @@ export const EvidenceMatrix: React.FC = () => {
 
             return (
               <React.Fragment key={`${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${idx}`}>
+                {showExactDivider && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '6px 10px',
+                      margin: '2px 0 4px',
+                      borderRadius: 'var(--radius-xs)',
+                      backgroundColor: 'var(--surface-alt)',
+                      border: '1px solid var(--neutral-1)',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: 'var(--ink)',
+                    }}
+                  >
+                    <span>Exact matches</span>
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>{exactSectionCount}</span>
+                  </div>
+                )}
                 {showLookalikeDivider && (
                   <div
                     style={{

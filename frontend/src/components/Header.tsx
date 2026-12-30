@@ -14,6 +14,7 @@ import {
   Database,
   Zap,
   SlidersHorizontal,
+  HelpCircle,
 } from 'lucide-react';
 import { SearchScopeToggle } from './SearchScopeToggle';
 import { SearchGuidePopover } from './SearchGuidePopover';
@@ -988,6 +989,18 @@ export const Header: React.FC = () => {
             )}
           </button>
         </SpringWidth>
+
+        {/* Visible Help Trigger */}
+        <button
+          type="button"
+          onClick={() => setTutorialModal(true, 0)}
+          className="header-btn"
+          title="Help & search guide"
+          aria-label="Help & search guide"
+        >
+          <HelpCircle size={14} strokeWidth={1.6} color="var(--muted)" />
+          <span>Help</span>
+        </button>
 
         {/* Circular Workstation Menu Trigger & Popover */}
         <HeaderMenu onOpen={() => setVaultDropdownOpen(false)} />

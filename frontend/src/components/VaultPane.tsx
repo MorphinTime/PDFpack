@@ -193,11 +193,12 @@ export const VaultPane: React.FC = () => {
 
   return (
     <aside
+      className={isVaultPaneCollapsed ? 'side-pane side-pane--collapsed' : 'side-pane'}
       data-collapsed={isVaultPaneCollapsed ? 'true' : 'false'}
       aria-label="Vault"
       style={{
-        width: isVaultPaneCollapsed ? '44px' : 'var(--right-panel-width)',
-        minWidth: isVaultPaneCollapsed ? '44px' : 'var(--right-panel-width)',
+        width: isVaultPaneCollapsed ? '44px' : 'clamp(240px, 20vw, 300px)',
+        minWidth: isVaultPaneCollapsed ? '44px' : 'clamp(240px, 20vw, 300px)',
         flexShrink: 0,
         height: '100%',
         backgroundColor: 'var(--surface)',
@@ -268,7 +269,7 @@ export const VaultPane: React.FC = () => {
       <div
         className="side-pane-inner"
         aria-hidden={isVaultPaneCollapsed}
-        style={{ width: 'var(--right-panel-width)' }}
+        style={{ width: 'clamp(240px, 20vw, 300px)' }}
       >
         {/* Header */}
         <div
@@ -456,7 +457,7 @@ export const VaultPane: React.FC = () => {
                 [
                   { id: 'ALL', label: 'All' },
                   { id: 'INDEXED', label: 'Indexed' },
-                  { id: 'IN_PACK', label: 'In Pack' },
+                  { id: 'IN_PACK', label: 'In WorkPack' },
                 ] as const
               ).map((tab) => {
                 const active = activeTab === tab.id;
@@ -536,7 +537,7 @@ export const VaultPane: React.FC = () => {
                 }}
               >
                 <FilePlus size={11} />
-                Add to Pack
+                Add to WorkPack
               </button>
               <button
                 type="button"
@@ -727,7 +728,7 @@ export const VaultPane: React.FC = () => {
                             color: 'var(--success, #16a34a)',
                           }}
                         >
-                          {inPackCount} in Pack
+                          {inPackCount} in WorkPack
                         </span>
                       )}
                     </div>
