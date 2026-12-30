@@ -157,9 +157,11 @@ class MatchClassifier:
 
         # 4. Fuzzy Damerau-Levenshtein Distance <= max_fuzzy_distance
         eff_max = max(1, min(2, int(max_fuzzy_distance)))
-        # Avoid noisy d=2 matches on short strings
+        # Avoid noisy d=2 matches on short strings; allow d=3 on long OCR-garbled words (>=8 chars)
         if min(len(norm_query), len(norm_matched)) <= 4:
             eff_max = 1
+        elif min(len(norm_query), len(norm_matched)) >= 8 and int(max_fuzzy_distance) >= 2:
+            eff_max = 3
         dist = damerau_levenshtein_distance(norm_query, norm_matched, max_dist=eff_max)
         if dist <= eff_max:
             conf = (
