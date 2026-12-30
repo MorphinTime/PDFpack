@@ -1051,7 +1051,7 @@ export const PdfViewport: React.FC = () => {
     }
   }, [currentPage.height_points, currentPage.width_points, isRotated90or270, triggerAnimatedZoom]);
 
-  // Auto-fit sheet when document/page opens or side panes resize
+  // Auto-fit sheet when document/page opens, side panes resize, or window resizes
   const paneLayoutSig = useWorkstationStore(
     (s) =>
       `${s.isVaultPaneCollapsed}-${s.isThumbnailRailCollapsed}-${s.isEvidenceMatrixCollapsed}-${s.isWorkPackManifestCollapsed}`
@@ -1062,19 +1062,17 @@ export const PdfViewport: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [document?.document_id, activePageNumber, paneLayoutSig, handleFitPage]);
 
-  // Auto-refit active sheet when viewport container resizes
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el || !document?.document_id || typeof ResizeObserver === 'undefined') return;
+    if (!document?.document_id) return;
     let timer: number | null = null;
-    const ro = new ResizeObserver(() => {
+    const onResize = () => {
       if (timer) window.clearTimeout(timer);
       timer = window.setTimeout(() => handleFitPage(), 150);
-    });
-    ro.observe(el);
+    };
+    window.addEventListener('resize', onResize);
     return () => {
       if (timer) window.clearTimeout(timer);
-      ro.disconnect();
+      window.removeEventListener('resize', onResize);
     };
   }, [document?.document_id, handleFitPage]);
 
@@ -1613,7 +1611,7 @@ export const PdfViewport: React.FC = () => {
                 }}
                 onAnimationEnd={clearActionFlash('zoomReset')}
                 aria-label="Reset zoom to 100%"
-                style={{ width: 'auto', minWidth: '62px', padding: '0 10px', whiteSpace: 'nowrap', overflow: 'visible' }}
+                style={{ width: 'auto', minWidth: '68px', padding: '0 12px', whiteSpace: 'nowrap', overflow: 'visible' }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                   <ZoomReadout ref={zoomReadoutRef} zoom={zoom} />
