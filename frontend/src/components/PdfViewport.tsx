@@ -1051,6 +1051,17 @@ export const PdfViewport: React.FC = () => {
     }
   }, [currentPage.height_points, currentPage.width_points, isRotated90or270, triggerAnimatedZoom]);
 
+  // Auto-fit sheet when document/page opens or side panes resize
+  const paneLayoutSig = useWorkstationStore(
+    (s) =>
+      `${s.isVaultPaneCollapsed}-${s.isThumbnailRailCollapsed}-${s.isEvidenceMatrixCollapsed}-${s.isWorkPackManifestCollapsed}`
+  );
+  useEffect(() => {
+    if (!document?.document_id) return;
+    const t = window.setTimeout(() => handleFitPage(), 280);
+    return () => window.clearTimeout(t);
+  }, [document?.document_id, activePageNumber, paneLayoutSig, handleFitPage]);
+
   // Mouse wheel and trackpad zoom (plain scroll, pinch, or Ctrl/Cmd + scroll)
   useEffect(() => {
     const container = containerRef.current;
@@ -1936,7 +1947,7 @@ export const PdfViewport: React.FC = () => {
             <span
               key={exportMarkupStyle}
               className="motion-chip-swap"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}
             >
               {exportMarkupStyle === 'CALLOUT_BOX' ? (
                 <Square size={12} strokeWidth={2.2} />
@@ -1946,7 +1957,7 @@ export const PdfViewport: React.FC = () => {
                 <Square size={12} strokeWidth={1.5} color="var(--muted)" />
               )}
               <span>
-                Export:{' '}
+                Markup:{' '}
                 {exportMarkupStyle === 'CALLOUT_BOX'
                   ? 'CAD Box'
                   : exportMarkupStyle === 'HIGHLIGHT'

@@ -310,10 +310,30 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     }),
   hydratePaneLayout: () => {
     if (typeof window === 'undefined') return;
+    const isLaptop = window.innerWidth <= 1400;
     try {
       const raw = localStorage.getItem(PANE_LAYOUT_STORAGE_KEY);
-      if (!raw) return;
+      if (!raw) {
+        if (isLaptop) {
+          set({
+            isVaultPaneCollapsed: false,
+            isThumbnailRailCollapsed: true,
+            isEvidenceMatrixCollapsed: true,
+            isWorkPackManifestCollapsed: true,
+          });
+        }
+        return;
+      }
       const parsed = JSON.parse(raw) as Partial<PaneLayoutState>;
+      if (isLaptop) {
+        set({
+          isVaultPaneCollapsed: Boolean(parsed.isVaultPaneCollapsed),
+          isThumbnailRailCollapsed: true,
+          isEvidenceMatrixCollapsed: !parsed.isVaultPaneCollapsed ? true : Boolean(parsed.isEvidenceMatrixCollapsed),
+          isWorkPackManifestCollapsed: true,
+        });
+        return;
+      }
       set({
         isVaultPaneCollapsed: Boolean(parsed.isVaultPaneCollapsed),
         isThumbnailRailCollapsed: Boolean(parsed.isThumbnailRailCollapsed),

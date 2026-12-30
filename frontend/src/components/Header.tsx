@@ -60,6 +60,8 @@ export const Header: React.FC = () => {
     regionKindFilter,
     minConfidence,
     workpackSheets,
+    triggerExport,
+    isExporting,
     vaultDocuments,
     loadDocumentById,
     refreshVaultDocuments,
@@ -91,6 +93,8 @@ export const Header: React.FC = () => {
     regionKindFilter: s.regionKindFilter,
     minConfidence: s.minConfidence,
     workpackSheets: s.workpackSheets,
+    triggerExport: s.triggerExport,
+    isExporting: s.isExporting,
     vaultDocuments: s.vaultDocuments,
     loadDocumentById: s.loadDocumentById,
     refreshVaultDocuments: s.refreshVaultDocuments,
@@ -892,8 +896,31 @@ export const Header: React.FC = () => {
         </MagneticButton>
       </form>
 
-      {/* Right Actions: Help & Workstation Menu */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+      {/* Right Actions: Export, Help & Workstation Menu */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, whiteSpace: 'nowrap' }}>
+        <button
+          type="button"
+          onClick={() => triggerExport()}
+          disabled={workpackSheets.length === 0 || isExporting}
+          className="header-btn ui-btn-press"
+          title={
+            workpackSheets.length === 0
+              ? 'Add sheets to WorkPack to export'
+              : `Export WorkPack (${workpackSheets.length} ${workpackSheets.length === 1 ? 'sheet' : 'sheets'})`
+          }
+          style={{
+            backgroundColor: workpackSheets.length > 0 ? 'var(--primary)' : 'var(--surface-alt)',
+            color: workpackSheets.length > 0 ? '#ffffff' : 'var(--muted)',
+            border: workpackSheets.length > 0 ? '1px solid var(--primary)' : '1px solid var(--neutral-1)',
+            fontWeight: 600,
+            whiteSpace: 'nowrap',
+            opacity: workpackSheets.length === 0 ? 0.65 : 1,
+            cursor: workpackSheets.length === 0 ? 'not-allowed' : 'pointer',
+          }}
+        >
+          <span>{isExporting ? 'Exporting…' : `Export${workpackSheets.length > 0 ? ` (${workpackSheets.length})` : ''}`}</span>
+        </button>
+
         {/* Visible Help Trigger */}
         <button
           type="button"
