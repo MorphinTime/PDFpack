@@ -553,83 +553,18 @@ export const Header: React.FC = () => {
                     </div>
                   )}
                 </div>
-              ) : vaultDocuments.length > 0 ? (
-              /* No active document loaded, but vault documents exist */
-              <button
-                type="button"
-                data-vault-drop="header-btn"
-                className={`header-doc-capsule ui-popover-trigger${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
-                aria-expanded={vaultDropdownOpen}
-                aria-haspopup="menu"
-                onClick={() => setVaultDropdownOpen(!vaultDropdownOpen)}
-                style={{
-                  cursor: 'pointer',
-                  backgroundColor: 'var(--surface-subtle)',
-                  border: '1px solid var(--neutral-1)',
-                  fontFamily: 'var(--font-sans)',
-                }}
-                title="Click to select a document from the vault"
-              >
-                <span className="header-doc-icon-tile" aria-hidden="true">
-                  <FolderOpen size={13} color="var(--primary)" />
-                </span>
-                <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)', lineHeight: 1 }}>
-                  Vault (<RollingNumber value={vaultDocuments.length} ariaLive="polite" /> PDF{vaultDocuments.length > 1 ? 's' : ''})
-                </span>
-                {workpackSheets.length > 0 && (
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 500,
-                      padding: '2px 6px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                      color: 'var(--primary)',
-                      border: '1px solid rgba(229, 50, 45, 0.2)',
-                      lineHeight: 1,
-                    }}
-                  >
-                    <RollingNumber value={workpackSheets.length} ariaLive="polite" /> in pack
-                  </span>
-                )}
-                <ChevronDown
-                  size={12}
-                  color="var(--muted)"
-                  aria-hidden="true"
-                  style={{
-                    transform: vaultDropdownOpen ? 'rotate(180deg)' : 'none',
-                    transition: 'transform var(--dur-fast) var(--ease-standard)',
-                  }}
-                />
-              </button>
-            ) : (
+              ) : (
               <button
                 type="button"
                 data-vault-drop="header-btn"
                 className={`header-doc-placeholder ui-popover-trigger${vaultReturnedPulse ? ' vault-btn-returned' : ''}`}
                 onClick={() => setVaultModal(true)}
                 style={{ fontFamily: 'var(--font-sans)' }}
-                title="No master PDF loaded. Click to open Vault Console to select or upload a document."
+                title="Open Vault panel to select or upload a PDF"
               >
                 <FileText size={14} color="var(--primary)" />
                 <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--ink)', lineHeight: 1 }}>
-                  No PDF open
-                </span>
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    padding: '2px 6px',
-                    borderRadius: 'var(--radius-xs)',
-                    backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                    color: 'var(--primary)',
-                    border: '1px solid rgba(229, 50, 45, 0.2)',
-                    lineHeight: 1,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                  }}
-                >
-                  Open vault
+                  {vaultDocuments.length > 0 ? 'Select a PDF in Vault' : 'No PDF open'}
                 </span>
               </button>
             )}
@@ -957,39 +892,8 @@ export const Header: React.FC = () => {
         </MagneticButton>
       </form>
 
-      {/* Right Actions: Vault & Workstation Menu */}
+      {/* Right Actions: Help & Workstation Menu */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-        {/* Vault Console Trigger Button */}
-        <SpringWidth>
-          <button
-            type="button"
-            onClick={() => setVaultModal(true)}
-            className="header-btn header-btn-vault"
-            title="Open vault (V)"
-          >
-            <Database size={14} strokeWidth={1.5} color="var(--muted)" />
-            <span>Vault</span>
-            {vaultDocuments.length > 0 && (
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 500,
-                  fontFamily: 'var(--font-mono)',
-                  padding: '2px 6px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: 'var(--surface-alt)',
-                  color: 'var(--muted)',
-                  border: '1px solid var(--neutral-1)',
-                  lineHeight: 1,
-                  display: 'inline-block',
-                }}
-              >
-                <RollingNumber value={vaultDocuments.length} ariaLive="polite" />
-              </span>
-            )}
-          </button>
-        </SpringWidth>
-
         {/* Visible Help Trigger */}
         <button
           type="button"
