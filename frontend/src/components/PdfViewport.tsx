@@ -1099,7 +1099,7 @@ export const PdfViewport: React.FC = () => {
       else if (e.deltaMode === 2) deltaY *= 100;
 
       const clampedDelta = Math.max(-120, Math.min(120, deltaY));
-      const sensitivity = isPinchOrMod ? 0.01 : 0.0018;
+      const sensitivity = isPinchOrMod ? 0.01 : 0.0009;
       const factor = Math.exp(-clampedDelta * sensitivity);
 
       startZoomMotion(
