@@ -12,7 +12,7 @@ import threading
 import time
 from pathlib import Path
 from typing import List, Dict, Set, Tuple
-from uuid import UUID
+from uuid import UUID, uuid4
 import pymupdf
 
 from pdfpack_common.logger import get_logger
@@ -238,7 +238,7 @@ class WorkerPipelineProcessor:
                 logger.info("worker_pipeline_aborted_cancelled_at_start", document_id=doc_str)
                 return
 
-            repo.update_document_status(document_id, DocStatus.VALIDATING)
+            repo.update_document_status(document_id, DocStatus.VALIDATING, persist=False)
             await cls.emit_event(doc_str, "progress", {"stage": "VALIDATING", "percent": 5.0}, redis_client)
 
             # Step 1: Magic bytes validation & encryption check (open handle once)
@@ -310,7 +310,7 @@ class WorkerPipelineProcessor:
                             return
 
                 # Step 2: Fast Page Inventory reusing already-open Document handle
-                repo.update_document_status(document_id, DocStatus.INVENTORYING)
+                repo.update_document_status(document_id, DocStatus.INVENTORYING, persist=False)
                 await cls.emit_event(doc_str, "progress", {"stage": "INVENTORYING", "percent": 8.0}, redis_client)
                 inventory: List[PageInventoryRecord] = PageInventoryEngine.inventory_document(
                     pdf_path,
@@ -326,15 +326,20 @@ class WorkerPipelineProcessor:
                 logger.info("worker_pipeline_aborted_cancelled_after_inventory", document_id=doc_str)
                 return
 
-            repo.update_document_total_pages(document_id, total_pages)
-            if hasattr(repo, "add_pages_bulk"):
-                page_id_map: Dict[int, UUID] = repo.add_pages_bulk(document_id, inventory)
+            has_ocr_pages = any(inv.route != PageRoute.NATIVE_DIGITAL for inv in inventory)
+            use_single_commit = (not has_ocr_pages) and hasattr(repo, "commit_document_ready")
+            if use_single_commit:
+                page_id_map = {inv.page_number: uuid4() for inv in inventory}
             else:
-                page_id_map = {}
-                for inv in inventory:
-                    page_id_map[inv.page_number] = repo.add_page(document_id, inv)
+                repo.update_document_total_pages(document_id, total_pages)
+                if hasattr(repo, "add_pages_bulk"):
+                    page_id_map = repo.add_pages_bulk(document_id, inventory)
+                else:
+                    page_id_map = {}
+                    for inv in inventory:
+                        page_id_map[inv.page_number] = repo.add_page(document_id, inv)
 
-            repo.update_document_status(document_id, DocStatus.EXTRACTING)
+            repo.update_document_status(document_id, DocStatus.EXTRACTING, persist=False)
 
             # Emit ready for view event for immediate progressive unlock
             await cls.emit_event(
@@ -535,7 +540,9 @@ class WorkerPipelineProcessor:
                             force=True,
                         )
 
-                if hasattr(repo, "add_regions_and_statuses_batch"):
+                if use_single_commit:
+                    deferred_lexicon_regions = all_native_regions
+                elif hasattr(repo, "add_regions_and_statuses_batch"):
                     repo.add_regions_and_statuses_batch(
                         document_id,
                         all_native_regions,
@@ -551,6 +558,9 @@ class WorkerPipelineProcessor:
                         repo.add_regions(document_id, all_native_regions)
                     for p_num, st, warn in all_native_statuses:
                         repo.update_page_status(document_id, p_num, st, warning=warn)
+            else:
+                all_native_regions = []
+                all_native_statuses = []
 
             # Lane B: Bounded concurrent OCR / hybrid / large-drawing pages
             if ocr_pages:
@@ -609,9 +619,32 @@ class WorkerPipelineProcessor:
                 logger.info("worker_pipeline_aborted_cancelled_before_finalize", document_id=doc_str)
                 return
 
-            # Step 4: Finalize BM25 stats once & publish completion so native/OCR text is searchable immediately
-            if hasattr(repo, "finalize_document_search_stats"):
-                repo.finalize_document_search_stats(document_id)
+            final_status = DocStatus.COMPLETED_WITH_WARNINGS if unindexed_pages else DocStatus.READY_FOR_SEARCH
+            final_details = {"unindexed_pages": unindexed_pages, "warnings": warnings}
+
+            # Step 4: Persist everything in one single transaction (native-only) or finalize stats + status
+            if use_single_commit:
+                repo.commit_document_ready(
+                    document_id,
+                    inventory,
+                    page_id_map,
+                    all_native_regions,
+                    all_native_statuses,
+                    final_status,
+                    details=final_details,
+                    seen_terms=seen_terms,
+                    defer_stats=True,
+                    update_memory_cache=False,
+                    include_lexicon=False,
+                )
+            else:
+                if hasattr(repo, "finalize_document_search_stats"):
+                    repo.finalize_document_search_stats(document_id)
+                repo.update_document_status(
+                    document_id,
+                    final_status,
+                    details=final_details,
+                )
 
             # Optional isolated semantic embeddings (non-fatal, strictly flag-gated, default OFF).
             from pdfpack_common.settings import is_semantic_search_enabled
@@ -628,13 +661,6 @@ class WorkerPipelineProcessor:
                     )
                 except Exception as sem_exc:
                     logger.warning("worker_semantic_index_failed_nonfatal", document_id=doc_str, error=str(sem_exc))
-
-            final_status = DocStatus.COMPLETED_WITH_WARNINGS if unindexed_pages else DocStatus.READY_FOR_SEARCH
-            repo.update_document_status(
-                document_id,
-                final_status,
-                details={"unindexed_pages": unindexed_pages, "warnings": warnings},
-            )
 
             await cls.emit_event(
                 doc_str,

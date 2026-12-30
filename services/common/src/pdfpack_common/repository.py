@@ -809,6 +809,8 @@ class DurableRepository:
         doc_id: UUID,
         status: DocStatus,
         details: Optional[dict] = None,
+        *,
+        persist: bool = True,
     ) -> None:
         doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
         status_val = status.value if hasattr(status, "value") else str(status)
@@ -819,6 +821,9 @@ class DurableRepository:
                 doc_entry.setdefault("status_details", {}).update(details)
                 if "unindexed_pages" in details:
                     doc_entry["unindexed_pages"] = details["unindexed_pages"]
+
+        if not persist:
+            return
 
         try:
             total_pages = doc_entry.get("total_pages", 0) if doc_entry else 0
@@ -980,37 +985,162 @@ class DurableRepository:
         except Exception as e:
             logger.error("durable_update_page_statuses_bulk_failed", error=str(e))
 
+    @classmethod
+    def _finalize_document_search_stats_with_conn(cls, conn: sqlite3.Connection, doc_id_str: str) -> None:
+        stat_row = conn.execute(
+            """
+            SELECT COUNT(*) AS cnt, COALESCE(SUM(token_count), 0) AS total_tok,
+                   COALESCE(AVG(NULLIF(token_count, 0)), 0.0) AS avg_tok
+            FROM pages
+            WHERE document_id = ? AND token_count > 0
+            """,
+            (doc_id_str,),
+        ).fetchone()
+        if stat_row:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO doc_search_stats
+                    (document_id, total_pages, total_tokens, avg_page_tokens)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    doc_id_str,
+                    int(stat_row["cnt"] or 0),
+                    int(stat_row["total_tok"] or 0),
+                    float(stat_row["avg_tok"] or 0.0),
+                ),
+            )
+
     def finalize_document_search_stats(self, doc_id: UUID) -> None:
         """Computes and stores doc-level BM25 stats once after bulk ingestion."""
         doc_id_str = str(doc_id)
         try:
             with self._get_connection() as conn:
-                stat_row = conn.execute(
-                    """
-                    SELECT COUNT(*) AS cnt, COALESCE(SUM(token_count), 0) AS total_tok,
-                           COALESCE(AVG(NULLIF(token_count, 0)), 0.0) AS avg_tok
-                    FROM pages
-                    WHERE document_id = ? AND token_count > 0
-                    """,
-                    (doc_id_str,),
-                ).fetchone()
-                if stat_row:
-                    conn.execute(
-                        """
-                        INSERT OR REPLACE INTO doc_search_stats
-                            (document_id, total_pages, total_tokens, avg_page_tokens)
-                        VALUES (?, ?, ?, ?)
-                        """,
-                        (
-                            doc_id_str,
-                            int(stat_row["cnt"] or 0),
-                            int(stat_row["total_tok"] or 0),
-                            float(stat_row["avg_tok"] or 0.0),
-                        ),
-                    )
+                self._finalize_document_search_stats_with_conn(conn, doc_id_str)
                 conn.commit()
         except Exception as e:
             logger.warning("finalize_document_search_stats_failed", document_id=doc_id_str, error=str(e))
+
+    def commit_document_ready(
+        self,
+        doc_id: UUID,
+        inventory: List[PageInventoryRecord],
+        page_id_map: Dict[int, UUID],
+        regions: List[PageTextRegion],
+        page_statuses: List[Tuple[int, PageStatus, Optional[str]]],
+        final_status: DocStatus,
+        details: Optional[dict] = None,
+        *,
+        seen_terms: Optional[Set[str]] = None,
+        defer_stats: bool = True,
+        update_memory_cache: bool = False,
+        include_lexicon: bool = False,
+    ) -> None:
+        """
+        Commits pages, text_regions, FTS rows, BM25 stats, and final READY_FOR_SEARCH document status
+        in ONE single SQLite transaction.
+        """
+        doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
+        doc_id_str = str(doc_uuid)
+        status_map = {p_num: (st, warn) for p_num, st, warn in page_statuses}
+        page_meta_map: Dict[UUID, int] = {p_id: p_num for p_num, p_id in page_id_map.items()}
+
+        new_cached_pages: List[dict] = []
+        page_rows: List[tuple] = []
+        for rec in inventory:
+            page_id = page_id_map[rec.page_number]
+            st, warn = status_map.get(rec.page_number, (PageStatus.PENDING, None))
+            route_val = rec.route.value if hasattr(rec.route, "value") else str(rec.route)
+            st_val = st.value if hasattr(st, "value") else str(st)
+            new_cached_pages.append({
+                "id": page_id,
+                "document_id": doc_uuid,
+                "page_number": rec.page_number,
+                "width_points": rec.width_points,
+                "height_points": rec.height_points,
+                "rotation_degrees": rec.rotation_degrees,
+                "route": rec.route,
+                "status": st,
+                "native_char_count": rec.native_char_count,
+                "warning_details": warn,
+            })
+            page_rows.append((
+                str(page_id),
+                doc_id_str,
+                rec.page_number,
+                rec.width_points,
+                rec.height_points,
+                rec.rotation_degrees,
+                route_val,
+                st_val,
+                rec.native_char_count,
+                warn,
+            ))
+
+        self.pages[doc_uuid] = new_cached_pages
+        if regions and update_memory_cache:
+            if doc_uuid not in self.regions:
+                self.regions[doc_uuid] = []
+            self.regions[doc_uuid].extend(regions)
+            self._evict_region_cache_if_needed()
+            p_cache = self.regions_by_page_cache.setdefault(doc_uuid, {})
+            w_index = self.doc_word_index.setdefault(doc_uuid, {})
+            for r in regions:
+                p_num = page_meta_map.get(r.page_id, 1)
+                p_cache.setdefault(p_num, []).append(r)
+                if r.normalized_text:
+                    w_index.setdefault(r.normalized_text, set()).add(p_num)
+                    for sub in re.split(r"[\s\-_/.]+", r.normalized_text):
+                        if sub and len(sub) >= 2:
+                            w_index.setdefault(sub, set()).add(p_num)
+                if r.raw_text:
+                    w_index.setdefault(r.raw_text.upper().strip(), set()).add(p_num)
+
+        total_pages = len(inventory)
+        status_val = final_status.value if hasattr(final_status, "value") else str(final_status)
+        doc_entry = self.documents.get(doc_uuid) or self.documents.get(doc_id_str)
+        if doc_entry:
+            doc_entry["total_pages"] = total_pages
+            doc_entry["status"] = final_status
+            if details:
+                doc_entry.setdefault("status_details", {}).update(details)
+                if "unindexed_pages" in details:
+                    doc_entry["unindexed_pages"] = details["unindexed_pages"]
+        details_json = json.dumps(doc_entry.get("status_details", {}) if doc_entry else (details or {}))
+
+        try:
+            with self._get_connection() as conn:
+                if page_rows:
+                    conn.executemany(
+                        """
+                        INSERT OR REPLACE INTO pages
+                        (id, document_id, page_number, width_points, height_points, rotation_degrees, route, status, native_char_count, warning_details)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        page_rows,
+                    )
+                if regions:
+                    self._add_regions_with_conn(
+                        conn,
+                        doc_uuid,
+                        regions,
+                        page_meta_map,
+                        seen_terms=seen_terms,
+                        defer_stats=defer_stats,
+                        include_lexicon=include_lexicon,
+                    )
+                self._finalize_document_search_stats_with_conn(conn, doc_id_str)
+                conn.execute(
+                    """
+                    UPDATE documents
+                    SET status = ?, status_details = ?, total_pages = ?
+                    WHERE id = ?
+                    """,
+                    (status_val, details_json, total_pages, doc_id_str),
+                )
+                conn.commit()
+        except Exception as e:
+            logger.error("durable_commit_document_ready_failed", document_id=doc_id_str, error=str(e))
 
     def find_indexed_document_by_sha256(
         self,
