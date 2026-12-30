@@ -1220,9 +1220,9 @@ export const WorkPackManifest: React.FC = () => {
             }}
             title="Open Cover Page & Audit Trail Studio with live side-by-side interactive preview"
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '7px' }}>
-              <Settings2 size={14} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} />
-              <span>Customize cover page</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+              <Settings2 size={14} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Customize cover page</span>
             </div>
             <Maximize2 size={12} color="var(--muted)" />
           </button>

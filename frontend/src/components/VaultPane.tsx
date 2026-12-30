@@ -417,6 +417,8 @@ export const VaultPane: React.FC = () => {
                   background: 'transparent',
                   color: 'var(--muted)',
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                   padding: 0,
                   display: 'flex',
                 }}
@@ -450,6 +452,7 @@ export const VaultPane: React.FC = () => {
                       backgroundColor: active ? 'var(--primary-surface)' : 'transparent',
                       color: active ? 'var(--primary)' : 'var(--muted)',
                       cursor: 'pointer',
+                      whiteSpace: 'nowrap',
                     }}
                   >
                     {tab.label}
@@ -469,6 +472,8 @@ export const VaultPane: React.FC = () => {
                   fontWeight: 500,
                   color: 'var(--muted)',
                   cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                 }}
               >
                 {filteredDocs.every((d) => selectedIds.has(d.document_id)) ? 'Deselect' : 'Select all'}

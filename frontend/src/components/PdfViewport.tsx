@@ -1062,6 +1062,22 @@ export const PdfViewport: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [document?.document_id, activePageNumber, paneLayoutSig, handleFitPage]);
 
+  // Auto-refit active sheet when viewport container resizes
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !document?.document_id || typeof ResizeObserver === 'undefined') return;
+    let timer: number | null = null;
+    const ro = new ResizeObserver(() => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => handleFitPage(), 150);
+    });
+    ro.observe(el);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      ro.disconnect();
+    };
+  }, [document?.document_id, handleFitPage]);
+
   // Mouse wheel and trackpad zoom (plain scroll, pinch, or Ctrl/Cmd + scroll)
   useEffect(() => {
     const container = containerRef.current;
@@ -1597,7 +1613,7 @@ export const PdfViewport: React.FC = () => {
                 }}
                 onAnimationEnd={clearActionFlash('zoomReset')}
                 aria-label="Reset zoom to 100%"
-                style={{ minWidth: '54px', padding: '0 8px', whiteSpace: 'nowrap' }}
+                style={{ width: 'auto', minWidth: '62px', padding: '0 10px', whiteSpace: 'nowrap', overflow: 'visible' }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                   <ZoomReadout ref={zoomReadoutRef} zoom={zoom} />

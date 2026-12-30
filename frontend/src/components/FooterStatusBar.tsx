@@ -368,7 +368,7 @@ export const FooterStatusBar: React.FC = () => {
           </>
         );
       case 'indexed':
-        return 'Indexed';
+        return 'Indexing';
       case 'empty':
       default:
         return 'Ready';
