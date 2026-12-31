@@ -61,12 +61,6 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
   const docName = hit.filename || activeDocumentFilename || 'Document';
   const targetDocId = hit.document_id || activeDocumentId;
 
-  const isSyntheticSnippet =
-    !hit.context_snippet ||
-    /^(MATCH|PHRASE|BUBBLE TAG|FUZZY)\s*\[.*\]\s*(FOUND|RECORDED)\s*ON\s*PAGE/i.test(hit.context_snippet.trim()) ||
-    hit.context_snippet.trim().toLowerCase() === hit.matched_text.trim().toLowerCase();
-  const hasRealContext = !isSyntheticSnippet && hit.context_snippet.trim().length > 0;
-
   const confidencePct = Math.round(hit.confidence * 100);
   const isNotableTier = hit.match_tier !== 'EXACT_NATIVE';
   const isMarkedForExport = !isExcluded && exportMarkupStyle !== 'NONE';
@@ -464,28 +458,6 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
                 {hit.edit_distance} {hit.edit_distance === 1 ? 'edit' : 'edits'}
               </span>
             )}
-          </div>
-        )}
-
-        {hasRealContext && (
-          <div className="hit-card-context">
-            {(() => {
-              const offs = hit.highlight_offsets;
-              if (!offs || offs.length === 0) return hit.context_snippet;
-              const [h0, h1] = offs[0];
-              if (h0 < 0 || h1 <= h0 || h1 > hit.context_snippet.length) {
-                return hit.context_snippet;
-              }
-              return (
-                <>
-                  {hit.context_snippet.slice(0, h0)}
-                  <mark className="hit-card-context-mark">
-                    {hit.context_snippet.slice(h0, h1)}
-                  </mark>
-                  {hit.context_snippet.slice(h1)}
-                </>
-              );
-            })()}
           </div>
         )}
       </div>
