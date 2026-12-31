@@ -15,6 +15,7 @@ import {
 import type { DocumentMeta, SearchResponse, SearchScope } from '../../types';
 import { RollingNumber } from '../RollingNumber';
 import { buildZeroResultTips, SEARCH_MODES } from '../searchGuide';
+import { resolveCheckedSheetsCount } from './matchHelpers';
 
 interface ZeroResultPanelProps {
   searchResponse: SearchResponse;
@@ -54,6 +55,10 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
   const reason = searchResponse.zero_result_reason;
   const pagesScanned = searchResponse.pages_scanned ?? 0;
   const unindexedCount = searchResponse.unindexed_pages?.length ?? 0;
+  const checkedSheets =
+    searchScope === 'ACTIVE_DOC'
+      ? resolveCheckedSheetsCount(searchResponse, document)
+      : pagesScanned;
 
   const cfg = (() => {
     if (reason === 'TIMEOUT') {
@@ -123,12 +128,12 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
         iconBorder: 'var(--warning-border)',
         title: 'No matches found',
         titleColor: 'var(--warning-text)',
-        subtitle: `Checked ${pagesScanned} indexed page${pagesScanned !== 1 ? 's' : ''}. ${unindexedCount} could not be read.`,
+        subtitle: `Checked ${checkedSheets} indexed page${checkedSheets !== 1 ? 's' : ''}. ${unindexedCount} could not be read.`,
         badge: { label: 'Partial coverage', bg: 'var(--warning-surface)', color: 'var(--tier-3-text)', border: '1px solid var(--warning-border-strong)' },
       };
     }
 
-    const hasCoverage = pagesScanned > 0;
+    const hasCoverage = checkedSheets > 0;
     return {
       icon: <ScanSearch size={24} color="var(--muted)" />,
       iconBg: 'var(--canvas)',
@@ -136,7 +141,7 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
       title: 'No matches found',
       titleColor: 'var(--ink)',
       subtitle: hasCoverage
-        ? `Checked ${pagesScanned} ${pagesScanned === 1 ? 'sheet' : 'sheets'}. "${query}" was not found.`
+        ? `Checked ${checkedSheets} ${checkedSheets === 1 ? 'sheet' : 'sheets'}. "${query}" was not found.`
         : `0 sheets checked. "${query}" was not found.`,
       badge: hasCoverage
         ? { label: 'Full coverage', bg: 'var(--tier-1-surface)', color: 'var(--tier-1-text)', border: '1px solid var(--tier-1-border)' }
@@ -265,10 +270,10 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
                 <RollingNumber value={searchResponse.documents_scanned ?? vaultCount} suffix=" docs" ariaLive="off" />
               </span>
             )}
-            {(searchResponse.pages_scanned ?? 0) > 0 && (
+            {checkedSheets > 0 && (
               <span className="evidence-telemetry-chip">
                 <Target size={9} />
-                <RollingNumber value={searchResponse.pages_scanned ?? 0} suffix=" pg" ariaLive="off" />
+                <RollingNumber value={checkedSheets} suffix=" pg" ariaLive="off" />
               </span>
             )}
             {(searchResponse.regions_scanned ?? 0) > 0 && (

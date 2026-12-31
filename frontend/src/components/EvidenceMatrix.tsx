@@ -218,11 +218,10 @@ export const EvidenceMatrix: React.FC = () => {
       >
         <div
           style={{
-            height: 'var(--pane-header-height)',
             minHeight: 'var(--pane-header-height)',
             flexShrink: 0,
             boxSizing: 'border-box',
-            padding: '0 10px 0 14px',
+            padding: '6px 10px 6px 14px',
             borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             flexDirection: 'column',
@@ -239,7 +238,17 @@ export const EvidenceMatrix: React.FC = () => {
               minWidth: 0,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                columnGap: '6px',
+                rowGap: '3px',
+                minWidth: 0,
+                flex: 1,
+              }}
+            >
               <span
                 style={{
                   fontSize: '13px',
@@ -247,9 +256,7 @@ export const EvidenceMatrix: React.FC = () => {
                   lineHeight: 1.2,
                   color: 'var(--ink)',
                   whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  minWidth: 0,
+                  flexShrink: 0,
                 }}
               >
                 <RollingNumber value={exactHitsCount} ariaLive="polite" />{' '}
