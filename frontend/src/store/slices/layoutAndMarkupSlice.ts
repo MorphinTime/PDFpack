@@ -1,0 +1,532 @@
+import type { StateCreator } from 'zustand';
+import { DEFAULT_COVER_PAGE_CONFIG } from '../../types';
+import {
+  PANE_LAYOUT_STORAGE_KEY,
+  buildExcludedIndicesFromMarkups,
+  getInitialAttachedMarkups,
+  persistAttachedMarkups,
+  persistPaneLayout,
+  sameDocId,
+  toAttachedMarkupRecord,
+} from '../workstationHelpers';
+import type { AttachedMarkupRecord } from '../../types';
+import type { PaneLayoutState, WorkstationState } from '../workstationTypes';
+
+export type LayoutAndMarkupSlice = Pick<
+  WorkstationState,
+  | 'warningDrawerOpen'
+  | 'exportModalOpen'
+  | 'indexingModalOpen'
+  | 'aboutModalOpen'
+  | 'tutorialModalOpen'
+  | 'tutorialInitialStep'
+  | 'coverPageModalOpen'
+  | 'isVaultPaneCollapsed'
+  | 'isThumbnailRailCollapsed'
+  | 'isEvidenceMatrixCollapsed'
+  | 'isWorkPackManifestCollapsed'
+  | 'exportMarkupStyle'
+  | 'exportMarkupScope'
+  | 'excludedHitIndicesForExport'
+  | 'attachedMarkups'
+  | 'setExportMarkupStyle'
+  | 'setExportMarkupScope'
+  | 'manualAnnotations'
+  | 'selectedAnnotationId'
+  | 'canvasTool'
+  | 'activeAnnotationColor'
+  | 'activeAnnotationStyle'
+  | 'showManualMarkups'
+  | 'setCanvasTool'
+  | 'setSelectedAnnotationId'
+  | 'setActiveAnnotationColor'
+  | 'setActiveAnnotationStyle'
+  | 'setShowManualMarkups'
+  | 'toggleManualMarkups'
+  | 'addManualAnnotation'
+  | 'updateManualAnnotation'
+  | 'deleteManualAnnotation'
+  | 'clearManualAnnotations'
+  | 'coverPageConfig'
+  | 'setCoverPageConfig'
+  | 'resetCoverPageConfig'
+  | 'setCoverPageModal'
+  | 'setAuditTableSort'
+  | 'setAuditTableRowMode'
+  | 'toggleVaultPane'
+  | 'toggleThumbnailRail'
+  | 'toggleEvidenceMatrix'
+  | 'toggleWorkPackManifest'
+  | 'toggleAllSidePanes'
+  | 'hydratePaneLayout'
+  | 'toggleHitExclusionForExport'
+  | 'removeAttachedMarkup'
+  | 'clearAttachedMarkupsForSheet'
+  | 'markHitVerified'
+  | 'includeAllHitsForExport'
+  | 'excludeAllHitsForExport'
+  | 'setWarningDrawer'
+  | 'setExportModal'
+  | 'setIndexingModal'
+  | 'setAboutModal'
+  | 'setTutorialModal'
+>;
+
+export const createLayoutAndMarkupSlice: StateCreator<
+  WorkstationState,
+  [],
+  [],
+  LayoutAndMarkupSlice
+> = (set, get) => ({
+  warningDrawerOpen: false,
+  exportModalOpen: false,
+  indexingModalOpen: false,
+  aboutModalOpen: false,
+  tutorialModalOpen: false,
+  tutorialInitialStep: 0,
+  coverPageModalOpen: false,
+  isVaultPaneCollapsed: false,
+  isThumbnailRailCollapsed: true,
+  isEvidenceMatrixCollapsed: true,
+  isWorkPackManifestCollapsed: true,
+
+  exportMarkupStyle: 'CALLOUT_BOX',
+  exportMarkupScope: 'ALL_HITS',
+  excludedHitIndicesForExport: [],
+  attachedMarkups: getInitialAttachedMarkups(),
+  setExportMarkupStyle: (style) =>
+    set((state) => ({
+      exportMarkupStyle: style,
+      excludedHitIndicesForExport: buildExcludedIndicesFromMarkups(
+        state.searchResponse.hits,
+        state.document?.document_id,
+        style,
+        state.attachedMarkups
+      ),
+    })),
+  setExportMarkupScope: (scope) => set({ exportMarkupScope: scope }),
+
+  manualAnnotations: [],
+  selectedAnnotationId: null,
+  canvasTool: 'pan',
+  activeAnnotationColor: '#DC2626',
+  activeAnnotationStyle: 'BOX',
+  showManualMarkups: true,
+  setCanvasTool: (tool) => set({ canvasTool: tool }),
+  setSelectedAnnotationId: (id) => set({ selectedAnnotationId: id }),
+  setActiveAnnotationColor: (color) =>
+    set((state) => {
+      if (state.selectedAnnotationId) {
+        return {
+          activeAnnotationColor: color,
+          manualAnnotations: state.manualAnnotations.map((a) =>
+            a.id === state.selectedAnnotationId ? { ...a, color } : a
+          ),
+        };
+      }
+      return { activeAnnotationColor: color };
+    }),
+  setActiveAnnotationStyle: (style) =>
+    set((state) => {
+      if (state.selectedAnnotationId) {
+        return {
+          activeAnnotationStyle: style,
+          manualAnnotations: state.manualAnnotations.map((a) =>
+            a.id === state.selectedAnnotationId ? { ...a, style } : a
+          ),
+        };
+      }
+      return { activeAnnotationStyle: style };
+    }),
+  setShowManualMarkups: (show) => set({ showManualMarkups: show }),
+  toggleManualMarkups: () => set((state) => ({ showManualMarkups: !state.showManualMarkups })),
+  addManualAnnotation: (annotation) =>
+    set((state) => ({
+      manualAnnotations: [...state.manualAnnotations, annotation],
+      selectedAnnotationId: annotation.id,
+      canvasTool: 'select',
+    })),
+  updateManualAnnotation: (id, updates) =>
+    set((state) => ({
+      manualAnnotations: state.manualAnnotations.map((a) =>
+        a.id === id ? { ...a, ...updates } : a
+      ),
+    })),
+  deleteManualAnnotation: (id) =>
+    set((state) => ({
+      manualAnnotations: state.manualAnnotations.filter((a) => a.id !== id),
+      selectedAnnotationId: state.selectedAnnotationId === id ? null : state.selectedAnnotationId,
+    })),
+  clearManualAnnotations: (pageNumber?: number) =>
+    set((state) => ({
+      manualAnnotations:
+        pageNumber !== undefined
+          ? state.manualAnnotations.filter((a) => a.page_number !== pageNumber)
+          : [],
+      selectedAnnotationId: null,
+    })),
+
+  coverPageConfig: DEFAULT_COVER_PAGE_CONFIG,
+  setCoverPageConfig: (config) => set({ coverPageConfig: config }),
+  resetCoverPageConfig: () => set({ coverPageConfig: DEFAULT_COVER_PAGE_CONFIG }),
+  setCoverPageModal: (open) => set({ coverPageModalOpen: open }),
+  setAuditTableSort: (sortBy, order = 'asc') =>
+    set((state) => ({
+      coverPageConfig: {
+        ...state.coverPageConfig,
+        audit_table_sort_by: sortBy,
+        audit_table_sort_order: order,
+      },
+    })),
+  setAuditTableRowMode: (mode) =>
+    set((state) => ({
+      coverPageConfig: {
+        ...state.coverPageConfig,
+        audit_table_row_mode: mode,
+      },
+    })),
+
+  toggleVaultPane: () =>
+    set((state) => {
+      const nextCollapsed = !state.isVaultPaneCollapsed;
+      if (!nextCollapsed) {
+        get().refreshVaultDocuments();
+        get().refreshVaultStats();
+      }
+      let nextThumb = state.isThumbnailRailCollapsed;
+      const nextMatches = state.isEvidenceMatrixCollapsed;
+      let nextWorkPack = state.isWorkPackManifestCollapsed;
+      if (!nextCollapsed) {
+        nextThumb = true;
+        if (!nextMatches && !nextWorkPack) {
+          nextWorkPack = true;
+        }
+      }
+      const next = {
+        isVaultPaneCollapsed: nextCollapsed,
+        isThumbnailRailCollapsed: nextThumb,
+        isEvidenceMatrixCollapsed: nextMatches,
+        isWorkPackManifestCollapsed: nextWorkPack,
+      };
+      persistPaneLayout(next);
+      return next;
+    }),
+
+  toggleThumbnailRail: () =>
+    set((state) => {
+      const nextCollapsed = !state.isThumbnailRailCollapsed;
+      let nextVault = state.isVaultPaneCollapsed;
+      const nextMatches = state.isEvidenceMatrixCollapsed;
+      let nextWorkPack = state.isWorkPackManifestCollapsed;
+      if (!nextCollapsed) {
+        nextVault = true;
+        if (!nextMatches && !nextWorkPack) {
+          nextWorkPack = true;
+        }
+      }
+      const next = {
+        isVaultPaneCollapsed: nextVault,
+        isThumbnailRailCollapsed: nextCollapsed,
+        isEvidenceMatrixCollapsed: nextMatches,
+        isWorkPackManifestCollapsed: nextWorkPack,
+      };
+      persistPaneLayout(next);
+      return next;
+    }),
+
+  toggleEvidenceMatrix: () =>
+    set((state) => {
+      const nextCollapsed = !state.isEvidenceMatrixCollapsed;
+      let nextVault = state.isVaultPaneCollapsed;
+      const nextThumb = state.isThumbnailRailCollapsed;
+      let nextWorkPack = state.isWorkPackManifestCollapsed;
+      if (!nextCollapsed) {
+        nextWorkPack = true;
+        if (!nextVault && !nextThumb) {
+          nextVault = true;
+        }
+      }
+      const next = {
+        isVaultPaneCollapsed: nextVault,
+        isThumbnailRailCollapsed: nextThumb,
+        isEvidenceMatrixCollapsed: nextCollapsed,
+        isWorkPackManifestCollapsed: nextWorkPack,
+      };
+      persistPaneLayout(next);
+      return next;
+    }),
+
+  toggleWorkPackManifest: () =>
+    set((state) => {
+      const nextCollapsed = !state.isWorkPackManifestCollapsed;
+      let nextVault = state.isVaultPaneCollapsed;
+      const nextThumb = state.isThumbnailRailCollapsed;
+      let nextMatches = state.isEvidenceMatrixCollapsed;
+      if (!nextCollapsed) {
+        nextMatches = true;
+        if (!nextVault && !nextThumb) {
+          nextVault = true;
+        }
+      }
+      const next = {
+        isVaultPaneCollapsed: nextVault,
+        isThumbnailRailCollapsed: nextThumb,
+        isEvidenceMatrixCollapsed: nextMatches,
+        isWorkPackManifestCollapsed: nextCollapsed,
+      };
+      persistPaneLayout(next);
+      return next;
+    }),
+
+  toggleAllSidePanes: () =>
+    set((state) => {
+      const allCollapsed =
+        state.isVaultPaneCollapsed &&
+        state.isThumbnailRailCollapsed &&
+        state.isEvidenceMatrixCollapsed &&
+        state.isWorkPackManifestCollapsed;
+      const next = allCollapsed
+        ? {
+            isVaultPaneCollapsed: false,
+            isThumbnailRailCollapsed: true,
+            isEvidenceMatrixCollapsed: false,
+            isWorkPackManifestCollapsed: true,
+          }
+        : {
+            isVaultPaneCollapsed: true,
+            isThumbnailRailCollapsed: true,
+            isEvidenceMatrixCollapsed: true,
+            isWorkPackManifestCollapsed: true,
+          };
+      persistPaneLayout(next);
+      return next;
+    }),
+
+  hydratePaneLayout: () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(PANE_LAYOUT_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<PaneLayoutState>;
+      const layout: PaneLayoutState = {
+        isVaultPaneCollapsed: Boolean(parsed.isVaultPaneCollapsed),
+        isThumbnailRailCollapsed: Boolean(parsed.isThumbnailRailCollapsed),
+        isEvidenceMatrixCollapsed: Boolean(parsed.isEvidenceMatrixCollapsed),
+        isWorkPackManifestCollapsed: Boolean(parsed.isWorkPackManifestCollapsed),
+      };
+      const keys: (keyof PaneLayoutState)[] = [
+        'isVaultPaneCollapsed',
+        'isEvidenceMatrixCollapsed',
+        'isThumbnailRailCollapsed',
+        'isWorkPackManifestCollapsed',
+      ];
+      let openCount = keys.filter((k) => !layout[k]).length;
+      if (openCount > 2) {
+        for (const k of ['isWorkPackManifestCollapsed', 'isThumbnailRailCollapsed', 'isVaultPaneCollapsed'] as const) {
+          if (openCount > 2 && !layout[k]) {
+            layout[k] = true;
+            openCount--;
+          }
+        }
+      }
+      set(layout);
+    } catch {
+      // Ignore malformed stored preferences
+    }
+  },
+
+  toggleHitExclusionForExport: (hitIndex) =>
+    set((state) => {
+      const hit = state.searchResponse.hits[hitIndex];
+      const existsInExcluded = state.excludedHitIndicesForExport.includes(hitIndex);
+      const nextExcluded = existsInExcluded
+        ? state.excludedHitIndicesForExport.filter((idx) => idx !== hitIndex)
+        : [...state.excludedHitIndicesForExport, hitIndex];
+
+      if (!hit || state.exportMarkupStyle === 'NONE') {
+        return { excludedHitIndicesForExport: nextExcluded };
+      }
+
+      const docId = hit.document_id || state.document?.document_id;
+      if (!docId) {
+        return { excludedHitIndicesForExport: nextExcluded };
+      }
+
+      const style: 'CALLOUT_BOX' | 'HIGHLIGHT' =
+        state.exportMarkupStyle === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX';
+      const id = `${docId}::${hit.page_number}::${style}::${Math.round(hit.bbox.x * 10)}::${Math.round(hit.bbox.y * 10)}::${Math.round(hit.bbox.width * 10)}::${Math.round(hit.bbox.height * 10)}`;
+      let nextMarkups = state.attachedMarkups;
+
+      if (existsInExcluded) {
+        if (!nextMarkups.some((m) => m.id === id)) {
+          const docName =
+            hit.filename ||
+            (sameDocId(docId, state.document?.document_id)
+              ? state.document?.filename
+              : state.vaultDocuments.find((d) => sameDocId(d.document_id, docId))?.filename);
+          nextMarkups = [
+            ...nextMarkups,
+            toAttachedMarkupRecord(
+              hit,
+              docId,
+              docName,
+              style,
+              state.lastSearchQuery || state.searchQuery
+            ),
+          ];
+          persistAttachedMarkups(nextMarkups);
+        }
+      } else {
+        nextMarkups = nextMarkups.filter((m) => m.id !== id);
+        persistAttachedMarkups(nextMarkups);
+      }
+
+      return {
+        attachedMarkups: nextMarkups,
+        excludedHitIndicesForExport: buildExcludedIndicesFromMarkups(
+          state.searchResponse.hits,
+          state.document?.document_id,
+          state.exportMarkupStyle,
+          nextMarkups
+        ),
+      };
+    }),
+
+  removeAttachedMarkup: (id) =>
+    set((state) => {
+      const nextMarkups = state.attachedMarkups.filter((m) => m.id !== id);
+      persistAttachedMarkups(nextMarkups);
+      return {
+        attachedMarkups: nextMarkups,
+        excludedHitIndicesForExport: buildExcludedIndicesFromMarkups(
+          state.searchResponse.hits,
+          state.document?.document_id,
+          state.exportMarkupStyle,
+          nextMarkups
+        ),
+      };
+    }),
+
+  clearAttachedMarkupsForSheet: (documentId, pageNumber) =>
+    set((state) => {
+      const nextMarkups = state.attachedMarkups.filter(
+        (m) => !(sameDocId(m.documentId, documentId) && m.pageNumber === pageNumber)
+      );
+      persistAttachedMarkups(nextMarkups);
+      return {
+        attachedMarkups: nextMarkups,
+        excludedHitIndicesForExport: buildExcludedIndicesFromMarkups(
+          state.searchResponse.hits,
+          state.document?.document_id,
+          state.exportMarkupStyle,
+          nextMarkups
+        ),
+      };
+    }),
+
+  markHitVerified: (hitIndex) =>
+    set((state) => ({
+      searchResponse: {
+        ...state.searchResponse,
+        hits: state.searchResponse.hits.map((hit, idx) =>
+          idx === hitIndex
+            ? { ...hit, requires_verification: false, verification_status: 'ACCEPTED' }
+            : hit
+        ),
+      },
+    })),
+
+  includeAllHitsForExport: (targetIndices?: number[]) =>
+    set((state) => {
+      if (state.exportMarkupStyle === 'NONE') {
+        return { excludedHitIndicesForExport: state.searchResponse.hits.map((_, i) => i) };
+      }
+      const style: 'CALLOUT_BOX' | 'HIGHLIGHT' =
+        state.exportMarkupStyle === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX';
+      const indices = targetIndices ?? state.searchResponse.hits.map((_, i) => i);
+      const existingIds = new Set(state.attachedMarkups.map((m) => m.id));
+      const additions: AttachedMarkupRecord[] = [];
+
+      for (const idx of indices) {
+        const hit = state.searchResponse.hits[idx];
+        if (!hit) continue;
+        const docId = hit.document_id || state.document?.document_id;
+        if (!docId) continue;
+        const rec = toAttachedMarkupRecord(
+          hit,
+          docId,
+          hit.filename ||
+            (sameDocId(docId, state.document?.document_id)
+              ? state.document?.filename
+              : state.vaultDocuments.find((d) => sameDocId(d.document_id, docId))?.filename),
+          style,
+          state.lastSearchQuery || state.searchQuery
+        );
+        if (!existingIds.has(rec.id)) {
+          existingIds.add(rec.id);
+          additions.push(rec);
+        }
+      }
+
+      const nextMarkups =
+        additions.length > 0 ? [...state.attachedMarkups, ...additions] : state.attachedMarkups;
+      if (additions.length > 0) {
+        persistAttachedMarkups(nextMarkups);
+      }
+
+      return {
+        attachedMarkups: nextMarkups,
+        excludedHitIndicesForExport: buildExcludedIndicesFromMarkups(
+          state.searchResponse.hits,
+          state.document?.document_id,
+          state.exportMarkupStyle,
+          nextMarkups
+        ),
+      };
+    }),
+
+  excludeAllHitsForExport: (targetIndices?: number[]) =>
+    set((state) => {
+      if (state.exportMarkupStyle === 'NONE') {
+        return { excludedHitIndicesForExport: state.searchResponse.hits.map((_, i) => i) };
+      }
+      const style: 'CALLOUT_BOX' | 'HIGHLIGHT' =
+        state.exportMarkupStyle === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX';
+      const indices = targetIndices ?? state.searchResponse.hits.map((_, i) => i);
+      const idsToRemove = new Set<string>();
+      for (const idx of indices) {
+        const hit = state.searchResponse.hits[idx];
+        if (!hit) continue;
+        const docId = hit.document_id || state.document?.document_id;
+        if (!docId) continue;
+        idsToRemove.add(
+          toAttachedMarkupRecord(hit, docId, undefined, style, '').id
+        );
+      }
+
+      const nextMarkups = state.attachedMarkups.filter((m) => !idsToRemove.has(m.id));
+      if (nextMarkups.length !== state.attachedMarkups.length) {
+        persistAttachedMarkups(nextMarkups);
+      }
+
+      return {
+        attachedMarkups: nextMarkups,
+        excludedHitIndicesForExport: buildExcludedIndicesFromMarkups(
+          state.searchResponse.hits,
+          state.document?.document_id,
+          state.exportMarkupStyle,
+          nextMarkups
+        ),
+      };
+    }),
+
+  setWarningDrawer: (open) => set({ warningDrawerOpen: open }),
+  setExportModal: (open) => set({ exportModalOpen: open }),
+  setIndexingModal: (open) => set({ indexingModalOpen: open }),
+  setAboutModal: (open) => set({ aboutModalOpen: open }),
+  setTutorialModal: (open, step) =>
+    set((state) => ({
+      tutorialModalOpen: open,
+      tutorialInitialStep: typeof step === 'number' ? step : open ? state.tutorialInitialStep : 0,
+    })),
+});
