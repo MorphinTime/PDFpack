@@ -16,10 +16,12 @@ import {
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react';
+import type { SearchHit } from '../types';
 import {
-  classifyMatchCountGroup,
   formatSearchCountSummary,
+  groupSearchHitsByTier,
   resolveSearchCounts,
+  type MatchCountGroup,
 } from './evidence-matrix/matchHelpers';
 import { useEvidenceMatrixScroll } from './evidence-matrix/useEvidenceMatrixScroll';
 import { ZeroResultPanel } from './evidence-matrix/ZeroResultPanel';
@@ -103,6 +105,116 @@ export const EvidenceMatrix: React.FC = () => {
   const infiniteSentinelRef = React.useRef<HTMLDivElement>(null);
   const hasMoreHits = Boolean(searchResponse.pagination?.has_more);
 
+  const searchCounts = resolveSearchCounts(searchResponse);
+  const hasFullBreakdown = searchCounts.source === 'facets' || !searchCounts.isPartiallyLoaded;
+  const hasSecondaryGroups = hasFullBreakdown && (searchCounts.variant > 0 || searchCounts.lookalike > 0);
+  const countSummaryTitle = formatSearchCountSummary(searchCounts);
+
+  const groupedHits = React.useMemo(
+    () => groupSearchHitsByTier(searchResponse.hits),
+    [searchResponse.hits]
+  );
+
+  const { displayEntries, hitIndexToDisplayIndex } = React.useMemo(() => {
+    type DisplayEntry =
+      | {
+          kind: 'divider';
+          key: string;
+          group: MatchCountGroup;
+          label: string;
+          count: string;
+          color: string;
+          marginTop: string;
+        }
+      | {
+          kind: 'hit';
+          key: string;
+          hit: SearchHit;
+          hitIndex: number;
+        };
+
+    const entries: DisplayEntry[] = [];
+    const indexMap = new Map<number, number>();
+    const isFacetPartial = searchCounts.isPartiallyLoaded && searchCounts.source === 'facets';
+
+    const sections: Array<{
+      group: MatchCountGroup;
+      label: string;
+      items: typeof groupedHits.exact;
+      count: string;
+      color: string;
+      marginTop: string;
+    }> = [
+      {
+        group: 'exact',
+        label: 'Exact matches',
+        items: groupedHits.exact,
+        count: isFacetPartial
+          ? `${searchCounts.loaded.exact}/${searchCounts.exact}`
+          : String(searchCounts.loaded.exact),
+        color: 'var(--ink)',
+        marginTop: '2px',
+      },
+      {
+        group: 'variant',
+        label: 'Variant matches',
+        items: groupedHits.variant,
+        count: isFacetPartial
+          ? `${searchCounts.loaded.variant}/${searchCounts.variant}`
+          : String(searchCounts.loaded.variant),
+        color: 'var(--muted)',
+        marginTop: '6px',
+      },
+      {
+        group: 'lookalike',
+        label: 'Lookalike & fuzzy matches',
+        items: groupedHits.lookalike,
+        count: isFacetPartial
+          ? `${searchCounts.loaded.lookalike}/${searchCounts.lookalike}`
+          : String(searchCounts.loaded.lookalike),
+        color: 'var(--muted)',
+        marginTop: '6px',
+      },
+    ];
+
+    for (const section of sections) {
+      if (section.items.length === 0) continue;
+      if (groupedHits.showGroupDividers) {
+        entries.push({
+          kind: 'divider',
+          key: `divider-${section.group}`,
+          group: section.group,
+          label: section.label,
+          count: section.count,
+          color: section.color,
+          marginTop: section.marginTop,
+        });
+      }
+      for (const { hit, hitIndex } of section.items) {
+        indexMap.set(hitIndex, entries.length);
+        entries.push({
+          kind: 'hit',
+          key: `${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${hitIndex}`,
+          hit,
+          hitIndex,
+        });
+      }
+    }
+
+    return { displayEntries: entries, hitIndexToDisplayIndex: indexMap };
+  }, [
+    groupedHits,
+    lastSearchQuery,
+    searchCounts.exact,
+    searchCounts.isPartiallyLoaded,
+    searchCounts.loaded.exact,
+    searchCounts.loaded.lookalike,
+    searchCounts.loaded.variant,
+    searchCounts.lookalike,
+    searchCounts.source,
+    searchCounts.variant,
+  ]);
+
   const {
     shouldVirtualize: shouldVirtualizeHits,
     startIdx: hitStartIdx,
@@ -110,9 +222,9 @@ export const EvidenceMatrix: React.FC = () => {
     topSpacerHeight: hitTopSpacer,
     bottomSpacerHeight: hitBottomSpacer,
     onScroll: onHitListScroll,
-    scrollToEstimatedIndex: scrollToHitIndex,
+    scrollToEstimatedIndex: scrollToDisplayIndex,
   } = useVirtualWindow({
-    itemCount: searchResponse.hits.length,
+    itemCount: displayEntries.length,
     containerRef: hitListContainerRef,
     threshold: 40,
     rowStridePx: 112,
@@ -120,6 +232,14 @@ export const EvidenceMatrix: React.FC = () => {
     resetKey: `${searchResponse.search_run_id ?? ''}:${isEvidenceMatrixCollapsed}`,
     scrollResetKey: searchResponse.search_run_id ?? '',
   });
+
+  const scrollToHitIndex = useCallback(
+    (hitIndex: number, behavior?: ScrollBehavior) => {
+      const displayIdx = hitIndexToDisplayIndex.get(hitIndex);
+      scrollToDisplayIndex(displayIdx ?? hitIndex, behavior);
+    },
+    [hitIndexToDisplayIndex, scrollToDisplayIndex]
+  );
 
   useEvidenceMatrixScroll({
     hitListContainerRef,
@@ -152,25 +272,6 @@ export const EvidenceMatrix: React.FC = () => {
   const workpackPageSet = new Set(
     workpackSheets.map((s) => `${s.documentId}::${s.pageNumber}`)
   );
-  const searchCounts = resolveSearchCounts(searchResponse);
-  const hasFullBreakdown = searchCounts.source === 'facets' || !searchCounts.isPartiallyLoaded;
-  const hasSecondaryGroups = hasFullBreakdown && (searchCounts.variant > 0 || searchCounts.lookalike > 0);
-  const countSummaryTitle = formatSearchCountSummary(searchCounts);
-
-  const firstExactIndex = searchResponse.hits.findIndex(
-    (h) => classifyMatchCountGroup(h.match_tier) === 'exact'
-  );
-  const firstVariantIndex = searchResponse.hits.findIndex(
-    (h) => classifyMatchCountGroup(h.match_tier) === 'variant'
-  );
-  const firstLookalikeIndex = searchResponse.hits.findIndex(
-    (h) => classifyMatchCountGroup(h.match_tier) === 'lookalike'
-  );
-  const showGroupDividers =
-    (firstExactIndex >= 0 ? 1 : 0) +
-      (firstVariantIndex >= 0 ? 1 : 0) +
-      (firstLookalikeIndex >= 0 ? 1 : 0) >
-    1;
 
   return (
     <section
@@ -305,7 +406,7 @@ export const EvidenceMatrix: React.FC = () => {
                   </>
                 )}
               </span>
-              {hasSecondaryGroups && searchCounts.variant > 0 && (
+              {hasFullBreakdown && searchCounts.total > 0 && (
                 <span
                   className="search-loaded-pill"
                   title={`${searchCounts.variant} normalized variant ${searchCounts.variant === 1 ? 'match' : 'matches'}`}
@@ -524,8 +625,35 @@ export const EvidenceMatrix: React.FC = () => {
               {hitTopSpacer > 0 && (
                 <div aria-hidden="true" style={{ height: `${hitTopSpacer}px`, flexShrink: 0 }} />
               )}
-              {searchResponse.hits.slice(hitStartIdx, hitEndIdx).map((hit, localIdx) => {
-                const idx = hitStartIdx + localIdx;
+              {displayEntries.slice(hitStartIdx, hitEndIdx).map((entry) => {
+                if (entry.kind === 'divider') {
+                  return (
+                    <div
+                      key={entry.key}
+                      data-match-section={entry.group}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '6px 10px',
+                        margin: `${entry.marginTop} 0 4px`,
+                        borderRadius: 'var(--radius-xs)',
+                        backgroundColor: 'var(--surface-alt)',
+                        border: '1px solid var(--neutral-1)',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        color: entry.color,
+                      }}
+                    >
+                      <span>{entry.label}</span>
+                      <span style={{ fontFamily: 'var(--font-mono)' }}>
+                        {entry.count}
+                      </span>
+                    </div>
+                  );
+                }
+
+                const { hit, hitIndex: idx } = entry;
                 const isExcluded = excludedHitIndicesForExport.includes(idx);
                 const targetDocId = hit.document_id || document?.document_id;
                 const isInWorkPack = Boolean(
@@ -535,109 +663,26 @@ export const EvidenceMatrix: React.FC = () => {
                 const cardIdx = Math.min(idx, 9);
                 const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
 
-                const showExactDivider = showGroupDividers && idx === firstExactIndex;
-                const showVariantDivider = showGroupDividers && idx === firstVariantIndex;
-                const showLookalikeDivider = showGroupDividers && idx === firstLookalikeIndex;
-                const exactDividerCount =
-                  searchCounts.isPartiallyLoaded && searchCounts.source === 'facets'
-                    ? `${searchCounts.loaded.exact}/${searchCounts.exact}`
-                    : String(searchCounts.loaded.exact);
-                const variantDividerCount =
-                  searchCounts.isPartiallyLoaded && searchCounts.source === 'facets'
-                    ? `${searchCounts.loaded.variant}/${searchCounts.variant}`
-                    : String(searchCounts.loaded.variant);
-                const lookalikeDividerCount =
-                  searchCounts.isPartiallyLoaded && searchCounts.source === 'facets'
-                    ? `${searchCounts.loaded.lookalike}/${searchCounts.lookalike}`
-                    : String(searchCounts.loaded.lookalike);
-
                 return (
-                  <React.Fragment key={`${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${idx}`}>
-                    {showExactDivider && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '6px 10px',
-                          margin: '2px 0 4px',
-                          borderRadius: 'var(--radius-xs)',
-                          backgroundColor: 'var(--surface-alt)',
-                          border: '1px solid var(--neutral-1)',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          color: 'var(--ink)',
-                        }}
-                      >
-                        <span>Exact matches</span>
-                        <span style={{ fontFamily: 'var(--font-mono)' }}>
-                          {exactDividerCount}
-                        </span>
-                      </div>
-                    )}
-                    {showVariantDivider && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '6px 10px',
-                          margin: '6px 0 4px',
-                          borderRadius: 'var(--radius-xs)',
-                          backgroundColor: 'var(--surface-alt)',
-                          border: '1px solid var(--neutral-1)',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          color: 'var(--muted)',
-                        }}
-                      >
-                        <span>Variant matches</span>
-                        <span style={{ fontFamily: 'var(--font-mono)' }}>
-                          {variantDividerCount}
-                        </span>
-                      </div>
-                    )}
-                    {showLookalikeDivider && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '6px 10px',
-                          margin: '6px 0 4px',
-                          borderRadius: 'var(--radius-xs)',
-                          backgroundColor: 'var(--surface-alt)',
-                          border: '1px solid var(--neutral-1)',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          color: 'var(--muted)',
-                        }}
-                      >
-                        <span>Lookalike &amp; fuzzy matches</span>
-                        <span style={{ fontFamily: 'var(--font-mono)' }}>
-                          {lookalikeDividerCount}
-                        </span>
-                      </div>
-                    )}
-                    <MatchHitCard
-                      hit={hit}
-                      idx={idx}
-                      activeHitIndex={activeHitIndex}
-                      searchResponse={searchResponse}
-                      searchScope={searchScope}
-                      activeDocumentId={document?.document_id}
-                      activeDocumentFilename={document?.filename}
-                      exportMarkupStyle={exportMarkupStyle}
-                      isExcluded={isExcluded}
-                      isInWorkPack={isInWorkPack}
-                      cardIdx={cardIdx}
-                      revIdx={revIdx}
-                      setCardRef={setCardRef}
-                      setActiveHit={setActiveHit}
-                      toggleWorkpackSheetForDoc={toggleWorkpackSheetForDoc}
-                      toggleHitExclusionForExport={toggleHitExclusionForExport}
-                    />
-                  </React.Fragment>
+                  <MatchHitCard
+                    key={entry.key}
+                    hit={hit}
+                    idx={idx}
+                    activeHitIndex={activeHitIndex}
+                    searchResponse={searchResponse}
+                    searchScope={searchScope}
+                    activeDocumentId={document?.document_id}
+                    activeDocumentFilename={document?.filename}
+                    exportMarkupStyle={exportMarkupStyle}
+                    isExcluded={isExcluded}
+                    isInWorkPack={isInWorkPack}
+                    cardIdx={cardIdx}
+                    revIdx={revIdx}
+                    setCardRef={setCardRef}
+                    setActiveHit={setActiveHit}
+                    toggleWorkpackSheetForDoc={toggleWorkpackSheetForDoc}
+                    toggleHitExclusionForExport={toggleHitExclusionForExport}
+                  />
                 );
               })}
               {hitBottomSpacer > 0 && (

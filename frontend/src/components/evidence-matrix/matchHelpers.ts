@@ -89,6 +89,54 @@ export function isLookalikeTier(tier: MatchTier): boolean {
   return tier === 'OCR_CONFUSION' || tier === 'FUZZY_CANDIDATE';
 }
 
+export interface GroupedSearchHit<T extends { match_tier: MatchTier }> {
+  hit: T;
+  hitIndex: number;
+}
+
+export interface GroupedSearchHits<T extends { match_tier: MatchTier }> {
+  exact: GroupedSearchHit<T>[];
+  variant: GroupedSearchHit<T>[];
+  lookalike: GroupedSearchHit<T>[];
+  showGroupDividers: boolean;
+}
+
+/**
+ * Separates hits into Exact, Variant, and Lookalike sections without altering
+ * each hit's original index in `searchResponse.hits` or relative order within its group.
+ */
+export function groupSearchHitsByTier<T extends { match_tier: MatchTier }>(
+  hits: readonly T[]
+): GroupedSearchHits<T> {
+  const exact: GroupedSearchHit<T>[] = [];
+  const variant: GroupedSearchHit<T>[] = [];
+  const lookalike: GroupedSearchHit<T>[] = [];
+
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i];
+    const group = classifyMatchCountGroup(hit.match_tier);
+    if (group === 'exact') {
+      exact.push({ hit, hitIndex: i });
+    } else if (group === 'variant') {
+      variant.push({ hit, hitIndex: i });
+    } else {
+      lookalike.push({ hit, hitIndex: i });
+    }
+  }
+
+  const nonEmptyGroupCount =
+    (exact.length > 0 ? 1 : 0) +
+    (variant.length > 0 ? 1 : 0) +
+    (lookalike.length > 0 ? 1 : 0);
+
+  return {
+    exact,
+    variant,
+    lookalike,
+    showGroupDividers: nonEmptyGroupCount > 1,
+  };
+}
+
 export function classifyMatchCountGroup(tier: MatchTier): MatchCountGroup {
   if (isExactTier(tier)) return 'exact';
   if (isVariantTier(tier)) return 'variant';
@@ -171,7 +219,7 @@ export function formatSearchCountSummary(counts: SearchCountSummary): string {
 
   if (hasFullBreakdown) {
     if (counts.exact > 0) parts.push(`${counts.exact} exact`);
-    if (counts.variant > 0) parts.push(`${counts.variant} variant`);
+    parts.push(`${counts.variant} variant`);
     if (counts.lookalike > 0) parts.push(`${counts.lookalike} lookalike`);
     const base = parts.length > 0 ? parts.join(', ') : `${counts.total} matches`;
     return counts.isPartiallyLoaded
@@ -180,7 +228,7 @@ export function formatSearchCountSummary(counts: SearchCountSummary): string {
   }
 
   if (counts.loaded.exact > 0) parts.push(`${counts.loaded.exact} exact`);
-  if (counts.loaded.variant > 0) parts.push(`${counts.loaded.variant} variant`);
+  parts.push(`${counts.loaded.variant} variant`);
   if (counts.loaded.lookalike > 0) parts.push(`${counts.loaded.lookalike} lookalike`);
   const loadedDetail = parts.length > 0 ? `: ${parts.join(', ')}` : '';
   return `${counts.total} matches (${counts.loaded.total}/${counts.total} loaded${loadedDetail})`;
