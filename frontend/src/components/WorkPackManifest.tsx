@@ -424,7 +424,7 @@ export const WorkPackManifest: React.FC = () => {
                 textOverflow: 'ellipsis',
               }}
             >
-              {workpackSheets.length > 1 ? 'Drag to reorder' : '1 Sheet selected'}
+              {workpackSheets.length > 1 ? 'Drag to reorder' : '1 sheet selected'}
             </span>
           </div>
 
@@ -809,7 +809,7 @@ export const WorkPackManifest: React.FC = () => {
                           style={{
                             fontFamily: 'var(--font-mono)',
                             fontSize: '13px',
-                            fontWeight: 700,
+                            fontWeight: 600,
                             lineHeight: 1.2,
                             color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
                             whiteSpace: 'nowrap',
@@ -1197,8 +1197,9 @@ export const WorkPackManifest: React.FC = () => {
             onClick={() => setCoverPageModal(true)}
             style={{
               flex: 1,
+              minWidth: 0,
               height: '36px',
-              padding: '0 10px',
+              padding: '0 8px',
               borderRadius: 'var(--radius-sm)',
               backgroundColor: 'var(--canvas)',
               border: '1px solid var(--neutral-1)',
@@ -1206,9 +1207,11 @@ export const WorkPackManifest: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              gap: '4px',
               fontSize: '12px',
-              fontWeight: 600,
+              fontWeight: 500,
               cursor: 'pointer',
+              overflow: 'hidden',
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
@@ -1220,11 +1223,11 @@ export const WorkPackManifest: React.FC = () => {
             }}
             title="Open Cover Page & Audit Trail Studio with live side-by-side interactive preview"
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '7px', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1, overflow: 'hidden' }}>
               <Settings2 size={14} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
-              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Customize cover page</span>
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Cover page</span>
             </div>
-            <Maximize2 size={12} color="var(--muted)" />
+            <Maximize2 size={12} color="var(--muted)" style={{ flexShrink: 0 }} />
           </button>
 
           {/* Quick Cover Page Toggle Switch (unified ui-switch primitive) */}
@@ -1268,7 +1271,7 @@ export const WorkPackManifest: React.FC = () => {
           }}
         >
           {isExporting ? (
-            <>Exporting WorkPack...</>
+            <>Exporting WorkPack…</>
           ) : (
             <>
               <Download size={16} strokeWidth={1.5} style={{ flexShrink: 0 }} />

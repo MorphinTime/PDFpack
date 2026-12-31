@@ -9,8 +9,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 0 20px;
+  gap: 16px;
+  padding: 0 16px;
   user-select: none;
   position: relative;
   z-index: 100;
@@ -18,7 +18,7 @@
 }
 
 .header-btn {
-  height: 34px;
+  height: 32px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   font-family: var(--font-sans);
@@ -133,12 +133,12 @@
 .header-btn-toggle-active {
   background-color: var(--accent-1) !important;
   border-color: var(--accent-1) !important;
-  color: #FFFFFF !important;
+  color: var(--on-primary) !important;
 }
 
 .header-btn-toggle-active:hover:not(:disabled) {
-  background-color: #161616 !important;
-  border-color: #161616 !important;
+  background-color: var(--ink) !important;
+  border-color: var(--ink) !important;
 }
 
 /* ==========================================================================

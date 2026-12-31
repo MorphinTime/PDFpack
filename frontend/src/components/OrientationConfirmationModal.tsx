@@ -689,7 +689,11 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
     });
   };
 
-  const fileSizeMb = (file.size / (1024 * 1024)).toFixed(1);
+  const isSmallFile = file.size < 1024 * 1024;
+  const fileSizeValue = isSmallFile
+    ? String(Math.max(1, Math.round(file.size / 1024)))
+    : (file.size / (1024 * 1024)).toFixed(1);
+  const fileSizeUnit = isSmallFile ? ' KB' : ' MB';
   const fileExt = file.name.split('.').pop()?.toUpperCase() || 'PDF';
 
   return (
@@ -1162,7 +1166,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                 <div className="orient-file-meta">
                   <span>{fileExt}</span>
                   <span aria-hidden="true">·</span>
-                  <RollingNumber value={fileSizeMb} suffix=" MB" ariaLive="off" staggerMs={60} />
+                  <RollingNumber value={fileSizeValue} suffix={fileSizeUnit} ariaLive="off" staggerMs={60} />
                   {pageCount > 1 && (
                     <>
                       <span aria-hidden="true">·</span>
