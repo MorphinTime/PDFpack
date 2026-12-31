@@ -13,7 +13,10 @@ import time
 from pathlib import Path
 from typing import AsyncGenerator, BinaryIO, Optional, Tuple
 from fastapi import UploadFile
+import structlog
 from pdfpack_api.config import settings
+
+logger = structlog.get_logger("pdfpack_api.storage")
 
 MAX_CONCURRENT_CHUNK_SESSIONS_PER_WS = 5
 SESSION_META_FILENAME = ".session.json"
@@ -578,27 +581,48 @@ class StorageVault:
                 break
             current = current.parent
 
-    def secure_unlink(
+    @staticmethod
+    def _classify_fs_error(exc: OSError) -> str:
+        import errno as _errno
+
+        if isinstance(exc, PermissionError) or exc.errno in (_errno.EACCES, _errno.EPERM):
+            return "PERMISSION_DENIED"
+        if exc.errno in (_errno.EBUSY, _errno.ETXTBSY):
+            return "FILE_LOCKED"
+        if exc.errno == _errno.EROFS:
+            return "READ_ONLY_FS"
+        return "IO_ERROR"
+
+    def secure_unlink_detailed(
         self,
         file_path: Path,
         max_overwrite_bytes: int = 64 * 1024 * 1024,
         *,
         sync: bool = False,
-    ) -> bool:
+    ) -> Tuple[bool, Optional[str]]:
         """
         Overwrites file data with zeros (capped at max_overwrite_bytes plus tail chunk),
         optionally flushes to disk, unlinks the file, and prunes empty vault shard parents.
-        Never touches database files or test corpus fixtures.
+        Returns (deleted, failure_reason_code). Missing files return (False, None).
         """
         if self._is_protected_path(file_path):
-            return False
-        if not file_path.exists() or not file_path.is_file():
-            return False
+            return (False, None)
+        try:
+            exists = file_path.exists()
+        except OSError as exc:
+            return (False, self._classify_fs_error(exc))
+        if not exists or not file_path.is_file():
+            return (False, None)
 
         try:
             os.chmod(file_path, 0o600)
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.debug(
+                "storage.secure_unlink_chmod_skipped",
+                item=file_path.name,
+                reason=self._classify_fs_error(exc),
+                errno=exc.errno,
+            )
 
         try:
             size = file_path.stat().st_size
@@ -621,30 +645,115 @@ class StorageVault:
                             os.fsync(f.fileno())
                         except OSError:
                             pass
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.debug(
+                "storage.secure_unlink_overwrite_skipped",
+                item=file_path.name,
+                reason=self._classify_fs_error(exc),
+                errno=exc.errno,
+            )
 
         try:
             file_path.unlink(missing_ok=True)
+            if file_path.exists():
+                return (False, "FILE_LOCKED")
             try:
                 if self.base_dir.resolve() in file_path.resolve().parents:
                     self._prune_empty_parents(file_path.parent, self.base_dir)
             except OSError:
                 pass
-            return True
-        except OSError:
-            return False
+            return (True, None)
+        except OSError as exc:
+            reason = self._classify_fs_error(exc)
+            logger.warning(
+                "storage.secure_unlink_failed",
+                item=file_path.name,
+                reason=reason,
+                errno=exc.errno,
+            )
+            return (False, reason)
+
+    def secure_unlink(
+        self,
+        file_path: Path,
+        max_overwrite_bytes: int = 64 * 1024 * 1024,
+        *,
+        sync: bool = False,
+    ) -> bool:
+        """
+        Overwrites file data with zeros (capped at max_overwrite_bytes plus tail chunk),
+        optionally flushes to disk, unlinks the file, and prunes empty vault shard parents.
+        Never touches database files or test corpus fixtures.
+        """
+        ok, _ = self.secure_unlink_detailed(
+            file_path,
+            max_overwrite_bytes=max_overwrite_bytes,
+            sync=sync,
+        )
+        return ok
+
+    def secure_unlink_many_detailed(
+        self,
+        file_paths: list[Path],
+        *,
+        sync: bool = False,
+        cancel_check=None,
+        on_progress=None,
+        deadline_monotonic: Optional[float] = None,
+    ) -> dict:
+        """
+        Unlinks a batch of files with cancel/deadline checks and per-file failure reporting.
+        Returns counts, sanitized failure entries, and remaining server-side paths for retry.
+        """
+        purged = 0
+        failed: list[dict] = []
+        pending_paths: list[str] = []
+        cancelled = False
+        timed_out = False
+        total = len(file_paths)
+
+        for idx, fpath in enumerate(file_paths):
+            if cancel_check is not None:
+                try:
+                    if cancel_check():
+                        cancelled = True
+                        pending_paths.extend(str(p) for p in file_paths[idx:])
+                        break
+                except Exception:
+                    pass
+            if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+                timed_out = True
+                pending_paths.extend(str(p) for p in file_paths[idx:])
+                break
+            try:
+                ok, reason = self.secure_unlink_detailed(fpath, sync=sync)
+                if ok:
+                    purged += 1
+                elif reason is not None:
+                    failed.append({"item": fpath.name, "reason": reason})
+                    pending_paths.append(str(fpath))
+            except Exception as exc:
+                reason = self._classify_fs_error(exc) if isinstance(exc, OSError) else "IO_ERROR"
+                logger.warning("storage.secure_unlink_exception", item=fpath.name, error_type=type(exc).__name__)
+                failed.append({"item": fpath.name, "reason": reason})
+                pending_paths.append(str(fpath))
+            if on_progress is not None:
+                try:
+                    on_progress(idx + 1, total)
+                except Exception:
+                    pass
+
+        return {
+            "purged": purged,
+            "failed": failed,
+            "pending_paths": pending_paths,
+            "cancelled": cancelled,
+            "timed_out": timed_out,
+        }
 
     def secure_unlink_many(self, file_paths: list[Path], *, sync: bool = False) -> int:
         """Unlinks a batch of files in one worker call."""
-        purged = 0
-        for fpath in file_paths:
-            try:
-                if self.secure_unlink(fpath, sync=sync):
-                    purged += 1
-            except Exception:
-                pass
-        return purged
+        return int(self.secure_unlink_many_detailed(file_paths, sync=sync)["purged"])
 
     def _matches_scope(self, meta: dict, org_id: Optional[str], workstation_id: Optional[str]) -> bool:
         if org_id is not None and meta.get("organization_id") != org_id:
@@ -653,35 +762,83 @@ class StorageVault:
             return False
         return True
 
-    def _purge_session_dir_tree(self, session_dir: Path) -> None:
+    def _purge_session_dir_tree(self, session_dir: Path) -> Optional[str]:
+        """Removes a session directory tree and verifies it is gone. Returns error code on failure."""
         if not session_dir.exists():
-            return
-        for p in session_dir.rglob("*"):
+            return None
+        first_error: Optional[str] = None
+        for p in sorted(session_dir.rglob("*"), reverse=True):
             if p.is_file():
                 try:
                     if not self._is_protected_path(p):
+                        try:
+                            os.chmod(p, 0o600)
+                        except OSError:
+                            pass
                         p.unlink(missing_ok=True)
+                except OSError as exc:
+                    if first_error is None:
+                        first_error = self._classify_fs_error(exc)
+            elif p.is_dir():
+                try:
+                    p.rmdir()
                 except OSError:
                     pass
         try:
-            shutil.rmtree(session_dir, ignore_errors=True)
-        except OSError:
+            shutil.rmtree(session_dir)
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            if first_error is None:
+                first_error = self._classify_fs_error(exc)
+        if session_dir.exists():
+            return first_error or "IO_ERROR"
+        return None
 
-    def _purge_scoped_sessions(
+    def _purge_scoped_sessions_detailed(
         self,
         root: Path,
         org_id: Optional[str],
         workstation_id: Optional[str],
         wipe_all_if_empty: bool = False,
-    ) -> int:
+        *,
+        cancel_check=None,
+        deadline_monotonic: Optional[float] = None,
+    ) -> dict:
         if not root.exists():
-            return 0
+            return {"purged": 0, "failed": [], "cancelled": False, "timed_out": False}
         purged = 0
-        for entry in list(root.iterdir()):
+        failed: list[dict] = []
+        cancelled = False
+        timed_out = False
+        try:
+            entries = list(root.iterdir())
+        except OSError as exc:
+            return {
+                "purged": 0,
+                "failed": [{"item": root.name, "reason": self._classify_fs_error(exc)}],
+                "cancelled": False,
+                "timed_out": False,
+            }
+
+        for entry in entries:
+            if cancel_check is not None:
+                try:
+                    if cancel_check():
+                        cancelled = True
+                        break
+                except Exception:
+                    pass
+            if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+                timed_out = True
+                break
             if entry.is_file():
-                if wipe_all_if_empty and self.secure_unlink(entry):
-                    purged += 1
+                if wipe_all_if_empty:
+                    ok, reason = self.secure_unlink_detailed(entry)
+                    if ok:
+                        purged += 1
+                    elif reason is not None:
+                        failed.append({"item": entry.name, "reason": reason})
                 continue
             if not entry.is_dir():
                 continue
@@ -691,15 +848,53 @@ class StorageVault:
                 try:
                     meta = json.loads(meta_file.read_text(encoding="utf-8"))
                     should_purge = self._matches_scope(meta, org_id, workstation_id)
-                except Exception:
+                except Exception as exc:
+                    logger.warning(
+                        "storage.session_meta_unreadable",
+                        item=entry.name,
+                        error_type=type(exc).__name__,
+                    )
                     should_purge = wipe_all_if_empty
             else:
                 should_purge = wipe_all_if_empty
 
             if should_purge:
-                self._purge_session_dir_tree(entry)
-                purged += 1
-        return purged
+                err_code = self._purge_session_dir_tree(entry)
+                if err_code is None:
+                    purged += 1
+                else:
+                    logger.warning("storage.session_dir_purge_failed", item=entry.name, reason=err_code)
+                    failed.append({"item": entry.name, "reason": err_code})
+        return {"purged": purged, "failed": failed, "cancelled": cancelled, "timed_out": timed_out}
+
+    def _purge_scoped_sessions(
+        self,
+        root: Path,
+        org_id: Optional[str],
+        workstation_id: Optional[str],
+        wipe_all_if_empty: bool = False,
+    ) -> int:
+        return int(
+            self._purge_scoped_sessions_detailed(root, org_id, workstation_id, wipe_all_if_empty)["purged"]
+        )
+
+    def purge_preview_sessions_detailed(
+        self,
+        org_id: Optional[str],
+        workstation_id: Optional[str],
+        wipe_all_if_empty: bool = False,
+        *,
+        cancel_check=None,
+        deadline_monotonic: Optional[float] = None,
+    ) -> dict:
+        return self._purge_scoped_sessions_detailed(
+            settings.preview_dir,
+            org_id,
+            workstation_id,
+            wipe_all_if_empty,
+            cancel_check=cancel_check,
+            deadline_monotonic=deadline_monotonic,
+        )
 
     def purge_preview_sessions(
         self,
@@ -707,7 +902,27 @@ class StorageVault:
         workstation_id: Optional[str],
         wipe_all_if_empty: bool = False,
     ) -> int:
-        return self._purge_scoped_sessions(settings.preview_dir, org_id, workstation_id, wipe_all_if_empty)
+        return int(
+            self.purge_preview_sessions_detailed(org_id, workstation_id, wipe_all_if_empty)["purged"]
+        )
+
+    def purge_chunk_sessions_detailed(
+        self,
+        org_id: Optional[str],
+        workstation_id: Optional[str],
+        wipe_all_if_empty: bool = False,
+        *,
+        cancel_check=None,
+        deadline_monotonic: Optional[float] = None,
+    ) -> dict:
+        return self._purge_scoped_sessions_detailed(
+            self.base_dir / "chunks",
+            org_id,
+            workstation_id,
+            wipe_all_if_empty,
+            cancel_check=cancel_check,
+            deadline_monotonic=deadline_monotonic,
+        )
 
     def purge_chunk_sessions(
         self,
@@ -715,19 +930,50 @@ class StorageVault:
         workstation_id: Optional[str],
         wipe_all_if_empty: bool = False,
     ) -> int:
-        return self._purge_scoped_sessions(self.base_dir / "chunks", org_id, workstation_id, wipe_all_if_empty)
+        return int(
+            self.purge_chunk_sessions_detailed(org_id, workstation_id, wipe_all_if_empty)["purged"]
+        )
 
-    def purge_orphaned_vault_artifacts(self, include_recent_tmp: bool = False) -> int:
+    def purge_orphaned_vault_artifacts_detailed(
+        self,
+        include_recent_tmp: bool = False,
+        *,
+        cancel_check=None,
+        deadline_monotonic: Optional[float] = None,
+    ) -> dict:
         """
         Sweeps leftover temp uploads, unreferenced export files, and empty shard directories
         ONLY when the database has zero remaining documents and exports.
         Preserves pdfpack_store.db* and tests/corpus.
         """
         if not self.base_dir.exists():
-            return 0
+            return {"purged": 0, "failed": [], "cancelled": False, "timed_out": False}
         purged_files = 0
+        failed: list[dict] = []
+        cancelled = False
+        timed_out = False
         tmp_cutoff = time.time() - 300
-        for entry in list(self.base_dir.iterdir()):
+        try:
+            entries = list(self.base_dir.iterdir())
+        except OSError as exc:
+            return {
+                "purged": 0,
+                "failed": [{"item": self.base_dir.name, "reason": self._classify_fs_error(exc)}],
+                "cancelled": False,
+                "timed_out": False,
+            }
+
+        for entry in entries:
+            if cancel_check is not None:
+                try:
+                    if cancel_check():
+                        cancelled = True
+                        break
+                except Exception:
+                    pass
+            if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+                timed_out = True
+                break
             if entry.is_file():
                 if self._is_protected_path(entry):
                     continue
@@ -737,22 +983,32 @@ class StorageVault:
                             continue
                     except OSError:
                         continue
-                    if self.secure_unlink(entry):
+                    ok, reason = self.secure_unlink_detailed(entry)
+                    if ok:
                         purged_files += 1
+                    elif reason is not None:
+                        failed.append({"item": entry.name, "reason": reason})
             elif entry.is_dir():
                 if entry.name in ("chunks", "tus", "previews"):
                     continue
                 if entry.name == "exports":
                     for exp in list(entry.glob("*")):
-                        if exp.is_file() and self.secure_unlink(exp):
-                            purged_files += 1
+                        if exp.is_file():
+                            ok, reason = self.secure_unlink_detailed(exp)
+                            if ok:
+                                purged_files += 1
+                            elif reason is not None:
+                                failed.append({"item": exp.name, "reason": reason})
                     continue
                 # Vault hash shard directories (only empty or orphan PDFs when DB is empty)
                 if len(entry.name) == 2 and all(c in "0123456789abcdefABCDEF" for c in entry.name):
                     for p in sorted(entry.rglob("*"), reverse=True):
                         if p.is_file():
-                            if self.secure_unlink(p):
+                            ok, reason = self.secure_unlink_detailed(p)
+                            if ok:
                                 purged_files += 1
+                            elif reason is not None:
+                                failed.append({"item": p.name, "reason": reason})
                         elif p.is_dir():
                             try:
                                 p.rmdir()
@@ -762,7 +1018,11 @@ class StorageVault:
                         entry.rmdir()
                     except OSError:
                         pass
-        return purged_files
+        return {"purged": purged_files, "failed": failed, "cancelled": cancelled, "timed_out": timed_out}
+
+    def purge_orphaned_vault_artifacts(self, include_recent_tmp: bool = False) -> int:
+        """Sweeps leftover temp uploads, unreferenced export files, and empty shard directories."""
+        return int(self.purge_orphaned_vault_artifacts_detailed(include_recent_tmp)["purged"])
 
 
 storage_vault = StorageVault()

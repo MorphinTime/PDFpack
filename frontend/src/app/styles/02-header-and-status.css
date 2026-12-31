@@ -3842,12 +3842,51 @@
   cursor: not-allowed;
 }
 
+.wipe-modal-error-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--danger-surface-tint);
+  border: 1px solid var(--danger-border);
+}
+
 .wipe-modal-error {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   font-size: 12px;
+  line-height: 1.4;
   color: var(--danger-text);
+}
+
+.wipe-modal-error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.wipe-modal-error-meta {
+  font-size: 11px;
+  color: var(--danger-text-strong);
+  font-weight: 500;
+}
+
+.wipe-modal-failed-list {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wipe-modal-ref {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--faint);
 }
 
 @keyframes wipeProgressSweep {
@@ -3890,6 +3929,12 @@
   background-color: var(--primary);
   transform-origin: left center;
   animation: wipeProgressSweep 900ms var(--ease-standard) infinite;
+}
+
+.wipe-progress-bar--determinate {
+  animation: none;
+  transform: scaleX(0);
+  transition: transform 200ms var(--ease-standard);
 }
 
 .wipe-modal-footer {
@@ -3939,14 +3984,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wipe-progress-bar,
+  .wipe-progress-bar:not(.wipe-progress-bar--determinate),
   .wipe-spinner {
     animation: none;
   }
 
-  .wipe-progress-bar {
+  .wipe-progress-bar:not(.wipe-progress-bar--determinate) {
     transform: scaleX(0.6);
     opacity: 0.7;
+  }
+
+  .wipe-progress-bar--determinate {
+    transition: none;
   }
 }
 

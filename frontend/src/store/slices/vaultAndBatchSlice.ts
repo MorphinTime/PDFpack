@@ -61,6 +61,7 @@ export type VaultAndBatchSlice = Pick<
   | 'bulkDeleteVaultDocuments'
   | 'emptyEntireVault'
   | 'wipeAllWorkstationData'
+  | 'resetWorkstationStateAfterWipe'
   | 'cancelBatchItem'
   | 'cancelBatchUpload'
   | 'clearBatchUploadState'
@@ -242,11 +243,10 @@ export const createVaultAndBatchSlice: StateCreator<
     }
   },
 
-  wipeAllWorkstationData: async (confirmationPhrase: string, options?: WipeOptions) => {
+  resetWorkstationStateAfterWipe: () => {
     abortActivePipeline();
     clearActiveDocumentPoll();
     get().cancelBatchUpload();
-    const result = await apiWipeAllData(confirmationPhrase, options);
     clearAllThumbnails();
     storeRuntime.activeDocumentLoadRequestId++;
     storeRuntime.activeSearchRequestId++;
@@ -280,6 +280,14 @@ export const createVaultAndBatchSlice: StateCreator<
       vaultStats: null,
       batchUploadState: null,
     });
+  },
+
+  wipeAllWorkstationData: async (confirmationPhrase: string, options?: WipeOptions) => {
+    abortActivePipeline();
+    clearActiveDocumentPoll();
+    get().cancelBatchUpload();
+    const result = await apiWipeAllData(confirmationPhrase, options);
+    get().resetWorkstationStateAfterWipe();
     return result;
   },
 

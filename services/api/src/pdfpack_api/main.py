@@ -283,18 +283,25 @@ app = FastAPI(
 async def structured_logging_middleware(request: Request, call_next):
     raw_req_id = request.headers.get("x-request-id")
     request_id = raw_req_id if (raw_req_id and _REQUEST_ID_RE.match(raw_req_id)) else uuid.uuid4().hex
+    raw_corr_id = request.headers.get("x-correlation-id")
+    correlation_id = raw_corr_id if (raw_corr_id and _REQUEST_ID_RE.match(raw_corr_id)) else None
     structlog.contextvars.clear_contextvars()
-    structlog.contextvars.bind_contextvars(
-        request_id=request_id,
-        path=request.url.path,
-        method=request.method,
-    )
+    bound_ctx = {
+        "request_id": request_id,
+        "path": request.url.path,
+        "method": request.method,
+    }
+    if correlation_id:
+        bound_ctx["correlation_id"] = correlation_id
+    structlog.contextvars.bind_contextvars(**bound_ctx)
 
     start_time = time.perf_counter()
     try:
         response = await call_next(request)
         duration_ms = (time.perf_counter() - start_time) * 1000.0
         response.headers["X-Request-ID"] = request_id
+        if correlation_id and "x-correlation-id" not in response.headers:
+            response.headers["X-Correlation-ID"] = correlation_id
         if "cache-control" not in response.headers:
             response.headers["Cache-Control"] = "private, no-store"
         metrics_registry.record_request(request.method, request.url.path, response.status_code, duration_ms)
@@ -329,6 +336,8 @@ app.add_middleware(
         "Content-Type",
         "ETag",
         "X-Request-ID",
+        "X-Correlation-ID",
+        "X-Operation-ID",
         "X-Idempotent-Replay",
         "X-Total-Count",
         "X-Page",
