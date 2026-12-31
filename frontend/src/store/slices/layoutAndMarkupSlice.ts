@@ -57,6 +57,7 @@ export type LayoutAndMarkupSlice = Pick<
   | 'toggleThumbnailRail'
   | 'toggleEvidenceMatrix'
   | 'toggleWorkPackManifest'
+  | 'expandSidePane'
   | 'toggleAllSidePanes'
   | 'hydratePaneLayout'
   | 'toggleHitExclusionForExport'
@@ -71,6 +72,41 @@ export type LayoutAndMarkupSlice = Pick<
   | 'setAboutModal'
   | 'setTutorialModal'
 >;
+
+function computeExpandedPaneState(
+  state: PaneLayoutState,
+  target: 'vault' | 'pages' | 'matches' | 'workpack'
+): PaneLayoutState {
+  let nextVault = state.isVaultPaneCollapsed;
+  let nextThumb = state.isThumbnailRailCollapsed;
+  let nextMatches = state.isEvidenceMatrixCollapsed;
+  let nextWorkPack = state.isWorkPackManifestCollapsed;
+
+  if (target === 'vault') {
+    nextVault = false;
+    nextThumb = true;
+    if (!nextMatches && !nextWorkPack) nextWorkPack = true;
+  } else if (target === 'pages') {
+    nextThumb = false;
+    nextVault = true;
+    if (!nextMatches && !nextWorkPack) nextWorkPack = true;
+  } else if (target === 'matches') {
+    nextMatches = false;
+    nextWorkPack = true;
+    if (!nextVault && !nextThumb) nextVault = true;
+  } else if (target === 'workpack') {
+    nextWorkPack = false;
+    nextMatches = true;
+    if (!nextVault && !nextThumb) nextVault = true;
+  }
+
+  return {
+    isVaultPaneCollapsed: nextVault,
+    isThumbnailRailCollapsed: nextThumb,
+    isEvidenceMatrixCollapsed: nextMatches,
+    isWorkPackManifestCollapsed: nextWorkPack,
+  };
+}
 
 export const createLayoutAndMarkupSlice: StateCreator<
   WorkstationState,
@@ -186,6 +222,25 @@ export const createLayoutAndMarkupSlice: StateCreator<
       },
     })),
 
+  expandSidePane: (pane) =>
+    set((state) => {
+      if (pane === 'vault') {
+        get().refreshVaultDocuments();
+        get().refreshVaultStats();
+      }
+      const next = computeExpandedPaneState(state, pane);
+      if (
+        next.isVaultPaneCollapsed === state.isVaultPaneCollapsed &&
+        next.isThumbnailRailCollapsed === state.isThumbnailRailCollapsed &&
+        next.isEvidenceMatrixCollapsed === state.isEvidenceMatrixCollapsed &&
+        next.isWorkPackManifestCollapsed === state.isWorkPackManifestCollapsed
+      ) {
+        return state;
+      }
+      persistPaneLayout(next);
+      return next;
+    }),
+
   toggleVaultPane: () =>
     set((state) => {
       const nextCollapsed = !state.isVaultPaneCollapsed;
@@ -193,21 +248,14 @@ export const createLayoutAndMarkupSlice: StateCreator<
         get().refreshVaultDocuments();
         get().refreshVaultStats();
       }
-      let nextThumb = state.isThumbnailRailCollapsed;
-      const nextMatches = state.isEvidenceMatrixCollapsed;
-      let nextWorkPack = state.isWorkPackManifestCollapsed;
-      if (!nextCollapsed) {
-        nextThumb = true;
-        if (!nextMatches && !nextWorkPack) {
-          nextWorkPack = true;
-        }
-      }
-      const next = {
-        isVaultPaneCollapsed: nextCollapsed,
-        isThumbnailRailCollapsed: nextThumb,
-        isEvidenceMatrixCollapsed: nextMatches,
-        isWorkPackManifestCollapsed: nextWorkPack,
-      };
+      const next = nextCollapsed
+        ? {
+            isVaultPaneCollapsed: true,
+            isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+            isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
+            isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+          }
+        : computeExpandedPaneState(state, 'vault');
       persistPaneLayout(next);
       return next;
     }),
@@ -215,21 +263,14 @@ export const createLayoutAndMarkupSlice: StateCreator<
   toggleThumbnailRail: () =>
     set((state) => {
       const nextCollapsed = !state.isThumbnailRailCollapsed;
-      let nextVault = state.isVaultPaneCollapsed;
-      const nextMatches = state.isEvidenceMatrixCollapsed;
-      let nextWorkPack = state.isWorkPackManifestCollapsed;
-      if (!nextCollapsed) {
-        nextVault = true;
-        if (!nextMatches && !nextWorkPack) {
-          nextWorkPack = true;
-        }
-      }
-      const next = {
-        isVaultPaneCollapsed: nextVault,
-        isThumbnailRailCollapsed: nextCollapsed,
-        isEvidenceMatrixCollapsed: nextMatches,
-        isWorkPackManifestCollapsed: nextWorkPack,
-      };
+      const next = nextCollapsed
+        ? {
+            isVaultPaneCollapsed: state.isVaultPaneCollapsed,
+            isThumbnailRailCollapsed: true,
+            isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
+            isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+          }
+        : computeExpandedPaneState(state, 'pages');
       persistPaneLayout(next);
       return next;
     }),
@@ -237,21 +278,14 @@ export const createLayoutAndMarkupSlice: StateCreator<
   toggleEvidenceMatrix: () =>
     set((state) => {
       const nextCollapsed = !state.isEvidenceMatrixCollapsed;
-      let nextVault = state.isVaultPaneCollapsed;
-      const nextThumb = state.isThumbnailRailCollapsed;
-      let nextWorkPack = state.isWorkPackManifestCollapsed;
-      if (!nextCollapsed) {
-        nextWorkPack = true;
-        if (!nextVault && !nextThumb) {
-          nextVault = true;
-        }
-      }
-      const next = {
-        isVaultPaneCollapsed: nextVault,
-        isThumbnailRailCollapsed: nextThumb,
-        isEvidenceMatrixCollapsed: nextCollapsed,
-        isWorkPackManifestCollapsed: nextWorkPack,
-      };
+      const next = nextCollapsed
+        ? {
+            isVaultPaneCollapsed: state.isVaultPaneCollapsed,
+            isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+            isEvidenceMatrixCollapsed: true,
+            isWorkPackManifestCollapsed: state.isWorkPackManifestCollapsed,
+          }
+        : computeExpandedPaneState(state, 'matches');
       persistPaneLayout(next);
       return next;
     }),
@@ -259,21 +293,14 @@ export const createLayoutAndMarkupSlice: StateCreator<
   toggleWorkPackManifest: () =>
     set((state) => {
       const nextCollapsed = !state.isWorkPackManifestCollapsed;
-      let nextVault = state.isVaultPaneCollapsed;
-      const nextThumb = state.isThumbnailRailCollapsed;
-      let nextMatches = state.isEvidenceMatrixCollapsed;
-      if (!nextCollapsed) {
-        nextMatches = true;
-        if (!nextVault && !nextThumb) {
-          nextVault = true;
-        }
-      }
-      const next = {
-        isVaultPaneCollapsed: nextVault,
-        isThumbnailRailCollapsed: nextThumb,
-        isEvidenceMatrixCollapsed: nextMatches,
-        isWorkPackManifestCollapsed: nextCollapsed,
-      };
+      const next = nextCollapsed
+        ? {
+            isVaultPaneCollapsed: state.isVaultPaneCollapsed,
+            isThumbnailRailCollapsed: state.isThumbnailRailCollapsed,
+            isEvidenceMatrixCollapsed: state.isEvidenceMatrixCollapsed,
+            isWorkPackManifestCollapsed: true,
+          }
+        : computeExpandedPaneState(state, 'workpack');
       persistPaneLayout(next);
       return next;
     }),

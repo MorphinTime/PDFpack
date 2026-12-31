@@ -266,6 +266,7 @@ export interface WorkstationState {
   toggleThumbnailRail: () => void;
   toggleEvidenceMatrix: () => void;
   toggleWorkPackManifest: () => void;
+  expandSidePane: (pane: 'vault' | 'pages' | 'matches' | 'workpack') => void;
   toggleAllSidePanes: () => void;
   hydratePaneLayout: () => void;
   refreshVaultStats: () => Promise<void>;
