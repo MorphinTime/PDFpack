@@ -164,22 +164,8 @@ class WorkerPipelineProcessor:
                         defer_stats=False,
                     )
                     lexicon_upserted = len(deferred_lexicon_regions)
-            elif deferred_lexicon_pages and hasattr(repo, "upsert_search_terms") and hasattr(repo, "get_regions_for_pages"):
-                for p_start in range(0, len(deferred_lexicon_pages), 50):
-                    if emb_canceller.is_cancelled():
-                        return
-                    p_chunk = deferred_lexicon_pages[p_start : p_start + 50]
-                    regs_map = await asyncio.to_thread(repo.get_regions_for_pages, document_id, set(p_chunk))
-                    chunk_regs = [r for p_num in p_chunk for r in regs_map.get(p_num, ())]
-                    if chunk_regs:
-                        await asyncio.to_thread(
-                            repo.upsert_search_terms,
-                            document_id,
-                            chunk_regs,
-                            seen_terms=seen_terms,
-                            defer_stats=False,
-                        )
-                        lexicon_upserted += len(chunk_regs)
+            elif deferred_lexicon_pages and hasattr(repo, "backfill_search_terms"):
+                lexicon_upserted = await asyncio.to_thread(repo.backfill_search_terms, document_id)
 
             for start_idx in range(0, len(pages_with_images), batch_size):
                 if emb_canceller.is_cancelled():

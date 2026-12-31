@@ -151,7 +151,10 @@ class SearchExecutorsMixin:
                         fuzzy_max_distance=eff_fuzzy_max,
                     )
                 )
-            elif len(clean_q) >= 5:
+            elif len(clean_q) >= 5 and any(
+                (r.raw_text or "").rstrip().endswith(("-", "\u2010", "\u2011"))
+                for r in regions
+            ):
                 # Single-word hyphenated line-break check only (e.g. FEED- / WATER)
                 page_hits.extend(
                     PhraseMatcher.find_phrase_hits_on_page(
@@ -177,6 +180,8 @@ class SearchExecutorsMixin:
 
             # 3. Single-region matching (finditer ensures multiple hits in one region are never dropped)
             q_cmp = clean_q if case_sensitive else clean_q.upper()
+            q_min_len = len(re.sub(r"[\s\-_/.]+", "", clean_q))
+            is_pure_ascii_alnum = clean_q.isascii() and clean_q.isalnum()
             q_compact = (
                 re.sub(r"[\s\-_/.]+", "", q_cmp)
                 if case_sensitive
@@ -185,7 +190,12 @@ class SearchExecutorsMixin:
             for region in regions:
                 target_str = region.raw_text or ""
                 target_folded = TagNormalizer.fold_punctuation(target_str)
-                target_norm = TagNormalizer.fold_punctuation(region.normalized_text or "")
+                raw_norm = region.normalized_text or ""
+                target_norm = (
+                    TagNormalizer.fold_punctuation(raw_norm)
+                    if (not case_sensitive and raw_norm and raw_norm != target_str)
+                    else (target_folded if not case_sensitive and raw_norm == target_str else "")
+                )
                 is_native = region.source_type.upper() == "NATIVE"
                 source_label = "NATIVE" if is_native else "OCR"
                 is_composite = region.region_kind in ("BLOCK", "TABLE_ROW", "TABLE_CELL")
@@ -193,20 +203,30 @@ class SearchExecutorsMixin:
                 region_matches: List[Tuple[int, int, str, bool]] = []
                 matched_spans: Set[Tuple[int, int]] = set()
 
-                for rx in (universal_regex, strict_tag_regex):
-                    found = list(rx.finditer(target_folded))
-                    if not found and not case_sensitive and target_norm:
-                        found = list(rx.finditer(target_norm))
-                    if found:
-                        for m in found:
-                            span_key = (m.start(), m.end())
-                            if span_key not in matched_spans:
-                                matched_spans.add(span_key)
-                                region_matches.append((m.start(), m.end(), m.group(0), False))
-                        break
+                skip_exact_rx = False
+                if is_pure_ascii_alnum and not case_sensitive:
+                    t_upper = target_folded.upper()
+                    tn_upper = target_norm.upper() if target_norm else ""
+                    if q_cmp not in t_upper and q_cmp not in tn_upper:
+                        skip_exact_rx = True
+
+                if not skip_exact_rx:
+                    for rx in (universal_regex, strict_tag_regex):
+                        found = list(rx.finditer(target_folded))
+                        if not found and not case_sensitive and target_norm:
+                            found = list(rx.finditer(target_norm))
+                        if found:
+                            for m in found:
+                                span_key = (m.start(), m.end())
+                                if span_key not in matched_spans:
+                                    matched_spans.add(span_key)
+                                    region_matches.append((m.start(), m.end(), m.group(0), False))
+                            break
 
                 # For composite regions, also catch OCR lookalike hits at distinct spans
-                if confusion_regex and (not region_matches or is_composite):
+                if confusion_regex and (not region_matches or is_composite) and (
+                    len(target_folded) >= q_min_len or len(target_norm) >= q_min_len
+                ):
                     c_found = list(confusion_regex.finditer(target_folded))
                     if not c_found and not case_sensitive and target_norm:
                         c_found = list(confusion_regex.finditer(target_norm))
@@ -221,7 +241,7 @@ class SearchExecutorsMixin:
                             matched_spans.add(span_key)
                             region_matches.append((m.start(), m.end(), m.group(0), True))
 
-                if not region_matches:
+                if not region_matches and not skip_exact_rx:
                     t_cmp = target_folded if case_sensitive else target_folded.upper()
                     if q_cmp and q_cmp in t_cmp:
                         start_pos = 0
@@ -341,9 +361,8 @@ class SearchExecutorsMixin:
                         )
 
             # 4. Split-token horizontal reassembly for OCR/CAD-split tags (e.g. 'NA0331' + '/U16/001')
-            if len(tokens) == 1 and any(ch in clean_q for ch in "-_/.") or (
-                len(tokens) == 1 and len(clean_q) >= 4
-            ):
+            # Only queries containing delimiters can match across a delimiter-boundary token split.
+            if len(tokens) == 1 and any(ch in clean_q for ch in "-_/."):
                 page_hits.extend(
                     cls._find_split_token_pattern_hits(
                         page_number=p_num,
@@ -421,6 +440,14 @@ class SearchExecutorsMixin:
         ]
         if len(atomic) < 2:
             return []
+        has_delim_edge = False
+        for r in atomic:
+            st = (r.raw_text or "").strip()
+            if st and (st[0] in "-_/.\u2010\u2011\u2012\u2013\u2014\u2015\u2212\u2044\u2215\uff0f" or st[-1] in "-_/.\u2010\u2011\u2012\u2013\u2014\u2015\u2212\u2044\u2215\uff0f"):
+                has_delim_edge = True
+                break
+        if not has_delim_edge:
+            return []
 
         # Group into horizontal baselines
         ordered = sorted(atomic, key=lambda r: (-(r.bbox.y + r.bbox.height / 2.0), r.bbox.x))
@@ -441,13 +468,20 @@ class SearchExecutorsMixin:
         hits: List[SearchHit] = []
         seen_keys: Set[Tuple[str, float, float]] = set()
         for line in lines:
+            if len(line) < 2:
+                continue
             line.sort(key=lambda r: r.bbox.x)
             n = len(line)
-            for i in range(n):
+            line_folded = [TagNormalizer.fold_punctuation((r.raw_text or "").strip()) for r in line]
+            for i in range(n - 1):
+                p0 = line_folded[i]
+                p1 = line_folded[i + 1]
+                if not p0 or not p1 or (p0[-1] not in "-_/." and p1[0] not in "-_/."):
+                    continue
                 chain = [line[i]]
-                parts_folded = [TagNormalizer.fold_punctuation((line[i].raw_text or "").strip())]
-                offsets: List[Tuple[int, int]] = [(0, len(parts_folded[0]))]
-                joined = parts_folded[0]
+                parts_folded = [p0]
+                offsets: List[Tuple[int, int]] = [(0, len(p0))]
+                joined = p0
                 for j in range(i + 1, min(i + 4, n)):
                     prev = chain[-1]
                     curr = line[j]
@@ -456,7 +490,7 @@ class SearchExecutorsMixin:
                     if not (-max_h * 0.4 <= gap_x <= max_h * 1.4):
                         break
                     prev_txt = parts_folded[-1]
-                    curr_txt = TagNormalizer.fold_punctuation((curr.raw_text or "").strip())
+                    curr_txt = line_folded[j]
                     if not curr_txt:
                         break
                     # Require a true delimiter-boundary split so two distinct adjacent tags

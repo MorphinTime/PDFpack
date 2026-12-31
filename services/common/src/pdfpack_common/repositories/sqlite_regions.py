@@ -120,6 +120,7 @@ class SqliteRegionsMixin:
             for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), [])
         }
         if update_memory_cache:
+            self._invalidate_page_regions_lru(doc_uuid)
             if doc_uuid not in self.regions:
                 self.regions[doc_uuid] = []
             self.regions[doc_uuid].extend(new_regions)
@@ -249,6 +250,7 @@ class SqliteRegionsMixin:
                 batch_page_id_set.add(pid)
 
         if regions and update_memory_cache:
+            self._invalidate_page_regions_lru(doc_uuid)
             existing_regs = self.regions.get(doc_uuid)
             if existing_regs:
                 self.regions[doc_uuid] = [r for r in existing_regs if r.page_id not in batch_page_id_set]

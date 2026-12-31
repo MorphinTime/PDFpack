@@ -6,6 +6,7 @@ Preserves PDFpack's strict 5-tier confidence ceilings: consensus and BM25 affect
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -94,22 +95,10 @@ def score_hit(
     return total, breakdown
 
 
-def build_context_snippet(
-    target_bbox: BoundingBox,
-    matched_text: str,
-    page_regions: Sequence[PageTextRegion],
-    *,
-    max_chars: int = 160,
-    window_words: int = 6,
-) -> Tuple[str, List[Tuple[int, int]]]:
-    """
-    Builds a readable surrounding-text snippet from atomic regions sharing the same line
-    baseline (horizontal or rotated vertical). Returns (snippet, highlight_offsets).
-    """
+def _extract_atomic_regions(page_regions: Sequence[PageTextRegion]) -> List[PageTextRegion]:
+    """Extracts atomic regions for context snippet generation (cached per page by caller)."""
     if not page_regions:
-        return matched_text, [(0, len(matched_text))] if matched_text else []
-
-    # Prefer raw atomic page words (exclude synthetic BUBBLE/TAG_STITCHED & composite BLOCK/TABLE_ROW)
+        return []
     atomic = [
         r
         for r in page_regions
@@ -124,25 +113,82 @@ def build_context_snippet(
         ]
     if not atomic:
         atomic = [r for r in page_regions if (r.raw_text or "").strip()]
+    return atomic
+
+
+def prepare_page_snippet_index(page_regions: Sequence[PageTextRegion]) -> Optional[Tuple[List[PageTextRegion], List[float], float, List[PageTextRegion], List[float], float]]:
+    """Pre-indexes atomic regions by center Y and center X for O(log N) snippet lookups."""
+    atomic = _extract_atomic_regions(page_regions)
     if not atomic:
-        return matched_text, [(0, len(matched_text))] if matched_text else []
+        return None
+    y_pairs = sorted(((r.bbox.y + r.bbox.height / 2.0, r) for r in atomic), key=lambda p: p[0])
+    y_keys = [p[0] for p in y_pairs]
+    y_regs = [p[1] for p in y_pairs]
+    max_h = max((r.bbox.height for r in atomic), default=4.0)
 
-    t_cx = target_bbox.x + target_bbox.width / 2.0
-    t_cy = target_bbox.y + target_bbox.height / 2.0
-    t_h = max(target_bbox.height, 4.0)
-    t_w = max(target_bbox.width, 4.0)
+    x_pairs = sorted(((r.bbox.x + r.bbox.width / 2.0, r) for r in atomic), key=lambda p: p[0])
+    x_keys = [p[0] for p in x_pairs]
+    x_regs = [p[1] for p in x_pairs]
+    max_w = max((r.bbox.width for r in atomic), default=4.0)
+    return (y_regs, y_keys, max_h, x_regs, x_keys, max_w)
 
-    # Identify regions on the same horizontal line (0/180 deg) or vertical line (90/270 deg)
-    horiz_line = [
-        r
-        for r in atomic
-        if abs((r.bbox.y + r.bbox.height / 2.0) - t_cy) <= max(r.bbox.height, t_h) * 0.75
-    ]
-    vert_line = [
-        r
-        for r in atomic
-        if abs((r.bbox.x + r.bbox.width / 2.0) - t_cx) <= max(r.bbox.width, t_w) * 0.75
-    ]
+
+def build_context_snippet(
+    target_bbox: BoundingBox,
+    matched_text: str,
+    page_regions: Sequence[PageTextRegion],
+    *,
+    max_chars: int = 160,
+    window_words: int = 6,
+    precomputed_atomic: Optional[Sequence[PageTextRegion]] = None,
+    snippet_index: Optional[Tuple[List[PageTextRegion], List[float], float, List[PageTextRegion], List[float], float]] = None,
+) -> Tuple[str, List[Tuple[int, int]]]:
+    """
+    Builds a readable surrounding-text snippet from atomic regions sharing the same line
+    baseline (horizontal or rotated vertical). Returns (snippet, highlight_offsets).
+    """
+    if snippet_index is not None:
+        y_regs, y_keys, max_h, x_regs, x_keys, max_w = snippet_index
+        atomic = y_regs
+        t_cx = target_bbox.x + target_bbox.width / 2.0
+        t_cy = target_bbox.y + target_bbox.height / 2.0
+        t_h = max(target_bbox.height, 4.0)
+        t_w = max(target_bbox.width, 4.0)
+        y_tol = max(max_h, t_h) * 0.75
+        x_tol = max(max_w, t_w) * 0.75
+        yi0 = bisect_left(y_keys, t_cy - y_tol)
+        yi1 = bisect_right(y_keys, t_cy + y_tol)
+        horiz_line = [
+            r for r in y_regs[yi0:yi1]
+            if abs((r.bbox.y + r.bbox.height / 2.0) - t_cy) <= max(r.bbox.height, t_h) * 0.75
+        ]
+        xi0 = bisect_left(x_keys, t_cx - x_tol)
+        xi1 = bisect_right(x_keys, t_cx + x_tol)
+        vert_line = [
+            r for r in x_regs[xi0:xi1]
+            if abs((r.bbox.x + r.bbox.width / 2.0) - t_cx) <= max(r.bbox.width, t_w) * 0.75
+        ]
+    else:
+        atomic = precomputed_atomic if precomputed_atomic is not None else _extract_atomic_regions(page_regions)
+        if not atomic:
+            return matched_text, [(0, len(matched_text))] if matched_text else []
+
+        t_cx = target_bbox.x + target_bbox.width / 2.0
+        t_cy = target_bbox.y + target_bbox.height / 2.0
+        t_h = max(target_bbox.height, 4.0)
+        t_w = max(target_bbox.width, 4.0)
+
+        # Identify regions on the same horizontal line (0/180 deg) or vertical line (90/270 deg)
+        horiz_line = [
+            r
+            for r in atomic
+            if abs((r.bbox.y + r.bbox.height / 2.0) - t_cy) <= max(r.bbox.height, t_h) * 0.75
+        ]
+        vert_line = [
+            r
+            for r in atomic
+            if abs((r.bbox.x + r.bbox.width / 2.0) - t_cx) <= max(r.bbox.width, t_w) * 0.75
+        ]
 
     if len(horiz_line) >= len(vert_line) and len(horiz_line) >= 2:
         sorted_horiz = sorted(horiz_line, key=lambda r: (r.bbox.x, r.reading_order))

@@ -92,6 +92,7 @@ class SqliteDocumentsMixin:
                     self.regions.pop(doc_id, None)
                     self.regions_by_page_cache.pop(doc_id, None)
                     self.doc_word_index.pop(doc_id, None)
+                    self._invalidate_page_regions_lru(doc_id)
                 self.pages[doc_id] = pages
                 return doc_record
         except Exception as e:
@@ -967,6 +968,7 @@ class SqliteDocumentsMixin:
             self.regions_by_page_cache.pop(target_doc_id, None)
             self.doc_word_index.pop(target_doc_id, None)
             self.pages.pop(target_doc_id, None)
+            self._invalidate_page_regions_lru(target_doc_id)
             self.refresh_document(target_doc_id)
             return total_pages
         except Exception as e:
@@ -1019,6 +1021,7 @@ class SqliteDocumentsMixin:
         self.regions_by_page_cache.pop(doc_uuid, None)
         self.doc_word_index.pop(doc_uuid, None)
         self.verifications.pop(doc_uuid, None)
+        self._invalidate_page_regions_lru(doc_uuid)
 
         purged_file = False
         deleted_records = 0
@@ -1276,6 +1279,7 @@ class SqliteDocumentsMixin:
                     self.regions_by_page_cache.pop(u, None)
                     self.doc_word_index.pop(u, None)
                     self.verifications.pop(u, None)
+                    self._invalidate_page_regions_lru(u)
                 except ValueError:
                     pass
                 self.documents.pop(did, None)

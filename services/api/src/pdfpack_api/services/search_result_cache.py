@@ -280,6 +280,56 @@ class SearchResultCache:
             self._entries.move_to_end(key, last=True)
             self._evict_for_capacity_locked()
 
+    @staticmethod
+    def _fp_redis_key(scope_key: CacheScopeKey, fingerprint: str) -> str:
+        raw = f"{scope_key[0]}|{scope_key[1]}|{scope_key[2]}|{fingerprint}".encode("utf-8")
+        return f"pdfpack:search:fp:{hashlib.sha256(raw).hexdigest()[:24]}"
+
+    def get_by_fingerprint(
+        self,
+        scope_key: CacheScopeKey,
+        fingerprint: str,
+    ) -> Optional[CachedSearchSnapshot]:
+        """Looks up a cached snapshot by (scope_key, fingerprint) for warm repeated queries."""
+        now = time.monotonic()
+        snap: Optional[CachedSearchSnapshot] = None
+        key: Optional[Tuple[UUID, CacheScopeKey]] = None
+        with self._lock:
+            self._evict_expired_locked(now)
+            for k, candidate in reversed(list(self._entries.items())):
+                if k[1] == scope_key and candidate.fingerprint == fingerprint:
+                    key = k
+                    snap = candidate
+                    break
+
+        redis_client = self._get_redis()
+        if snap is not None and key is not None:
+            if redis_client is not None and not self._versions_match(redis_client, snap):
+                with self._lock:
+                    removed = self._entries.pop(key, None)
+                    if removed is not None:
+                        self._total_hits -= len(removed.hits)
+                return None
+            with self._lock:
+                if key in self._entries:
+                    self._entries[key].expires_at = time.monotonic() + self._ttl_seconds
+                    self._entries.move_to_end(key, last=True)
+            return snap
+
+        if redis_client is None:
+            return None
+        try:
+            run_id_raw = redis_client.get(self._fp_redis_key(scope_key, fingerprint))
+        except Exception:
+            return None
+        if not run_id_raw:
+            return None
+        try:
+            run_id = UUID(run_id_raw.decode("utf-8") if isinstance(run_id_raw, bytes) else str(run_id_raw))
+        except ValueError:
+            return None
+        return self.get(run_id, scope_key, fingerprint)
+
     def get(
         self,
         search_run_id: UUID,
@@ -369,6 +419,11 @@ class SearchResultCache:
                     redis_key = f"{_REDIS_SNAP_PREFIX}{stored.search_run_id}"
                     ttl = max(1, int(self._ttl_seconds))
                     redis_client.setex(redis_key, ttl, raw_bytes.decode("utf-8"))
+                    redis_client.setex(
+                        self._fp_redis_key(stored.scope_key, stored.fingerprint),
+                        ttl,
+                        str(stored.search_run_id),
+                    )
                 else:
                     logger.debug(
                         "search_cache_redis_payload_skipped",

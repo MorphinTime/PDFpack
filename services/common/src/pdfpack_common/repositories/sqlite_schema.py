@@ -4,11 +4,25 @@ from pdfpack_common.repositories.sqlite_common import *  # noqa: F401,F403
 
 
 class SqliteSchemaMixin:
+    def _invalidate_page_regions_lru(self, doc_id: Optional[UUID] = None) -> None:
+        """Invalidates per-page LRU entries for a document (or all documents if None)."""
+        lock = getattr(self, "_page_regions_lru_lock", None)
+        lru = getattr(self, "_page_regions_lru", None)
+        if lock is None or lru is None:
+            return
+        with lock:
+            if doc_id is None:
+                lru.clear()
+            else:
+                for k in [k for k in lru.keys() if k[0] == doc_id]:
+                    lru.pop(k, None)
+
     def _evict_region_cache_if_needed(self) -> None:
         while len(self.regions) > MAX_CACHED_DOCS:
             oldest_id, _ = self.regions.popitem(last=False)
             self.regions_by_page_cache.pop(oldest_id, None)
             self.doc_word_index.pop(oldest_id, None)
+            self._invalidate_page_regions_lru(oldest_id)
 
     def _bound_tombstones(self) -> None:
         if len(self.cancelled_documents) > MAX_TOMBSTONES:
