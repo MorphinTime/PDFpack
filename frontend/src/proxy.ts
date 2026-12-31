@@ -88,6 +88,11 @@ export async function proxy(request: NextRequest) {
     return applyNoStore(response);
   }
 
+  // 5. Server-side admin gate for /admin UI route
+  if (pathname.startsWith('/admin') && String(isSessionValid.role || '').toLowerCase() !== 'admin') {
+    return applyNoStore(NextResponse.redirect(new URL('/', request.url)));
+  }
+
   return applyNoStore(NextResponse.next());
 }
 

@@ -269,3 +269,58 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_audit_org_created ON audit_logs(organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_action_created ON audit_logs(action, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_actor_created ON audit_logs(actor_id, created_at DESC);
+
+-- 12. Users (strictly 2 roles: 'admin' and 'user')
+CREATE TABLE IF NOT EXISTS users (
+    id VARCHAR(128) PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    email VARCHAR(254) NOT NULL UNIQUE,
+    role VARCHAR(16) NOT NULL CHECK (role IN ('admin', 'user')),
+    status VARCHAR(16) NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'disabled')),
+    workspace_id VARCHAR(64) UNIQUE,
+    pin_hash TEXT,
+    failed_pin_attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    approved_at TIMESTAMPTZ,
+    approved_by VARCHAR(128),
+    last_login_at TIMESTAMPTZ,
+    notified_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+
+-- 13. Workspaces (one isolated workspace per approved user)
+CREATE TABLE IF NOT EXISTS workspaces (
+    id VARCHAR(64) PRIMARY KEY,
+    owner_user_id VARCHAR(128) NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    name VARCHAR(120) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 14. WebAuthn Passkey Credentials
+CREATE TABLE IF NOT EXISTS webauthn_credentials (
+    id VARCHAR(512) PRIMARY KEY,
+    user_id VARCHAR(128) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    public_key TEXT NOT NULL,
+    sign_count BIGINT NOT NULL DEFAULT 0,
+    transports JSONB NOT NULL DEFAULT '[]'::jsonb,
+    label VARCHAR(120) NOT NULL DEFAULT 'Passkey',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_used_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_webauthn_user ON webauthn_credentials(user_id);
+
+-- 15. Application Settings (approval toggle, setup sentinel)
+CREATE TABLE IF NOT EXISTS app_settings (
+    key VARCHAR(128) PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_by VARCHAR(128),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+INSERT INTO app_settings (key, value, updated_by)
+VALUES ('require_approval', 'true', 'system')
+ON CONFLICT (key) DO NOTHING;

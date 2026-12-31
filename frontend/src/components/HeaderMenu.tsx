@@ -2,12 +2,13 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import packageJson from '../../package.json';
-import { Menu, HelpCircle, Info, Trash2, Lock, Copy, Check } from 'lucide-react';
+import { Menu, Info, Trash2, Lock, Copy, Check, Shield, UserRound } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
-import { logoutWorkstation } from '../lib/api';
+import { checkAuthStatus, logoutWorkstation } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { WipeDataModal } from './WipeDataModal';
+import { AccountSettingsModal } from './AccountSettingsModal';
 import { RollingNumber } from './RollingNumber';
 import { MOTION_DUR, prefersReducedMotion } from '../lib/motion';
 
@@ -53,6 +54,8 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
   const [isRendered, setIsRendered] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [wipeModalOpen, setWipeModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [authUser, setAuthUser] = useState<{ role?: string; name?: string; email?: string; workspaceId?: string } | null>(null);
   const [sessionId, setSessionId] = useState<string>('');
   const [sessionStartedLabel, setSessionStartedLabel] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -121,6 +124,22 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
     },
     [clearExitTimer, isRendered]
   );
+
+  useEffect(() => {
+    let active = true;
+    checkAuthStatus().then((res) => {
+      if (!active || !res.authenticated) return;
+      setAuthUser({
+        role: res.role,
+        name: res.name,
+        email: res.email,
+        workspaceId: res.workspaceId,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -306,10 +325,50 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
                 {packCount > 0 ? <> · <RollingNumber value={packCount} ariaLive="polite" /> in pack</> : ''}
               </span>
             </div>
+            {authUser?.email && (
+              <div className="header-menu-meta-row">
+                <span>{authUser.role === 'admin' ? 'Admin' : 'User'}</span>
+                <span className="header-menu-meta-value" style={{ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {authUser.name || authUser.email}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Primary Menu Items */}
           <div className="header-menu-list">
+            <button
+              type="button"
+              role="menuitem"
+              className="header-menu-item"
+              onClick={() => {
+                closeMenu(false);
+                setAccountModalOpen(true);
+              }}
+            >
+              <span className="header-menu-item-main">
+                <UserRound size={16} aria-hidden="true" />
+                <span>Account</span>
+              </span>
+            </button>
+
+            {authUser?.role === 'admin' && (
+              <button
+                type="button"
+                role="menuitem"
+                className="header-menu-item"
+                onClick={() => {
+                  closeMenu(false);
+                  window.location.href = '/admin';
+                }}
+              >
+                <span className="header-menu-item-main">
+                  <Shield size={16} aria-hidden="true" />
+                  <span>Admin console</span>
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               role="menuitem"
@@ -382,6 +441,16 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
         isOpen={wipeModalOpen}
         onClose={(restoreFocus) => {
           setWipeModalOpen(false);
+          if (restoreFocus) {
+            triggerRef.current?.focus();
+          }
+        }}
+      />
+
+      <AccountSettingsModal
+        isOpen={accountModalOpen}
+        onClose={(restoreFocus) => {
+          setAccountModalOpen(false);
           if (restoreFocus) {
             triggerRef.current?.focus();
           }

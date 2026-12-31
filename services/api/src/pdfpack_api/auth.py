@@ -22,14 +22,12 @@ from pdfpack_common.redis_pool import get_sync_redis, get_async_redis
 
 logger = structlog.get_logger("pdfpack_api.auth")
 
-# Explicit permission map (single source of truth).
-# Each isolated workstation session belongs to a single engineer who owns and may delete
-# their own session's files; safety overrides and cross-org access remain restricted.
+# Explicit 2-role permission map (single source of truth): strictly 'admin' and 'user'.
+# Each isolated workspace belongs to one user who owns and may delete their own files;
+# admin views, safety overrides, and cross-workspace access remain restricted to 'admin'.
 ROLE_PERMISSIONS: Dict[str, Set[str]] = {
     "admin": {"read", "write", "delete", "override_safety", "cross_org", "admin"},
-    "safety_officer": {"read", "write", "delete", "override_safety"},
-    "lead_engineer": {"read", "write", "delete"},
-    "engineer": {"read", "write", "delete"},
+    "user": {"read", "write", "delete"},
 }
 
 _REVOKED_FALLBACK_MAX_KEYS = 10_000
@@ -38,7 +36,7 @@ _REVOKED_FALLBACK_MAX_KEYS = 10_000
 class UserIdentity(BaseModel):
     user_id: str
     organization_id: str
-    role: str  # 'engineer' | 'lead_engineer' | 'safety_officer' | 'admin'
+    role: str  # 'admin' | 'user'
     email: Optional[str] = None
     is_authenticated: bool = True
     workstation_id: Optional[str] = None
@@ -212,7 +210,7 @@ JWT_CLOCK_SKEW_SECONDS = 60
 
 def create_session_token(
     sub: str = "pdfpack_operator",
-    role: str = "engineer",
+    role: str = "user",
     email: Optional[str] = "operator@pdfpack.internal",
     org: str = "pdfpack_engineering_vault",
     expires_in_seconds: int = 86400 * 7,
@@ -345,11 +343,19 @@ async def get_current_identity(request: Request) -> UserIdentity:
     if token:
         payload = await verify_session_token_async(token)
         if payload:
+            user_id = str(payload.get("sub") or "pdfpack_user")
+            iat = float(payload.get("iat") or 0)
+            from pdfpack_api.services.auth_service import is_user_session_revoked_async
+            if await is_user_session_revoked_async(user_id, iat):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Session revoked. Please sign in again.",
+                )
             bound_ws = payload.get("ws_id") or header_ws
             return UserIdentity(
-                user_id=str(payload.get("sub") or "pdfpack_engineer"),
+                user_id=user_id,
                 organization_id=str(payload.get("org") or "org_default"),
-                role=str(payload.get("role") or "engineer").lower(),
+                role=str(payload.get("role") or "user").lower(),
                 email=payload.get("email"),
                 is_authenticated=True,
                 workstation_id=str(bound_ws) if bound_ws else None,
@@ -380,7 +386,7 @@ async def get_current_identity(request: Request) -> UserIdentity:
 
     user_id = request.headers.get("X-User-Id") or f"usr_{uuid4().hex[:8]}"
     org_id = request.headers.get("X-Org-Id") or "org_default"
-    role = request.headers.get("X-User-Role") or getattr(settings, "DEFAULT_USER_ROLE", "engineer")
+    role = request.headers.get("X-User-Role") or getattr(settings, "DEFAULT_USER_ROLE", "user")
     email = request.headers.get("X-User-Email") or f"{user_id}@pdfpack.internal"
 
     return UserIdentity(
