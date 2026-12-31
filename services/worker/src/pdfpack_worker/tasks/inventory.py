@@ -148,7 +148,13 @@ class PageInventoryEngine:
                             image_area += rect_info.width * rect_info.height
                     coverage_ratio = min(1.0, image_area / total_page_area) if total_page_area > 0 else 0.0
 
-                drawing_count = len(page.get_drawings())
+                may_be_a3_cad = (
+                    not is_true_large_format
+                    and min_dim >= A3_WIDTH_THRESHOLD
+                    and max_dim >= A3_HEIGHT_THRESHOLD
+                    and char_count <= CAD_VECTOR_SPARSE_CHAR_MAX
+                )
+                drawing_count = len(page.get_drawings()) if may_be_a3_cad else 0
 
                 route = classify_page_route(
                     width_points=w,
