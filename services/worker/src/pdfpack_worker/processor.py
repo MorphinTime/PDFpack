@@ -330,7 +330,8 @@ class WorkerPipelineProcessor:
                 t_inv0 = time.perf_counter()
                 repo.update_document_status(document_id, DocStatus.INVENTORYING, persist=False)
                 await cls.emit_event(doc_str, "progress", {"stage": "INVENTORYING", "percent": 8.0}, redis_client)
-                inventory: List[PageInventoryRecord] = PageInventoryEngine.inventory_document(
+                inventory: List[PageInventoryRecord] = await asyncio.to_thread(
+                    PageInventoryEngine.inventory_document,
                     pdf_path,
                     doc=doc_inspect,
                     detect_rotation=False,

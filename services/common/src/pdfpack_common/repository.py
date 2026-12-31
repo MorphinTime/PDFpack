@@ -252,8 +252,8 @@ class DurableRepository:
                 cursor.execute("DROP INDEX IF EXISTS idx_regions_doc;")
                 cursor.execute("DROP INDEX IF EXISTS idx_regions_page;")
                 cursor.execute("DROP INDEX IF EXISTS idx_regions_doc_kind;")
-                cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_norm ON text_regions(document_id, normalized_text);")
-                cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_raw ON text_regions(document_id, raw_text);")
+                cursor.execute("DROP INDEX IF EXISTS idx_regions_doc_norm;")
+                cursor.execute("DROP INDEX IF EXISTS idx_regions_doc_raw;")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_regions_doc_page ON text_regions(document_id, page_id, reading_order);")
                 try:
                     cursor.execute("""
