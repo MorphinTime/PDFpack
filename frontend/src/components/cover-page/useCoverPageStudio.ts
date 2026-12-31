@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { computePreviewFitZoom } from '../../lib/scrollAffordance';
 import {
   COMMON_DOCUMENT_TYPES,
   CoverPageConfig,
@@ -45,11 +46,33 @@ export function useCoverPagePreviewZoom(coverPageModalOpen: boolean) {
   const computeFitZoom = useCallback(() => {
     const el = previewCanvasRef.current;
     if (!el) return null;
-    const availW = Math.max(200, el.clientWidth - 56);
-    const availH = Math.max(240, el.clientHeight - 78);
-    const raw = Math.min(availW / 595, availH / 842) * 100;
-    return Math.max(40, Math.min(140, Math.floor(raw)));
+    const cs = window.getComputedStyle(el);
+    const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const stage = el.querySelector<HTMLElement>('.cp-pv-stage');
+    const stageGap = stage ? parseFloat(window.getComputedStyle(stage).rowGap) || 8 : 8;
+    const caption = el.querySelector<HTMLElement>('.cp-pv-caption');
+    const captionH = caption ? caption.offsetHeight : 16;
+    return computePreviewFitZoom({
+      containerWidth: el.clientWidth,
+      containerHeight: el.clientHeight,
+      paddingX: padX,
+      paddingY: padY,
+      captionHeight: captionH,
+      stageGap,
+    });
   }, []);
+
+  useLayoutEffect(() => {
+    if (!coverPageModalOpen || !fitToContainer) return;
+    const nextFit = computeFitZoom();
+    if (nextFit === null) return;
+    const raf = requestAnimationFrame(() => {
+      setIsInstantZoom(true);
+      setZoomLevel(nextFit);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [coverPageModalOpen, fitToContainer, computeFitZoom]);
 
   useEffect(() => {
     if (!coverPageModalOpen) return;
@@ -68,6 +91,8 @@ export function useCoverPagePreviewZoom(coverPageModalOpen: boolean) {
     };
     const ro = new ResizeObserver(applyObservedFit);
     ro.observe(el);
+    const caption = el.querySelector<HTMLElement>('.cp-pv-caption');
+    if (caption) ro.observe(caption);
     return () => {
       ro.disconnect();
       if (resizeSettleTimerRef.current) clearTimeout(resizeSettleTimerRef.current);

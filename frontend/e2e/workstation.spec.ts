@@ -796,4 +796,193 @@ test.describe('PDFpack authenticated workstation workflow', () => {
 
     expect(consoleErrors).toEqual([]);
   });
+
+  test('Cover Studio maximizes preview without overlap and shows accurate summary-row scroll affordances', async ({ page }) => {
+    test.setTimeout(90_000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/login');
+    await page.locator('input[type="password"]').fill(password);
+    await page.getByRole('button', { name: /open pdfpack/i }).click();
+    await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+
+    const closeGuideBtn = page.getByRole('button', { name: /close guide/i });
+    const expandWp = page.locator('button[aria-label="Expand WorkPack"][tabindex="0"]');
+    const openStudioBtn = page.locator('#open-cover-page-studio-btn');
+    const studioTitle = page.locator('#cp-studio-title');
+    await expect(expandWp.or(openStudioBtn).first()).toBeAttached({ timeout: 10_000 });
+    for (let i = 0; i < 8; i++) {
+      if (await closeGuideBtn.isVisible().catch(() => false)) {
+        await closeGuideBtn.click();
+        await expect(closeGuideBtn).toBeHidden({ timeout: 3_000 });
+      }
+      if (await expandWp.isVisible().catch(() => false)) {
+        await expandWp.click({ timeout: 2_000 }).catch(() => {});
+      }
+      if (await openStudioBtn.isVisible().catch(() => false)) {
+        await openStudioBtn.click({ timeout: 2_000 }).catch(() => {});
+      }
+      if (await studioTitle.isVisible().catch(() => false)) {
+        break;
+      }
+      await page.waitForTimeout(350);
+    }
+
+    await expect(studioTitle).toBeVisible({ timeout: 10_000 });
+
+    // Non-scrollable state: 2 rows should not show fade or scroll cue bar
+    await page.getByRole('button', { name: /add custom row/i }).click();
+    await page.getByRole('button', { name: /^add row$/i }).click();
+    await page.waitForTimeout(250);
+
+    const wrap = page.locator('.cp-table-scroll-wrap');
+    await expect(wrap).toHaveAttribute('data-can-scroll', 'false');
+    await expect(wrap).toHaveAttribute('data-can-scroll-up', 'false');
+    await expect(wrap).toHaveAttribute('data-can-scroll-down', 'false');
+    await expect(page.locator('.cp-table-scroll-cue')).toHaveCount(0);
+
+    // Add 12 more rows -> 14 rows total (scrollable across all tested desktop heights)
+    for (let i = 0; i < 12; i++) {
+      await page.getByRole('button', { name: /^add row$/i }).click();
+      await page.waitForTimeout(25);
+    }
+    await page.waitForTimeout(350);
+
+    // Verify top, middle, and bottom scroll states + chevron controls
+    const scroller = page.locator('.cp-table-scroll--fill');
+    const cueBar = page.locator('.cp-table-scroll-cue');
+    const upBtn = page.getByRole('button', { name: 'Scroll summary rows up' });
+    const downBtn = page.getByRole('button', { name: 'Scroll summary rows down' });
+
+    await expect(wrap).toHaveAttribute('data-can-scroll', 'true');
+    await expect(wrap).toHaveAttribute('data-can-scroll-up', 'false');
+    await expect(wrap).toHaveAttribute('data-can-scroll-down', 'true');
+    await expect(cueBar).toHaveAttribute('data-state', 'top');
+    await expect(cueBar.getByText('More rows below')).toBeVisible();
+    await expect(upBtn).toBeDisabled();
+    await expect(downBtn).toBeEnabled();
+
+    // First row input focus ring stays visible and unclipped
+    const firstInput = scroller.locator('input').first();
+    await firstInput.focus();
+    await expect(firstInput).toBeFocused();
+
+    // Click Down chevron -> enters middle state (both directions scrollable)
+    await downBtn.click();
+    await expect
+      .poll(async () => scroller.evaluate((el) => el.scrollTop), { timeout: 5_000 })
+      .toBeGreaterThan(20);
+    await expect(wrap).toHaveAttribute('data-can-scroll-up', 'true');
+    await expect(cueBar).toHaveAttribute('data-state', 'middle');
+
+    // Scroll to bottom -> bottom fade hides, Up enabled, Down disabled, last row unclipped
+    await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForTimeout(150);
+    await expect(wrap).toHaveAttribute('data-can-scroll-up', 'true');
+    await expect(wrap).toHaveAttribute('data-can-scroll-down', 'false');
+    await expect(cueBar).toHaveAttribute('data-state', 'bottom');
+    await expect(cueBar.getByText('More rows above')).toBeVisible();
+    await expect(upBtn).toBeEnabled();
+    await expect(downBtn).toBeDisabled();
+
+    const lastRowClipCheck = await scroller.evaluate((el) => {
+      const last = el.querySelector('.cp-table-row-slot:last-child');
+      if (!last) return null;
+      const lr = last.getBoundingClientRect();
+      const er = el.getBoundingClientRect();
+      return {
+        bottomOk: lr.bottom <= er.bottom + 1.5,
+        topOk: lr.top >= er.top - 1.5,
+      };
+    });
+    expect(lastRowClipCheck).toEqual({ bottomOk: true, topOk: true });
+
+    // Reduced motion chevron click scrolls immediately and preserves preview scale transform
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const prevTop = await scroller.evaluate((el) => el.scrollTop);
+    await upBtn.click();
+    await page.waitForTimeout(100);
+    const nextTop = await scroller.evaluate((el) => el.scrollTop);
+    expect(nextTop).toBeLessThan(prevTop);
+
+    const reducedPreviewCheck = await page.evaluate(() => {
+      const sheet = document.querySelector('.cp-pv-sheet') as HTMLElement | null;
+      const canvas = document.querySelector('.cp-pv-canvas') as HTMLElement | null;
+      if (!sheet || !canvas) return null;
+      const sr = sheet.getBoundingClientRect();
+      const cr = canvas.getBoundingClientRect();
+      return {
+        transform: getComputedStyle(sheet).transform,
+        fitsHeight: sr.height <= cr.height + 1.5,
+        fitsWidth: sr.width <= cr.width + 1.5,
+      };
+    });
+    expect(reducedPreviewCheck).not.toBeNull();
+    expect(reducedPreviewCheck!.transform).not.toBe('none');
+    expect(reducedPreviewCheck!.fitsHeight).toBe(true);
+    expect(reducedPreviewCheck!.fitsWidth).toBe(true);
+
+    // Check preview sizing, A4 aspect ratio, toolbar overlap, and tab bar at representative viewports
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const expectedMinSheetHeight: Array<{ w: number; h: number; minSheetH: number; expectSingleScroll: boolean }> = [
+      { w: 1920, h: 1080, minSheetH: 820, expectSingleScroll: true },
+      { w: 1600, h: 900, minSheetH: 650, expectSingleScroll: true },
+      { w: 1440, h: 900, minSheetH: 650, expectSingleScroll: true },
+      { w: 1280, h: 720, minSheetH: 480, expectSingleScroll: true },
+      { w: 1242, h: 736, minSheetH: 495, expectSingleScroll: true },
+      { w: 1024, h: 768, minSheetH: 520, expectSingleScroll: true },
+    ];
+
+    for (const vp of expectedMinSheetHeight) {
+      await page.setViewportSize({ width: vp.w, height: vp.h });
+      await page.waitForTimeout(250);
+      const m = await page.evaluate(() => {
+        const sizer = document.querySelector('.cp-pv-sizer') as HTMLElement | null;
+        const meta = document.querySelector('.cp-pv-toolbar-meta') as HTMLElement | null;
+        const ctrls = document.querySelector('.cp-pv-toolbar-controls') as HTMLElement | null;
+        const body = document.querySelector('.cp-editor-body') as HTMLElement | null;
+        const tabsBar = document.querySelector('.cp-tabs-bar') as HTMLElement | null;
+        if (!sizer || !meta || !ctrls || !body || !tabsBar) return null;
+        const sr = sizer.getBoundingClientRect();
+        const mr = meta.getBoundingClientRect();
+        const cr = ctrls.getBoundingClientRect();
+        return {
+          sheetW: sr.width,
+          sheetH: sr.height,
+          ratio: sr.width / sr.height,
+          toolbarGap: cr.left - mr.right,
+          bodyScrolls: body.scrollHeight > body.clientHeight + 2,
+          tabsOverflow: tabsBar.scrollWidth > tabsBar.clientWidth + 1,
+        };
+      });
+      expect(m).not.toBeNull();
+      expect(m!.sheetH).toBeGreaterThanOrEqual(vp.minSheetH);
+      expect(Math.abs(m!.ratio - 595 / 842)).toBeLessThan(0.015);
+      expect(m!.toolbarGap).toBeGreaterThanOrEqual(4);
+      if (vp.expectSingleScroll) {
+        expect(m!.bodyScrolls).toBe(false);
+      }
+      if (vp.w >= 1024) {
+        expect(m!.tabsOverflow).toBe(false);
+      }
+    }
+
+    // Delete rows back down to 2 -> scroll cue bar and fades disappear cleanly
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(150);
+    for (let i = 0; i < 12; i++) {
+      await scroller.locator('button[aria-label^="Delete custom row"]').last().click();
+      await page.waitForTimeout(290);
+    }
+    await expect(wrap).toHaveAttribute('data-can-scroll', 'false');
+    await expect(cueBar).toHaveCount(0);
+
+    expect(consoleErrors).toEqual([]);
+  });
 });

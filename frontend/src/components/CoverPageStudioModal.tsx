@@ -220,25 +220,10 @@ export const CoverPageStudioModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-labelledby="cp-studio-title"
-      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
-      style={{
-        zIndex: 1050,
-        padding: '16px',
-        fontFamily: 'var(--font-sans)',
-      }}
+      className={`modal-backdrop cp-studio-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
     >
       <div
-        className={`modal-surface${isExiting ? ' modal-surface--exiting' : ''}`}
-        style={{
-          width: 'min(96vw, 1580px)',
-          height: 'min(94vh, 960px)',
-          display: 'flex',
-          flexDirection: 'column',
-          backgroundColor: 'var(--surface-alt)',
-          borderRadius: 'var(--radius-md)',
-          border: '1px solid var(--neutral-1)',
-          overflow: 'hidden',
-        }}
+        className={`modal-surface cp-studio-dialog${isExiting ? ' modal-surface--exiting' : ''}`}
       >
         <header className="cp-hdr">
           <div className="cp-hdr-identity">
@@ -348,7 +333,7 @@ export const CoverPageStudioModal: React.FC = () => {
           </div>
         </header>
 
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+        <div className="cp-studio-body">
           <div className="cp-editor-pane">
             <div className="cp-tabs-bar">
               <div
@@ -410,7 +395,7 @@ export const CoverPageStudioModal: React.FC = () => {
               </div>
             </div>
 
-            <div className="cp-editor-body overscroll-contain">
+            <div className={`cp-editor-body overscroll-contain${activeTab === 'audit' ? ' cp-editor-body--fill' : ''}`}>
               {activeTab === 'audit' && (
                 <CoverPageAuditTab
                   tabSwitchSeq={tabSwitchSeq}
