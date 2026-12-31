@@ -9,11 +9,11 @@ import { logoutWorkstation } from '../lib/api';
 import { confirmDialog } from './ConfirmModal';
 import { WipeDataModal } from './WipeDataModal';
 import { RollingNumber } from './RollingNumber';
-import { prefersReducedMotion } from '../lib/motion';
+import { MOTION_DUR, prefersReducedMotion } from '../lib/motion';
 
 const SESSION_ID_KEY = 'pdfpack_workstation_session_id';
 const SESSION_STARTED_AT_KEY = 'pdfpack_session_started_at';
-const MENU_EXIT_MS = 140;
+const MENU_EXIT_MS = MOTION_DUR.exit;
 
 interface HeaderMenuProps {
   onOpen?: () => void;

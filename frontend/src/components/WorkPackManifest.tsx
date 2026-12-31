@@ -709,25 +709,7 @@ export const WorkPackManifest: React.FC = () => {
                 >
                   {/* Left Grip Handle */}
                   <div
-                    style={{
-                      cursor: 'grab',
-                      color: 'var(--faint)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: '12px',
-                      flexShrink: 0,
-                      opacity: 0.5,
-                      transition: 'opacity var(--dur-instant) var(--ease-standard), color var(--dur-instant) var(--ease-standard)',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.opacity = '1';
-                      e.currentTarget.style.color = 'var(--ink)';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.opacity = '0.5';
-                      e.currentTarget.style.color = 'var(--faint)';
-                    }}
+                    className="workpack-drag-handle"
                     title="Drag to reorder"
                   >
                     <GripVertical size={14} />
