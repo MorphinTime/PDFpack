@@ -330,6 +330,7 @@ export const VaultPane: React.FC = () => {
       style={{
         width: isVaultPaneCollapsed ? '44px' : 'var(--side-pane-width)',
         minWidth: isVaultPaneCollapsed ? '44px' : 'var(--side-pane-width)',
+        maxWidth: isVaultPaneCollapsed ? '44px' : 'var(--side-pane-width)',
         backgroundColor: isVaultPaneCollapsed ? 'var(--surface-alt)' : 'var(--surface)',
         borderRight: '1px solid var(--neutral-1)',
         display: 'flex',
@@ -388,6 +389,7 @@ export const VaultPane: React.FC = () => {
         style={{
           width: 'var(--side-pane-width)',
           minWidth: 'var(--side-pane-width)',
+          maxWidth: 'var(--side-pane-width)',
           flexShrink: 0,
         }}
       >

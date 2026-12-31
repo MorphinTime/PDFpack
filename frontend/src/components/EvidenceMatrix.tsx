@@ -157,8 +157,9 @@ export const EvidenceMatrix: React.FC = () => {
     <section
       className={`side-pane side-pane--right${isEvidenceMatrixCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isEvidenceMatrixCollapsed ? '44px' : 'var(--right-panel-width)',
-        minWidth: isEvidenceMatrixCollapsed ? '44px' : 'var(--right-panel-width)',
+        width: isEvidenceMatrixCollapsed ? '44px' : 'var(--side-pane-width)',
+        minWidth: isEvidenceMatrixCollapsed ? '44px' : 'var(--side-pane-width)',
+        maxWidth: isEvidenceMatrixCollapsed ? '44px' : 'var(--side-pane-width)',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
         borderRight: '1px solid var(--neutral-1)',
@@ -218,7 +219,12 @@ export const EvidenceMatrix: React.FC = () => {
       <div
         className="side-pane-inner"
         aria-hidden={isEvidenceMatrixCollapsed}
-        style={{ width: 'var(--right-panel-width)' }}
+        style={{
+          width: 'var(--side-pane-width)',
+          minWidth: 'var(--side-pane-width)',
+          maxWidth: 'var(--side-pane-width)',
+          flexShrink: 0,
+        }}
       >
         <div
           style={{

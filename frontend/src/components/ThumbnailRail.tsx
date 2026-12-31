@@ -227,8 +227,9 @@ export const ThumbnailRail: React.FC = () => {
     <aside
       className={`side-pane side-pane--left${isThumbnailRailCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isThumbnailRailCollapsed ? '44px' : 'var(--left-rail-width)',
-        minWidth: isThumbnailRailCollapsed ? '44px' : 'var(--left-rail-width)',
+        width: isThumbnailRailCollapsed ? '44px' : 'var(--side-pane-width)',
+        minWidth: isThumbnailRailCollapsed ? '44px' : 'var(--side-pane-width)',
+        maxWidth: isThumbnailRailCollapsed ? '44px' : 'var(--side-pane-width)',
         backgroundColor: isThumbnailRailCollapsed ? 'var(--surface-alt)' : 'var(--canvas)',
         borderRight: '1px solid var(--neutral-1)',
       }}
@@ -284,7 +285,10 @@ export const ThumbnailRail: React.FC = () => {
         className="side-pane-inner"
         aria-hidden={isThumbnailRailCollapsed}
         style={{
-          width: 'var(--left-rail-width)',
+          width: 'var(--side-pane-width)',
+          minWidth: 'var(--side-pane-width)',
+          maxWidth: 'var(--side-pane-width)',
+          flexShrink: 0,
         }}
       >
       {/* Rail Header */}

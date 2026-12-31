@@ -103,7 +103,10 @@ export const SemanticRelatedSection: React.FC = () => {
             gap: '2px',
           }}
         >
-          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>
+          <span
+            title={item.filename || 'Document'}
+            style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}
+          >
             {item.filename || 'Document'} · Page {item.page_number} ({Math.round(item.score * 100)}%)
           </span>
           <span

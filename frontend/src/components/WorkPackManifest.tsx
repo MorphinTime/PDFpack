@@ -232,8 +232,9 @@ export const WorkPackManifest: React.FC = () => {
     <aside
       className={`side-pane side-pane--right${isWorkPackManifestCollapsed ? ' side-pane--collapsed' : ''}`}
       style={{
-        width: isWorkPackManifestCollapsed ? '44px' : 'var(--right-panel-width)',
-        minWidth: isWorkPackManifestCollapsed ? '44px' : 'var(--right-panel-width)',
+        width: isWorkPackManifestCollapsed ? '44px' : 'var(--side-pane-width)',
+        minWidth: isWorkPackManifestCollapsed ? '44px' : 'var(--side-pane-width)',
+        maxWidth: isWorkPackManifestCollapsed ? '44px' : 'var(--side-pane-width)',
         backgroundColor: 'var(--surface-alt)',
         borderLeft: '1px solid var(--neutral-1)',
         fontFamily: 'var(--font-sans)',
@@ -290,7 +291,10 @@ export const WorkPackManifest: React.FC = () => {
         className="side-pane-inner"
         aria-hidden={isWorkPackManifestCollapsed}
         style={{
-          width: 'var(--right-panel-width)',
+          width: 'var(--side-pane-width)',
+          minWidth: 'var(--side-pane-width)',
+          maxWidth: 'var(--side-pane-width)',
+          flexShrink: 0,
         }}
       >
       {/* Manifest Header */}

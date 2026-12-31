@@ -11,19 +11,34 @@
   transition:
     width var(--dur-emphasis) var(--ease-standard),
     min-width var(--dur-emphasis) var(--ease-standard),
+    max-width var(--dur-emphasis) var(--ease-standard),
     background-color var(--dur-normal) var(--ease-standard);
 }
 
+.side-pane:not(.side-pane--collapsed) {
+  width: var(--side-pane-width);
+  min-width: var(--side-pane-width);
+  max-width: var(--side-pane-width);
+}
+
 .side-pane--collapsed {
+  width: 44px;
+  min-width: 44px;
+  max-width: 44px;
   transition:
     width var(--dur-emphasis) var(--ease-standard),
     min-width var(--dur-emphasis) var(--ease-standard),
+    max-width var(--dur-emphasis) var(--ease-standard),
     background-color var(--dur-normal) var(--ease-standard);
 }
 
 .side-pane-inner {
   display: flex;
   flex-direction: column;
+  width: var(--side-pane-width);
+  min-width: var(--side-pane-width);
+  max-width: var(--side-pane-width);
+  flex-shrink: 0;
   height: 100%;
   min-height: 0;
   overflow: hidden;
