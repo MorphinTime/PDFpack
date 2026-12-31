@@ -17,13 +17,12 @@ import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
-import { Checkbox } from './ui/Checkbox';
+import { clearTutorialOpener, getTutorialOpener } from '../lib/tutorialStorage';
 import { getNextRovingIndex } from './ui/helpers';
 import { RollingNumber } from './RollingNumber';
 import { SlidingPill } from './SlidingIndicator';
 import {
   TUTORIAL_STEPS,
-  TUTORIAL_STORAGE_KEY,
   type TutorialStepId,
 } from './tutorialContent';
 import {
@@ -48,12 +47,14 @@ export const TutorialModal: React.FC = () => {
   const {
     tutorialModalOpen,
     tutorialInitialStep,
+    tutorialOpenSeq,
     setTutorialModal,
     setVaultModal,
   } = useWorkstationStore(
     useShallow((s) => ({
       tutorialModalOpen: s.tutorialModalOpen,
       tutorialInitialStep: s.tutorialInitialStep,
+      tutorialOpenSeq: s.tutorialOpenSeq,
       setTutorialModal: s.setTutorialModal,
       setVaultModal: s.setVaultModal,
     }))
@@ -64,7 +65,7 @@ export const TutorialModal: React.FC = () => {
 
   return (
     <TutorialModalContent
-      key={tutorialInitialStep}
+      key={tutorialOpenSeq}
       tutorialModalOpen={tutorialModalOpen}
       initialStep={tutorialInitialStep}
       isExiting={isExiting}
@@ -94,19 +95,29 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
   );
   const [stepDirection, setStepDirection] = useState<'next' | 'prev'>('next');
   const [visited, setVisited] = useState<Set<number>>(() => new Set([stepIndex]));
-  const [dontShowAgain, setDontShowAgain] = useState(
-    () => typeof window !== 'undefined' && localStorage.getItem(TUTORIAL_STORAGE_KEY) === 'true'
-  );
   const [copiedQuery, setCopiedQuery] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!tutorialModalOpen) return;
+    const explicitOpener = getTutorialOpener();
+    if (explicitOpener) {
+      returnFocusRef.current = explicitOpener;
+      clearTutorialOpener();
+    } else if (!returnFocusRef.current && document.activeElement instanceof HTMLElement) {
+      returnFocusRef.current = document.activeElement;
+    }
+  }, [tutorialModalOpen]);
 
   useModalFocusTrap(tutorialModalOpen, dialogRef, {
     initialFocusRef: activeTabRef,
+    returnFocusRef,
   });
 
   useEffect(() => {
@@ -138,17 +149,6 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
   const handleClose = useCallback(() => {
     setTutorialModal(false);
   }, [setTutorialModal]);
-
-  const handleDontShowChange = (checked: boolean) => {
-    setDontShowAgain(checked);
-    if (typeof window !== 'undefined') {
-      if (checked) {
-        localStorage.setItem(TUTORIAL_STORAGE_KEY, 'true');
-      } else {
-        localStorage.removeItem(TUTORIAL_STORAGE_KEY);
-      }
-    }
-  };
 
   const handleOpenVault = () => {
     setTutorialModal(false);
@@ -376,12 +376,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
         {/* Footer */}
         <footer className="tut-footer">
           <div className="tut-footer-left">
-            <Checkbox
-              checked={dontShowAgain}
-              onChange={handleDontShowChange}
-              label="Don't show on startup"
-              compact
-            />
+            <span className="tut-footer-hint">Reopen anytime from Help</span>
           </div>
 
           <div className="tut-footer-dots" role="group" aria-label="Jump to step">

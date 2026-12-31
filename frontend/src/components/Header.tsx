@@ -33,6 +33,7 @@ import { MagneticButton } from './ui/InteractiveEffects';
 import { fetchSearchSuggestions } from '../lib/api';
 import { countActiveSearchFilters, extractExplicitNearDistance } from '../lib/searchOptions';
 import { classifyQueryClient } from './searchGuide';
+import { setTutorialOpener } from '../lib/tutorialStorage';
 import { filterPdfFiles } from '../store/workstationHelpers';
 import type { SuggestItem } from '../types';
 
@@ -716,6 +717,9 @@ export const Header: React.FC = () => {
               onOpenGuide={() => {
                 setSuggestOpen(false);
                 setSuggestActiveIndex(-1);
+                const searchInput =
+                  searchBoxRef.current?.querySelector<HTMLElement>('input[type="search"]') ?? null;
+                setTutorialOpener(searchInput);
                 setTutorialModal(true, 2);
               }}
             />
@@ -765,7 +769,10 @@ export const Header: React.FC = () => {
         {/* Visible Help Trigger */}
         <button
           type="button"
-          onClick={() => setTutorialModal(true, 0)}
+          onClick={(e) => {
+            setTutorialOpener(e.currentTarget);
+            setTutorialModal(true, 0);
+          }}
           className="header-btn"
           title="Help & search guide"
           aria-label="Help & search guide"

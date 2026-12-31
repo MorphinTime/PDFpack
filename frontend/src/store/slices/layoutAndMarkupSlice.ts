@@ -9,6 +9,7 @@ import {
   sameDocId,
   toAttachedMarkupRecord,
 } from '../workstationHelpers';
+import { dismissTutorialVersion } from '../../lib/tutorialStorage';
 import type { AttachedMarkupRecord } from '../../types';
 import type { PaneLayoutState, WorkstationState } from '../workstationTypes';
 
@@ -20,6 +21,7 @@ export type LayoutAndMarkupSlice = Pick<
   | 'aboutModalOpen'
   | 'tutorialModalOpen'
   | 'tutorialInitialStep'
+  | 'tutorialOpenSeq'
   | 'coverPageModalOpen'
   | 'isVaultPaneCollapsed'
   | 'isThumbnailRailCollapsed'
@@ -120,6 +122,7 @@ export const createLayoutAndMarkupSlice: StateCreator<
   aboutModalOpen: false,
   tutorialModalOpen: false,
   tutorialInitialStep: 0,
+  tutorialOpenSeq: 0,
   coverPageModalOpen: false,
   isVaultPaneCollapsed: false,
   isThumbnailRailCollapsed: true,
@@ -551,9 +554,24 @@ export const createLayoutAndMarkupSlice: StateCreator<
   setExportModal: (open) => set({ exportModalOpen: open }),
   setIndexingModal: (open) => set({ indexingModalOpen: open }),
   setAboutModal: (open) => set({ aboutModalOpen: open }),
-  setTutorialModal: (open, step) =>
-    set((state) => ({
-      tutorialModalOpen: open,
-      tutorialInitialStep: typeof step === 'number' ? step : open ? state.tutorialInitialStep : 0,
-    })),
+  setTutorialModal: (open, step) => {
+    if (!open && get().tutorialModalOpen) {
+      dismissTutorialVersion();
+    }
+    set((state) => {
+      if (open) {
+        const nextStep = typeof step === 'number' ? step : state.tutorialInitialStep;
+        const unchanged =
+          state.tutorialModalOpen && nextStep === state.tutorialInitialStep;
+        return {
+          tutorialModalOpen: true,
+          tutorialInitialStep: nextStep,
+          tutorialOpenSeq: unchanged ? state.tutorialOpenSeq : state.tutorialOpenSeq + 1,
+        };
+      }
+      return {
+        tutorialModalOpen: false,
+      };
+    });
+  },
 });

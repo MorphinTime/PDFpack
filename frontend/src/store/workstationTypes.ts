@@ -123,6 +123,7 @@ export interface WorkstationState {
   aboutModalOpen: boolean;
   tutorialModalOpen: boolean;
   tutorialInitialStep: number;
+  tutorialOpenSeq: number;
   coverPageModalOpen: boolean;
   isVaultPaneCollapsed: boolean;
   isThumbnailRailCollapsed: boolean;

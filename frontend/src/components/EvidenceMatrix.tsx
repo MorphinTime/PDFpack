@@ -8,6 +8,7 @@ import { SemanticRelatedSection } from './SemanticRelatedSection';
 import { RollingNumber } from './RollingNumber';
 import { BlockHopLoader } from './ui/CreativeLoaders';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
+import { setTutorialOpener } from '../lib/tutorialStorage';
 import {
   buildWorkpackSheetKeySet,
   makeSheetSelectionKey,
@@ -523,7 +524,10 @@ export const EvidenceMatrix: React.FC = () => {
                 <button
                   type="button"
                   className="header-search-opt-pill"
-                  onClick={() => setTutorialModal(true, 2)}
+                  onClick={(e) => {
+                    setTutorialOpener(e.currentTarget);
+                    setTutorialModal(true, 2);
+                  }}
                 >
                   Open search guide
                 </button>
@@ -613,7 +617,10 @@ export const EvidenceMatrix: React.FC = () => {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setTutorialModal(true, 2)}
+                    onClick={(e) => {
+                      setTutorialOpener(e.currentTarget);
+                      setTutorialModal(true, 2);
+                    }}
                     className="btn-muted ready-search-cta"
                   >
                     <span>See search syntax</span>

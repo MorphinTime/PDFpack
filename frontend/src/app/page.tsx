@@ -11,7 +11,7 @@ import { EvidenceMatrix } from '../components/EvidenceMatrix';
 import { WorkPackManifest } from '../components/WorkPackManifest';
 import { FooterStatusBar } from '../components/FooterStatusBar';
 import { ErrorBoundary } from '../components/ErrorBoundary';
-import { TUTORIAL_STORAGE_KEY } from '../components/tutorialContent';
+import { setTutorialOpener, shouldAutoOpenTutorial } from '../lib/tutorialStorage';
 import { GlobalConfirmModal, isConfirmDialogOpen } from '../components/ConfirmModal';
 import { DuplicateFileModal } from '../components/DuplicateFileModal';
 import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
@@ -148,7 +148,7 @@ function WorkstationContent() {
   // Hydrate saved pane collapse state on client mount (avoids SSR mismatch)
   useEffect(() => {
     hydratePaneLayout();
-    if (typeof window !== 'undefined' && localStorage.getItem(TUTORIAL_STORAGE_KEY) !== 'true') {
+    if (shouldAutoOpenTutorial()) {
       setTutorialModal(true, 0);
     }
   }, [hydratePaneLayout, setTutorialModal]);
@@ -216,6 +216,11 @@ function WorkstationContent() {
 
       if (e.key === '?') {
         e.preventDefault();
+        setTutorialOpener(
+          window.document.activeElement instanceof HTMLElement
+            ? window.document.activeElement
+            : null
+        );
         setTutorialModal(true, 0);
         return;
       }

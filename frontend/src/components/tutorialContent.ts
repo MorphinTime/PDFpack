@@ -1,4 +1,8 @@
 import { SEARCH_MODES, type SearchModeId } from './searchGuide';
+export {
+  TUTORIAL_STORAGE_KEY,
+  TUTORIAL_VERSION,
+} from '../lib/tutorialStorage';
 
 export type TutorialStepId =
   | 'overview'
@@ -15,8 +19,6 @@ export interface TutorialStepMeta {
   title: string;
   summary: string;
 }
-
-export const TUTORIAL_STORAGE_KEY = 'pdfpack_tutorial_dismissed';
 
 export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   {

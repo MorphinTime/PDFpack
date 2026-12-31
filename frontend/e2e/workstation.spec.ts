@@ -674,4 +674,126 @@ test.describe('PDFpack authenticated workstation workflow', () => {
       }
     }
   });
+
+  test('Help/guide modal persists dismissed version, reopens on version change or Help click, closes on Escape, and returns focus', async ({
+    page,
+  }) => {
+    test.setTimeout(45_000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    const guideDialog = page.locator('[role="dialog"][aria-labelledby="tutorial-modal-title"]');
+    const helpBtn = page.getByRole('button', { name: /help & search guide/i });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/login');
+    await page.locator('input[type="password"]').fill(password);
+    await page.getByRole('button', { name: /open pdfpack/i }).click();
+    await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+
+    // 1. First visit (no dismissed version in localStorage) opens the guide automatically
+    await expect(guideDialog).toBeVisible({ timeout: 10_000 });
+    const storedBeforeClose = await page.evaluate(() =>
+      window.localStorage.getItem('pdfpack_tutorial_dismissed')
+    );
+    expect(storedBeforeClose).toBeNull();
+
+    // Verify smooth enter/exit transition classes are wired
+    const enterTransition = await guideDialog.evaluate((el) => getComputedStyle(el).transitionDuration);
+    expect(parseFloat(enterTransition)).toBeGreaterThan(0);
+
+    // 2. Closing via Close guide persists the dismissed version and triggers exit motion
+    await guideDialog.getByRole('button', { name: /close guide/i }).click();
+    await expect(guideDialog).toBeHidden({ timeout: 5_000 });
+    const dismissedVersion = await page.evaluate(() =>
+      window.localStorage.getItem('pdfpack_tutorial_dismissed')
+    );
+    expect(dismissedVersion).toBe('1');
+
+    // 3. Reload keeps the guide closed and keeps the user logged in
+    await page.reload();
+    await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+    await expect(helpBtn).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(400);
+    await expect(guideDialog).toBeHidden();
+
+    // 4. Navigating back to the workstation keeps the guide closed
+    await page.goto('/?check=1');
+    await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+    await expect(helpBtn).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(300);
+    await expect(guideDialog).toBeHidden();
+
+    await page.goto('/');
+    await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+    await expect(helpBtn).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(300);
+    await expect(guideDialog).toBeHidden();
+
+    // 5. Explicit Help click reopens the guide; Escape closes it and returns focus to Help
+    await helpBtn.click();
+    await expect(guideDialog).toBeVisible({ timeout: 10_000 });
+    await expect(guideDialog.getByText('Reopen anytime from Help')).toBeVisible();
+    if (process.env.E2E_SCREENSHOT_DIR) {
+      await page.waitForTimeout(300);
+      await page.screenshot({
+        path: path.join(process.env.E2E_SCREENSHOT_DIR, 'help-modal-desktop.png'),
+      });
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.waitForTimeout(150);
+      await page.screenshot({
+        path: path.join(process.env.E2E_SCREENSHOT_DIR, 'help-modal-narrow.png'),
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(100);
+    }
+    await page.keyboard.press('Escape');
+    await expect(guideDialog).toBeHidden({ timeout: 5_000 });
+    await expect(helpBtn).toBeFocused();
+
+    // 6. Version change reopens the guide automatically on reload; Escape dismisses and persists new version
+    await page.evaluate(() => {
+      window.localStorage.setItem('pdfpack_tutorial_dismissed', '0');
+    });
+    await page.reload();
+    await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+    await expect(guideDialog).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press('Escape');
+    await expect(guideDialog).toBeHidden({ timeout: 5_000 });
+    expect(
+      await page.evaluate(() => window.localStorage.getItem('pdfpack_tutorial_dismissed'))
+    ).toBe('1');
+
+    // Confirm reload stays closed after version-change dismissal
+    await page.reload();
+    await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+    await expect(helpBtn).toBeVisible({ timeout: 10_000 });
+    await page.waitForTimeout(400);
+    await expect(guideDialog).toBeHidden();
+
+    // 7. Step 3 search tester Escape still closes modal and returns focus to Help under reduced motion
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await helpBtn.click();
+    await expect(guideDialog).toBeVisible({ timeout: 10_000 });
+    const reducedMotionStyle = await guideDialog.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return {
+        transform: cs.transform,
+        transitionProperty: cs.transitionProperty,
+      };
+    });
+    expect(reducedMotionStyle.transitionProperty).toBe('opacity');
+    expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(reducedMotionStyle.transform);
+    await guideDialog.getByRole('tab', { name: /search modes/i }).click();
+    const testerInput = guideDialog.locator('#tut-query-tester');
+    await expect(testerInput).toBeVisible();
+    await testerInput.focus();
+    await page.keyboard.press('Escape');
+    await expect(guideDialog).toBeHidden({ timeout: 5_000 });
+    await expect(helpBtn).toBeFocused();
+
+    expect(consoleErrors).toEqual([]);
+  });
 });

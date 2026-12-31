@@ -6294,6 +6294,12 @@
   min-width: 0;
 }
 
+.tut-footer-hint {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 .tut-footer-dots {
   display: inline-flex;
   align-items: center;
