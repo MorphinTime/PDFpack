@@ -258,7 +258,7 @@ def test_inventory_reuses_open_document_handle(tmp_path):
     pdf_path = tmp_path / "open_handle.pdf"
     doc = pymupdf.open()
     page = doc.new_page(width=612, height=792)
-    page.insert_text((72, 100), "A" * 200, fontsize=11)
+    page.insert_text((72, 100), ("A" * 50 + "\n") * 5, fontsize=11)
     doc.save(str(pdf_path))
     doc.close()
 

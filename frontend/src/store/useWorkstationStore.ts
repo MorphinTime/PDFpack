@@ -243,7 +243,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       }
       // Max 2 panes expanded at a time: expanding Vault collapses Pages and WorkPack if needed
       let nextThumb = state.isThumbnailRailCollapsed;
-      let nextMatches = state.isEvidenceMatrixCollapsed;
+      const nextMatches = state.isEvidenceMatrixCollapsed;
       let nextWorkPack = state.isWorkPackManifestCollapsed;
       if (!nextCollapsed) {
         nextThumb = true;
@@ -265,7 +265,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set((state) => {
       const nextCollapsed = !state.isThumbnailRailCollapsed;
       let nextVault = state.isVaultPaneCollapsed;
-      let nextMatches = state.isEvidenceMatrixCollapsed;
+      const nextMatches = state.isEvidenceMatrixCollapsed;
       let nextWorkPack = state.isWorkPackManifestCollapsed;
       if (!nextCollapsed) {
         nextVault = true;
@@ -286,7 +286,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set((state) => {
       const nextCollapsed = !state.isEvidenceMatrixCollapsed;
       let nextVault = state.isVaultPaneCollapsed;
-      let nextThumb = state.isThumbnailRailCollapsed;
+      const nextThumb = state.isThumbnailRailCollapsed;
       let nextWorkPack = state.isWorkPackManifestCollapsed;
       if (!nextCollapsed) {
         nextWorkPack = true;
@@ -307,7 +307,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set((state) => {
       const nextCollapsed = !state.isWorkPackManifestCollapsed;
       let nextVault = state.isVaultPaneCollapsed;
-      let nextThumb = state.isThumbnailRailCollapsed;
+      const nextThumb = state.isThumbnailRailCollapsed;
       let nextMatches = state.isEvidenceMatrixCollapsed;
       if (!nextCollapsed) {
         nextMatches = true;

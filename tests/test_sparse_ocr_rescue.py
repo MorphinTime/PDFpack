@@ -139,6 +139,10 @@ def test_sparse_vector_page_gets_ocr_rescue_and_dedup_merge(tmp_path: Path):
         def add_regions(self, _doc_id, regions, **_kwargs):
             saved_regions.extend(regions)
 
+        def add_regions_and_statuses_batch(self, _doc_id, regions, _statuses=None, **_kwargs):
+            if regions:
+                saved_regions.extend(regions)
+
         def update_page_status(self, *_args, **_kwargs):
             return None
 
