@@ -1120,6 +1120,7 @@ class SqliteDocumentsMixin:
         unreferenced_storage_paths: List[str] = []
         remaining_documents = 0
         remaining_exports = 0
+        any_deleted = False
 
         # Build parameterized WHERE clauses matching list_documents isolation semantics
         scope_clauses: List[str] = []
@@ -1220,12 +1221,15 @@ class SqliteDocumentsMixin:
                                 "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
                                 (pattern,),
                             )
+                        idem_deleted = cursor.rowcount > 0
 
                         # 6. Purge audit logs for this scope (zero evidence)
                         cursor.execute(
                             f"DELETE FROM audit_logs WHERE {scope_where}",
                             tuple(scope_params),
                         )
+                        audit_deleted = cursor.rowcount > 0
+                        any_deleted = bool(doc_ids or export_ids or idem_deleted or audit_deleted)
 
                         # 7. Check which storage paths are now completely unreferenced
                         for sp in candidate_storage_paths:
@@ -1249,17 +1253,18 @@ class SqliteDocumentsMixin:
                         raise
 
                 # 9. Physically reclaim & zero freed pages and truncate WAL (must run outside tx)
-                with self._get_connection() as vac_conn:
-                    vac_conn.isolation_level = None
-                    vac_conn.execute("PRAGMA secure_delete = ON;")
-                    try:
-                        vac_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-                    except Exception:
-                        pass
-                    try:
-                        vac_conn.execute("VACUUM;")
-                    except Exception:
-                        pass
+                if any_deleted:
+                    with self._get_connection() as vac_conn:
+                        vac_conn.isolation_level = None
+                        vac_conn.execute("PRAGMA secure_delete = ON;")
+                        try:
+                            vac_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                        except Exception:
+                            pass
+                        try:
+                            vac_conn.execute("VACUUM;")
+                        except Exception:
+                            pass
             except Exception as e:
                 logger.error("wipe_scope_data_failed", error=str(e))
                 raise

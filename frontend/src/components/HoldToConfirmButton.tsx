@@ -10,6 +10,7 @@ interface HoldToConfirmButtonProps {
   title?: string;
   ariaLabel?: string;
   ariaBusy?: boolean;
+  overlay?: React.ReactNode;
   children: React.ReactNode;
   style?: React.CSSProperties;
 }
@@ -28,6 +29,7 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
   title,
   ariaLabel,
   ariaBusy,
+  overlay,
   children,
   style,
 }) => {
@@ -117,6 +119,7 @@ export const HoldToConfirmButton: React.FC<HoldToConfirmButtonProps> = ({
       }}
     >
       <span className="hold-confirm-fill" aria-hidden="true" />
+      {overlay}
       <span className="hold-confirm-label">{children}</span>
     </button>
   );

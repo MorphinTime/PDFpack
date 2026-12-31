@@ -578,10 +578,16 @@ class StorageVault:
                 break
             current = current.parent
 
-    def secure_unlink(self, file_path: Path, max_overwrite_bytes: int = 64 * 1024 * 1024) -> bool:
+    def secure_unlink(
+        self,
+        file_path: Path,
+        max_overwrite_bytes: int = 64 * 1024 * 1024,
+        *,
+        sync: bool = False,
+    ) -> bool:
         """
         Overwrites file data with zeros (capped at max_overwrite_bytes plus tail chunk),
-        flushes to disk, unlinks the file, and prunes empty vault shard parents.
+        optionally flushes to disk, unlinks the file, and prunes empty vault shard parents.
         Never touches database files or test corpus fixtures.
         """
         if self._is_protected_path(file_path):
@@ -610,10 +616,11 @@ class StorageVault:
                         tail_len = min(chunk_size, size - max_overwrite_bytes)
                         f.seek(size - tail_len)
                         f.write(zero_buf if tail_len == chunk_size else zero_buf[:tail_len])
-                    try:
-                        os.fsync(f.fileno())
-                    except OSError:
-                        pass
+                    if sync:
+                        try:
+                            os.fsync(f.fileno())
+                        except OSError:
+                            pass
         except OSError:
             pass
 
@@ -628,6 +635,17 @@ class StorageVault:
         except OSError:
             return False
 
+    def secure_unlink_many(self, file_paths: list[Path], *, sync: bool = False) -> int:
+        """Unlinks a batch of files in one worker call."""
+        purged = 0
+        for fpath in file_paths:
+            try:
+                if self.secure_unlink(fpath, sync=sync):
+                    purged += 1
+            except Exception:
+                pass
+        return purged
+
     def _matches_scope(self, meta: dict, org_id: Optional[str], workstation_id: Optional[str]) -> bool:
         if org_id is not None and meta.get("organization_id") != org_id:
             return False
@@ -638,12 +656,11 @@ class StorageVault:
     def _purge_session_dir_tree(self, session_dir: Path) -> None:
         if not session_dir.exists():
             return
-        for p in sorted(session_dir.rglob("*"), reverse=True):
+        for p in session_dir.rglob("*"):
             if p.is_file():
-                self.secure_unlink(p)
-            elif p.is_dir():
                 try:
-                    p.rmdir()
+                    if not self._is_protected_path(p):
+                        p.unlink(missing_ok=True)
                 except OSError:
                     pass
         try:
