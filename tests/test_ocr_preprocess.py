@@ -208,3 +208,74 @@ def test_ocr_fallback_runs_maxfilter_before_opt_in_sauvola(monkeypatch):
 
     # Order must be: pass1 ocr, autocontrast ocr, MaxFilter(3) ocr, THEN sauvola + ocr
     assert order == ["ocr", "ocr", "ocr", "sauvola", "ocr"]
+
+
+def test_ocr_fallback_upscale_1_5x_maps_bbox_and_respects_size_guard(monkeypatch):
+    monkeypatch.setenv("OCR_ENABLE_UPSCALE_FALLBACK", "true")
+    monkeypatch.setenv("OCR_ENABLE_SAUVOLA_FALLBACK", "false")
+    monkeypatch.setenv("OCR_ENABLE_DESKEW", "false")
+
+    seen_sizes: list[tuple[int, int]] = []
+    seen_dpis: list[int | None] = []
+
+    def _fake_ocr(cur_img, timeout_sec=45, dpi=None, use_osd=False):
+        seen_sizes.append(cur_img.size)
+        seen_dpis.append(dpi)
+        if cur_img.size == (300, 300):
+            # Upscaled 1.5x coords: (30, 60, 90, 30) -> (20, 40, 60, 20) in 200x200 input
+            return {
+                "text": ["CAB-2"],
+                "conf": [82.0],
+                "left": [30],
+                "top": [60],
+                "width": [90],
+                "height": [30],
+            }
+        return {"text": [], "conf": [], "left": [], "top": [], "width": [], "height": []}
+
+    out: list[dict] = []
+    tf = CoordinateTransform(page_width_points=200, page_height_points=200, rotation_degrees=0, dpi=200)
+    img = Image.new("L", (200, 200), 255)
+    with patch.object(ocr_mod, "run_fast_ocr_dict", side_effect=_fake_ocr):
+        ocr_mod.TiledOCREngine._extract_image_words(
+            img=img,
+            angle=0,
+            transform=tf,
+            tile_offset_x=0,
+            tile_offset_y=0,
+            out_regions=out,
+            enable_line_thinning=True,
+            dpi=200,
+        )
+
+    assert seen_sizes == [(200, 200), (200, 200), (200, 200), (300, 300)]
+    assert seen_dpis == [200, 200, 200, 300]
+    assert len(out) == 1
+    assert out[0]["raw_text"] == "CAB-2"
+    bb = out[0]["bbox"]
+    assert (bb.x, bb.y, bb.width, bb.height) == pytest.approx(
+        (20.0 * 72 / 200, 200.0 - (40.0 + 20.0) * 72 / 200, 60.0 * 72 / 200, 20.0 * 72 / 200),
+        abs=0.5,
+    )
+
+    # Size guard: images > 3600px on longest side skip 1.5x upscale
+    large_sizes: list[tuple[int, int]] = []
+
+    def _fake_large_ocr(cur_img, timeout_sec=45, dpi=None, use_osd=False):
+        large_sizes.append(cur_img.size)
+        return {"text": [], "conf": [], "left": [], "top": [], "width": [], "height": []}
+
+    large_img = Image.new("L", (3601, 100), 255)
+    with patch.object(ocr_mod, "run_fast_ocr_dict", side_effect=_fake_large_ocr):
+        ocr_mod.TiledOCREngine._extract_image_words(
+            img=large_img,
+            angle=0,
+            transform=tf,
+            tile_offset_x=0,
+            tile_offset_y=0,
+            out_regions=[],
+            enable_line_thinning=True,
+            dpi=200,
+        )
+
+    assert large_sizes == [(3601, 100), (3601, 100), (3601, 100)]

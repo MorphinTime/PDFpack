@@ -23,6 +23,7 @@ from pdfpack_common.settings import (
     get_ocr_enable_denoise_fallback,
     get_ocr_enable_deskew,
     get_ocr_enable_rapidocr_second_opinion,
+    get_ocr_enable_upscale_fallback,
     get_ocr_fallback_passes,
     get_ocr_enable_sauvola_fallback,
     get_ocr_page_timeout_seconds,
@@ -739,9 +740,15 @@ class TiledOCREngine:
         def _run_one_pass(
             cur_img: Image.Image,
             inv_transform: Optional[InverseTransform] = None,
+            pass_dpi: Optional[int] = None,
         ) -> int:
             try:
-                data = run_fast_ocr_dict(cur_img, timeout_sec=timeout_sec, dpi=dpi, use_osd=use_osd)
+                data = run_fast_ocr_dict(
+                    cur_img,
+                    timeout_sec=timeout_sec,
+                    dpi=pass_dpi if pass_dpi is not None else dpi,
+                    use_osd=use_osd,
+                )
             except RuntimeError as timeout_err:
                 raise RuntimeError(f"OCR_TIMEOUT: {timeout_err}") from timeout_err
             except pytesseract.TesseractNotFoundError:
@@ -890,5 +897,22 @@ class TiledOCREngine:
                     return _run_one_pass(deskewed_img, inv_transform=inv_tf)
 
                 _try_fallback("deskew", _deskew_pass)
+
+            # Fallback 5 (opt-in, default False): 1.5x Lanczos upscale for small/dense low-yield text
+            if (
+                hi_count < LOW_YIELD_HI_CONF_THRESHOLD
+                and get_ocr_enable_upscale_fallback()
+                and max(gray_img.size) <= 3600
+            ):
+                def _upscale_pass() -> int:
+                    scale = 1.5
+                    up_w = max(1, int(round(gray_img.width * scale)))
+                    up_h = max(1, int(round(gray_img.height * scale)))
+                    up_img = gray_img.resize((up_w, up_h), Image.Resampling.LANCZOS)
+                    inv_tf = InverseTransform(a=1.0 / scale, d=1.0 / scale)
+                    scaled_dpi = int(round(dpi * scale)) if dpi is not None and dpi > 0 else None
+                    return _run_one_pass(up_img, inv_transform=inv_tf, pass_dpi=scaled_dpi)
+
+                hi_count = max(hi_count, _try_fallback("upscale_1_5x", _upscale_pass))
 
         return
