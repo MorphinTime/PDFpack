@@ -9,15 +9,15 @@
   overflow: hidden;
   user-select: none;
   transition:
-    width var(--dur-normal) var(--ease-standard),
-    min-width var(--dur-normal) var(--ease-standard),
+    width var(--dur-emphasis) var(--ease-standard),
+    min-width var(--dur-emphasis) var(--ease-standard),
     background-color var(--dur-normal) var(--ease-standard);
 }
 
 .side-pane--collapsed {
   transition:
-    width var(--dur-normal) var(--ease-standard) 40ms,
-    min-width var(--dur-normal) var(--ease-standard) 40ms,
+    width var(--dur-emphasis) var(--ease-standard),
+    min-width var(--dur-emphasis) var(--ease-standard),
     background-color var(--dur-normal) var(--ease-standard);
 }
 
@@ -2414,8 +2414,9 @@ main [style*="overflow"] {
 
 .vault-tabs-track {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  width: 100%;
   gap: 2px;
   padding: 2px;
   border-radius: var(--radius-sm);
@@ -2427,7 +2428,8 @@ main [style*="overflow"] {
 .vault-tab-btn {
   position: relative;
   z-index: 1;
-  padding: 3px 7px;
+  flex: 1 1 auto;
+  padding: 3px 6px;
   font-family: var(--font-sans);
   font-size: var(--text-micro);
   font-weight: 500;
@@ -2437,9 +2439,26 @@ main [style*="overflow"] {
   color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
+  text-align: center;
   transition:
     color var(--dur-fast) var(--ease-standard),
     scale var(--dur-normal) var(--ease-standard);
+}
+
+.vault-list-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.vault-list-meta-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .vault-tab-btn[data-sliding-active='true'] {

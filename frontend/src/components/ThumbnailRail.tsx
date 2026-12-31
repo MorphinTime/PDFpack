@@ -25,6 +25,69 @@ import {
   PanelLeftOpen,
 } from 'lucide-react';
 
+interface PageThumbnailImgProps {
+  src: string;
+  pageNumber: number;
+  isSideways: boolean;
+  effectiveRotation: number;
+}
+
+const PageThumbnailImg: React.FC<PageThumbnailImgProps> = ({
+  src,
+  pageNumber,
+  isSideways,
+  effectiveRotation,
+}) => {
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const imgRef = useRef<HTMLImageElement>(null);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete) {
+      setStatus(img.naturalWidth > 0 ? 'loaded' : 'error');
+    }
+  }, [src]);
+
+  if (status === 'error') {
+    return (
+      <span
+        role="img"
+        aria-label={`Sheet ${pageNumber} preview unavailable`}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--faint)',
+          width: '100%',
+          height: '100%',
+        }}
+      >
+        <FileImage size={20} strokeWidth={1.5} aria-hidden="true" />
+      </span>
+    );
+  }
+
+  return (
+    /* eslint-disable-next-line @next/next/no-img-element */
+    <img
+      ref={imgRef}
+      src={src}
+      alt=""
+      loading="lazy"
+      onLoad={() => setStatus('loaded')}
+      onError={() => setStatus('error')}
+      style={{
+        maxWidth: isSideways ? '74px' : '100%',
+        maxHeight: isSideways ? '190px' : '100%',
+        objectFit: 'contain',
+        opacity: status === 'loaded' ? 1 : 0,
+        transform: effectiveRotation !== 0 ? `rotate(${effectiveRotation}deg)` : undefined,
+        transition: `opacity var(--dur-normal) ${MOTION_EASE.standard}, transform var(--dur-normal) ${MOTION_EASE.standard}`,
+      }}
+    />
+  );
+};
+
 export const ThumbnailRail: React.FC = () => {
   const {
     document,
@@ -494,18 +557,12 @@ export const ThumbnailRail: React.FC = () => {
                     justifyContent: 'center',
                   }}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <PageThumbnailImg
+                    key={thumbUrl}
                     src={thumbUrl}
-                    alt={`Sheet ${pg.page_number}`}
-                    loading="lazy"
-                    style={{
-                      maxWidth: isSideways ? '74px' : '100%',
-                      maxHeight: isSideways ? '190px' : '100%',
-                      objectFit: 'contain',
-                      transform: effectiveRotation !== 0 ? `rotate(${effectiveRotation}deg)` : undefined,
-                      transition: `transform var(--dur-normal) ${MOTION_EASE.standard}`,
-                    }}
+                    pageNumber={pg.page_number}
+                    isSideways={isSideways}
+                    effectiveRotation={effectiveRotation}
                   />
                   {effectiveRotation !== 0 && (
                     <span

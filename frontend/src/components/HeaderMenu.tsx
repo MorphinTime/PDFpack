@@ -152,15 +152,16 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         closeMenu(true);
       }
     };
 
     window.document.addEventListener('mousedown', handleMouseDown);
-    window.document.addEventListener('keydown', handleKeyDown);
+    window.document.addEventListener('keydown', handleKeyDown, true);
     return () => {
       window.document.removeEventListener('mousedown', handleMouseDown);
-      window.document.removeEventListener('keydown', handleKeyDown);
+      window.document.removeEventListener('keydown', handleKeyDown, true);
     };
   }, [closeMenu, isRendered]);
 
