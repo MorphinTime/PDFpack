@@ -2299,13 +2299,66 @@ main [style*="overflow"] {
    VAULT PANE CONTROLS, FILTERS, BULK BAR & CARDS
    ========================================================================== */
 
-.vault-header-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--neutral-1);
-  background-color: var(--surface);
+.vault-pane-header {
+  height: var(--pane-header-height);
+  min-height: var(--pane-header-height);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--neutral-1);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background-color: var(--surface-alt);
+}
+
+.vault-pane-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.vault-pane-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.vault-pane-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-xs);
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.vault-pane-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Matches .pane-collapse-btn geometry so header controls sit aligned */
+.vault-header-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  color: var(--ink);
+  box-shadow: var(--shadow-btn-rest);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -2315,22 +2368,30 @@ main [style*="overflow"] {
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
-    scale var(--dur-normal) var(--ease-standard);
+    box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-spring);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .vault-header-btn:hover:not(:disabled) {
     background-color: var(--bg-surface-hover);
     border-color: var(--border-hover);
-    color: var(--ink);
+    color: var(--primary);
+    box-shadow: var(--shadow-btn-hover);
   }
 }
 
 .vault-header-btn:active:not(:disabled) {
   background-color: var(--bg-surface-active);
-  scale: var(--press-scale-control);
+  box-shadow: none;
+  transform: scale(var(--press-scale-control));
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
+}
+
+.vault-header-btn:disabled {
+  color: var(--muted);
+  cursor: default;
 }
 
 .vault-header-btn:focus-visible {
@@ -2338,14 +2399,26 @@ main [style*="overflow"] {
   box-shadow: var(--focus-ring-primary);
 }
 
+.vault-controls {
+  padding: 12px;
+  border-bottom: 1px solid var(--neutral-1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background-color: var(--surface);
+  flex-shrink: 0;
+}
+
 .vault-search-box {
+  height: 32px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 8px;
+  padding: 0 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--neutral-1);
   background-color: var(--canvas);
+  box-sizing: border-box;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
@@ -2377,6 +2450,7 @@ main [style*="overflow"] {
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   color: var(--ink);
+  line-height: 1.2;
 }
 
 .vault-search-input::placeholder {
@@ -2384,11 +2458,13 @@ main [style*="overflow"] {
 }
 
 .vault-search-clear {
+  width: 20px;
+  height: 20px;
   border: none;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  padding: 2px;
+  padding: 0;
   border-radius: var(--radius-xs);
   display: inline-flex;
   align-items: center;
@@ -2419,7 +2495,8 @@ main [style*="overflow"] {
 
 .vault-tabs-track {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
   width: 100%;
   gap: 2px;
@@ -2427,43 +2504,31 @@ main [style*="overflow"] {
   border-radius: var(--radius-sm);
   background-color: var(--canvas);
   border: 1px solid var(--neutral-1);
+  box-sizing: border-box;
   min-width: 0;
 }
 
 .vault-tab-btn {
   position: relative;
   z-index: 1;
-  flex: 1 1 auto;
-  padding: 3px 6px;
+  height: 28px;
+  padding: 0 4px;
   font-family: var(--font-sans);
   font-size: var(--text-micro);
   font-weight: 500;
+  line-height: 1;
   border-radius: var(--radius-xs);
   border: none;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-align: center;
   transition:
     color var(--dur-fast) var(--ease-standard),
     scale var(--dur-normal) var(--ease-standard);
-}
-
-.vault-list-meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 20px;
-}
-
-.vault-list-meta-count {
-  font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .vault-tab-btn[data-sliding-active='true'] {
@@ -2488,28 +2553,78 @@ main [style*="overflow"] {
   outline-offset: 1px;
 }
 
+/* Sub-header strip: checkbox left edge (21px) aligns with card checkboxes (12 + 1 + 8) */
+.vault-list-meta-row {
+  height: 32px;
+  padding: 0 12px 0 21px;
+  border-bottom: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
 .vault-select-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   border: none;
   background: transparent;
-  padding: 3px 5px;
+  padding: 4px 4px 4px 0;
   border-radius: var(--radius-xs);
   font-family: var(--font-sans);
-  font-size: var(--text-micro);
+  font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.2;
   color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
   transition:
-    background-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
     scale var(--dur-normal) var(--ease-standard);
 }
 
+.vault-meta-checkbox {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-control);
+  background-color: transparent;
+  color: var(--on-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard);
+}
+
+.vault-meta-checkbox--checked,
+.vault-meta-checkbox--partial {
+  border-color: var(--primary);
+  background-color: var(--primary);
+}
+
+.vault-meta-checkbox-dash {
+  width: 8px;
+  height: 2px;
+  border-radius: 1px;
+  background-color: var(--on-primary);
+}
+
 @media (hover: hover) and (pointer: fine) {
   .vault-select-all-btn:hover {
-    background-color: var(--bg-surface-hover);
     color: var(--ink);
+  }
+  .vault-select-all-btn:hover .vault-meta-checkbox:not(.vault-meta-checkbox--checked):not(.vault-meta-checkbox--partial) {
+    border-color: var(--border-control-hover);
+    background-color: var(--bg-surface-hover);
   }
 }
 
@@ -2520,10 +2635,18 @@ main [style*="overflow"] {
 
 .vault-select-all-btn:focus-visible {
   outline: 2px solid var(--focus-outline-color);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
-/* Smooth height/opacity reveal for bulk selection bar (zero list jump) */
+.vault-list-meta-count {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Smooth height/opacity reveal for two-row bulk selection bar (zero list jump, zero wrap/squeeze) */
 .vault-bulk-bar-wrap {
   display: grid;
   grid-template-rows: 0fr;
@@ -2548,13 +2671,13 @@ main [style*="overflow"] {
 }
 
 .vault-bulk-bar-inner {
-  padding: 6px 10px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--neutral-1);
   background-color: var(--surface-alt);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
   opacity: 0;
   translate: 0 -4px;
   transition:
@@ -2567,33 +2690,113 @@ main [style*="overflow"] {
   translate: 0 0;
 }
 
-.vault-bulk-btn {
+.vault-bulk-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.vault-bulk-count {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vault-bulk-clear-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 7px;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-press);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vault-bulk-clear-btn:hover {
+    background-color: var(--bg-surface-hover);
+    color: var(--ink);
+  }
+}
+
+.vault-bulk-clear-btn:active {
+  scale: var(--press-scale-control);
+}
+
+.vault-bulk-clear-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 1px;
+}
+
+.vault-bulk-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vault-bulk-btn {
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
   font-family: var(--font-sans);
   font-size: var(--text-micro);
   font-weight: 600;
+  line-height: 1;
   border-radius: var(--radius-xs);
   cursor: pointer;
   white-space: nowrap;
+  box-sizing: border-box;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
     scale var(--dur-normal) var(--ease-standard);
 }
 
+.vault-bulk-btn svg {
+  flex-shrink: 0;
+}
+
 .vault-bulk-btn--primary {
-  border: 1px solid var(--primary-border);
-  background-color: var(--primary-surface);
-  color: var(--primary);
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid var(--primary);
+  background-color: var(--primary);
+  color: var(--on-primary);
 }
 
 .vault-bulk-btn--danger {
-  border: 1px solid var(--danger-border);
-  background-color: var(--danger-surface);
+  flex: 0 0 auto;
+  border: 1px solid var(--neutral-2);
+  background-color: var(--surface);
   color: var(--danger-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vault-bulk-btn--primary:hover:not(:disabled) {
+    filter: brightness(0.94);
+  }
+  .vault-bulk-btn--danger:hover:not(:disabled) {
+    background-color: var(--danger-surface);
+    border-color: var(--danger-border);
+  }
 }
 
 .vault-bulk-btn:active:not(:disabled) {
@@ -2606,21 +2809,35 @@ main [style*="overflow"] {
   outline-offset: 1px;
 }
 
+.vault-list {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--neutral-2) transparent;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .vault-doc-card {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 8px;
+  padding: 8px;
+  min-height: 48px;
+  box-sizing: border-box;
   border-radius: var(--radius-sm);
   border: 1px solid var(--neutral-1);
   background-color: var(--surface);
 }
 
+/* Inset accent bar keeps checkbox column perfectly aligned with inactive cards */
 .vault-doc-card.pane-card-item--active {
   border-color: var(--primary-border);
-  border-left: 3px solid var(--primary);
   background-color: var(--primary-surface);
+  box-shadow: inset 3px 0 0 var(--primary);
 }
 
 .vault-doc-checkbox {
@@ -2672,13 +2889,35 @@ main [style*="overflow"] {
   text-align: left;
   border: none;
   background: transparent;
-  padding: 2px 3px;
-  margin: -2px -3px;
+  padding: 2px 4px;
+  margin: -2px -4px;
   border-radius: var(--radius-xs);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.vault-doc-title {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vault-doc-title[data-active='true'] {
+  font-weight: 600;
+}
+
+.vault-doc-meta {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .vault-doc-open-btn:focus-visible {
@@ -2710,10 +2949,12 @@ main [style*="overflow"] {
   .export-batch-progress,
   .vault-bulk-bar-wrap,
   .vault-bulk-bar-inner,
+  .vault-bulk-clear-btn,
   .vault-header-btn,
   .vault-search-box,
   .vault-tab-btn,
   .vault-select-all-btn,
+  .vault-meta-checkbox,
   .vault-bulk-btn,
   .vault-doc-checkbox,
   .workpack-drag-handle {

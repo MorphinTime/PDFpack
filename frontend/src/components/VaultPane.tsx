@@ -275,6 +275,13 @@ export const VaultPane: React.FC = () => {
     });
   }, []);
 
+  const allFilteredSelected =
+    filteredDocs.length > 0 && filteredDocs.every((d) => selectedIds.has(d.document_id));
+  const someFilteredSelected =
+    !allFilteredSelected && filteredDocs.some((d) => selectedIds.has(d.document_id));
+  const isFiltered = filterText.trim().length > 0 || activeTab !== 'ALL';
+  const displayedSelectedCount = selectedIds.size > 0 ? selectedIds.size : lastSelectedCount;
+
   const handleSelectAllFiltered = useCallback(() => {
     setSelectedIds((prev) => {
       if (filteredDocs.length > 0 && filteredDocs.every((d) => prev.has(d.document_id))) {
@@ -283,6 +290,10 @@ export const VaultPane: React.FC = () => {
       return new Set(filteredDocs.map((d) => d.document_id));
     });
   }, [filteredDocs]);
+
+  const handleClearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+  }, []);
 
   const handleAddDocToPack = useCallback(
     async (doc: DocumentMeta) => {
@@ -395,38 +406,16 @@ export const VaultPane: React.FC = () => {
         }}
       >
         {/* Header */}
-        <div
-          style={{
-            height: 'var(--pane-header-height)',
-            minHeight: 'var(--pane-header-height)',
-            flexShrink: 0,
-            boxSizing: 'border-box',
-            padding: '0 12px',
-            borderBottom: '1px solid var(--neutral-1)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            backgroundColor: 'var(--surface-alt)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-            <FolderOpen size={14} color="var(--primary)" />
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
-              Vault
-            </span>
-            <span
-              style={{
-                fontSize: '11px',
-                fontFamily: 'var(--font-mono)',
-                color: 'var(--muted)',
-              }}
-            >
-              (<RollingNumber value={vaultDocuments.length} ariaLive="off" />)
+        <div className="vault-pane-header">
+          <div className="vault-pane-title-group">
+            <FolderOpen size={15} color="var(--primary)" style={{ flexShrink: 0 }} aria-hidden="true" />
+            <span className="vault-pane-title">Vault</span>
+            <span className="vault-pane-count" aria-label={`${vaultDocuments.length} files in Vault`}>
+              <RollingNumber value={vaultDocuments.length} ariaLive="off" />
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div className="vault-pane-header-actions">
             <button
               type="button"
               onClick={handleRefresh}
@@ -435,7 +424,7 @@ export const VaultPane: React.FC = () => {
               aria-label="Refresh Vault list"
               disabled={isRefreshing}
             >
-              <RefreshCw size={13} className={isRefreshing ? 'spin-slow' : ''} />
+              <RefreshCw size={15} className={isRefreshing ? 'spin-slow' : ''} />
             </button>
 
             <button
@@ -451,18 +440,9 @@ export const VaultPane: React.FC = () => {
         </div>
 
         {/* Search Filter + Tabs */}
-        <div
-          style={{
-            padding: '8px 12px',
-            borderBottom: '1px solid var(--neutral-1)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-            backgroundColor: 'var(--surface)',
-          }}
-        >
+        <div className="vault-controls">
           <div className="vault-search-box">
-            <Search size={12} className="vault-search-icon" aria-hidden="true" />
+            <Search size={13} className="vault-search-icon" aria-hidden="true" />
             <input
               type="text"
               className="vault-search-input"
@@ -476,63 +456,78 @@ export const VaultPane: React.FC = () => {
                 type="button"
                 className="vault-search-clear"
                 onClick={() => setFilterText('')}
+                title="Clear filter"
                 aria-label="Clear filter"
               >
-                <X size={12} />
+                <X size={13} />
               </button>
             )}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div ref={tabsContainerRef} className="vault-tabs-track" role="tablist" aria-label="Filter Vault files by status">
-              <SlidingPill
-                containerRef={tabsContainerRef}
-                activeKey={activeTab}
-                variant="fast"
-                borderRadius="var(--radius-xs)"
-              />
-              {(
-                [
-                  { id: 'ALL', label: 'All' },
-                  { id: 'INDEXED', label: 'Indexed' },
-                  { id: 'IN_PACK', label: 'In WorkPack' },
-                ] as const
-              ).map((tab) => {
-                const active = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    data-sliding-active={active ? 'true' : undefined}
-                    className="vault-tab-btn"
-                    onClick={() => setActiveTab(tab.id)}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {filteredDocs.length > 0 && (
-              <div className="vault-list-meta-row">
-                <span className="vault-list-meta-count">
-                  {filteredDocs.length} {filteredDocs.length === 1 ? 'file' : 'files'}
-                </span>
+          <div ref={tabsContainerRef} className="vault-tabs-track" role="tablist" aria-label="Filter Vault files by status">
+            <SlidingPill
+              containerRef={tabsContainerRef}
+              activeKey={activeTab}
+              variant="fast"
+              borderRadius="var(--radius-xs)"
+            />
+            {(
+              [
+                { id: 'ALL', label: 'All', title: 'Show all files in Vault' },
+                { id: 'INDEXED', label: 'Indexed', title: 'Show files ready for search' },
+                { id: 'IN_PACK', label: 'In pack', title: 'Show files with sheets in WorkPack', ariaLabel: 'In WorkPack' },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.id;
+              return (
                 <button
+                  key={tab.id}
                   type="button"
-                  className="vault-select-all-btn"
-                  onClick={handleSelectAllFiltered}
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={'ariaLabel' in tab ? tab.ariaLabel : undefined}
+                  title={tab.title}
+                  data-sliding-active={active ? 'true' : undefined}
+                  className="vault-tab-btn"
+                  onClick={() => setActiveTab(tab.id)}
                 >
-                  {filteredDocs.every((d) => selectedIds.has(d.document_id)) ? 'Deselect all' : 'Select all'}
+                  {tab.label}
                 </button>
-              </div>
-            )}
+              );
+            })}
           </div>
         </div>
 
-        {/* Bulk Action Bar (smooth grid height/opacity reveal) */}
+        {/* Select-all strip aligned with card checkboxes */}
+        {filteredDocs.length > 0 && (
+          <div className="vault-list-meta-row">
+            <button
+              type="button"
+              className="vault-select-all-btn"
+              onClick={handleSelectAllFiltered}
+              aria-pressed={allFilteredSelected}
+            >
+              <span
+                className={`vault-meta-checkbox${allFilteredSelected ? ' vault-meta-checkbox--checked' : someFilteredSelected ? ' vault-meta-checkbox--partial' : ''}`}
+                aria-hidden="true"
+              >
+                {allFilteredSelected ? (
+                  <Check size={10} strokeWidth={2.75} />
+                ) : someFilteredSelected ? (
+                  <span className="vault-meta-checkbox-dash" />
+                ) : null}
+              </span>
+              <span>{allFilteredSelected ? 'Deselect all' : 'Select all'}</span>
+            </button>
+            {isFiltered && (
+              <span className="vault-list-meta-count">
+                {filteredDocs.length} of {vaultDocuments.length}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Bulk Action Bar (two-row, smooth height/opacity reveal — zero wrap or squeeze) */}
         <div
           className="vault-bulk-bar-wrap"
           data-open={selectedIds.size > 0 ? 'true' : 'false'}
@@ -540,18 +535,30 @@ export const VaultPane: React.FC = () => {
         >
           <div className="vault-bulk-bar-clip">
             <div className="vault-bulk-bar-inner">
-              <span style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--ink)', fontVariantNumeric: 'tabular-nums' }}>
-                {selectedIds.size > 0 ? selectedIds.size : lastSelectedCount} selected
-              </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div className="vault-bulk-bar-top">
+                <span className="vault-bulk-count">
+                  {displayedSelectedCount} selected
+                </span>
+                <button
+                  type="button"
+                  className="vault-bulk-clear-btn"
+                  onClick={handleClearSelection}
+                  title="Clear selection"
+                  aria-label="Clear selection"
+                  tabIndex={selectedIds.size > 0 ? 0 : -1}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="vault-bulk-bar-actions">
                 <button
                   type="button"
                   className="vault-bulk-btn vault-bulk-btn--primary"
                   onClick={handleBulkAddToPack}
                   tabIndex={selectedIds.size > 0 ? 0 : -1}
                 >
-                  <FilePlus size={11} />
-                  Add to WorkPack
+                  <FilePlus size={13} aria-hidden="true" />
+                  <span>Add to WorkPack</span>
                 </button>
                 <button
                   type="button"
@@ -560,12 +567,12 @@ export const VaultPane: React.FC = () => {
                   onClick={() =>
                     setConfirmDelete({
                       ids: Array.from(selectedIds),
-                      label: `${selectedIds.size} selected files`,
+                      label: `${selectedIds.size} selected ${selectedIds.size === 1 ? 'file' : 'files'}`,
                     })
                   }
                 >
-                  <Trash2 size={11} />
-                  Delete
+                  <Trash2 size={13} aria-hidden="true" />
+                  <span>Delete</span>
                 </button>
               </div>
             </div>
@@ -575,16 +582,7 @@ export const VaultPane: React.FC = () => {
         {/* File List */}
         <div
           ref={listContainerRef}
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            scrollbarWidth: 'thin',
-            scrollbarColor: 'var(--neutral-2) transparent',
-            padding: '6px 8px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '4px',
-          }}
+          className="vault-list"
         >
           {filteredDocs.length === 0 ? (
             <div
@@ -646,24 +644,12 @@ export const VaultPane: React.FC = () => {
                       title={`Open ${doc.filename}`}
                     >
                       <div
-                        style={{
-                          fontSize: '12px',
-                          fontWeight: isActive ? 700 : 600,
-                          color: 'var(--ink)',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
+                        className="vault-doc-title"
+                        data-active={isActive ? 'true' : undefined}
                       >
                         {doc.filename}
                       </div>
-                      <div
-                        style={{
-                          fontSize: '10.5px',
-                          color: 'var(--muted)',
-                          fontFamily: 'var(--font-mono)',
-                        }}
-                      >
+                      <div className="vault-doc-meta">
                         {doc.total_pages} {doc.total_pages === 1 ? 'sheet' : 'sheets'}
                       </div>
                     </button>
@@ -676,11 +662,12 @@ export const VaultPane: React.FC = () => {
                       type="button"
                       className="vault-action-trigger"
                       onClick={(e) => openMenuForDoc(doc.document_id, e.currentTarget)}
+                      title="More actions"
                       aria-label={`Actions for ${doc.filename}`}
                       aria-haspopup="menu"
                       aria-expanded={menuOpen}
                     >
-                      <MoreVertical size={14} />
+                      <MoreVertical size={15} />
                     </button>
                   </div>
                 </div>
