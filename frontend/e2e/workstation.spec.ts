@@ -263,4 +263,204 @@ test.describe('PDFpack authenticated workstation workflow', () => {
     expect(elapsedMs).toBeLessThan(6_000);
     expect(consoleErrors).toEqual([]);
   });
+
+  test('no clipping or wrapping in toolbar, WorkPack, zoom, or Cover Studio tabs at 1242x736 and 1600x900', async ({ page }) => {
+    test.setTimeout(90_000);
+    const uploadedDocIds: string[] = [];
+    let workstationSessionId: string | null = null;
+    page.on('response', async (res) => {
+      const wsHeader = res.request().headers()['x-workstation-session-id'];
+      if (wsHeader) workstationSessionId = wsHeader;
+      if (
+        res.request().method() === 'POST' &&
+        res.url().includes('/api/v1/documents') &&
+        !res.url().includes('/offload') &&
+        !res.url().includes('/index') &&
+        res.status() < 300
+      ) {
+        try {
+          const data = (await res.json()) as { document_id?: string; id?: string };
+          const id = data.document_id || data.id;
+          if (id && !uploadedDocIds.includes(id)) uploadedDocIds.push(id);
+        } catch {
+          // Ignore non-JSON upload responses.
+        }
+      }
+    });
+
+    try {
+      await page.setViewportSize({ width: 1242, height: 736 });
+      await page.goto('/login');
+      await page.locator('input[type="password"]').fill(password);
+      await page.getByRole('button', { name: /open pdfpack/i }).click();
+      await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+
+      const closeGuideBtn = page.getByRole('button', { name: /close guide/i });
+      if (await closeGuideBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
+        await closeGuideBtn.click();
+      }
+
+      // Upload sample PDF and confirm orientation
+      const singleInput = page.locator('input[type="file"][accept=".pdf"]:not([multiple])').first();
+      await singleInput.setInputFiles(samplePdf);
+      const confirmBtn = page.locator('.orient-btn-confirm');
+      await expect(confirmBtn).toBeVisible({ timeout: 15_000 });
+      await confirmBtn.click();
+      await expect(page.locator('.btn-zoom-reset')).toBeVisible({ timeout: 20_000 });
+      if (await closeGuideBtn.isVisible().catch(() => false)) {
+        await closeGuideBtn.click();
+      }
+
+      // Wait for indexing and search PT-001A so CAD Box markup chip can be attached
+      const searchInput = page.locator('input[type="search"]').first();
+      await expect
+        .poll(
+          async () => {
+            await searchInput.fill('PT-001A');
+            await searchInput.press('Enter');
+            return page.locator('.pane-card-item').count();
+          },
+          { timeout: 30_000, intervals: [1500, 2000, 2500] }
+        )
+        .toBeGreaterThan(0);
+
+      // Ensure Matches panel is expanded (only click strip when collapsed with tabindex="0")
+      const expandMatches = page.locator('button[aria-label*="Expand Matches"][tabindex="0"]');
+      if (await expandMatches.count()) {
+        await expandMatches.click();
+      }
+      await page.waitForTimeout(400);
+
+      // Check narrowest toolbar state (ThumbnailRail + Matches both open at 1242x736)
+      const narrowTb = await page.evaluate(() => {
+        const bar = document.querySelector('.viewport-zoom-group')?.parentElement?.parentElement as HTMLElement | null;
+        if (!bar) return null;
+        const br = bar.getBoundingClientRect();
+        const zoomBtn = bar.querySelector('.btn-zoom-reset') as HTMLElement | null;
+        const exportBtn = bar.querySelector('.btn-export-cycle') as HTMLElement | null;
+        const focusBtn = bar.querySelector('.btn-focus-toggle') as HTMLElement | null;
+        return {
+          barClippedX: bar.scrollWidth > bar.clientWidth + 1,
+          zoomClippedX: zoomBtn ? zoomBtn.scrollWidth > zoomBtn.clientWidth + 1 : true,
+          exportOverflows: exportBtn ? exportBtn.getBoundingClientRect().right > br.right + 1 : true,
+          focusOverflows: focusBtn ? focusBtn.getBoundingClientRect().right > br.right + 1 : true,
+        };
+      });
+      expect(narrowTb).not.toBeNull();
+      expect(narrowTb!.barClippedX).toBe(false);
+      expect(narrowTb!.zoomClippedX).toBe(false);
+      expect(narrowTb!.exportOverflows).toBe(false);
+      expect(narrowTb!.focusOverflows).toBe(false);
+
+      // Select first match, add Sheet 1 to WorkPack, attach CAD Box markup
+      await page.locator('.pane-card-item').filter({ visible: true }).first().click();
+      const addWorkpackBtn = page
+        .getByRole('button', { name: /add sheet \d+ to workpack|add to workpack/i })
+        .first();
+      await expect(addWorkpackBtn).toBeVisible({ timeout: 10_000 });
+      await addWorkpackBtn.click();
+
+      const cadBoxToggle = page.locator('label, button').filter({ hasText: /^CAD Box$/ }).first();
+      if (await cadBoxToggle.isVisible().catch(() => false)) {
+        await cadBoxToggle.click();
+      }
+
+      // Add a second sheet from the Page Rail so Sort 1-9 / Reverse toolbar renders
+      await page.evaluate(() => {
+        const checks = Array.from(document.querySelectorAll('button, input')).filter((el) => {
+          const a = (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '');
+          return /select sheet|add sheet|include sheet/i.test(a);
+        }) as HTMLElement[];
+        checks.slice(0, 3).forEach((el) => el.click());
+      });
+      await page.waitForTimeout(300);
+
+      // Expand WorkPack panel if collapsed
+      const expandWp = page.locator('button[aria-label="Expand WorkPack"][tabindex="0"]');
+      if (await expandWp.count()) {
+        await expandWp.click();
+      }
+
+      for (const vp of [
+        { width: 1242, height: 736 },
+        { width: 1600, height: 900 },
+      ]) {
+        await page.setViewportSize(vp);
+        await page.waitForTimeout(350);
+
+        // 1. Viewport top toolbar (Zoom readout + Markup: CAD Box + Focus toggle)
+        const tb = await page.evaluate(() => {
+          const bar = document.querySelector('.viewport-zoom-group')?.parentElement?.parentElement as HTMLElement | null;
+          if (!bar) return null;
+          const br = bar.getBoundingClientRect();
+          const zoomBtn = bar.querySelector('.btn-zoom-reset') as HTMLElement | null;
+          const exportBtn = bar.querySelector('.btn-export-cycle') as HTMLElement | null;
+          const focusBtn = bar.querySelector('.btn-focus-toggle') as HTMLElement | null;
+          return {
+            barClippedX: bar.scrollWidth > bar.clientWidth + 1,
+            zoomClippedX: zoomBtn ? zoomBtn.scrollWidth > zoomBtn.clientWidth + 1 : true,
+            exportOverflows: exportBtn ? exportBtn.getBoundingClientRect().right > br.right + 1 : true,
+            focusOverflows: focusBtn ? focusBtn.getBoundingClientRect().right > br.right + 1 : true,
+          };
+        });
+        expect(tb).not.toBeNull();
+        expect(tb!.barClippedX).toBe(false);
+        expect(tb!.zoomClippedX).toBe(false);
+        expect(tb!.exportOverflows).toBe(false);
+        expect(tb!.focusOverflows).toBe(false);
+
+        // 2. WorkPack Reverse button & #1 Sheet 1 / CAD Box spacing
+        const wp = await page.evaluate(() => {
+          const headerCount = document.querySelector('[data-workpack-drop="header-count"]') as HTMLElement | null;
+          const aside = headerCount?.closest('aside') as HTMLElement | null;
+          if (!aside) return null;
+          const ar = aside.getBoundingClientRect();
+          const reverseBtn = Array.from(aside.querySelectorAll('button')).find(
+            (b) => (b.textContent || '').trim() === 'Reverse'
+          ) as HTMLElement | undefined;
+          const firstCard = aside.querySelector('.pane-card-item') as HTMLElement | null;
+          const sheetLabel = firstCard?.querySelector('[style*="text-overflow"]') as HTMLElement | null;
+          const chip = firstCard?.querySelector('.hit-status-chip') as HTMLElement | null;
+          return {
+            reverseClippedX: reverseBtn ? reverseBtn.scrollWidth > reverseBtn.clientWidth + 1 : false,
+            reverseOverflows: reverseBtn ? reverseBtn.getBoundingClientRect().right > ar.right + 1 : false,
+            sheetLabelClippedX: sheetLabel ? sheetLabel.scrollWidth > sheetLabel.clientWidth + 1 : false,
+            chipOverflows: chip && firstCard ? chip.getBoundingClientRect().right > firstCard.getBoundingClientRect().right - 1 : false,
+          };
+        });
+        expect(wp).not.toBeNull();
+        expect(wp!.reverseClippedX).toBe(false);
+        expect(wp!.reverseOverflows).toBe(false);
+        expect(wp!.sheetLabelClippedX).toBe(false);
+        expect(wp!.chipOverflows).toBe(false);
+
+        // 3. Cover Page Studio Safety Banner tab (no horizontal scroll/clipping)
+        await page.locator('#open-cover-page-studio-btn').click();
+        await expect(page.locator('#cp-tab-status')).toBeVisible({ timeout: 5_000 });
+        const cp = await page.evaluate(() => {
+          const bar = document.querySelector('.cp-tabs-bar') as HTMLElement | null;
+          const statusTab = document.querySelector('#cp-tab-status') as HTMLElement | null;
+          if (!bar || !statusTab) return null;
+          return {
+            barClippedX: bar.scrollWidth > bar.clientWidth + 1,
+            statusOverflows: statusTab.getBoundingClientRect().right > bar.getBoundingClientRect().right + 1,
+          };
+        });
+        expect(cp).not.toBeNull();
+        expect(cp!.barClippedX).toBe(false);
+        expect(cp!.statusOverflows).toBe(false);
+        await page.locator('#cover-page-studio-close-btn').click();
+      }
+    } finally {
+      for (const id of uploadedDocIds) {
+        await page.request
+          .delete(`/api/v1/documents/${id}`, {
+            headers: workstationSessionId
+              ? { 'X-Workstation-Session-Id': workstationSessionId }
+              : undefined,
+          })
+          .catch(() => undefined);
+      }
+    }
+  });
 });
