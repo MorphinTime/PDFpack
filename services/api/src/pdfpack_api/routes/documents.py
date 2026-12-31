@@ -27,6 +27,14 @@ from pdfpack_api.storage import storage_vault
 from pdfpack_api.repository import repo
 from pdfpack_api.events import event_bus
 from pdfpack_api.services.document_service import DocumentService
+from pdfpack_api.services.page_preview_cache import (
+    DEFAULT_QUALITY,
+    build_etag,
+    encode_pixmap,
+    etag_matches,
+    negotiate_format,
+    page_preview_cache,
+)
 from pdfpack_api.services.search_result_cache import search_result_cache
 from pdfpack_api.auth import get_current_identity, UserIdentity, assert_resource_access, has_permission
 from pdfpack_api.errors import InsufficientStorageError, ServiceUnavailableError
@@ -1665,26 +1673,53 @@ async def trigger_document_indexing(
 async def get_page_preview(
     document_id: UUID,
     page_number: int,
+    request: Request,
     dpi: int = Query(default=150, ge=36, le=300),
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """
     Renders a high-resolution raster preview of the requested PDF page using PyMuPDF.
-    O(1) RAM with streaming pixmap generation.
+    Uses a two-tier (memory LRU + disk) cache keyed by (doc_id, page, dpi, mtime_ns, format)
+    with ETag/304 revalidation and WebP (when supported) or JPEG q82 output.
     """
-    doc = repo.get_document(document_id)
+    doc = await asyncio.to_thread(repo.get_document, document_id)
     if not doc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
     check_document_access(doc, identity)
 
     pdf_path = Path(doc["storage_path"])
-    if not pdf_path.exists():
+    try:
+        mtime_ns = pdf_path.stat().st_mtime_ns
+    except FileNotFoundError:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Source PDF file not found in vault storage.",
         )
 
-    def _render_preview() -> bytes:
+    fmt = negotiate_format(request.headers.get("accept"))
+    etag = build_etag(document_id, page_number, dpi, mtime_ns, fmt)
+    ext = "webp" if fmt == "webp" else "jpg"
+    base_headers = {
+        "Cache-Control": "private, max-age=86400, immutable",
+        "ETag": etag,
+        "Vary": "Accept",
+        "Content-Disposition": f"inline; filename=page_{page_number}.{ext}",
+    }
+
+    if etag_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=base_headers)
+
+    cached_bytes, cache_status = await asyncio.to_thread(
+        page_preview_cache.get, document_id, page_number, dpi, mtime_ns, fmt
+    )
+    if cached_bytes is not None:
+        return Response(
+            content=cached_bytes,
+            media_type=f"image/{fmt}",
+            headers={**base_headers, "X-Preview-Cache": cache_status},
+        )
+
+    def _render_preview() -> tuple[bytes, str]:
         pdf = pymupdf.open(str(pdf_path))
         try:
             if page_number < 1 or page_number > len(pdf):
@@ -1696,19 +1731,24 @@ async def get_page_preview(
             scale = _clamp_render_scale(page.rect.width, page.rect.height, dpi / 72.0)
             mat = pymupdf.Matrix(scale, scale)
             pix = page.get_pixmap(matrix=mat, alpha=False)
-            return pix.tobytes("png")
+            return encode_pixmap(pix, fmt, quality=DEFAULT_QUALITY)
         finally:
             pdf.close()
 
     try:
-        img_bytes = await asyncio.to_thread(_render_preview)
+        img_bytes, actual_fmt = await asyncio.to_thread(_render_preview)
+        actual_ext = "webp" if actual_fmt == "webp" else "jpg"
+        if actual_fmt != fmt:
+            etag = build_etag(document_id, page_number, dpi, mtime_ns, actual_fmt)
+            base_headers["ETag"] = etag
+            base_headers["Content-Disposition"] = f"inline; filename=page_{page_number}.{actual_ext}"
+        await asyncio.to_thread(
+            page_preview_cache.put, document_id, page_number, dpi, mtime_ns, actual_fmt, img_bytes
+        )
         return Response(
             content=img_bytes,
-            media_type="image/png",
-            headers={
-                "Cache-Control": "private, max-age=86400",
-                "Content-Disposition": f"inline; filename=page_{page_number}.png",
-            },
+            media_type=f"image/{actual_fmt}",
+            headers={**base_headers, "X-Preview-Cache": "miss"},
         )
     except HTTPException:
         raise
@@ -1803,6 +1843,7 @@ async def offload_document_session(
 
     result = await asyncio.to_thread(repo.offload_document, document_id, purge_vault)
     search_result_cache.invalidate_document(document_id)
+    page_preview_cache.invalidate_document(document_id)
     return result
 
 
@@ -1833,6 +1874,7 @@ async def delete_document_from_vault(
     except Exception:
         pass
     search_result_cache.invalidate_document(document_id)
+    page_preview_cache.invalidate_document(document_id)
     await asyncio.to_thread(
         repo.record_audit_log,
         identity.user_id,

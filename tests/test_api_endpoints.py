@@ -110,11 +110,22 @@ async def test_e2e_document_upload_search_export(tmp_path):
         assert export_data["filename"] in download_named_res.headers["content-disposition"]
 
 
-        # Step 7: Retrieve page preview and thumbnail images
+        # Step 7: Retrieve page preview (cached JPEG q82 / ETag) and thumbnail images
         preview_res = await client.get(f"/api/v1/documents/{doc_id}/pages/1/preview?dpi=100")
         assert preview_res.status_code == 200
-        assert preview_res.headers["content-type"] == "image/png"
+        assert preview_res.headers["content-type"] == "image/jpeg"
+        assert "immutable" in preview_res.headers["cache-control"]
+        assert "private" in preview_res.headers["cache-control"]
+        assert preview_res.headers.get("etag")
         assert len(preview_res.content) > 500
+
+        # Step 7b: 304 Not Modified on matching ETag
+        not_mod = await client.get(
+            f"/api/v1/documents/{doc_id}/pages/1/preview?dpi=100",
+            headers={"If-None-Match": preview_res.headers["etag"]},
+        )
+        assert not_mod.status_code == 304
+        assert len(not_mod.content) == 0
 
         thumb_res = await client.get(f"/api/v1/documents/{doc_id}/pages/1/thumbnail")
         assert thumb_res.status_code == 200

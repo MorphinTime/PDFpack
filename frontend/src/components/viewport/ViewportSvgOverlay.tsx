@@ -28,6 +28,8 @@ const RESIZE_HANDLES: Array<{
 interface ViewportSvgOverlayProps {
   svgRef: React.RefObject<SVGSVGElement | null>;
   previewUrl: string;
+  thumbnailUrl?: string;
+  imageLoaded?: boolean;
   pageWidthPoints: number;
   pageHeightPoints: number;
   activePageNumber: number;
@@ -60,6 +62,8 @@ interface ViewportSvgOverlayProps {
 export const ViewportSvgOverlay: React.FC<ViewportSvgOverlayProps> = ({
   svgRef,
   previewUrl,
+  thumbnailUrl,
+  imageLoaded = true,
   pageWidthPoints,
   pageHeightPoints,
   activePageNumber,
@@ -96,6 +100,17 @@ export const ViewportSvgOverlay: React.FC<ViewportSvgOverlayProps> = ({
       viewBox={`0 0 ${pageWidthPoints} ${pageHeightPoints}`}
       style={{ display: 'block' }}
     >
+      {thumbnailUrl && !imageLoaded && (
+        <image
+          href={thumbnailUrl}
+          x="0"
+          y="0"
+          width={pageWidthPoints}
+          height={pageHeightPoints}
+          preserveAspectRatio="none"
+          style={{ pointerEvents: 'none' }}
+        />
+      )}
       <image
         href={previewUrl}
         x="0"
@@ -103,6 +118,7 @@ export const ViewportSvgOverlay: React.FC<ViewportSvgOverlayProps> = ({
         width={pageWidthPoints}
         height={pageHeightPoints}
         preserveAspectRatio="none"
+        style={{ opacity: imageLoaded ? 1 : 0 }}
         onLoad={onImageLoad}
       />
 

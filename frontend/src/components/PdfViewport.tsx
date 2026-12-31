@@ -3,7 +3,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
-import { getPagePreviewUrl } from '../lib/api';
+import { getPagePreviewUrl, getPageThumbnailUrl } from '../lib/api';
 
 import type { ManualAnnotation } from '../types';
 import { PixelSnakeLoader } from './ui/CreativeLoaders';
@@ -178,11 +178,13 @@ export const PdfViewport: React.FC = () => {
 
   const [isDragOver, setIsDragOver] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [thumbLoaded, setThumbLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredGlobalHitIdx, setHoveredGlobalHitIdx] = useState<number | null>(null);
   const [drawingBox, setDrawingBox] = useState<DrawingBox | null>(null);
   const [resizingState, setResizingState] = useState<ResizingState | null>(null);
+  const prefetchedUrlsRef = useRef<Set<string>>(new Set());
 
   const currentPage = (document?.pages || []).find((p) => p.page_number === activePageNumber) || {
     page_number: activePageNumber,
@@ -197,6 +199,7 @@ export const PdfViewport: React.FC = () => {
   if (prevImageStateKey !== imageStateKey) {
     setPrevImageStateKey(imageStateKey);
     setImageLoaded(false);
+    setThumbLoaded(false);
     setImageError(false);
   }
 
@@ -527,6 +530,49 @@ export const PdfViewport: React.FC = () => {
   const previewUrl = document
     ? getPagePreviewUrl(document.document_id, activePageNumber, previewDpi)
     : '';
+  const thumbnailUrl = document
+    ? getPageThumbnailUrl(document.document_id, activePageNumber)
+    : '';
+
+  // Idle prefetch of adjacent pages (page - 1, page + 1) at the current DPI
+  useEffect(() => {
+    const docId = document?.document_id;
+    const totalPages = document?.total_pages || document?.pages?.length || 0;
+    if (!docId || totalPages <= 1) return;
+
+    const neighbors = [activePageNumber - 1, activePageNumber + 1].filter(
+      (p) => p >= 1 && p <= totalPages
+    );
+    if (neighbors.length === 0) return;
+
+    const prefetch = () => {
+      for (const p of neighbors) {
+        const url = getPagePreviewUrl(docId, p, previewDpi);
+        if (prefetchedUrlsRef.current.has(url)) continue;
+        prefetchedUrlsRef.current.add(url);
+        const img = new window.Image();
+        img.decoding = 'async';
+        img.src = url;
+      }
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(prefetch, { timeout: 1500 });
+      return () => {
+        if (typeof win.cancelIdleCallback === 'function') {
+          win.cancelIdleCallback(idleId);
+        }
+      };
+    }
+
+    const timer = window.setTimeout(prefetch, 150);
+    return () => window.clearTimeout(timer);
+  }, [document?.document_id, document?.total_pages, document?.pages?.length, activePageNumber, previewDpi]);
 
   if (!document) {
     return (
@@ -676,7 +722,7 @@ export const PdfViewport: React.FC = () => {
                   overflow: 'hidden',
                 }}
               >
-                {!imageLoaded && !imageError && (
+                {!imageLoaded && !thumbLoaded && !imageError && (
                   <div
                     style={{
                       position: 'absolute',
@@ -698,6 +744,17 @@ export const PdfViewport: React.FC = () => {
                   </div>
                 )}
 
+                {thumbnailUrl && !imageLoaded && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={thumbnailUrl}
+                    alt=""
+                    aria-hidden="true"
+                    style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 1, height: 1 }}
+                    onLoad={() => setThumbLoaded(true)}
+                  />
+                )}
+
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={previewUrl}
@@ -710,6 +767,8 @@ export const PdfViewport: React.FC = () => {
                 <ViewportSvgOverlay
                   svgRef={svgRef}
                   previewUrl={previewUrl}
+                  thumbnailUrl={thumbnailUrl}
+                  imageLoaded={imageLoaded}
                   pageWidthPoints={currentPage.width_points}
                   pageHeightPoints={currentPage.height_points}
                   activePageNumber={activePageNumber}
