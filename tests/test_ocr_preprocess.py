@@ -314,3 +314,38 @@ def test_run_ocr_passes_runs_auto_complement_for_standard_pages():
         )
 
     assert seen_psms == [None, "auto"]
+
+
+def test_extract_image_words_splits_glued_camelcase_tokens():
+    """Glued CamelCase OCR tokens like 'BrookeTinkess' and 'SeriesB1J' emit split sub-tokens."""
+    def _fake_ocr(cur_img, timeout_sec=45, dpi=None, use_osd=False):
+        return {
+            "text": ["BrookeTinkess", "SeriesB1J"],
+            "conf": [91.0, 88.0],
+            "left": [10, 10],
+            "top": [10, 40],
+            "width": [140, 90],
+            "height": [16, 16],
+        }
+
+    out: list[dict] = []
+    tf = CoordinateTransform(page_width_points=300, page_height_points=300, rotation_degrees=0, dpi=200)
+    img = Image.new("L", (300, 300), 255)
+    with patch.object(ocr_mod, "run_fast_ocr_dict", side_effect=_fake_ocr):
+        ocr_mod.TiledOCREngine._extract_image_words(
+            img=img,
+            angle=0,
+            transform=tf,
+            tile_offset_x=0,
+            tile_offset_y=0,
+            out_regions=out,
+            enable_line_thinning=False,
+        )
+
+    texts = [r["raw_text"] for r in out]
+    assert "BrookeTinkess" in texts
+    assert "Brooke" in texts
+    assert "Tinkess" in texts
+    assert "SeriesB1J" in texts
+    assert "Series" in texts
+    assert "B1J" in texts

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import threading
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional
@@ -47,6 +48,8 @@ DEFAULT_OCR_TIMEOUT_SECONDS = 45
 MAX_TILES_PER_PAGE = 64
 LOW_YIELD_HI_CONF_THRESHOLD = 15
 HIGH_CONF_WORD_SCORE = 60.0
+_CAMEL_GLUE_RE = re.compile(r"^[A-Z][a-z]{2,}(?:[A-Z][A-Za-z0-9]{2,})+$")
+_CAMEL_PART_RE = re.compile(r"[A-Z][a-z]+|[A-Z][A-Za-z0-9]*")
 
 _TESSEROCR_LOCAL = threading.local()
 _TESSEROCR_AVAILABLE: Optional[bool] = None
@@ -449,6 +452,7 @@ class TiledOCREngine:
                             orientation_hint_store=orientation_hint_store,
                             dpi=effective_dpi,
                             use_osd=False,
+                            run_auto_on_zero=not is_engineering_drawing,
                         )
 
                         x_offset += step
@@ -525,6 +529,7 @@ class TiledOCREngine:
         orientation_hint_store: Optional[Dict[str, int]] = None,
         dpi: Optional[int] = None,
         use_osd: bool = False,
+        run_auto_on_zero: bool = False,
     ) -> int:
         """
         Runs orientation-targeted OCR passes and returns the winning PIL CCW rotation angle.
@@ -700,6 +705,8 @@ class TiledOCREngine:
             dpi=dpi,
             use_osd=False,
         )
+        if run_auto_on_zero:
+            _run_auto_complement(img, 0)
 
         # Pass 2: 90 degrees counter-clockwise (for vertical text)
         rotated_90 = img.rotate(90, expand=True)
@@ -882,6 +889,44 @@ class TiledOCREngine:
                 else:
                     seen_words_in_tile[w_key] = (conf, len(out_regions))
                     out_regions.append(entry)
+
+                # Emit split sub-tokens when Tesseract glues adjacent words on a CamelCase
+                # boundary (e.g. 'BrookeTinkess' -> 'Brooke', 'Tinkess'; 'SeriesB1J' -> 'Series', 'B1J').
+                if _CAMEL_GLUE_RE.match(word) and len(word) <= 40:
+                    parts = [m for m in _CAMEL_PART_RE.finditer(word) if len(m.group(0)) >= 3]
+                    if len(parts) >= 2:
+                        total_len = float(len(word))
+                        for m in parts:
+                            sub_raw = m.group(0)
+                            sub_norm = TagNormalizer.normalize_text(sub_raw) or sub_raw.upper()
+                            sub_x = x + int(round(w * (m.start() / total_len)))
+                            sub_w = max(1, int(round(w * ((m.end() - m.start()) / total_len))))
+                            sub_key = (sub_norm, sub_x // 5, y // 5, angle)
+                            if sub_key in seen_words_in_tile:
+                                continue
+                            if angle == 90:
+                                sx, sy, sw, sh = img_h - (y + h), sub_x, h, sub_w
+                            elif angle == 180:
+                                sx, sy, sw, sh = img_w - (sub_x + sub_w), img_h - (y + h), sub_w, h
+                            elif angle == 270:
+                                sx, sy, sw, sh = y, img_w - (sub_x + sub_w), h, sub_w
+                            else:
+                                sx, sy, sw, sh = sub_x, y, sub_w, h
+                            sub_bbox = transform.bbox_pixel_to_pdf(
+                                x_p=sx,
+                                y_p=sy,
+                                w_p=sw,
+                                h_p=sh,
+                                tile_offset_x=tile_offset_x,
+                                tile_offset_y=tile_offset_y,
+                            )
+                            seen_words_in_tile[sub_key] = (conf, len(out_regions))
+                            out_regions.append({
+                                "raw_text": sub_raw,
+                                "normalized_text": sub_norm,
+                                "bbox": sub_bbox,
+                                "confidence": conf,
+                            })
             return hi_conf_count
 
         def _try_fallback(step_name: str, fn) -> int:
