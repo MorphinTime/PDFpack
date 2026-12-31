@@ -177,23 +177,31 @@ export const VaultPane: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         closeMenu(true);
       }
     };
     const onScrollOrResize = () => closeMenu(false);
 
     window.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onScrollOrResize);
     const listEl = listContainerRef.current;
     listEl?.addEventListener('scroll', onScrollOrResize, { passive: true });
     return () => {
       window.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onScrollOrResize);
       listEl?.removeEventListener('scroll', onScrollOrResize);
     };
   }, [menuState, closeMenu]);
+
+  // Close any open portaled menu if the Vault pane collapses
+  useEffect(() => {
+    if (isVaultPaneCollapsed) {
+      closeMenu(false);
+    }
+  }, [isVaultPaneCollapsed, closeMenu]);
 
   const handleMenuKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -370,7 +378,11 @@ export const VaultPane: React.FC = () => {
       <div
         className="side-pane-inner"
         aria-hidden={isVaultPaneCollapsed}
-        style={{ width: 'var(--side-pane-width)' }}
+        style={{
+          width: 'var(--side-pane-width)',
+          minWidth: 'var(--side-pane-width)',
+          flexShrink: 0,
+        }}
       >
         {/* Header */}
         <div
@@ -461,7 +473,7 @@ export const VaultPane: React.FC = () => {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <div ref={tabsContainerRef} className="vault-tabs-track" role="tablist" aria-label="Filter Vault files by status">
               <SlidingPill
                 containerRef={tabsContainerRef}
@@ -494,13 +506,18 @@ export const VaultPane: React.FC = () => {
             </div>
 
             {filteredDocs.length > 0 && (
-              <button
-                type="button"
-                className="vault-select-all-btn"
-                onClick={handleSelectAllFiltered}
-              >
-                {filteredDocs.every((d) => selectedIds.has(d.document_id)) ? 'Deselect' : 'Select all'}
-              </button>
+              <div className="vault-list-meta-row">
+                <span className="vault-list-meta-count">
+                  {filteredDocs.length} {filteredDocs.length === 1 ? 'file' : 'files'}
+                </span>
+                <button
+                  type="button"
+                  className="vault-select-all-btn"
+                  onClick={handleSelectAllFiltered}
+                >
+                  {filteredDocs.every((d) => selectedIds.has(d.document_id)) ? 'Deselect all' : 'Select all'}
+                </button>
+              </div>
             )}
           </div>
         </div>

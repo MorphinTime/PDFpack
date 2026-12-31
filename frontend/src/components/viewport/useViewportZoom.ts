@@ -462,7 +462,9 @@ export function useViewportZoom({
   );
   useEffect(() => {
     if (!documentId) return;
-    const t = window.setTimeout(() => handleFitPage(), 280);
+    const t = window.setTimeout(() => {
+      if (!zoomMotionRef.current) handleFitPage();
+    }, 280);
     return () => window.clearTimeout(t);
   }, [documentId, activePageNumber, paneLayoutSig, handleFitPage]);
 
@@ -546,8 +548,8 @@ export function useViewportZoom({
     const canvasOffsetLeft = canvasRect.left - containerRect.left + container.scrollLeft;
     const canvasOffsetTop = canvasRect.top - containerRect.top + container.scrollTop;
 
-    container.scrollLeft = canvasOffsetLeft + anchor.fracX * canvasRect.width - anchor.pointerX;
-    container.scrollTop = canvasOffsetTop + anchor.fracY * canvasRect.height - anchor.pointerY;
+    container.scrollLeft = Math.max(0, canvasOffsetLeft + anchor.fracX * canvasRect.width - anchor.pointerX);
+    container.scrollTop = Math.max(0, canvasOffsetTop + anchor.fracY * canvasRect.height - anchor.pointerY);
   }, [zoom, resetInnerTransform, containerRef, canvasOuterRef, zoomReadoutRef]);
 
   // Auto-center active search hit in viewport with smooth eased scroll glide

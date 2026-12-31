@@ -593,6 +593,7 @@ export const PdfViewport: React.FC = () => {
       <div
         style={{
           flex: 1,
+          minHeight: 0,
           display: 'flex',
           flexDirection: 'row',
           overflow: 'hidden',
@@ -607,11 +608,12 @@ export const PdfViewport: React.FC = () => {
           onMouseLeave={handleMouseUp}
           style={{
             flex: 1,
+            minHeight: 0,
+            minWidth: 0,
             overflow: 'auto',
             position: 'relative',
             display: 'flex',
             backgroundColor: '#E5E5EB',
-            padding: `${VIEWPORT_MAT_PAD}px`,
             cursor:
               canvasTool === 'box'
                 ? 'crosshair'
@@ -630,6 +632,8 @@ export const PdfViewport: React.FC = () => {
           <div
             style={{
               margin: 'auto',
+              padding: `${VIEWPORT_MAT_PAD}px`,
+              boxSizing: 'content-box',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
