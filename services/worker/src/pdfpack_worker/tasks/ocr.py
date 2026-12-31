@@ -54,6 +54,7 @@ _CAMEL_PART_RE = re.compile(r"[A-Z][a-z]+|[A-Z][A-Za-z0-9]*")
 
 _TESSEROCR_LOCAL = threading.local()
 _TESSEROCR_AVAILABLE: Optional[bool] = None
+_AUTO_OCR_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="ocr_auto")
 
 
 def _get_tesserocr_api() -> Optional[Any]:
@@ -584,8 +585,7 @@ class TiledOCREngine:
             before_idx = len(out_regions)
             if not use_osd:
                 auto_regs: List[Dict[str, Any]] = []
-                pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
-                fut_auto = pool.submit(
+                fut_auto = _AUTO_OCR_POOL.submit(
                     cls._extract_image_words,
                     cur_img,
                     primary_angle,
@@ -617,11 +617,8 @@ class TiledOCREngine:
                 fast_ratio_thresh = 0.45
                 if not is_sideways and hi0 >= 25 and ratio0 >= fast_ratio_thresh:
                     fut_auto.result()
-                    pool.shutdown(wait=True)
                     out_regions.extend(auto_regs)
                     return primary_angle
-                # Do not block orientation probing/winning pass on a sideways 0-deg AUTO pass
-                pool.shutdown(wait=False)
             else:
                 cls._extract_image_words(
                     img=cur_img,
@@ -697,32 +694,31 @@ class TiledOCREngine:
                 win_img = cls._rotate_exact(img, winner_angle)
                 if not use_osd:
                     auto_regs_win: List[Dict[str, Any]] = []
-                    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-                        fut_auto_win = pool.submit(
-                            cls._extract_image_words,
-                            win_img,
-                            winner_angle,
-                            transform,
-                            tile_offset_x,
-                            tile_offset_y,
-                            auto_regs_win,
-                            False,
-                            dpi,
-                            False,
-                            "auto",
-                        )
-                        cls._extract_image_words(
-                            img=win_img,
-                            angle=winner_angle,
-                            transform=transform,
-                            tile_offset_x=tile_offset_x,
-                            tile_offset_y=tile_offset_y,
-                            out_regions=out_regions,
-                            enable_line_thinning=True,
-                            dpi=dpi,
-                            use_osd=use_osd,
-                        )
-                        fut_auto_win.result()
+                    fut_auto_win = _AUTO_OCR_POOL.submit(
+                        cls._extract_image_words,
+                        win_img,
+                        winner_angle,
+                        transform,
+                        tile_offset_x,
+                        tile_offset_y,
+                        auto_regs_win,
+                        False,
+                        dpi,
+                        False,
+                        "auto",
+                    )
+                    cls._extract_image_words(
+                        img=win_img,
+                        angle=winner_angle,
+                        transform=transform,
+                        tile_offset_x=tile_offset_x,
+                        tile_offset_y=tile_offset_y,
+                        out_regions=out_regions,
+                        enable_line_thinning=True,
+                        dpi=dpi,
+                        use_osd=use_osd,
+                    )
+                    fut_auto_win.result()
                     out_regions.extend(auto_regs_win)
                 else:
                     cls._extract_image_words(
@@ -762,32 +758,31 @@ class TiledOCREngine:
         # When run_auto_on_zero is True (A3 hybrid sheets), run AUTO in parallel with angle-0 SPARSE
         if run_auto_on_zero:
             auto_regs_z: List[Dict[str, Any]] = []
-            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-                fut_z = pool.submit(
-                    cls._extract_image_words,
-                    img,
-                    0,
-                    transform,
-                    tile_offset_x,
-                    tile_offset_y,
-                    auto_regs_z,
-                    False,
-                    dpi,
-                    False,
-                    "auto",
-                )
-                cls._extract_image_words(
-                    img=img,
-                    angle=0,
-                    transform=transform,
-                    tile_offset_x=tile_offset_x,
-                    tile_offset_y=tile_offset_y,
-                    out_regions=out_regions,
-                    enable_line_thinning=True,
-                    dpi=dpi,
-                    use_osd=False,
-                )
-                fut_z.result()
+            fut_z = _AUTO_OCR_POOL.submit(
+                cls._extract_image_words,
+                img,
+                0,
+                transform,
+                tile_offset_x,
+                tile_offset_y,
+                auto_regs_z,
+                False,
+                dpi,
+                False,
+                "auto",
+            )
+            cls._extract_image_words(
+                img=img,
+                angle=0,
+                transform=transform,
+                tile_offset_x=tile_offset_x,
+                tile_offset_y=tile_offset_y,
+                out_regions=out_regions,
+                enable_line_thinning=True,
+                dpi=dpi,
+                use_osd=False,
+            )
+            fut_z.result()
             out_regions.extend(auto_regs_z)
         else:
             cls._extract_image_words(
