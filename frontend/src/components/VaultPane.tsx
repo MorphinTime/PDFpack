@@ -52,6 +52,8 @@ export const VaultPane: React.FC = () => {
   const {
     document,
     vaultDocuments,
+    isVaultLoading,
+    hasLoadedVault,
     workpackSheets,
     isVaultPaneCollapsed,
     toggleVaultPane,
@@ -65,6 +67,8 @@ export const VaultPane: React.FC = () => {
     useShallow((s) => ({
       document: s.document,
       vaultDocuments: s.vaultDocuments,
+      isVaultLoading: s.isVaultLoading,
+      hasLoadedVault: s.hasLoadedVault,
       workpackSheets: s.workpackSheets,
       isVaultPaneCollapsed: s.isVaultPaneCollapsed,
       toggleVaultPane: s.toggleVaultPane,
@@ -98,10 +102,10 @@ export const VaultPane: React.FC = () => {
   }
 
   useEffect(() => {
-    if (!isVaultPaneCollapsed && vaultDocuments.length === 0) {
+    if (!isVaultPaneCollapsed && !hasLoadedVault && !isVaultLoading) {
       refreshVaultDocuments();
     }
-  }, [isVaultPaneCollapsed, vaultDocuments.length, refreshVaultDocuments]);
+  }, [isVaultPaneCollapsed, hasLoadedVault, isVaultLoading, refreshVaultDocuments]);
 
   const clearMenuTimer = useCallback(() => {
     if (menuExitTimerRef.current !== null) {
@@ -322,6 +326,8 @@ export const VaultPane: React.FC = () => {
   const activeMenuInPackCount = activeMenuDoc ? packPagesByDoc.get(activeMenuDoc.document_id) ?? 0 : 0;
   const activeMenuIsActive = Boolean(activeMenuDoc && document?.document_id === activeMenuDoc.document_id);
 
+  const showVaultSkeleton = !hasLoadedVault || (isVaultLoading && vaultDocuments.length === 0);
+
   return (
     <aside
       className={`side-pane side-pane--left${isVaultPaneCollapsed ? ' side-pane--collapsed' : ''}`}
@@ -363,7 +369,7 @@ export const VaultPane: React.FC = () => {
         >
           Vault
         </span>
-        {vaultDocuments.length > 0 && (
+        {!showVaultSkeleton && vaultDocuments.length > 0 && (
           <span
             style={{
               fontSize: '11px',
@@ -398,9 +404,18 @@ export const VaultPane: React.FC = () => {
           <div className="vault-pane-title-group">
             <FolderOpen size={15} color="var(--primary)" style={{ flexShrink: 0 }} aria-hidden="true" />
             <span className="vault-pane-title">Vault</span>
-            <span className="vault-pane-count" aria-label={`${vaultDocuments.length} files in Vault`}>
-              <RollingNumber value={vaultDocuments.length} ariaLive="off" />
-            </span>
+            {showVaultSkeleton ? (
+              <span
+                className="ui-skeleton vault-pane-count-skeleton"
+                role="status"
+                aria-busy="true"
+                aria-label="Loading Vault count"
+              />
+            ) : (
+              <span className="vault-pane-count" aria-label={`${vaultDocuments.length} files in Vault`}>
+                <RollingNumber value={vaultDocuments.length} ariaLive="off" />
+              </span>
+            )}
           </div>
 
           <div className="vault-pane-header-actions">
@@ -544,7 +559,27 @@ export const VaultPane: React.FC = () => {
           ref={listContainerRef}
           className="vault-list"
         >
-          {filteredDocs.length === 0 ? (
+          {showVaultSkeleton ? (
+            <div
+              className="vault-skeleton-list"
+              role="status"
+              aria-busy="true"
+              aria-label="Loading Vault files"
+            >
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="vault-skeleton-card" aria-hidden="true">
+                  <div className="ui-skeleton vault-skeleton-checkbox" />
+                  <div className="vault-skeleton-body">
+                    <div
+                      className="ui-skeleton vault-skeleton-title"
+                      style={{ width: idx % 2 === 0 ? '78%' : '62%' }}
+                    />
+                    <div className="ui-skeleton vault-skeleton-meta" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredDocs.length === 0 ? (
             <div
               className="motion-handoff-in"
               style={{

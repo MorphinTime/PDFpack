@@ -33,6 +33,8 @@ import { clearActiveDocumentPoll, storeRuntime } from './storeRuntime';
 export type DocumentAndUploadSlice = Pick<
   WorkstationState,
   | 'document'
+  | 'isDocumentLoading'
+  | 'isInitialDocResolved'
   | 'activePageNumber'
   | 'zoom'
   | 'rotation'
@@ -49,6 +51,7 @@ export type DocumentAndUploadSlice = Pick<
   | 'uploadDetails'
   | 'isBackgroundIndexing'
   | 'loadDocumentById'
+  | 'setInitialDocResolved'
   | 'setActivePage'
   | 'setZoom'
   | 'setPreviewDpi'
@@ -123,6 +126,8 @@ export const createDocumentAndUploadSlice: StateCreator<
   DocumentAndUploadSlice
 > = (set, get) => ({
   document: null,
+  isDocumentLoading: false,
+  isInitialDocResolved: false,
   activePageNumber: 1,
   zoom: 100,
   rotation: 0,
@@ -139,12 +144,15 @@ export const createDocumentAndUploadSlice: StateCreator<
   uploadDetails: null,
   isBackgroundIndexing: false,
 
+  setInitialDocResolved: (resolved: boolean) => set({ isInitialDocResolved: resolved }),
+
   loadDocumentById: async (
     docId: string,
     options?: { initialPage?: number; preserveSearch?: boolean }
   ) => {
     const requestId = ++storeRuntime.activeDocumentLoadRequestId;
     clearActiveDocumentPoll();
+    set({ isDocumentLoading: true, isInitialDocResolved: true });
     try {
       const doc = await getDocument(docId);
       if (requestId !== storeRuntime.activeDocumentLoadRequestId) return;
@@ -184,6 +192,8 @@ export const createDocumentAndUploadSlice: StateCreator<
 
       set({
         document: doc,
+        isDocumentLoading: false,
+        isInitialDocResolved: true,
         activePageNumber: targetPage,
         rotation: savedRotation.rotation,
         pageOrientations: savedRotation.pageOrientations,
@@ -217,6 +227,7 @@ export const createDocumentAndUploadSlice: StateCreator<
     } catch (err: unknown) {
       if (requestId !== storeRuntime.activeDocumentLoadRequestId) return;
       clearActiveDocumentPoll();
+      set({ isDocumentLoading: false, isInitialDocResolved: true });
       console.warn(`Failed to auto-restore document ${docId}:`, err);
 
       if (typeof window !== 'undefined') {
@@ -681,6 +692,8 @@ export const createDocumentAndUploadSlice: StateCreator<
     }
     set({
       document: null,
+      isDocumentLoading: false,
+      isInitialDocResolved: true,
       activePageNumber: 1,
       rotation: 0,
       pageOrientations: {},

@@ -79,6 +79,8 @@ export interface BatchUploadState {
 
 export interface WorkstationState {
   document: DocumentMeta | null;
+  isDocumentLoading: boolean;
+  isInitialDocResolved: boolean;
   activePageNumber: number;
   zoom: number;
   rotation: number;
@@ -109,6 +111,8 @@ export interface WorkstationState {
   selectedPages: number[];
   workpackSheets: WorkPackSheetItem[];
   vaultDocuments: DocumentMeta[];
+  isVaultLoading: boolean;
+  hasLoadedVault: boolean;
   vaultModalOpen: boolean;
   vaultStats: VaultStats | null;
   batchUploadState: BatchUploadState | null;
@@ -193,6 +197,7 @@ export interface WorkstationState {
     docId: string,
     options?: { initialPage?: number; preserveSearch?: boolean }
   ) => Promise<void>;
+  setInitialDocResolved: (resolved: boolean) => void;
   refreshVaultDocuments: () => Promise<void>;
   setActivePage: (page: number) => void;
   setZoom: (zoom: number | ((prev: number) => number)) => void;

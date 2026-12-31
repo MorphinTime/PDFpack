@@ -38,6 +38,8 @@ const batchCancelledItemIds = new Set<string>();
 export type VaultAndBatchSlice = Pick<
   WorkstationState,
   | 'vaultDocuments'
+  | 'isVaultLoading'
+  | 'hasLoadedVault'
   | 'vaultModalOpen'
   | 'vaultStats'
   | 'batchUploadState'
@@ -63,17 +65,23 @@ export const createVaultAndBatchSlice: StateCreator<
   VaultAndBatchSlice
 > = (set, get) => ({
   vaultDocuments: [],
+  isVaultLoading: false,
+  hasLoadedVault: false,
   vaultModalOpen: false,
   vaultStats: null,
   batchUploadState: null,
   batchModalOpen: false,
 
   refreshVaultDocuments: async () => {
+    const requestId = ++storeRuntime.activeVaultLoadRequestId;
+    set({ isVaultLoading: true });
     try {
       const docs = await listVaultDocuments();
-      set({ vaultDocuments: docs });
+      if (requestId !== storeRuntime.activeVaultLoadRequestId) return;
+      set({ vaultDocuments: docs, isVaultLoading: false, hasLoadedVault: true });
     } catch {
-      // non-critical
+      if (requestId !== storeRuntime.activeVaultLoadRequestId) return;
+      set({ isVaultLoading: false, hasLoadedVault: true });
     }
   },
 
@@ -202,6 +210,8 @@ export const createVaultAndBatchSlice: StateCreator<
         pageOrientations: {},
         selectedPages: [],
         vaultDocuments: [],
+        isVaultLoading: false,
+        hasLoadedVault: true,
       });
       await get().refreshVaultDocuments();
       await get().refreshVaultStats();
@@ -220,6 +230,7 @@ export const createVaultAndBatchSlice: StateCreator<
     storeRuntime.activeSearchRequestId++;
     set({
       document: null,
+      isDocumentLoading: false,
       activePageNumber: 1,
       rotation: 0,
       pageOrientations: {},
