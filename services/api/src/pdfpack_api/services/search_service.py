@@ -124,27 +124,31 @@ class SearchService(SearchPruningMixin, SearchExecutorsMixin, SearchRankingMixin
         _record_metrics: bool = True,
         _apply_pagination: bool = True,
     ) -> SearchResponse:
-        t_start = time.perf_counter()
-        fingerprint: Optional[str] = None
-        if _apply_pagination and cache_scope_key is not None:
-            fingerprint = compute_request_fingerprint(request)
-            if request.search_run_id is not None:
-                cached = search_result_cache.get(request.search_run_id, cache_scope_key, fingerprint)
-                if cached is not None:
-                    elapsed_ms = (time.perf_counter() - t_start) * 1000.0
-                    if _record_metrics:
-                        metrics_registry.record_search(
-                            mode=cached.search_type_applied,
-                            scope="ACTIVE_DOC",
-                            pruning_strategy="CACHE",
-                            duration_ms=elapsed_ms,
-                            zero_results=False,
-                        )
-                    return _build_response_from_snapshot(cached, request, elapsed_ms)
-
         doc = repo.get_document(document_id)
         if not doc:
             raise DocumentNotFoundError(f"Document {document_id} not found.")
+
+        t_start = time.perf_counter()
+        fingerprint: Optional[str] = None
+        if _apply_pagination and cache_scope_key is not None:
+            base_fp = compute_request_fingerprint(request)
+            doc_ver = f"{doc.get('status')}:{doc.get('total_pages')}"
+            fingerprint = f"{base_fp}:{doc_ver}"
+            if request.search_run_id is not None:
+                cached = search_result_cache.get(request.search_run_id, cache_scope_key, fingerprint)
+            else:
+                cached = search_result_cache.get_by_fingerprint(cache_scope_key, fingerprint)
+            if cached is not None:
+                elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+                if _record_metrics:
+                    metrics_registry.record_search(
+                        mode=cached.search_type_applied,
+                        scope="ACTIVE_DOC",
+                        pruning_strategy="CACHE",
+                        duration_ms=elapsed_ms,
+                        zero_results=False,
+                    )
+                return _build_response_from_snapshot(cached, request, elapsed_ms)
 
         search_run_id = uuid4()
         plan = plan_override or QueryPlanner.plan(request)
@@ -324,7 +328,7 @@ class SearchService(SearchPruningMixin, SearchExecutorsMixin, SearchRankingMixin
         pages_scanned = len(active_regions_by_page)
         regions_scanned = sum(len(v) for v in active_regions_by_page.values())
 
-        if _apply_pagination and cache_scope_key is not None and fingerprint is not None and has_more:
+        if _apply_pagination and cache_scope_key is not None and fingerprint is not None and hits:
             search_result_cache.put(
                 CachedSearchSnapshot(
                     search_run_id=search_run_id,
@@ -403,19 +407,27 @@ class SearchService(SearchPruningMixin, SearchExecutorsMixin, SearchRankingMixin
         t_start = time.perf_counter()
         fingerprint: Optional[str] = None
         if cache_scope_key is not None:
-            fingerprint = compute_request_fingerprint(request)
+            import hashlib as _hl
+            docs_sig = _hl.sha256(
+                "|".join(
+                    sorted(f"{d.get('id')}:{d.get('status')}:{d.get('total_pages')}" for d in documents)
+                ).encode("utf-8")
+            ).hexdigest()[:16]
+            fingerprint = f"{compute_request_fingerprint(request)}:{docs_sig}"
             if request.search_run_id is not None:
                 cached = search_result_cache.get(request.search_run_id, cache_scope_key, fingerprint)
-                if cached is not None:
-                    elapsed_ms = (time.perf_counter() - t_start) * 1000.0
-                    metrics_registry.record_search(
-                        mode=cached.search_type_applied,
-                        scope="ALL_VAULT",
-                        pruning_strategy="CACHE",
-                        duration_ms=elapsed_ms,
-                        zero_results=False,
-                    )
-                    return _build_response_from_snapshot(cached, request, elapsed_ms)
+            else:
+                cached = search_result_cache.get_by_fingerprint(cache_scope_key, fingerprint)
+            if cached is not None:
+                elapsed_ms = (time.perf_counter() - t_start) * 1000.0
+                metrics_registry.record_search(
+                    mode=cached.search_type_applied,
+                    scope="ALL_VAULT",
+                    pruning_strategy="CACHE",
+                    duration_ms=elapsed_ms,
+                    zero_results=False,
+                )
+                return _build_response_from_snapshot(cached, request, elapsed_ms)
 
         search_run_id = uuid4()
         plan = QueryPlanner.plan(request)
@@ -525,7 +537,7 @@ class SearchService(SearchPruningMixin, SearchExecutorsMixin, SearchRankingMixin
             coverage_status = "FULL_COVERAGE"
 
         total_docs_count = len(eligible_doc_ids) if allowed_doc_filter is not None else len(documents)
-        if cache_scope_key is not None and fingerprint is not None and has_more:
+        if cache_scope_key is not None and fingerprint is not None and all_hits:
             search_result_cache.put(
                 CachedSearchSnapshot(
                     search_run_id=search_run_id,

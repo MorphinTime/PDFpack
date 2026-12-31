@@ -59,6 +59,8 @@ class TagNormalizer:
         """
         if not text:
             return ""
+        if text.isascii():
+            return text
         return unicodedata.normalize("NFKC", text).translate(_PUNCT_FOLD_TABLE)
 
     @staticmethod

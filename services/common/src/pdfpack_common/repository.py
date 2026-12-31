@@ -90,6 +90,8 @@ class DurableRepository(
         self.regions: "OrderedDict[UUID, List[PageTextRegion]]" = OrderedDict()
         self.doc_word_index: Dict[UUID, Dict[str, Set[int]]] = {}
         self.regions_by_page_cache: Dict[UUID, Dict[int, List[PageTextRegion]]] = {}
+        self._page_regions_lru: "OrderedDict[Tuple[UUID, int], List[PageTextRegion]]" = OrderedDict()
+        self._page_regions_lru_lock = threading.Lock()
         self.exports: Dict[UUID, dict] = {}
         self.verifications: Dict[UUID, List[dict]] = {}
         self.cancelled_documents: Set[UUID] = set()

@@ -212,6 +212,20 @@ class SearchRankingMixin:
         doc_freqs = stats["doc_freqs"] if stats else {}
         page_term_tf = stats["page_term_tf"] if stats else {}
 
+        atomic_by_page: Dict[int, List[PageTextRegion]] = {}
+        snippet_index_by_page: Dict[int, Any] = {}
+        if include_context:
+            from collections import Counter
+            from pdfpack_common.ranking import _extract_atomic_regions, prepare_page_snippet_index
+
+            page_hit_counts = Counter(h.page_number for h in hits)
+            for p_num, cnt in page_hit_counts.items():
+                regs = regions_by_page.get(p_num, [])
+                if cnt >= 8:
+                    snippet_index_by_page[p_num] = prepare_page_snippet_index(regs)
+                else:
+                    atomic_by_page[p_num] = _extract_atomic_regions(regs)
+
         for h in hits:
             h.document_id = document_id
             h.filename = filename
@@ -245,7 +259,13 @@ class SearchRankingMixin:
             # Build real surrounding-text context snippet (keep PROXIMITY distance prefix verbatim)
             if include_context and not h.context_snippet.startswith("PROXIMITY "):
                 page_regs = regions_by_page.get(h.page_number, [])
-                snippet, offsets = build_context_snippet(h.bbox, h.matched_text, page_regs)
+                snippet, offsets = build_context_snippet(
+                    h.bbox,
+                    h.matched_text,
+                    page_regs,
+                    precomputed_atomic=atomic_by_page.get(h.page_number),
+                    snippet_index=snippet_index_by_page.get(h.page_number),
+                )
                 h.context_snippet = snippet
                 h.highlight_offsets = offsets
             elif not h.context_snippet:

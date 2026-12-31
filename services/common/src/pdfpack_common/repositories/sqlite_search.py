@@ -491,7 +491,8 @@ class SqliteSearchMixin:
     ) -> Dict[int, List[PageTextRegion]]:
         """
         Selectively hydrates text_regions ONLY for surviving candidate pages.
-        Avoids pulling an entire multi-thousand-page PDF into API worker RAM.
+        Uses a bounded per-page LRU cache (_page_regions_lru, max 4000 pages)
+        invalidated on document index mutations, and model_construct for trusted DB rows.
         """
         if not page_numbers:
             return {}
@@ -499,13 +500,38 @@ class SqliteSearchMixin:
         if cached_pages is not None and len(cached_pages) > 0:
             return {p: cached_pages[p] for p in page_numbers if p in cached_pages}
 
+        target_pages = sorted(int(p) for p in page_numbers if int(p) >= 1)
+        if not target_pages:
+            return {}
+
         result: Dict[int, List[PageTextRegion]] = {}
-        sorted_pages = sorted(int(p) for p in page_numbers if int(p) >= 1)
+        missing_pages: List[int] = []
+        lru = getattr(self, "_page_regions_lru", None)
+        lru_lock = getattr(self, "_page_regions_lru_lock", None)
+
+        if lru is not None and lru_lock is not None:
+            with lru_lock:
+                for p_num in target_pages:
+                    key = (doc_id, p_num)
+                    hit = lru.get(key)
+                    if hit is not None:
+                        lru.move_to_end(key)
+                        if hit:
+                            result[p_num] = hit
+                    else:
+                        missing_pages.append(p_num)
+        else:
+            missing_pages = target_pages
+
+        if not missing_pages:
+            return result
+
+        hydrated: Dict[int, List[PageTextRegion]] = {p_num: [] for p_num in missing_pages}
         try:
             with self._get_connection() as conn:
                 cur = conn.cursor()
-                for i in range(0, len(sorted_pages), 400):
-                    chunk = sorted_pages[i : i + 400]
+                for i in range(0, len(missing_pages), 400):
+                    chunk = missing_pages[i : i + 400]
                     ph = ",".join("?" for _ in chunk)
                     cur.execute(
                         f"""
@@ -522,15 +548,15 @@ class SqliteSearchMixin:
                     )
                     for row in cur.fetchall():
                         p_num = int(row["page_number"])
-                        result.setdefault(p_num, []).append(
-                            PageTextRegion(
+                        hydrated[p_num].append(
+                            PageTextRegion.model_construct(
                                 id=UUID(row["id"]),
                                 document_id=doc_id,
                                 page_id=UUID(row["page_id"]),
                                 source_type=row["source_type"],
                                 raw_text=row["raw_text"],
                                 normalized_text=row["normalized_text"],
-                                bbox=BoundingBox(
+                                bbox=BoundingBox.model_construct(
                                     x=float(row["bbox_x"]),
                                     y=float(row["bbox_y"]),
                                     width=float(row["bbox_width"]),
@@ -541,6 +567,17 @@ class SqliteSearchMixin:
                                 region_kind=row["region_kind"],
                             )
                         )
+            for p_num, regs in hydrated.items():
+                if regs:
+                    result[p_num] = regs
+            if lru is not None and lru_lock is not None:
+                with lru_lock:
+                    for p_num, regs in hydrated.items():
+                        key = (doc_id, p_num)
+                        lru[key] = regs
+                        lru.move_to_end(key)
+                    while len(lru) > 4000:
+                        lru.popitem(last=False)
         except Exception as e:
             logger.error("get_regions_for_pages_failed", document_id=str(doc_id), error=str(e))
         return result
