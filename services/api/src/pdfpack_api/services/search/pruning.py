@@ -388,6 +388,17 @@ class SearchPruningMixin:
                 pages_union.update(sym_res.get(doc_id, set()))
                 strategy = "SYMSPELL"
 
+        # Preserve single-word hyphenated line-break candidates (e.g. 'FEED-' + 'WATER' -> 'FEEDWATER')
+        if (
+            MatchTier.NORMALIZED_VARIANT in plan.allowed_modes
+            and len(plan.raw_query) >= 5
+            and plan.raw_query.isalpha()
+            and hasattr(repo, "get_hyphen_break_candidate_pages")
+        ):
+            hy_res = repo.get_hyphen_break_candidate_pages([doc_id], plan.raw_query)
+            if hy_res is not None:
+                pages_union.update(hy_res.get(doc_id, set()))
+
         return pages_union, strategy
 
     @classmethod
@@ -488,6 +499,16 @@ class SearchPruningMixin:
                     for d_u, pages in sym.items():
                         merged.setdefault(d_u, set()).update(pages)
                     strategy = "SYMSPELL"
+            if (
+                MatchTier.NORMALIZED_VARIANT in plan.allowed_modes
+                and len(plan.raw_query) >= 5
+                and plan.raw_query.isalpha()
+                and hasattr(repo, "get_hyphen_break_candidate_pages")
+            ):
+                hy = repo.get_hyphen_break_candidate_pages(doc_ids, plan.raw_query)
+                if hy is not None:
+                    for d_u, pages in hy.items():
+                        merged.setdefault(d_u, set()).update(pages)
             return merged, strategy
 
         return None, "FULL_SCAN"

@@ -817,6 +817,54 @@ class SqliteSearchMixin:
             logger.debug("spec_candidate_pages_fallback", error=str(e))
             return None
 
+    def get_hyphen_break_candidate_pages(
+        self,
+        document_ids: List[UUID],
+        query_text: str,
+    ) -> Optional[Dict[UUID, Set[int]]]:
+        """
+        Finds pages containing a line-break hyphenated prefix (e.g. 'FEED-' for 'FEEDWATER')
+        so candidate pruning never drops split words before PhraseMatcher reassembles them.
+        """
+        clean_q = (query_text or "").strip().upper()
+        if not document_ids or len(clean_q) < 5 or " " in clean_q:
+            return {}
+        first_char = clean_q[0]
+        if not first_char.isalnum():
+            return {}
+        doc_strs = [str(d) for d in document_ids]
+        doc_ph = ",".join("?" for _ in doc_strs)
+        escaped_first = first_char.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        prefix_like = f"{escaped_first}%"
+        result: Dict[UUID, Set[int]] = {}
+        try:
+            with self._get_connection() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    f"""
+                    SELECT DISTINCT tr.document_id, p.page_number
+                    FROM text_regions tr
+                    JOIN pages p ON p.id = tr.page_id
+                    WHERE tr.document_id IN ({doc_ph})
+                      AND (
+                        tr.raw_text LIKE '%-'
+                        OR tr.raw_text LIKE '%- '
+                        OR tr.raw_text LIKE '%\u2010'
+                        OR tr.raw_text LIKE '%\u2011'
+                        OR tr.raw_text LIKE '%\u00ad'
+                      )
+                      AND UPPER(LTRIM(tr.raw_text)) LIKE ? ESCAPE '\\'
+                      AND (tr.region_kind IS NULL OR tr.region_kind NOT IN ('BLOCK', 'TABLE_ROW'))
+                    """,
+                    (*doc_strs, prefix_like),
+                )
+                for row in cur.fetchall():
+                    result.setdefault(UUID(str(row["document_id"])), set()).add(int(row["page_number"]))
+            return result
+        except Exception as e:
+            logger.debug("hyphen_break_candidate_pages_fallback", error=str(e))
+            return None
+
     def get_skeleton_candidate_pages(
         self,
         document_ids: List[UUID],

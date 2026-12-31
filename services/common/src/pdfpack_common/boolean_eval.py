@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Callable, List, Literal, Optional, Set, Tuple, Union
 
 from pdfpack_common.models import BoundingBox, SearchHit
+from pdfpack_common.regex_utils import is_regex_query
 from pdfpack_common.search_errors import QuerySyntaxError
 from pdfpack_common.spec_units import SpecQuery, parse_spec_query
 
@@ -119,7 +120,7 @@ def _make_leaf(raw_tok: str) -> LeafNode:
         tok.startswith("'") and tok.endswith("'") and len(tok) >= 2
     ):
         return PhraseNode(tok)
-    if (tok.startswith("/") and tok.endswith("/") and len(tok) > 2) or tok.lower().startswith("regex:"):
+    if is_regex_query(tok):
         return RegexNode(tok)
     if "*" in tok or "?" in tok:
         return WildcardNode(tok)
