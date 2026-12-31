@@ -85,13 +85,38 @@ class CompiledSafeRegex:
     literals_match_any: bool = False
 
 
+_SLASH_REGEX_RE = re.compile(r"^/(.*)/([i]?)$", re.DOTALL)
+
+
+def is_regex_query(regex_query: str) -> bool:
+    """Returns True when a query uses /pattern/, /pattern/i, or regex:pattern syntax."""
+    q = (regex_query or "").strip()
+    if q.lower().startswith("regex:"):
+        return True
+    if q.startswith("/") and len(q) > 2:
+        if q.endswith("/"):
+            return True
+        if q.endswith("/i") and len(q) > 3:
+            return True
+    return False
+
+
 def strip_regex_delimiters(regex_query: str) -> str:
     q = (regex_query or "").strip()
-    if q.startswith("/") and q.endswith("/") and len(q) > 2:
-        return q[1:-1]
     if q.lower().startswith("regex:"):
         return q[6:].strip()
+    m = _SLASH_REGEX_RE.match(q)
+    if m is not None:
+        return m.group(1)
     return q
+
+
+def _has_inline_ignorecase_flag(regex_query: str) -> bool:
+    q = (regex_query or "").strip()
+    if q.lower().startswith("regex:"):
+        return False
+    m = _SLASH_REGEX_RE.match(q)
+    return bool(m and m.group(2) == "i")
 
 
 def _validate_ast_node(
@@ -248,6 +273,8 @@ def compile_safe_regex(regex_query: str, case_sensitive: bool = False) -> Compil
                 "Dangerous regular expression rejected: stacked quantifiers are not allowed.",
             )
 
+    if _has_inline_ignorecase_flag(regex_query):
+        case_sensitive = False
     flags = 0 if case_sensitive else re.IGNORECASE
     required_literals: List[str] = []
     match_any = False

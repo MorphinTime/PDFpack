@@ -365,8 +365,10 @@ class TagNormalizer:
         if not s:
             return "WORD"
 
-        # Regex detection
-        if (s.startswith("/") and s.endswith("/") and len(s) > 2) or s.lower().startswith("regex:"):
+        # Regex detection (/pattern/, /pattern/i, regex:pattern)
+        from pdfpack_common.regex_utils import is_regex_query
+
+        if is_regex_query(s):
             return "REGEX"
 
         # Explicit quotes

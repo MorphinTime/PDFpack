@@ -395,6 +395,16 @@ class PhraseMatcher:
                         matched_tok_count += 1
                         next_found = True
                         break
+                    # Never skip over an intervening alphanumeric word in a phrase.
+                    # Only step past pure punctuation separators or overlapping duplicate regions.
+                    cand_raw = (candidate.raw_text or "").strip()
+                    prev_reg = matched_regions[-1]
+                    is_overlapping_dup = (
+                        abs(candidate.bbox.x - prev_reg.bbox.x) <= max(2.0, prev_reg.bbox.height * 0.35)
+                        and abs(candidate.bbox.y - prev_reg.bbox.y) <= max(2.0, prev_reg.bbox.height * 0.35)
+                    )
+                    if any(ch.isalnum() for ch in cand_raw) and not is_overlapping_dup:
+                        break
                 if not next_found:
                     match_success = False
                     break
