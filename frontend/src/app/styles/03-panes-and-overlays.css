@@ -60,24 +60,13 @@
   }
 }
 
+/* One motion owner: pane width transition owns reveal; no slot enter/collapse transform bounce */
 .pane-card-slot {
   transform-origin: center top;
-  animation: pane-card-enter var(--dur-normal) var(--ease-standard) backwards;
-  animation-delay: calc(min(var(--card-i, 0), 6) * 28ms);
-  transition:
-    opacity var(--dur-fast) var(--ease-standard) calc(min(var(--card-i, 0), 6) * 20ms + 20ms),
-    translate var(--dur-normal) var(--ease-standard) calc(min(var(--card-i, 0), 6) * 20ms + 20ms),
-    scale var(--dur-normal) var(--ease-standard) calc(min(var(--card-i, 0), 6) * 20ms + 20ms);
 }
 
 .side-pane--collapsed .pane-card-slot {
   opacity: 0;
-  translate: 0 -10px;
-  scale: 0.96;
-  transition:
-    opacity var(--dur-exit) var(--ease-exit) calc(min(var(--card-rev-i, 0), 8) * 20ms),
-    translate var(--dur-exit) var(--ease-exit) calc(min(var(--card-rev-i, 0), 8) * 20ms),
-    scale var(--dur-exit) var(--ease-exit) calc(min(var(--card-rev-i, 0), 8) * 20ms);
 }
 
 /* Tactile card hover, press, and selection settle (never triggers on deselect) */
@@ -144,7 +133,6 @@
 .pane-card-item--active {
   position: relative;
   z-index: 1;
-  animation: pane-card-select-pop var(--dur-fast) var(--ease-standard) backwards;
 }
 
 /* Consistent smooth scrollbars & overscroll containment across all 5 panes */
@@ -781,8 +769,8 @@ main [style*="overflow"] {
 
 .hit-card-meta-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, auto);
+  gap: 8px;
   align-items: start;
 }
 
@@ -791,22 +779,12 @@ main [style*="overflow"] {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .hit-card-meta-cell--source {
   align-items: flex-end;
   text-align: right;
-}
-
-.hit-card-meta-origin {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  padding-top: 6px;
-  border-top: 1px solid var(--neutral-1);
 }
 
 .hit-card-meta-label {
@@ -815,7 +793,8 @@ main [style*="overflow"] {
   color: var(--faint);
   line-height: 1.2;
   white-space: nowrap;
-  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .hit-card-meta-value {
@@ -827,6 +806,7 @@ main [style*="overflow"] {
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
+  max-width: 100%;
 }
 
 .hit-card-meta-value--match {
@@ -834,6 +814,14 @@ main [style*="overflow"] {
   align-items: center;
   gap: 4px;
   max-width: 100%;
+  overflow: hidden;
+}
+
+.hit-card-meta-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .hit-card-meta-dot {
@@ -2412,10 +2400,17 @@ main [style*="overflow"] {
   flex-shrink: 0;
 }
 
-/* Matches .pane-collapse-btn geometry so header controls sit aligned */
+.vault-pane-header-actions .pane-collapse-btn {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+}
+
+/* Matches .pane-collapse-btn geometry so header controls sit aligned (min 36px touch height) */
 .vault-header-btn {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
   border-radius: var(--radius-xs);
   border: 1px solid var(--neutral-1);
@@ -2473,11 +2468,12 @@ main [style*="overflow"] {
 }
 
 .vault-search-box {
-  height: 32px;
+  height: 36px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 8px;
+  padding: 0 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--neutral-1);
   background-color: var(--canvas);
@@ -2574,7 +2570,7 @@ main [style*="overflow"] {
 .vault-tab-btn {
   position: relative;
   z-index: 1;
-  height: 28px;
+  min-height: 36px;
   padding: 0 4px;
   font-family: var(--font-sans);
   font-size: var(--text-micro);
@@ -2738,9 +2734,12 @@ main [style*="overflow"] {
   border-bottom: 1px solid var(--neutral-1);
   background-color: var(--surface-alt);
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  min-height: 36px;
+  flex-wrap: nowrap;
   opacity: 0;
   translate: 0 -4px;
   transition:
@@ -2753,14 +2752,6 @@ main [style*="overflow"] {
   translate: 0 0;
 }
 
-.vault-bulk-bar-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 24px;
-}
-
 .vault-bulk-count {
   font-size: var(--text-sm);
   font-weight: 500;
@@ -2768,11 +2759,15 @@ main [style*="overflow"] {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .vault-bulk-clear-btn {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
   border: none;
   border-radius: var(--radius-xs);
@@ -2809,10 +2804,13 @@ main [style*="overflow"] {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
 }
 
 .vault-bulk-btn {
-  height: 30px;
+  height: 36px;
+  min-height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2825,6 +2823,7 @@ main [style*="overflow"] {
   border-radius: var(--radius-xs);
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   box-sizing: border-box;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
@@ -2838,15 +2837,14 @@ main [style*="overflow"] {
 }
 
 .vault-bulk-btn--primary {
-  flex: 1 1 auto;
-  min-width: 0;
   border: 1px solid var(--primary);
   background-color: var(--primary);
   color: var(--on-primary);
 }
 
 .vault-bulk-btn--danger {
-  flex: 0 0 auto;
+  width: 36px;
+  padding: 0;
   border: 1px solid var(--neutral-2);
   background-color: var(--surface);
   color: var(--danger-text);
