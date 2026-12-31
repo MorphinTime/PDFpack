@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 from pdfpack_common.repositories.sqlite_common import *  # noqa: F401,F403
 
 
@@ -1134,9 +1136,13 @@ class SqliteDocumentsMixin:
         scope_where = " AND ".join(scope_clauses) if scope_clauses else "1=1"
 
         with self._cas_lock:
+            t_tx_start = time.perf_counter()
+            tx_ms = 0.0
+            vacuum_ms = 0.0
             try:
                 with self._get_connection() as conn:
                     conn.isolation_level = None
+                    conn.execute("PRAGMA busy_timeout = 5000;")
                     conn.execute("PRAGMA secure_delete = ON;")
                     cursor = conn.cursor()
                     cursor.execute("BEGIN IMMEDIATE")
@@ -1251,23 +1257,36 @@ class SqliteDocumentsMixin:
                     except Exception:
                         cursor.execute("ROLLBACK")
                         raise
+                tx_ms = round((time.perf_counter() - t_tx_start) * 1000.0, 2)
 
                 # 9. Physically reclaim & zero freed pages and truncate WAL (must run outside tx)
                 if any_deleted:
+                    t_vac_start = time.perf_counter()
                     with self._get_connection() as vac_conn:
                         vac_conn.isolation_level = None
+                        vac_conn.execute("PRAGMA busy_timeout = 3000;")
                         vac_conn.execute("PRAGMA secure_delete = ON;")
                         try:
                             vac_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-                        except Exception:
-                            pass
+                        except Exception as vac_err:
+                            logger.warning("wipe_wal_checkpoint_skipped", error=str(vac_err))
                         try:
                             vac_conn.execute("VACUUM;")
-                        except Exception:
-                            pass
+                        except Exception as vac_err:
+                            logger.warning("wipe_vacuum_skipped", error=str(vac_err))
+                    vacuum_ms = round((time.perf_counter() - t_vac_start) * 1000.0, 2)
             except Exception as e:
                 logger.error("wipe_scope_data_failed", error=str(e))
                 raise
+
+            logger.info(
+                "wipe_scope_data_timings",
+                tx_ms=tx_ms,
+                vacuum_ms=vacuum_ms,
+                purged_documents=len(doc_ids),
+                purged_exports=len(export_ids),
+                any_deleted=any_deleted,
+            )
 
             # 10. Evict wiped records from all in-memory caches and cancel racing workers
             wiped_doc_set: Set[Any] = set()

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import List
+from typing import Any, Awaitable, List, Optional, TypeVar
 from uuid import UUID
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -73,6 +73,60 @@ class WipeDataResponse(BaseModel):
     purged_preview_sessions: int
     purged_chunk_sessions: int
     purged_files: int
+    stage_timings_ms: dict[str, float] = Field(default_factory=dict)
+    timed_out_stages: List[str] = Field(default_factory=list)
+    partial: bool = False
+
+
+WIPE_LIST_DOCS_TIMEOUT_S = 5.0
+WIPE_DB_TIMEOUT_S = 15.0
+WIPE_PURGE_TASK_TIMEOUT_S = 5.0
+WIPE_ORPHAN_SWEEP_TIMEOUT_S = 5.0
+WIPE_REVOKE_TIMEOUT_S = 3.0
+
+_T = TypeVar("_T")
+
+
+async def _run_wipe_stage(
+    name: str,
+    coro: Awaitable[_T],
+    timeout_s: float,
+    timings_ms: dict[str, float],
+    timed_out_stages: List[str],
+    *,
+    required: bool = False,
+    default: Any = None,
+) -> Any:
+    """Runs a single wipe stage with wall-clock timing and a hard asyncio timeout."""
+    t0 = time.perf_counter()
+    try:
+        return await asyncio.wait_for(coro, timeout=timeout_s)
+    except asyncio.TimeoutError:
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        timed_out_stages.append(name)
+        logger.warning(
+            "vault.wipe_stage_timeout",
+            stage=name,
+            timeout_s=timeout_s,
+            duration_ms=elapsed_ms,
+        )
+        if required:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Wipe timed out while clearing stored records. Please try again.",
+            )
+        return default
+    except Exception as exc:
+        if required:
+            raise
+        logger.warning(
+            "vault.wipe_stage_error",
+            stage=name,
+            error=str(exc),
+        )
+        return default
+    finally:
+        timings_ms[name] = round((time.perf_counter() - t0) * 1000.0, 2)
 
 
 def _enforce_prod_ws(identity: UserIdentity) -> None:
@@ -391,9 +445,21 @@ async def wipe_all_data(
     org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
     ws_id = identity.workstation_id
     is_global_scope = org_id is None and ws_id is None
+    total_t0 = time.perf_counter()
+    timings_ms: dict[str, float] = {}
+    timed_out_stages: List[str] = []
 
     # 1. Cancel any known in-flight pipelines before erasing DB records
-    existing_docs = await asyncio.to_thread(repo.list_documents, org_id, ws_id)
+    existing_docs = await _run_wipe_stage(
+        "list_documents",
+        asyncio.to_thread(repo.list_documents, org_id, ws_id),
+        WIPE_LIST_DOCS_TIMEOUT_S,
+        timings_ms,
+        timed_out_stages,
+        required=False,
+        default=[],
+    )
+    t_cancel = time.perf_counter()
     for doc in existing_docs:
         doc_id = doc.get("id")
         if not doc_id:
@@ -403,9 +469,17 @@ async def wipe_all_data(
             DocumentService.cancel_pipeline(doc_uuid)
         except Exception:
             pass
+    timings_ms["cancel_pipelines"] = round((time.perf_counter() - t_cancel) * 1000.0, 2)
 
     # 2. Atomically delete all DB records (including audit_logs & idempotency_keys) + VACUUM
-    wipe_result = await asyncio.to_thread(repo.wipe_scope_data, org_id, ws_id)
+    wipe_result = await _run_wipe_stage(
+        "wipe_scope_data",
+        asyncio.to_thread(repo.wipe_scope_data, org_id, ws_id),
+        WIPE_DB_TIMEOUT_S,
+        timings_ms,
+        timed_out_stages,
+        required=True,
+    )
     wiped_doc_ids = wipe_result["doc_ids"]
     search_result_cache.invalidate_scope(org_id, ws_id)
 
@@ -425,31 +499,80 @@ async def wipe_all_data(
         )
     ]
 
+    t_gather = time.perf_counter()
     _, _, purged_files, purged_previews, purged_chunks = await asyncio.gather(
-        asyncio.to_thread(TaskQueue.purge_document_tasks, wiped_doc_ids),
-        event_bus.purge_documents(wiped_doc_ids),
-        asyncio.to_thread(storage_vault.secure_unlink_many, files_to_delete),
-        asyncio.to_thread(
-            storage_vault.purge_preview_sessions,
-            org_id,
-            ws_id,
-            is_global_scope,
+        _run_wipe_stage(
+            "purge_redis_tasks",
+            asyncio.to_thread(
+                TaskQueue.purge_document_tasks,
+                wiped_doc_ids,
+                None,
+                WIPE_PURGE_TASK_TIMEOUT_S,
+            ),
+            WIPE_PURGE_TASK_TIMEOUT_S,
+            timings_ms,
+            timed_out_stages,
+            default=0,
         ),
-        asyncio.to_thread(
-            storage_vault.purge_chunk_sessions,
-            org_id,
-            ws_id,
-            is_global_scope,
+        _run_wipe_stage(
+            "purge_event_bus",
+            event_bus.purge_documents(wiped_doc_ids),
+            WIPE_PURGE_TASK_TIMEOUT_S,
+            timings_ms,
+            timed_out_stages,
+            default=None,
+        ),
+        _run_wipe_stage(
+            "purge_files",
+            asyncio.to_thread(storage_vault.secure_unlink_many, files_to_delete),
+            WIPE_PURGE_TASK_TIMEOUT_S,
+            timings_ms,
+            timed_out_stages,
+            default=0,
+        ),
+        _run_wipe_stage(
+            "purge_preview_sessions",
+            asyncio.to_thread(
+                storage_vault.purge_preview_sessions,
+                org_id,
+                ws_id,
+                is_global_scope,
+            ),
+            WIPE_PURGE_TASK_TIMEOUT_S,
+            timings_ms,
+            timed_out_stages,
+            default=0,
+        ),
+        _run_wipe_stage(
+            "purge_chunk_sessions",
+            asyncio.to_thread(
+                storage_vault.purge_chunk_sessions,
+                org_id,
+                ws_id,
+                is_global_scope,
+            ),
+            WIPE_PURGE_TASK_TIMEOUT_S,
+            timings_ms,
+            timed_out_stages,
+            default=0,
         ),
     )
+    timings_ms["purge_gather"] = round((time.perf_counter() - t_gather) * 1000.0, 2)
 
     # 6. Sweep leftover orphaned vault artifacts when the vault DB is completely empty
     if (
         wipe_result["remaining_documents"] == 0
         and wipe_result["remaining_exports"] == 0
     ):
-        purged_files += await asyncio.to_thread(
-            storage_vault.purge_orphaned_vault_artifacts, is_global_scope
+        purged_files += await _run_wipe_stage(
+            "purge_orphaned_artifacts",
+            asyncio.to_thread(
+                storage_vault.purge_orphaned_vault_artifacts, is_global_scope
+            ),
+            WIPE_ORPHAN_SWEEP_TIMEOUT_S,
+            timings_ms,
+            timed_out_stages,
+            default=0,
         )
 
     # 7. Revoke current session token and clear auth + workstation cookies
@@ -459,7 +582,14 @@ async def wipe_all_data(
         if auth_header and auth_header.startswith("Bearer "):
             token = auth_header.split(" ", 1)[1].strip()
     if token:
-        await revoke_session_token_async(token)
+        await _run_wipe_stage(
+            "revoke_session",
+            revoke_session_token_async(token),
+            WIPE_REVOKE_TIMEOUT_S,
+            timings_ms,
+            timed_out_stages,
+            default=False,
+        )
 
     is_secure = _is_secure_request(request)
     response.delete_cookie(
@@ -476,11 +606,17 @@ async def wipe_all_data(
         secure=is_secure,
     )
 
+    timings_ms["total"] = round((time.perf_counter() - total_t0) * 1000.0, 2)
+    partial = len(timed_out_stages) > 0
+
     logger.info(
         "vault.wipe_completed",
         purged_documents=wipe_result["purged_documents"],
         purged_exports=wipe_result["purged_exports"],
         purged_files=purged_files,
+        stage_timings_ms=timings_ms,
+        timed_out_stages=timed_out_stages,
+        partial=partial,
     )
 
     return WipeDataResponse(
@@ -490,4 +626,7 @@ async def wipe_all_data(
         purged_preview_sessions=purged_previews,
         purged_chunk_sessions=purged_chunks,
         purged_files=purged_files,
+        stage_timings_ms=timings_ms,
+        timed_out_stages=timed_out_stages,
+        partial=partial,
     )

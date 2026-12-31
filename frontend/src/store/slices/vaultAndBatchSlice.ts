@@ -7,6 +7,7 @@ import {
   deleteDocument as apiDeleteDocument,
   emptyVault as apiEmptyVault,
   wipeAllData as apiWipeAllData,
+  type WipeOptions,
   getVaultStats,
   listVaultDocuments,
   uploadDocument,
@@ -210,11 +211,11 @@ export const createVaultAndBatchSlice: StateCreator<
     }
   },
 
-  wipeAllWorkstationData: async (confirmationPhrase: string) => {
+  wipeAllWorkstationData: async (confirmationPhrase: string, options?: WipeOptions) => {
     abortActivePipeline();
     clearActiveDocumentPoll();
     get().cancelBatchUpload();
-    await apiWipeAllData(confirmationPhrase);
+    const result = await apiWipeAllData(confirmationPhrase, options);
     storeRuntime.activeDocumentLoadRequestId++;
     storeRuntime.activeSearchRequestId++;
     set({
@@ -246,6 +247,7 @@ export const createVaultAndBatchSlice: StateCreator<
       vaultStats: null,
       batchUploadState: null,
     });
+    return result;
   },
 
   cancelBatchItem: (itemId: string) => {

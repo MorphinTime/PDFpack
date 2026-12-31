@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Trash2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, RotateCcw, Trash2, X } from 'lucide-react';
 import { GooeyOrbitLoader } from './ui/CreativeLoaders';
 import { ButtonProgressFill } from './ui/InteractiveEffects';
 import { useWorkstationStore } from '../store/useWorkstationStore';
@@ -9,6 +9,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import { HoldToConfirmButton } from './HoldToConfirmButton';
+import { WipeAbortedError, type WipeStage } from '../lib/api';
 import { prefersReducedMotion } from '../lib/motion';
 
 interface WipeDataModalProps {
@@ -20,6 +21,12 @@ type WipePhase = 'idle' | 'wiping' | 'done' | 'error';
 
 const REQUIRED_PHRASE = 'WIPE';
 const SUCCESS_REDIRECT_DELAY_MS = 470;
+
+const STAGE_LABEL: Record<WipeStage, string> = {
+  cancelling: 'Stopping active jobs…',
+  requesting: 'Removing server data…',
+  cleaning_browser: 'Clearing browser data…',
+};
 
 export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose }) => {
   const { vaultDocuments, workpackSheets, wipeAllWorkstationData } = useWorkstationStore(
@@ -40,9 +47,12 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
   const dialogRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap(isOpen, dialogRef, { autoFocus: false });
   const redirectTimerRef = useRef<number | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const [phrase, setPhrase] = useState('');
   const [phase, setPhase] = useState<WipePhase>('idle');
+  const [wipeStage, setWipeStage] = useState<WipeStage>('cancelling');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [shakeCount, setShakeCount] = useState(0);
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
@@ -52,6 +62,8 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
     if (isOpen) {
       setPhrase('');
       setPhase('idle');
+      setWipeStage('cancelling');
+      setElapsedSeconds(0);
       setErrorMessage(null);
       setShakeCount(0);
     }
@@ -66,13 +78,33 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
   }, [isOpen]);
 
   useEffect(() => {
+    if (phase !== 'wiping') return;
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [phase]);
+
+  const cancelInFlightWipe = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        if (phase !== 'wiping' && phase !== 'done') {
+        if (phase === 'wiping') {
+          cancelInFlightWipe();
+          return;
+        }
+        if (phase !== 'done') {
           onClose(true);
         }
       }
@@ -84,6 +116,7 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
 
   useEffect(() => {
     return () => {
+      cancelInFlightWipe();
       if (redirectTimerRef.current !== null) {
         window.clearTimeout(redirectTimerRef.current);
       }
@@ -105,11 +138,22 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
       return;
     }
 
+    cancelInFlightWipe();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setErrorMessage(null);
+    setElapsedSeconds(0);
+    setWipeStage('cancelling');
     setPhase('wiping');
 
     try {
-      await wipeAllWorkstationData(phrase.trim());
+      await wipeAllWorkstationData(phrase.trim(), {
+        signal: controller.signal,
+        onStage: (stage) => setWipeStage(stage),
+      });
+      if (abortControllerRef.current !== controller) return;
+      abortControllerRef.current = null;
       setPhase('done');
 
       const delay = prefersReducedMotion() ? 0 : SUCCESS_REDIRECT_DELAY_MS;
@@ -118,6 +162,14 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
         window.location.replace('/login');
       }, delay);
     } catch (err) {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      if (err instanceof WipeAbortedError) {
+        setErrorMessage('Wipe cancelled. Nothing was confirmed complete, so you can retry if needed.');
+        setPhase('error');
+        return;
+      }
       const msg =
         err instanceof Error ? err.message : 'Could not wipe data. Please try again.';
       setErrorMessage(msg);
@@ -135,6 +187,11 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
       inputRef.current?.focus();
     }
   };
+
+  const activeStageLabel =
+    elapsedSeconds >= 2
+      ? `${STAGE_LABEL[wipeStage]} (${elapsedSeconds}s)`
+      : STAGE_LABEL[wipeStage];
 
   return (
     <div
@@ -178,11 +235,17 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
 
           <button
             type="button"
-            onClick={() => onClose(true)}
-            disabled={isBusy}
+            onClick={() => {
+              if (phase === 'wiping') {
+                cancelInFlightWipe();
+                return;
+              }
+              onClose(true);
+            }}
+            disabled={phase === 'done'}
             className="ui-modal-close"
-            title="Close (Esc)"
-            aria-label="Close dialog"
+            title={phase === 'wiping' ? 'Cancel wipe (Esc)' : 'Close (Esc)'}
+            aria-label={phase === 'wiping' ? 'Cancel wipe' : 'Close dialog'}
           >
             <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
@@ -244,8 +307,11 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
                 </div>
 
                 {phase === 'wiping' && (
-                  <div className="wipe-progress-track" aria-hidden="true">
-                    <div className="wipe-progress-bar" />
+                  <div className="wipe-progress-block" role="status" aria-live="polite">
+                    <div className="wipe-progress-track" aria-hidden="true">
+                      <div className="wipe-progress-bar" />
+                    </div>
+                    <span className="wipe-progress-label">{activeStageLabel}</span>
                   </div>
                 )}
               </>
@@ -257,34 +323,50 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
             <div className="wipe-modal-footer">
               <button
                 type="button"
-                onClick={() => onClose(true)}
-                disabled={isBusy}
+                onClick={() => {
+                  if (phase === 'wiping') {
+                    cancelInFlightWipe();
+                    return;
+                  }
+                  onClose(true);
+                }}
                 className="btn-ghost wipe-modal-btn"
               >
                 Cancel
               </button>
-              <HoldToConfirmButton
-                onConfirm={executeWipe}
-                disabled={!isPhraseValid || isBusy}
-                holdMs={900}
-                ariaBusy={phase === 'wiping'}
-                ariaLabel="Hold to wipe all session data"
-                title={isPhraseValid ? 'Hold to confirm wipe' : 'Type WIPE first'}
-                className="btn-primary wipe-modal-submit"
-                overlay={<ButtonProgressFill active={phase === 'wiping'} />}
-              >
-                {phase === 'wiping' ? (
-                  <>
-                    <GooeyOrbitLoader size="xs" />
-                    <span>Wiping data…</span>
-                  </>
-                ) : (
-                  <>
-                    <Trash2 size={14} aria-hidden="true" />
-                    <span>Hold to wipe</span>
-                  </>
-                )}
-              </HoldToConfirmButton>
+              {phase === 'error' && isPhraseValid ? (
+                <button
+                  type="button"
+                  onClick={executeWipe}
+                  className="btn-primary wipe-modal-submit"
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  <span>Retry wipe</span>
+                </button>
+              ) : (
+                <HoldToConfirmButton
+                  onConfirm={executeWipe}
+                  disabled={!isPhraseValid || isBusy}
+                  holdMs={900}
+                  ariaBusy={phase === 'wiping'}
+                  ariaLabel="Hold to wipe all session data"
+                  title={isPhraseValid ? 'Hold to confirm wipe' : 'Type WIPE first'}
+                  className="btn-primary wipe-modal-submit"
+                  overlay={<ButtonProgressFill active={phase === 'wiping'} />}
+                >
+                  {phase === 'wiping' ? (
+                    <>
+                      <GooeyOrbitLoader size="xs" />
+                      <span>Wiping…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>Hold to wipe</span>
+                    </>
+                  )}
+                </HoldToConfirmButton>
+              )}
             </div>
           )}
         </form>

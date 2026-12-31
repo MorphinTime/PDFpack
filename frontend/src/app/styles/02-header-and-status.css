@@ -3862,6 +3862,12 @@
   }
 }
 
+.wipe-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .wipe-progress-track {
   position: relative;
   height: 3px;
@@ -3869,6 +3875,12 @@
   border-radius: var(--radius-full);
   background-color: var(--danger-surface);
   overflow: hidden;
+}
+
+.wipe-progress-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .wipe-progress-bar {
