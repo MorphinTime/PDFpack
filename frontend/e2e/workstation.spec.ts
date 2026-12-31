@@ -463,4 +463,215 @@ test.describe('PDFpack authenticated workstation workflow', () => {
       }
     }
   });
+
+  test('Vault, Pages, Matches, and WorkPack selection stay in sync with indeterminate state', async ({ page }) => {
+    test.setTimeout(90_000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    let uploadedDocId: string | null = null;
+    let workstationSessionId: string | null = null;
+    page.on('response', async (res) => {
+      const wsHeader = res.request().headers()['x-workstation-session-id'];
+      if (wsHeader) workstationSessionId = wsHeader;
+      if (
+        res.request().method() === 'POST' &&
+        res.url().includes('/api/v1/documents') &&
+        !res.url().includes('/offload') &&
+        !res.url().includes('/index') &&
+        res.status() < 300
+      ) {
+        try {
+          const data = (await res.json()) as { document_id?: string; id?: string };
+          const id = data.document_id || data.id;
+          if (id) uploadedDocId = id;
+        } catch {
+          // Ignore non-JSON upload responses.
+        }
+      }
+    });
+
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto('/login');
+      await page.locator('input[type="password"]').fill(password);
+      await page.getByRole('button', { name: /open pdfpack/i }).click();
+      await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+
+      const closeGuideBtn = page.getByRole('button', { name: /close guide/i });
+      if (await closeGuideBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
+        await closeGuideBtn.click();
+      }
+
+      // Upload 3-page sample PDF and confirm orientation
+      const singleInput = page.locator('input[type="file"][accept=".pdf"]:not([multiple])').first();
+      await singleInput.setInputFiles(samplePdf);
+      const confirmBtn = page.locator('.orient-btn-confirm');
+      await expect(confirmBtn).toBeVisible({ timeout: 15_000 });
+      await confirmBtn.click();
+      await expect(page.locator('.btn-zoom-reset')).toBeVisible({ timeout: 20_000 });
+      if (await closeGuideBtn.isVisible().catch(() => false)) {
+        await closeGuideBtn.click();
+      }
+
+      // Wait for indexing and search PT-001A
+      const searchInput = page.locator('input[type="search"]').first();
+      await expect
+        .poll(
+          async () => {
+            await searchInput.fill('PT-001A');
+            await searchInput.press('Enter');
+            return page.locator('section.side-pane--right .pane-card-item').count();
+          },
+          { timeout: 30_000, intervals: [1500, 2000, 2500] }
+        )
+        .toBeGreaterThan(0);
+
+      // Helper getters for panes
+      const expandVault = page.locator('button[aria-label="Expand Vault panel"][tabindex="0"]');
+      const expandPages = page.locator('button[aria-label="Expand Pages rail"][tabindex="0"]');
+      const expandMatches = page.locator('button[aria-label="Expand Matches panel"][tabindex="0"]');
+      const expandWorkpack = page.locator('button[aria-label="Expand WorkPack"][tabindex="0"]');
+      const vaultAside = page.locator('aside[aria-label="Vault"]');
+      const vaultDocCheckbox = vaultAside.getByRole('checkbox', { name: /Select digital_sample\.pdf/i });
+      const vaultSelectAll = vaultAside.getByRole('checkbox', { name: /Select all/i });
+
+      // 1. Initially all unchecked in Vault
+      if (await expandVault.count()) await expandVault.click();
+      await expect(vaultDocCheckbox).toHaveAttribute('aria-checked', 'false');
+      await expect(vaultSelectAll).toHaveAttribute('aria-checked', 'false');
+
+      // 2. Select Sheet 1 in Pages -> Vault becomes indeterminate (mixed) + WorkPack badge shows 1
+      if (await expandPages.count()) await expandPages.click();
+      const page1Check = page.getByRole('checkbox', { name: /Add Sheet 1 to WorkPack/i });
+      await expect(page1Check).toBeVisible({ timeout: 10_000 });
+      await page1Check.click();
+      await expect(page.getByRole('checkbox', { name: /Remove Sheet 1 from WorkPack/i })).toHaveAttribute('aria-checked', 'true');
+
+      if (await expandVault.count()) await expandVault.click();
+      await expect(vaultDocCheckbox).toHaveAttribute('aria-checked', 'mixed');
+      await expect(vaultSelectAll).toHaveAttribute('aria-checked', 'mixed');
+      expect(await vaultDocCheckbox.evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(true);
+      await expect(vaultAside.locator('.vault-doc-card[data-pack-state="indeterminate"]')).toHaveCount(1);
+      await expect(vaultAside.locator('.vault-doc-meta-selected')).toContainText('1/3 in pack');
+
+      // 3. Open Matches -> verify Sheet 1 hit reflects "In pack"
+      if (await expandMatches.count()) await expandMatches.click();
+      await expect(page.locator('.hit-status-chip--pack, .workpack-toggle-btn[aria-pressed="true"]').first()).toBeVisible({ timeout: 10_000 });
+
+      // 4. Click indeterminate Vault checkbox -> selects all 3 sheets everywhere
+      if (await expandVault.count()) await expandVault.click();
+      await vaultDocCheckbox.click();
+      await expect(vaultDocCheckbox).toHaveAttribute('aria-checked', 'true');
+      await expect(vaultSelectAll).toHaveAttribute('aria-checked', 'true');
+      await expect(vaultAside.locator('.vault-doc-card[data-pack-state="checked"]')).toHaveCount(1);
+      await expect(vaultAside.locator('.vault-doc-meta-selected')).toContainText('3/3 in pack');
+
+      // Verify Pages shows all 3 sheets checked and "3 selected"
+      if (await expandPages.count()) await expandPages.click();
+      await expect(page.getByRole('checkbox', { name: /Remove Sheet 1 from WorkPack/i })).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByRole('checkbox', { name: /Remove Sheet 2 from WorkPack/i })).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByRole('checkbox', { name: /Remove Sheet 3 from WorkPack/i })).toHaveAttribute('aria-checked', 'true');
+      await expect(page.locator('[data-pages-drop="rail-header"]')).toContainText(/3[\s\S]*selected/i);
+
+      // Verify WorkPack shows 3 sheets
+      if (await expandWorkpack.count()) await expandWorkpack.click();
+      await expect(page.locator('[data-workpack-drop="header-count"]')).toContainText(/3[\s\S]*sheets/i);
+
+      // 5. Remove Sheet 1 from WorkPack -> Vault flips back to mixed (2/3 in pack)
+      await page.locator('[data-workpack-drop="list"] .pane-card-item').first().click();
+      await page.locator('[data-workpack-drop="list"]').getByRole('button', { name: /Remove Sheet 1 from WorkPack/i }).click();
+      await expect(page.locator('[data-workpack-drop="header-count"]')).toContainText('2');
+
+      if (await expandVault.count()) await expandVault.click();
+      await expect(vaultDocCheckbox).toHaveAttribute('aria-checked', 'mixed');
+      await expect(vaultAside.locator('.vault-doc-meta-selected')).toContainText('2/3 in pack');
+
+      // Capture visual verification screenshot of Vault indeterminate state
+      if (process.env.E2E_SCREENSHOT_DIR) {
+        await page.waitForTimeout(250);
+        await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'vault-mixed.png') });
+      }
+
+      // 6. Open Vault Manager Modal (hotkey "v") -> verify row and header Select-All are mixed, then select all
+      await page.keyboard.press('v');
+      const modalDialog = page.locator('[role="dialog"][aria-labelledby="vault-modal-title"]');
+      await expect(modalDialog).toBeVisible({ timeout: 5_000 });
+      const modalDocCheck = modalDialog.getByRole('checkbox', { name: /Select digital_sample\.pdf/i });
+      const modalSelectAll = modalDialog.getByRole('checkbox', { name: /Select all documents/i });
+      await expect(modalDocCheck).toHaveAttribute('aria-checked', 'mixed');
+      await expect(modalSelectAll).toHaveAttribute('aria-checked', 'mixed');
+      expect(await modalDocCheck.evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(true);
+      expect(await modalSelectAll.evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(true);
+
+      if (process.env.E2E_SCREENSHOT_DIR) {
+        await page.waitForTimeout(250);
+        await page.screenshot({ path: path.join(process.env.E2E_SCREENSHOT_DIR, 'vault-modal-mixed.png') });
+      }
+
+      // Click indeterminate modal checkbox -> selects all 3 sheets everywhere
+      await modalDocCheck.click();
+      await expect(modalDocCheck).toHaveAttribute('aria-checked', 'true');
+      await expect(modalSelectAll).toHaveAttribute('aria-checked', 'true');
+      await modalDialog.getByRole('button', { name: /Close vault/i }).click();
+      await expect(modalDialog).toBeHidden({ timeout: 5_000 });
+
+      // 7. Confirm Vault pane reflects 3/3 checked, then Clear selection from Vault bulk bar -> everything clears
+      if (await expandVault.count()) await expandVault.click();
+      await expect(vaultDocCheckbox).toHaveAttribute('aria-checked', 'true');
+      await expect(vaultAside.locator('.vault-doc-meta-selected')).toContainText('3/3 in pack');
+      await vaultAside.getByRole('button', { name: /Clear selection/i }).click();
+      await expect(vaultDocCheckbox).toHaveAttribute('aria-checked', 'false');
+      await expect(vaultSelectAll).toHaveAttribute('aria-checked', 'false');
+
+      if (await expandWorkpack.count()) await expandWorkpack.click();
+      await expect(page.locator('[data-workpack-drop="header-count"]')).toContainText('0');
+      if (await expandPages.count()) await expandPages.click();
+      await expect(page.getByRole('checkbox', { name: /Add Sheet 1 to WorkPack/i })).toHaveAttribute('aria-checked', 'false');
+
+      // 8. Select Sheet 1 via Matches -> Vault flips to mixed again -> clear via WorkPack Clear
+      if (await expandMatches.count()) await expandMatches.click();
+      await page.locator('section.side-pane--right .pane-card-item').first().click();
+      const matchAddBtn = page.getByRole('button', { name: /Add Sheet 1 to WorkPack/i }).first();
+      await expect(matchAddBtn).toBeVisible({ timeout: 5_000 });
+      await matchAddBtn.click();
+      await expect(page.getByRole('button', { name: /Sheet 1 is in WorkPack/i }).first()).toHaveAttribute('aria-pressed', 'true');
+
+      if (await expandVault.count()) await expandVault.click();
+      await expect(vaultDocCheckbox).toHaveAttribute('aria-checked', 'mixed');
+      await expect(vaultAside.locator('.vault-doc-meta-selected')).toContainText('1/3 in pack');
+
+      // Uncheck via WorkPack removal button on Sheet 1
+      if (await expandWorkpack.count()) await expandWorkpack.click();
+      await page.locator('[data-workpack-drop="list"] .pane-card-item').first().click();
+      await page.locator('[data-workpack-drop="list"]').getByRole('button', { name: /Remove Sheet 1 from WorkPack/i }).click();
+      await expect(page.locator('[data-workpack-drop="header-count"]')).toContainText('0');
+
+      if (await expandVault.count()) await expandVault.click();
+      await expect(vaultDocCheckbox).toHaveAttribute('aria-checked', 'false');
+      await expect(vaultSelectAll).toHaveAttribute('aria-checked', 'false');
+
+      // 9. Respect prefers-reduced-motion: check CSS transition durations collapse to <=0.01ms
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const reducedDurSeconds = await vaultDocCheckbox.evaluate((el) => {
+        const box = el.nextElementSibling as HTMLElement | null;
+        return box ? parseFloat(getComputedStyle(box).transitionDuration) : NaN;
+      });
+      expect(reducedDurSeconds).toBeLessThanOrEqual(0.00002);
+
+      expect(consoleErrors).toEqual([]);
+    } finally {
+      if (uploadedDocId) {
+        await page.request
+          .delete(`/api/v1/documents/${uploadedDocId}`, {
+            headers: workstationSessionId
+              ? { 'X-Workstation-Session-Id': workstationSessionId }
+              : undefined,
+          })
+          .catch(() => undefined);
+      }
+    }
+  });
 });

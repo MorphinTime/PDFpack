@@ -18,6 +18,7 @@ import {
 import { RollingNumber } from './RollingNumber';
 import { prefersReducedMotion } from '../lib/motion';
 import { sameDocId } from '../store/workstationHelpers';
+import { deriveSelectedPagesForDoc } from '../store/selectionHelpers';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   AlertTriangle,
@@ -37,7 +38,7 @@ export const ThumbnailRail: React.FC = () => {
     activePageNumber,
     setActivePage,
     searchResponse,
-    selectedPages,
+    workpackSheets,
     togglePageSelection,
     isThumbnailRailCollapsed,
     toggleThumbnailRail,
@@ -50,7 +51,7 @@ export const ThumbnailRail: React.FC = () => {
     activePageNumber: s.activePageNumber,
     setActivePage: s.setActivePage,
     searchResponse: s.searchResponse,
-    selectedPages: s.selectedPages,
+    workpackSheets: s.workpackSheets,
     togglePageSelection: s.togglePageSelection,
     isThumbnailRailCollapsed: s.isThumbnailRailCollapsed,
     toggleThumbnailRail: s.toggleThumbnailRail,
@@ -59,6 +60,12 @@ export const ThumbnailRail: React.FC = () => {
     pageOrientations: s.pageOrientations,
     }))
   );
+
+  const selectedPages = React.useMemo(
+    () => deriveSelectedPagesForDoc(workpackSheets, document?.document_id),
+    [workpackSheets, document?.document_id]
+  );
+  const selectedPageSet = React.useMemo(() => new Set(selectedPages), [selectedPages]);
 
   // Ref for the scrollable list container
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -379,7 +386,7 @@ export const ThumbnailRail: React.FC = () => {
           {visiblePages.map((pg, idx, arr) => {
             const isActive = pg.page_number === activePageNumber;
             const hitInfo = hitsByPage.get(pg.page_number);
-            const isSelected = selectedPages.includes(pg.page_number);
+            const isSelected = selectedPageSet.has(pg.page_number);
             const hasWarning = pg.status === 'PARTIAL_WARNING';
             const thumbUrl = getPageThumbnailUrl(document.document_id, pg.page_number);
             const hasPageOverride = Object.prototype.hasOwnProperty.call(
@@ -443,8 +450,9 @@ export const ThumbnailRail: React.FC = () => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <button
                       type="button"
-                      className={`btn-press btn-hit-expand${isSelected ? ' motion-pop-check' : ''}`}
-                      aria-pressed={isSelected}
+                      role="checkbox"
+                      className={`btn-hit-expand rail-sheet-check${isSelected ? ' motion-pop-check' : ''}`}
+                      aria-checked={isSelected}
                       aria-label={
                         isSelected
                           ? `Remove Sheet ${pg.page_number} from WorkPack`
@@ -479,16 +487,6 @@ export const ThumbnailRail: React.FC = () => {
                             thumbnailUrl: thumbUrl,
                           });
                         }
-                      }}
-                      style={{
-                        background: 'transparent',
-                        border: 'none',
-                        borderRadius: 'var(--radius-xs)',
-                        cursor: 'pointer',
-                        padding: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        color: isSelected ? 'var(--primary)' : 'var(--faint)',
                       }}
                     >
                       {isSelected ? <CheckSquare size={16} /> : <Square size={16} />}

@@ -16,6 +16,11 @@ import { getErrorMessage } from '../../lib/format';
 import { computeFileSha256 } from '../../lib/hashFile';
 import { invalidateDocumentThumbnails } from '../../lib/thumbnailCache';
 import {
+  buildWorkpackSyncState,
+  deriveSelectedPagesForDoc,
+  removeDocSheetsFromList,
+} from '../selectionHelpers';
+import {
   deleteDocumentRotationEntries,
   getInitialDocumentRotations,
   getInitialPreviewDpi,
@@ -170,9 +175,7 @@ export const createDocumentAndUploadSlice: StateCreator<
 
       const stateBefore = get();
       const targetPage = options?.initialPage ?? 1;
-      const matchingPages = stateBefore.workpackSheets
-        .filter((s) => sameDocId(s.documentId, docId))
-        .map((s) => s.pageNumber);
+      const matchingPages = deriveSelectedPagesForDoc(stateBefore.workpackSheets, docId);
       const shouldPreserveSearch = Boolean(
         options?.preserveSearch ||
           stateBefore.searchScope === 'ALL_VAULT' ||
@@ -417,9 +420,7 @@ export const createDocumentAndUploadSlice: StateCreator<
       rotation: activeRotation.rotation,
       pageOrientations: activeRotation.pageOrientations,
       documentRotations: nextDocumentRotations,
-      selectedPages: get().workpackSheets
-        .filter((s) => s.documentId === copied.document_id)
-        .map((s) => s.pageNumber),
+      selectedPages: deriveSelectedPagesForDoc(get().workpackSheets, copied.document_id),
       isUploading: false,
       isBackgroundIndexing: false,
       uploadProgress: 100,
@@ -604,9 +605,7 @@ export const createDocumentAndUploadSlice: StateCreator<
         rotation: activeRotation.rotation,
         pageOrientations: activeRotation.pageOrientations,
         documentRotations: nextDocumentRotations,
-        selectedPages: get().workpackSheets
-          .filter((s) => s.documentId === newDoc.document_id)
-          .map((s) => s.pageNumber),
+        selectedPages: deriveSelectedPagesForDoc(get().workpackSheets, newDoc.document_id),
         isUploading: false,
         isBackgroundIndexing: false,
         uploadProgress: 100,
@@ -731,13 +730,16 @@ export const createDocumentAndUploadSlice: StateCreator<
       await offloadDocument(doc.document_id, purgeVault);
       if (purgeVault) {
         invalidateDocumentThumbnails(doc.document_id);
-        const remaining = get().workpackSheets.filter((s) => s.documentId !== doc.document_id);
+        const synced = buildWorkpackSyncState(
+          removeDocSheetsFromList(get().workpackSheets, [doc.document_id]),
+          undefined
+        );
         const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, [
           doc.document_id,
         ]);
-        persistWorkpackSheets(remaining);
+        persistWorkpackSheets(synced.workpackSheets);
         persistDocumentRotations(remainingRotations);
-        set({ workpackSheets: remaining, documentRotations: remainingRotations });
+        set({ ...synced, documentRotations: remainingRotations });
       }
     } catch (err) {
       console.warn('Offload error:', err);

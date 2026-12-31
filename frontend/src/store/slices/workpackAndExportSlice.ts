@@ -10,6 +10,13 @@ import {
   getDocument,
 } from '../../lib/api';
 import {
+  addAllDocSheetsToList,
+  buildWorkpackSyncState,
+  removeDocSheetsFromList,
+  replaceDocPagesInList,
+  toggleSheetInWorkPack,
+} from '../selectionHelpers';
+import {
   getInitialWorkpackSheets,
   persistWorkpackSheets,
   sameDocId,
@@ -39,18 +46,16 @@ export type WorkpackAndExportSlice = Pick<
   | 'setSelectedPages'
   | 'addAllSheetsToWorkPack'
   | 'removeAllSheetsFromWorkPack'
+  | 'addMultipleDocsToWorkPack'
+  | 'removeMultipleDocsFromWorkPack'
   | 'triggerExport'
   | 'updateExportFilename'
 >;
 
 function syncWorkpackState(sheets: WorkPackSheetItem[], activeDocId: string | undefined) {
-  persistWorkpackSheets(sheets);
-  return {
-    workpackSheets: sheets,
-    selectedPages: activeDocId
-      ? sheets.filter((s) => s.documentId === activeDocId).map((s) => s.pageNumber)
-      : [],
-  };
+  const synced = buildWorkpackSyncState(sheets, activeDocId);
+  persistWorkpackSheets(synced.workpackSheets);
+  return synced;
 }
 
 export const createWorkpackAndExportSlice: StateCreator<
@@ -67,28 +72,20 @@ export const createWorkpackAndExportSlice: StateCreator<
   togglePageSelection: (page) => {
     const doc = get().document;
     if (!doc) return;
-    const currentSheets = get().workpackSheets;
-    const itemId = `${doc.document_id}_p${page}`;
-    const exists = currentSheets.some((s) => s.id === itemId);
-
-    let nextSheets: WorkPackSheetItem[];
-    if (exists) {
-      nextSheets = currentSheets.filter((s) => s.id !== itemId);
-    } else {
-      const pageHits = (get().searchResponse?.hits || []).filter((h) => h.page_number === page);
-      const newItem: WorkPackSheetItem = {
-        id: itemId,
-        documentId: doc.document_id,
-        documentName: doc.filename,
-        pageNumber: page,
-        totalDocumentPages: doc.total_pages,
-        sha256: doc.sha256,
-        addedAt: Date.now(),
-        highlightHits: pageHits.length > 0 ? pageHits : undefined,
-        documentType: inferDocumentType(doc.filename),
-      };
-      nextSheets = [...currentSheets, newItem];
-    }
+    const pageHits = (get().searchResponse?.hits || []).filter(
+      (h) =>
+        sameDocId(h.document_id || doc.document_id, doc.document_id) &&
+        h.page_number === page
+    );
+    const { sheets: nextSheets } = toggleSheetInWorkPack(get().workpackSheets, {
+      documentId: doc.document_id,
+      documentName: doc.filename,
+      pageNumber: page,
+      totalDocumentPages: doc.total_pages,
+      sha256: doc.sha256,
+      highlightHits: pageHits.length > 0 ? pageHits : undefined,
+      documentType: inferDocumentType(doc.filename),
+    });
 
     set(syncWorkpackState(nextSheets, doc.document_id));
   },
@@ -96,15 +93,16 @@ export const createWorkpackAndExportSlice: StateCreator<
   removeSelectedPage: (page) => {
     const doc = get().document;
     if (!doc) return;
-    const itemId = `${doc.document_id}_p${page}`;
-    const nextSheets = get().workpackSheets.filter((s) => s.id !== itemId);
+    const nextSheets = get().workpackSheets.filter(
+      (s) => !(sameDocId(s.documentId, doc.document_id) && s.pageNumber === page)
+    );
     set(syncWorkpackState(nextSheets, doc.document_id));
   },
 
   toggleWorkpackSheetForDoc: async (docId, pageNumber, fallback) => {
     const currentSheets = get().workpackSheets;
     const exists = currentSheets.some(
-      (s) => s.documentId === docId && s.pageNumber === pageNumber
+      (s) => sameDocId(s.documentId, docId) && s.pageNumber === pageNumber
     );
 
     let nextSheets: WorkPackSheetItem[];
@@ -112,15 +110,15 @@ export const createWorkpackAndExportSlice: StateCreator<
 
     if (exists) {
       nextSheets = currentSheets.filter(
-        (s) => !(s.documentId === docId && s.pageNumber === pageNumber)
+        (s) => !(sameDocId(s.documentId, docId) && s.pageNumber === pageNumber)
       );
       outcome = 'removed';
     } else {
       const activeDoc = get().document;
       let docMeta =
-        activeDoc && activeDoc.document_id === docId
+        activeDoc && sameDocId(activeDoc.document_id, docId)
           ? activeDoc
-          : get().vaultDocuments.find((d) => d.document_id === docId);
+          : get().vaultDocuments.find((d) => sameDocId(d.document_id, docId));
 
       if (!docMeta || !docMeta.total_pages) {
         try {
@@ -133,25 +131,24 @@ export const createWorkpackAndExportSlice: StateCreator<
       const documentName = docMeta?.filename || fallback?.filename;
       if (!documentName) return null;
 
+      const resolvedDocId = docMeta?.document_id || docId;
       const pageHits = (get().searchResponse?.hits || []).filter(
         (h) =>
-          (h.document_id || activeDoc?.document_id) === docId &&
+          sameDocId(h.document_id || activeDoc?.document_id, resolvedDocId) &&
           h.page_number === pageNumber
       );
 
-      const newItem: WorkPackSheetItem = {
-        id: `${docId}_p${pageNumber}`,
-        documentId: docId,
+      const toggled = toggleSheetInWorkPack(get().workpackSheets, {
+        documentId: resolvedDocId,
         documentName,
         pageNumber,
         totalDocumentPages: docMeta?.total_pages || fallback?.totalPages || pageNumber,
         sha256: docMeta?.sha256 || fallback?.sha256,
-        addedAt: Date.now(),
         highlightHits: pageHits.length > 0 ? pageHits : undefined,
         documentType: inferDocumentType(documentName),
-      };
-      nextSheets = [...currentSheets, newItem];
-      outcome = 'added';
+      });
+      nextSheets = toggled.sheets;
+      outcome = toggled.outcome;
     }
 
     set(syncWorkpackState(nextSheets, get().document?.document_id));
@@ -177,7 +174,7 @@ export const createWorkpackAndExportSlice: StateCreator<
   setDocumentType: (idOrDocId: string, documentType: string) =>
     set((state) => {
       const updated = state.workpackSheets.map((s) =>
-        s.id === idOrDocId || s.documentId === idOrDocId ? { ...s, documentType } : s
+        s.id === idOrDocId || sameDocId(s.documentId, idOrDocId) ? { ...s, documentType } : s
       );
       persistWorkpackSheets(updated);
       return { workpackSheets: updated };
@@ -270,40 +267,79 @@ export const createWorkpackAndExportSlice: StateCreator<
       return syncWorkpackState(reversed, state.document?.document_id);
     }),
 
-  setSelectedPages: (pages: number[]) => set({ selectedPages: pages }),
+  setSelectedPages: (pages: number[]) => {
+    const doc = get().document;
+    if (!doc) {
+      set({ selectedPages: [] });
+      return;
+    }
+    const nextSheets = replaceDocPagesInList(
+      get().workpackSheets,
+      {
+        document_id: doc.document_id,
+        filename: doc.filename,
+        total_pages: doc.total_pages,
+        sha256: doc.sha256,
+        documentType: inferDocumentType(doc.filename),
+      },
+      pages
+    );
+    set(syncWorkpackState(nextSheets, doc.document_id));
+  },
 
   addAllSheetsToWorkPack: async (docId: string) => {
-    try {
-      let doc = get().vaultDocuments.find((d) => d.document_id === docId);
-      if (!doc || !doc.total_pages) {
-        doc = await getDocument(docId);
-      }
-      if (!doc || !doc.total_pages) return;
+    await get().addMultipleDocsToWorkPack([docId]);
+  },
 
-      const currentSheets = [...get().workpackSheets];
-      for (let p = 1; p <= doc.total_pages; p++) {
-        const alreadyIn = currentSheets.some((s) => s.documentId === docId && s.pageNumber === p);
-        if (!alreadyIn) {
-          currentSheets.push({
-            id: `${docId}_pg${p}`,
-            documentId: docId,
-            documentName: doc.filename,
-            pageNumber: p,
-            totalDocumentPages: doc.total_pages,
-            sha256: doc.sha256,
-            addedAt: Date.now(),
-            documentType: inferDocumentType(doc.filename),
-          });
+  addMultipleDocsToWorkPack: async (docIds: string[]) => {
+    if (docIds.length === 0) return;
+    try {
+      const activeDoc = get().document;
+      const vaultDocs = get().vaultDocuments;
+      const resolvedDocs = [];
+
+      for (const docId of docIds) {
+        let doc =
+          activeDoc && sameDocId(activeDoc.document_id, docId)
+            ? activeDoc
+            : vaultDocs.find((d) => sameDocId(d.document_id, docId));
+        if (!doc || !doc.total_pages) {
+          doc = await getDocument(docId);
+        }
+        if (doc && doc.total_pages > 0) {
+          resolvedDocs.push(doc);
         }
       }
-      set(syncWorkpackState(currentSheets, get().document?.document_id));
+
+      if (resolvedDocs.length === 0) return;
+      const now = Date.now();
+      let nextSheets = get().workpackSheets;
+      for (const doc of resolvedDocs) {
+        nextSheets = addAllDocSheetsToList(
+          nextSheets,
+          {
+            document_id: doc.document_id,
+            filename: doc.filename,
+            total_pages: doc.total_pages,
+            sha256: doc.sha256,
+            documentType: inferDocumentType(doc.filename),
+          },
+          now
+        );
+      }
+      set(syncWorkpackState(nextSheets, get().document?.document_id));
     } catch (err) {
-      console.error('Failed to add all sheets to pack:', err);
+      console.error('Failed to add sheets to pack:', err);
     }
   },
 
   removeAllSheetsFromWorkPack: (docId: string) => {
-    const nextSheets = get().workpackSheets.filter((s) => s.documentId !== docId);
+    get().removeMultipleDocsFromWorkPack([docId]);
+  },
+
+  removeMultipleDocsFromWorkPack: (docIds: string[]) => {
+    if (docIds.length === 0) return;
+    const nextSheets = removeDocSheetsFromList(get().workpackSheets, docIds);
     set(syncWorkpackState(nextSheets, get().document?.document_id));
   },
 

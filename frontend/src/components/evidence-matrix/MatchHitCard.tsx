@@ -12,6 +12,7 @@ import type { SearchHit, SearchResponse, SearchScope } from '../../types';
 import { launchCadStampFlight, triggerMarkupButtonPulse } from '../CadStampOverlay';
 import { RollingNumber } from '../RollingNumber';
 import { launchSheetFlight, launchSheetReturnFlight } from '../SheetFlightOverlay';
+import { makeWorkpackSheetId } from '../../store/selectionHelpers';
 import { getTierBadge } from './matchHelpers';
 
 interface MatchHitCardProps {
@@ -282,7 +283,7 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
                     const wpThumbRect = isInWorkPack
                       ? window.document
                           .querySelector<HTMLElement>(
-                            `[data-workpack-sheet-thumb="${targetDocId}_p${hit.page_number}"], [data-workpack-sheet-thumb="${targetDocId}_pg${hit.page_number}"]`
+                            `[data-workpack-sheet-thumb="${makeWorkpackSheetId(targetDocId, hit.page_number)}"]`
                           )
                           ?.getBoundingClientRect() ?? null
                       : null;

@@ -20,11 +20,18 @@ import {
   X,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import {
+  deriveAllVaultSelectionState,
+  deriveDocumentSelectionState,
+  deriveGroupSelectionState,
+  normalizeDocId,
+} from '../store/selectionHelpers';
 import { downloadMasterPdfBlob } from '../lib/api';
 import { MOTION_DUR, prefersReducedMotion } from '../lib/motion';
 import { ConfirmModal } from './ConfirmModal';
 import { RollingNumber } from './RollingNumber';
 import { SlidingPill } from './SlidingIndicator';
+import { Checkbox } from './ui/Checkbox';
 import { DocumentMeta } from '../types';
 
 type VaultTab = 'ALL' | 'INDEXED' | 'IN_PACK';
@@ -61,6 +68,10 @@ export const VaultPane: React.FC = () => {
     refreshVaultDocuments,
     loadDocumentById,
     addAllSheetsToWorkPack,
+    removeAllSheetsFromWorkPack,
+    addMultipleDocsToWorkPack,
+    removeMultipleDocsFromWorkPack,
+    clearWorkpack,
     deleteVaultDocument,
     bulkDeleteVaultDocuments,
   } = useWorkstationStore(
@@ -76,6 +87,10 @@ export const VaultPane: React.FC = () => {
       refreshVaultDocuments: s.refreshVaultDocuments,
       loadDocumentById: s.loadDocumentById,
       addAllSheetsToWorkPack: s.addAllSheetsToWorkPack,
+      removeAllSheetsFromWorkPack: s.removeAllSheetsFromWorkPack,
+      addMultipleDocsToWorkPack: s.addMultipleDocsToWorkPack,
+      removeMultipleDocsFromWorkPack: s.removeMultipleDocsFromWorkPack,
+      clearWorkpack: s.clearWorkpack,
       deleteVaultDocument: s.deleteVaultDocument,
       bulkDeleteVaultDocuments: s.bulkDeleteVaultDocuments,
     }))
@@ -83,11 +98,18 @@ export const VaultPane: React.FC = () => {
 
   const [filterText, setFilterText] = useState('');
   const [activeTab, setActiveTab] = useState<VaultTab>('ALL');
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [lastSelectedCount, setLastSelectedCount] = useState(0);
+  const [lastBulkSummary, setLastBulkSummary] = useState<{ label: string; ariaLabel: string; hasPartial: boolean }>({
+    label: '',
+    ariaLabel: '',
+    hasPartial: false,
+  });
   const [menuState, setMenuState] = useState<MenuState | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; label: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{
+    ids: string[];
+    label: string;
+    detail?: string;
+  } | null>(null);
 
   const tabsContainerRef = useRef<HTMLDivElement>(null);
   const listContainerRef = useRef<HTMLDivElement>(null);
@@ -96,10 +118,6 @@ export const VaultPane: React.FC = () => {
   const menuExitTimerRef = useRef<number | null>(null);
   const activeMenuDocIdRef = useRef<string | null>(null);
   const restoreFocusDocIdRef = useRef<string | null>(null);
-
-  if (selectedIds.size > 0 && selectedIds.size !== lastSelectedCount) {
-    setLastSelectedCount(selectedIds.size);
-  }
 
   useEffect(() => {
     if (!isVaultPaneCollapsed && !hasLoadedVault && !isVaultLoading) {
@@ -236,22 +254,71 @@ export const VaultPane: React.FC = () => {
   );
 
   const packPagesByDoc = useMemo(() => {
-    const map = new Map<string, number>();
+    const pagesByDoc = new Map<string, Set<number>>();
     for (const s of workpackSheets) {
-      map.set(s.documentId, (map.get(s.documentId) ?? 0) + 1);
+      const key = normalizeDocId(s.documentId);
+      if (!key) continue;
+      let set = pagesByDoc.get(key);
+      if (!set) {
+        set = new Set<number>();
+        pagesByDoc.set(key, set);
+      }
+      set.add(s.pageNumber);
     }
-    return map;
+    const counts = new Map<string, number>();
+    for (const [key, set] of pagesByDoc) {
+      counts.set(key, set.size);
+    }
+    return counts;
   }, [workpackSheets]);
 
   const filteredDocs = useMemo(() => {
     const q = filterText.trim().toLowerCase();
     return vaultDocuments.filter((doc) => {
       if (activeTab === 'INDEXED' && doc.status !== 'READY_FOR_SEARCH') return false;
-      if (activeTab === 'IN_PACK' && !packPagesByDoc.has(doc.document_id)) return false;
+      if (activeTab === 'IN_PACK' && !packPagesByDoc.has(normalizeDocId(doc.document_id))) {
+        return false;
+      }
       if (q && !doc.filename.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [vaultDocuments, filterText, activeTab, packPagesByDoc]);
+
+  const filteredSelection = useMemo(
+    () => deriveGroupSelectionState(workpackSheets, filteredDocs),
+    [workpackSheets, filteredDocs]
+  );
+
+  const globalSelection = useMemo(
+    () => deriveAllVaultSelectionState(workpackSheets, vaultDocuments, document),
+    [workpackSheets, vaultDocuments, document]
+  );
+
+  const selectedDocCount = globalSelection.selectedDocIds.length;
+  const hasPartialSelection = globalSelection.partiallySelectedDocIds.length > 0;
+  const liveBulkLabel = hasPartialSelection
+    ? `${selectedDocCount} · ${globalSelection.selectedSheetCount}/${globalSelection.totalSheetCount}`
+    : `${selectedDocCount} ${selectedDocCount === 1 ? 'file' : 'files'} · ${globalSelection.selectedSheetCount}p`;
+  const liveBulkAriaLabel = hasPartialSelection
+    ? `${selectedDocCount} ${selectedDocCount === 1 ? 'file' : 'files'} selected (${globalSelection.selectedSheetCount} of ${globalSelection.totalSheetCount} sheets in WorkPack)`
+    : `${selectedDocCount} ${selectedDocCount === 1 ? 'file' : 'files'} selected (${globalSelection.selectedSheetCount} ${globalSelection.selectedSheetCount === 1 ? 'sheet' : 'sheets'} in WorkPack)`;
+
+  if (
+    selectedDocCount > 0 &&
+    (lastBulkSummary.label !== liveBulkLabel ||
+      lastBulkSummary.ariaLabel !== liveBulkAriaLabel ||
+      lastBulkSummary.hasPartial !== hasPartialSelection)
+  ) {
+    setLastBulkSummary({
+      label: liveBulkLabel,
+      ariaLabel: liveBulkAriaLabel,
+      hasPartial: hasPartialSelection,
+    });
+  }
+
+  const displayedBulkLabel = selectedDocCount > 0 ? liveBulkLabel : lastBulkSummary.label;
+  const displayedBulkAriaLabel = selectedDocCount > 0 ? liveBulkAriaLabel : lastBulkSummary.ariaLabel;
+  const displayedHasPartial = selectedDocCount > 0 ? hasPartialSelection : lastBulkSummary.hasPartial;
 
   const handleOpenDocument = useCallback(
     (docId: string) => {
@@ -270,20 +337,45 @@ export const VaultPane: React.FC = () => {
     }
   }, [refreshVaultDocuments]);
 
-  const toggleSelect = useCallback((docId: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(docId)) next.delete(docId);
-      else next.add(docId);
-      return next;
-    });
-  }, []);
+  const handleToggleDocSelection = useCallback(
+    async (doc: DocumentMeta) => {
+      const summary = deriveDocumentSelectionState(
+        workpackSheets,
+        doc.document_id,
+        doc.total_pages
+      );
+      if (summary.state === 'checked') {
+        removeAllSheetsFromWorkPack(doc.document_id);
+      } else if (doc.total_pages > 0) {
+        await addAllSheetsToWorkPack(doc.document_id);
+      }
+    },
+    [workpackSheets, addAllSheetsToWorkPack, removeAllSheetsFromWorkPack]
+  );
 
-  const displayedSelectedCount = selectedIds.size > 0 ? selectedIds.size : lastSelectedCount;
+  const handleToggleSelectAllVisible = useCallback(async () => {
+    if (filteredDocs.length === 0) return;
+    const visibleIds = filteredDocs.map((d) => d.document_id);
+    if (filteredSelection.state === 'checked') {
+      removeMultipleDocsFromWorkPack(visibleIds);
+    } else {
+      const selectableIds = filteredDocs
+        .filter((d) => d.total_pages > 0)
+        .map((d) => d.document_id);
+      if (selectableIds.length > 0) {
+        await addMultipleDocsToWorkPack(selectableIds);
+      }
+    }
+  }, [
+    filteredDocs,
+    filteredSelection.state,
+    addMultipleDocsToWorkPack,
+    removeMultipleDocsFromWorkPack,
+  ]);
 
   const handleClearSelection = useCallback(() => {
-    setSelectedIds(new Set());
-  }, []);
+    clearWorkpack();
+  }, [clearWorkpack]);
 
   const handleAddDocToPack = useCallback(
     async (doc: DocumentMeta) => {
@@ -294,15 +386,18 @@ export const VaultPane: React.FC = () => {
     [addAllSheetsToWorkPack, closeMenu]
   );
 
-  const handleBulkAddToPack = useCallback(async () => {
-    for (const doc of vaultDocuments) {
-      if (!selectedIds.has(doc.document_id)) continue;
-      if (doc.total_pages > 0) {
-        await addAllSheetsToWorkPack(doc.document_id);
-      }
-    }
-    setSelectedIds(new Set());
-  }, [vaultDocuments, selectedIds, addAllSheetsToWorkPack]);
+  const handleRemoveDocFromPack = useCallback(
+    (doc: DocumentMeta) => {
+      closeMenu(false);
+      removeAllSheetsFromWorkPack(doc.document_id);
+    },
+    [removeAllSheetsFromWorkPack, closeMenu]
+  );
+
+  const handleBulkAddRemainingToPack = useCallback(async () => {
+    if (globalSelection.partiallySelectedDocIds.length === 0) return;
+    await addMultipleDocsToWorkPack(globalSelection.partiallySelectedDocIds);
+  }, [globalSelection.partiallySelectedDocIds, addMultipleDocsToWorkPack]);
 
   const handleConfirmDelete = useCallback(async () => {
     if (!confirmDelete) return;
@@ -313,18 +408,23 @@ export const VaultPane: React.FC = () => {
     } else if (ids.length > 1) {
       await bulkDeleteVaultDocuments(ids);
     }
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      ids.forEach((id) => next.delete(id));
-      return next;
-    });
   }, [confirmDelete, deleteVaultDocument, bulkDeleteVaultDocuments]);
 
   const activeMenuDoc = menuState
-    ? vaultDocuments.find((d) => d.document_id === menuState.docId) ?? null
+    ? vaultDocuments.find((d) => normalizeDocId(d.document_id) === normalizeDocId(menuState.docId)) ??
+      null
     : null;
-  const activeMenuInPackCount = activeMenuDoc ? packPagesByDoc.get(activeMenuDoc.document_id) ?? 0 : 0;
-  const activeMenuIsActive = Boolean(activeMenuDoc && document?.document_id === activeMenuDoc.document_id);
+  const activeMenuSelection = activeMenuDoc
+    ? deriveDocumentSelectionState(
+        workpackSheets,
+        activeMenuDoc.document_id,
+        activeMenuDoc.total_pages
+      )
+    : null;
+  const activeMenuInPackCount = activeMenuSelection?.selectedCount ?? 0;
+  const activeMenuIsActive = Boolean(
+    activeMenuDoc && normalizeDocId(document?.document_id) === normalizeDocId(activeMenuDoc.document_id)
+  );
 
   const showVaultSkeleton = !hasLoadedVault || (isVaultLoading && vaultDocuments.length === 0);
 
@@ -501,39 +601,73 @@ export const VaultPane: React.FC = () => {
           </div>
         </div>
 
-        {/* Bulk Action Bar (single row nowrap, shown only when selection > 0) */}
+        {/* Select-All Meta Row (derived from WorkPack selection) */}
+        {!showVaultSkeleton && filteredDocs.length > 0 && (
+          <div className="vault-list-meta-row">
+            <Checkbox
+              compact
+              checked={filteredSelection.state === 'checked'}
+              indeterminate={filteredSelection.state === 'indeterminate'}
+              onChange={handleToggleSelectAllVisible}
+              label="Select all"
+            />
+            <span className="vault-list-meta-count">
+              {filteredSelection.selectedSheetCount > 0 ? (
+                <>
+                  {filteredSelection.selectedSheetCount}/{filteredSelection.totalSheetCount}p
+                </>
+              ) : (
+                <>
+                  {filteredDocs.length} {filteredDocs.length === 1 ? 'file' : 'files'}
+                </>
+              )}
+            </span>
+          </div>
+        )}
+
+        {/* Bulk Action Bar (derived from single source of truth; single row nowrap) */}
         <div
           className="vault-bulk-bar-wrap"
-          data-open={selectedIds.size > 0 ? 'true' : 'false'}
-          aria-hidden={selectedIds.size === 0}
+          data-open={selectedDocCount > 0 ? 'true' : 'false'}
+          aria-hidden={selectedDocCount === 0}
         >
           <div className="vault-bulk-bar-clip">
             <div className="vault-bulk-bar-inner">
-              <span className="vault-bulk-count">
-                {displayedSelectedCount} selected
+              <span
+                className="vault-bulk-count"
+                title={displayedBulkAriaLabel}
+                aria-label={displayedBulkAriaLabel}
+              >
+                {displayedBulkLabel}
               </span>
               <div className="vault-bulk-bar-actions">
-                <button
-                  type="button"
-                  className="vault-bulk-btn vault-bulk-btn--primary"
-                  onClick={handleBulkAddToPack}
-                  title="Add selected files to WorkPack"
-                  aria-label="Add selected files to WorkPack"
-                  tabIndex={selectedIds.size > 0 ? 0 : -1}
-                >
-                  <FilePlus size={16} aria-hidden="true" />
-                  <span>Add</span>
-                </button>
+                {displayedHasPartial && (
+                  <button
+                    type="button"
+                    className="vault-bulk-btn vault-bulk-btn--primary"
+                    onClick={handleBulkAddRemainingToPack}
+                    title="Add remaining sheets from selected files to WorkPack"
+                    aria-label="Add remaining sheets to WorkPack"
+                    tabIndex={selectedDocCount > 0 ? 0 : -1}
+                  >
+                    <FilePlus size={14} aria-hidden="true" />
+                    <span>All</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="vault-bulk-btn vault-bulk-btn--danger"
                   title="Delete selected files"
                   aria-label="Delete selected files"
-                  tabIndex={selectedIds.size > 0 ? 0 : -1}
+                  tabIndex={selectedDocCount > 0 ? 0 : -1}
                   onClick={() =>
                     setConfirmDelete({
-                      ids: Array.from(selectedIds),
-                      label: `${selectedIds.size} selected ${selectedIds.size === 1 ? 'file' : 'files'}`,
+                      ids: globalSelection.selectedDocIds,
+                      label: `${selectedDocCount} selected ${selectedDocCount === 1 ? 'file' : 'files'}`,
+                      detail:
+                        globalSelection.selectedSheetCount > 0
+                          ? ` This also removes ${globalSelection.selectedSheetCount} ${globalSelection.selectedSheetCount === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
+                          : undefined,
                     })
                   }
                 >
@@ -545,7 +679,7 @@ export const VaultPane: React.FC = () => {
                   onClick={handleClearSelection}
                   title="Clear selection"
                   aria-label="Clear selection"
-                  tabIndex={selectedIds.size > 0 ? 0 : -1}
+                  tabIndex={selectedDocCount > 0 ? 0 : -1}
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
@@ -602,10 +736,27 @@ export const VaultPane: React.FC = () => {
             </div>
           ) : (
             filteredDocs.map((doc, idx) => {
-              const isActive = document?.document_id === doc.document_id;
-              const isSelected = selectedIds.has(doc.document_id);
-              const menuOpen = Boolean(menuState && menuState.docId === doc.document_id && !menuState.exiting);
+              const isActive =
+                normalizeDocId(document?.document_id) === normalizeDocId(doc.document_id);
+              const docSelection = deriveDocumentSelectionState(
+                workpackSheets,
+                doc.document_id,
+                doc.total_pages
+              );
+              const isDocChecked = docSelection.state === 'checked';
+              const isDocMixed = docSelection.state === 'indeterminate';
+              const menuOpen = Boolean(
+                menuState &&
+                  normalizeDocId(menuState.docId) === normalizeDocId(doc.document_id) &&
+                  !menuState.exiting
+              );
               const revIdx = Math.max(0, Math.min(8, filteredDocs.length - 1 - idx));
+              const sheetMetaLabel =
+                docSelection.selectedCount > 0
+                  ? docSelection.totalPages > 0
+                    ? `${docSelection.selectedCount}/${docSelection.totalPages} in pack`
+                    : `${docSelection.selectedCount} in pack`
+                  : `${doc.total_pages} ${doc.total_pages === 1 ? 'sheet' : 'sheets'}`;
 
               return (
                 <div
@@ -621,16 +772,15 @@ export const VaultPane: React.FC = () => {
                   <div
                     className={`pane-card-item vault-doc-card${isActive ? ' pane-card-item--active' : ''}`}
                     data-selected={isActive ? 'true' : undefined}
+                    data-pack-state={docSelection.state !== 'unchecked' ? docSelection.state : undefined}
                   >
-                    <button
-                      type="button"
-                      className="vault-doc-checkbox"
-                      onClick={() => toggleSelect(doc.document_id)}
-                      aria-label={`Select ${doc.filename}`}
-                      aria-pressed={isSelected}
-                    >
-                      {isSelected && <Check size={10} strokeWidth={3} />}
-                    </button>
+                    <Checkbox
+                      checked={isDocChecked}
+                      indeterminate={isDocMixed}
+                      disabled={doc.total_pages <= 0 && docSelection.selectedCount === 0}
+                      onChange={() => void handleToggleDocSelection(doc)}
+                      ariaLabel={`Select ${doc.filename}`}
+                    />
 
                     <button
                       type="button"
@@ -644,8 +794,10 @@ export const VaultPane: React.FC = () => {
                       >
                         {doc.filename}
                       </div>
-                      <div className="vault-doc-meta">
-                        {doc.total_pages} {doc.total_pages === 1 ? 'sheet' : 'sheets'}
+                      <div
+                        className={`vault-doc-meta${docSelection.selectedCount > 0 ? ' vault-doc-meta-selected' : ''}`}
+                      >
+                        {sheetMetaLabel}
                       </div>
                     </button>
 
@@ -751,15 +903,31 @@ export const VaultPane: React.FC = () => {
               <span>Open in viewer</span>
             </button>
 
-            <button
-              type="button"
-              role="menuitem"
-              className="vault-action-item"
-              onClick={() => handleAddDocToPack(activeMenuDoc)}
-            >
-              <FilePlus size={16} aria-hidden="true"/>
-              <span>Add all sheets to WorkPack</span>
-            </button>
+            {activeMenuSelection?.state === 'checked' ? (
+              <button
+                type="button"
+                role="menuitem"
+                className="vault-action-item"
+                onClick={() => handleRemoveDocFromPack(activeMenuDoc)}
+              >
+                <Check size={16} aria-hidden="true"/>
+                <span>Remove all sheets from WorkPack</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                className="vault-action-item"
+                onClick={() => handleAddDocToPack(activeMenuDoc)}
+              >
+                <FilePlus size={16} aria-hidden="true"/>
+                <span>
+                  {activeMenuSelection?.state === 'indeterminate'
+                    ? 'Add remaining sheets to WorkPack'
+                    : 'Add all sheets to WorkPack'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -814,7 +982,7 @@ export const VaultPane: React.FC = () => {
         <ConfirmModal
           isOpen={true}
           title="Delete from Vault"
-          message={`Permanently delete ${confirmDelete.label}? This cannot be undone.`}
+          message={`Permanently delete ${confirmDelete.label}?${confirmDelete.detail ?? ''} This cannot be undone.`}
           confirmLabel="Delete"
           variant="danger"
           onConfirm={handleConfirmDelete}

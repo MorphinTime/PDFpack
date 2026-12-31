@@ -647,8 +647,17 @@
   animation: ui-switch-squash var(--dur-emphasis) var(--ease-spring) both;
 }
 
-.ui-check-native:checked + .ui-check-box {
-  animation: ui-check-pop 280ms var(--ease-spring) both;
+.ui-check-native:checked + .ui-check-box:not([data-indeterminate='true']) {
+  animation: ui-check-pop var(--dur-normal) var(--ease-spring-soft) both;
+}
+
+.ui-check-box[data-indeterminate='true'] {
+  animation: ui-check-mixed-pop var(--dur-fast) var(--ease-standard) both;
+}
+
+@keyframes ui-check-mixed-pop {
+  0% { scale: 0.92; }
+  100% { scale: 1; }
 }
 
 .ui-radio-native:checked + .ui-radio-dot {
@@ -984,7 +993,8 @@
   .ui-liquid-heart-fill-mask,
   .ui-liquid-heart-icon,
   .ui-btn-progress-bar,
-  .ui-check-native:checked + .ui-check-box,
+  .ui-check-native:checked + .ui-check-box:not([data-indeterminate='true']),
+  .ui-check-box[data-indeterminate='true'],
   .ui-radio-native:checked + .ui-radio-dot,
   .ui-step[data-state='current'] .ui-step-node,
   .cp-switch-thumb--squash,

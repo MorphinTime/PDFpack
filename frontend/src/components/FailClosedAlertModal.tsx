@@ -15,7 +15,6 @@ export const FailClosedAlertModal: React.FC = () => {
     document,
     setActivePage,
     triggerExport,
-    selectedPages,
     workpackSheets,
     isExporting,
   } = useWorkstationStore(
@@ -25,7 +24,6 @@ export const FailClosedAlertModal: React.FC = () => {
     document: s.document,
     setActivePage: s.setActivePage,
     triggerExport: s.triggerExport,
-    selectedPages: s.selectedPages,
     workpackSheets: s.workpackSheets,
     isExporting: s.isExporting,
     }))
@@ -228,7 +226,7 @@ export const FailClosedAlertModal: React.FC = () => {
           </div>
 
           {/* Safety Override Protocol Form */}
-          {unindexed.length > 0 && (selectedPages.length > 0 || workpackSheets.length > 0) && (
+          {unindexed.length > 0 && workpackSheets.length > 0 && (
             <div
               style={{
                 marginTop: '10px',

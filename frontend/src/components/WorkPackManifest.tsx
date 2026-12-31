@@ -8,6 +8,8 @@ import { confirmDialog } from './ConfirmModal';
 import { subscribeSheetLanded, launchSheetReturnFlight } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
 import { prefersReducedMotion } from '../lib/motion';
+import { sameDocId } from '../store/workstationHelpers';
+import { normalizeDocId } from '../store/selectionHelpers';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import { Switch } from './ui/Switch';
 import {
@@ -117,7 +119,7 @@ export const WorkPackManifest: React.FC = () => {
     const activeDocId = document?.document_id;
     if (!activeDocId) return;
     const activeSheetIdx = workpackSheets.findIndex(
-      (s) => s.documentId === activeDocId && s.pageNumber === activePageNumber
+      (s) => sameDocId(s.documentId, activeDocId) && s.pageNumber === activePageNumber
     );
     if (activeSheetIdx < 0) return;
     const activeSheet = workpackSheets[activeSheetIdx];
@@ -222,8 +224,8 @@ export const WorkPackManifest: React.FC = () => {
     setDropPosition(null);
   };
 
-  // Distinct documents represented in workpack
-  const uniqueDocIds = Array.from(new Set(workpackSheets.map((s) => s.documentId)));
+  // Distinct documents represented in workpack (normalized case-insensitively)
+  const uniqueDocIds = Array.from(new Set(workpackSheets.map((s) => normalizeDocId(s.documentId))));
   const uniqueDocNames = Array.from(new Set(workpackSheets.map((s) => s.documentName)));
 
 
@@ -565,7 +567,7 @@ export const WorkPackManifest: React.FC = () => {
             const isDropTarget = dropTargetIndex === idx;
             const isFirst = idx === 0;
             const isLast = idx === workpackSheets.length - 1;
-            const isCurrentActiveDoc = document?.document_id === sheet.documentId;
+            const isCurrentActiveDoc = sameDocId(document?.document_id, sheet.documentId);
             const isCurrentActivePage = isCurrentActiveDoc && activePageNumber === sheet.pageNumber;
 
             const thumbUrl = getPageThumbnailUrl(sheet.documentId, sheet.pageNumber);
