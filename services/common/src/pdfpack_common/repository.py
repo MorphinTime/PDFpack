@@ -45,6 +45,7 @@ from pdfpack_common.repositories.sql_helpers import (
     escape_like as _escape_like_sql,
 )
 from pdfpack_common.settings import (
+    get_indexing_pipeline_version,
     get_repo_max_cached_docs,
     get_sqlite_cache_kb,
     get_sqlite_mmap_bytes,
@@ -425,6 +426,18 @@ class DurableRepository:
                     cursor.execute(
                         "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('lexicon_version', ?)",
                         (LEXICON_SCHEMA_VERSION,),
+                    )
+
+                # Force reindex when indexing pipeline version changes
+                expected_pipe_ver = get_indexing_pipeline_version()
+                cursor.execute("SELECT value FROM schema_meta WHERE key = 'pipeline_version'")
+                pipe_row = cursor.fetchone()
+                current_pipe_ver = pipe_row["value"] if pipe_row else None
+                if current_pipe_ver != expected_pipe_ver:
+                    self._invalidate_stale_pipeline_documents_with_conn(conn, expected_pipe_ver)
+                    cursor.execute(
+                        "INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('pipeline_version', ?)",
+                        (expected_pipe_ver,),
                     )
 
                 conn.commit()
@@ -852,6 +865,9 @@ class DurableRepository:
             doc_entry["status"] = status
             if details:
                 doc_entry.setdefault("status_details", {}).update(details)
+                if "pipeline_version" in details:
+                    doc_entry["status_details"].pop("needs_reindex", None)
+                    doc_entry["status_details"].pop("stale_pipeline_version", None)
                 if "unindexed_pages" in details:
                     doc_entry["unindexed_pages"] = details["unindexed_pages"]
 
@@ -1142,6 +1158,9 @@ class DurableRepository:
             doc_entry["status"] = final_status
             if details:
                 doc_entry.setdefault("status_details", {}).update(details)
+                if "pipeline_version" in details:
+                    doc_entry["status_details"].pop("needs_reindex", None)
+                    doc_entry["status_details"].pop("stale_pipeline_version", None)
                 if "unindexed_pages" in details:
                     doc_entry["unindexed_pages"] = details["unindexed_pages"]
         details_json = json.dumps(doc_entry.get("status_details", {}) if doc_entry else (details or {}))
@@ -1181,19 +1200,105 @@ class DurableRepository:
 
         self._run_write_tx("commit_document_ready", _tx)
 
+    def _clear_document_index_with_conn(self, conn: sqlite3.Connection, doc_id_str: str) -> None:
+        """Removes derived index rows for a document before reindexing."""
+        for tbl in (
+            "text_regions",
+            "text_regions_fts",
+            "search_term_pages",
+            "search_terms",
+            "search_term_deletes",
+            "search_specs",
+            "doc_search_stats",
+            "search_bigram_pages",
+            "search_bigrams",
+        ):
+            try:
+                conn.execute(f"DELETE FROM {tbl} WHERE document_id = ?", (doc_id_str,))
+            except sqlite3.OperationalError:
+                pass
+
+    def _invalidate_stale_pipeline_documents_with_conn(
+        self,
+        conn: sqlite3.Connection,
+        expected_version: str,
+    ) -> int:
+        """Marks indexed documents from an older pipeline version for forced reindexing."""
+        rows = conn.execute(
+            """
+            SELECT id, status_details
+            FROM documents
+            WHERE status IN (?, ?)
+            """,
+            (DocStatus.READY_FOR_SEARCH.value, DocStatus.COMPLETED_WITH_WARNINGS.value),
+        ).fetchall()
+        invalidated = 0
+        for row in rows:
+            details = json.loads(row["status_details"]) if row["status_details"] else {}
+            if details.get("indexing_bypassed"):
+                continue
+            if details.get("pipeline_version") == expected_version:
+                continue
+            doc_id_str = str(row["id"])
+            details["needs_reindex"] = True
+            details["stale_pipeline_version"] = details.get("pipeline_version")
+            self._clear_document_index_with_conn(conn, doc_id_str)
+            conn.execute(
+                "UPDATE documents SET status = ?, status_details = ? WHERE id = ?",
+                (DocStatus.CREATED.value, json.dumps(details), doc_id_str),
+            )
+            invalidated += 1
+        if invalidated:
+            logger.info(
+                "pipeline_version_changed_forced_reindex",
+                expected_version=expected_version,
+                invalidated_documents=invalidated,
+            )
+        return invalidated
+
+    def list_documents_needing_reindex(self, limit: int = 100) -> List[dict]:
+        """Returns pending documents flagged with needs_reindex after a pipeline version change."""
+        results: List[dict] = []
+        try:
+            with self._get_connection() as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id, storage_path, status_details
+                    FROM documents
+                    WHERE status = ?
+                    ORDER BY created_at DESC
+                    LIMIT ?
+                    """,
+                    (DocStatus.CREATED.value, int(limit)),
+                ).fetchall()
+                for row in rows:
+                    details = json.loads(row["status_details"]) if row["status_details"] else {}
+                    if details.get("needs_reindex") and not details.get("indexing_bypassed"):
+                        results.append({
+                            "id": UUID(str(row["id"])),
+                            "storage_path": row["storage_path"],
+                            "status_details": details,
+                        })
+        except Exception as e:
+            logger.debug("list_documents_needing_reindex_failed", error=str(e))
+        return results
+
     def find_indexed_document_by_sha256(
         self,
         sha256_hash: str,
         organization_id: str,
         workstation_id: Optional[str],
         exclude_doc_id: Optional[UUID] = None,
+        pipeline_version: Optional[str] = None,
     ) -> Optional[UUID]:
         """
-        Finds an already-READY_FOR_SEARCH document with identical SHA-256 strictly within
-        the same organization (and workstation when set) to avoid cross-tenant leaks.
+        Finds an already-READY_FOR_SEARCH document with identical SHA-256 and matching
+        pipeline version strictly within the same organization (and workstation when set)
+        to avoid cross-tenant leaks or stale index reuse.
         """
         if not sha256_hash:
             return None
+        expected_version = pipeline_version or get_indexing_pipeline_version()
         clauses = ["sha256_hash = ?", "status = ?", "organization_id = ?"]
         params: List[Any] = [sha256_hash, DocStatus.READY_FOR_SEARCH.value, organization_id]
         if workstation_id is not None:
@@ -1213,13 +1318,17 @@ class DurableRepository:
                     FROM documents
                     WHERE {where_sql}
                     ORDER BY created_at DESC
-                    LIMIT 5
+                    LIMIT 20
                     """,
                     tuple(params),
                 ).fetchall()
                 for r in row:
                     details = json.loads(r["status_details"]) if r["status_details"] else {}
                     if details.get("indexing_bypassed"):
+                        continue
+                    if details.get("needs_reindex"):
+                        continue
+                    if details.get("pipeline_version") != expected_version:
                         continue
                     if int(r["total_pages"] or 0) > 0:
                         return UUID(str(r["id"]))

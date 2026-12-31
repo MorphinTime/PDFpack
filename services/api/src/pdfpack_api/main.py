@@ -136,6 +136,35 @@ async def _periodic_session_sweeper(interval_seconds: int = 1800, max_age_hours:
             logger.warning("periodic_chunk_sweep_failed", error=str(e))
 
 
+async def _enqueue_stale_reindex_documents() -> int:
+    """Dispatches forced reindex for documents invalidated by a pipeline version change."""
+    from pathlib import Path
+    from pdfpack_common.tasks import TaskQueue
+    from pdfpack_api.repository import repo
+    from pdfpack_api.services.document_service import DocumentService
+
+    if not hasattr(repo, "list_documents_needing_reindex"):
+        return 0
+    stale_docs = await asyncio.to_thread(repo.list_documents_needing_reindex)
+    enqueued = 0
+    for item in stale_docs:
+        doc_id = item["id"]
+        pdf_path = Path(item["storage_path"])
+        if not pdf_path.exists():
+            continue
+        won = await asyncio.to_thread(repo.claim_indexing_lock, doc_id)
+        if not won:
+            continue
+        if TaskQueue.is_worker_fleet_active():
+            await asyncio.to_thread(TaskQueue.publish_task, document_id=doc_id, pdf_path=str(pdf_path))
+        else:
+            asyncio.create_task(DocumentService.process_document_pipeline(document_id=doc_id, pdf_path=pdf_path))
+        enqueued += 1
+    if enqueued:
+        logger.info("stale_pipeline_documents_enqueued_for_reindex", count=enqueued)
+    return enqueued
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Enforce startup security guards for any non-development / non-test environment (SEC-07)
@@ -171,6 +200,7 @@ async def lifespan(app: FastAPI):
         )
         relay_task = asyncio.create_task(_redis_event_relay())
         sweeper_task = asyncio.create_task(_periodic_session_sweeper())
+        await _enqueue_stale_reindex_documents()
     except Exception as e:
         logger.warning("storage_startup_cleanup_failed", error=str(e))
     yield

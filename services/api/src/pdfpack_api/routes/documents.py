@@ -21,6 +21,7 @@ from fastapi import APIRouter, UploadFile, File, Form, BackgroundTasks, HTTPExce
 from fastapi.responses import StreamingResponse
 import pymupdf
 
+from pdfpack_common.settings import get_indexing_pipeline_version
 from pdfpack_api.config import settings
 from pdfpack_api.storage import storage_vault
 from pdfpack_api.repository import repo
@@ -1364,6 +1365,7 @@ def _find_scoped_indexed_doc_by_sha256(sha256_hash: str, identity: UserIdentity)
         sha256_hash,
         identity.organization_id,
         identity.workstation_id,
+        pipeline_version=get_indexing_pipeline_version(),
     )
     if existing_id is None:
         return None, None
@@ -1527,7 +1529,10 @@ async def upload_document_as_copy(
         repo.update_document_status,
         new_doc_id,
         DocStatus.READY_FOR_SEARCH,
-        {"cloned_from_document_id": str(source_id)},
+        {
+            "cloned_from_document_id": str(source_id),
+            "pipeline_version": get_indexing_pipeline_version(),
+        },
     )
     await asyncio.to_thread(
         repo.record_audit_log,
@@ -1624,6 +1629,8 @@ async def trigger_document_indexing(
 
     details = doc.get("status_details", {}) or {}
     details.pop("indexing_bypassed", None)
+    details.pop("needs_reindex", None)
+    details.pop("stale_pipeline_version", None)
     await asyncio.to_thread(repo.update_document_status, document_id, DocStatus.VALIDATING, details)
     search_result_cache.invalidate_document(document_id)
 

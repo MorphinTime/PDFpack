@@ -25,6 +25,7 @@ from pdfpack_common.models import (
 )
 from pdfpack_common.settings import (
     get_index_batch_size,
+    get_indexing_pipeline_version,
     get_ocr_embedded_images_mode,
     get_worker_native_concurrency,
     get_worker_ocr_concurrency,
@@ -274,13 +275,15 @@ class WorkerPipelineProcessor:
                     logger.info("worker_pipeline_aborted_cancelled_before_inventory", document_id=doc_str)
                     return
 
-                # Fast Path: Same-scope SHA-256 index reuse (<20ms on re-upload, strictly isolated)
+                # Fast Path: Same-scope version-aware SHA-256 index reuse (<20ms on re-upload, strictly isolated)
+                pipeline_version = get_indexing_pipeline_version()
                 if doc_entry and doc_entry.get("sha256_hash") and hasattr(repo, "find_indexed_document_by_sha256"):
                     existing_id = repo.find_indexed_document_by_sha256(
                         sha256_hash=doc_entry["sha256_hash"],
                         organization_id=doc_entry.get("organization_id", "org_default"),
                         workstation_id=doc_entry.get("workstation_id"),
                         exclude_doc_id=document_id,
+                        pipeline_version=pipeline_version,
                     )
                     if existing_id is not None:
                         cloned_pages = repo.clone_document_index(existing_id, document_id)
@@ -292,6 +295,7 @@ class WorkerPipelineProcessor:
                                     "unindexed_pages": [],
                                     "warnings": [],
                                     "index_reused": True,
+                                    "pipeline_version": pipeline_version,
                                 },
                             )
                             await cls.emit_event(
@@ -715,7 +719,11 @@ class WorkerPipelineProcessor:
                 return
 
             final_status = DocStatus.COMPLETED_WITH_WARNINGS if unindexed_pages else DocStatus.READY_FOR_SEARCH
-            final_details = {"unindexed_pages": unindexed_pages, "warnings": warnings}
+            final_details = {
+                "unindexed_pages": unindexed_pages,
+                "warnings": warnings,
+                "pipeline_version": get_indexing_pipeline_version(),
+            }
 
             # Step 4: Persist everything in one single transaction (native-only) or finalize stats + status
             if use_single_commit:

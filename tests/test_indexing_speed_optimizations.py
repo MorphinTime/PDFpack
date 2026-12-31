@@ -186,9 +186,15 @@ def test_scoped_sha256_clone_isolates_org_and_workstation():
             ),
         ],
     )
+    from pdfpack_common.settings import get_indexing_pipeline_version
+
     repo.update_document_total_pages(src_id, 1)
     repo.update_page_status(src_id, 1, PageStatus.INDEXED)
-    repo.update_document_status(src_id, DocStatus.READY_FOR_SEARCH)
+    repo.update_document_status(
+        src_id,
+        DocStatus.READY_FOR_SEARCH,
+        details={"pipeline_version": get_indexing_pipeline_version()},
+    )
 
     try:
         # Must NOT match different org or different workstation

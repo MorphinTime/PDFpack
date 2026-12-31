@@ -165,3 +165,11 @@ def get_worker_native_concurrency() -> int:
 
 def get_index_batch_size() -> int:
     return env_int("INDEX_BATCH_SIZE", 25, minimum=1)
+
+
+INDEXING_PIPELINE_VERSION = "2"
+
+
+def get_indexing_pipeline_version() -> str:
+    """Returns the active indexing pipeline version used for SHA reuse and reindex invalidation."""
+    return env_str("INDEXING_PIPELINE_VERSION", INDEXING_PIPELINE_VERSION) or INDEXING_PIPELINE_VERSION

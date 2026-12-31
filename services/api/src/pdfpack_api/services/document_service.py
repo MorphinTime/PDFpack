@@ -22,6 +22,7 @@ from pdfpack_worker.tasks.inventory import PageInventoryEngine
 from pdfpack_worker.tasks.native import NativeExtractionEngine
 from pdfpack_worker.tasks.ocr import TiledOCREngine
 from pdfpack_common.logger import get_logger
+from pdfpack_common.settings import get_indexing_pipeline_version
 from pdfpack_common.tasks import TaskQueue
 from pdfpack_api.events import event_bus
 from pdfpack_api.repository import repo
@@ -361,7 +362,11 @@ class DocumentService:
             repo.update_document_status(
                 document_id,
                 final_status,
-                details={"unindexed_pages": unindexed_pages, "warnings": warnings},
+                details={
+                    "unindexed_pages": unindexed_pages,
+                    "warnings": warnings,
+                    "pipeline_version": get_indexing_pipeline_version(),
+                },
             )
 
             # Emit complete SSE event
