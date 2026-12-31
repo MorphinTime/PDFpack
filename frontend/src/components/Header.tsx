@@ -33,6 +33,7 @@ import { MagneticButton } from './ui/InteractiveEffects';
 import { fetchSearchSuggestions } from '../lib/api';
 import { countActiveSearchFilters, extractExplicitNearDistance } from '../lib/searchOptions';
 import { classifyQueryClient } from './searchGuide';
+import { filterPdfFiles } from '../store/workstationHelpers';
 import type { SuggestItem } from '../types';
 
 export const Header: React.FC = () => {
@@ -44,8 +45,8 @@ export const Header: React.FC = () => {
     setSearchQuery,
     clearSearch,
     runSearch,
+    uploadFile,
     batchUploadFiles,
-    setBatchModal,
     isUploading,
     offloadActiveDocument,
     isBackgroundIndexing,
@@ -79,8 +80,8 @@ export const Header: React.FC = () => {
     setSearchQuery: s.setSearchQuery,
     clearSearch: s.clearSearch,
     runSearch: s.runSearch,
+    uploadFile: s.uploadFile,
     batchUploadFiles: s.batchUploadFiles,
-    setBatchModal: s.setBatchModal,
     isUploading: s.isUploading,
     offloadActiveDocument: s.offloadActiveDocument,
     isBackgroundIndexing: s.isBackgroundIndexing,
@@ -520,12 +521,21 @@ export const Header: React.FC = () => {
             id="header-upload-pdf-input"
             type="file"
             accept=".pdf,application/pdf"
+            style={{ display: 'none' }}
+            onChange={async (e) => {
+              const files = filterPdfFiles(e.target.files);
+              e.target.value = '';
+              if (files[0]) await uploadFile(files[0]);
+            }}
+          />
+          <input
+            id="header-batch-upload-input"
+            type="file"
+            accept=".pdf,application/pdf"
             multiple
             style={{ display: 'none' }}
             onChange={async (e) => {
-              const files = Array.from(e.target.files ?? []).filter((f) =>
-                f.name.toLowerCase().endsWith('.pdf')
-              );
+              const files = filterPdfFiles(e.target.files);
               e.target.value = '';
               if (files.length > 0) await batchUploadFiles(files);
             }}
@@ -549,7 +559,7 @@ export const Header: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setBatchModal(true)}
+            onClick={() => window.document.getElementById('header-batch-upload-input')?.click()}
             className="header-btn"
             style={{ whiteSpace: 'nowrap' }}
             title="Open Batch Upload"

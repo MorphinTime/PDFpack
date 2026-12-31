@@ -110,4 +110,85 @@ test.describe('PDFpack authenticated workstation workflow', () => {
       }
     }
   });
+
+  test('header Upload PDF uses single-file picker and Batch Upload opens batch modal', async ({ page }) => {
+    test.setTimeout(60_000);
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    const uploadedDocIds: string[] = [];
+    let workstationSessionId: string | null = null;
+    page.on('response', async (res) => {
+      const wsHeader = res.request().headers()['x-workstation-session-id'];
+      if (wsHeader) workstationSessionId = wsHeader;
+      if (
+        res.request().method() === 'POST' &&
+        res.url().includes('/api/v1/documents') &&
+        !res.url().includes('/offload') &&
+        !res.url().includes('/index') &&
+        res.status() < 300
+      ) {
+        try {
+          const data = (await res.json()) as { document_id?: string; id?: string };
+          const id = data.document_id || data.id;
+          if (id) uploadedDocIds.push(id);
+        } catch {
+          // Ignore non-JSON upload responses.
+        }
+      }
+    });
+
+    try {
+      await page.goto('/login');
+      await page.locator('input[type="password"]').fill(password);
+      await page.getByRole('button', { name: /open pdfpack/i }).click();
+      await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
+
+      const closeGuideBtn = page.getByRole('button', { name: /close guide/i });
+      if (await closeGuideBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
+        await closeGuideBtn.click();
+      }
+
+      // 1. Header "Upload PDF" button opens single-file chooser (not multiple) -> orientation modal.
+      const singleChooserPromise = page.waitForEvent('filechooser');
+      await page.getByRole('button', { name: /^upload pdf$/i }).click();
+      const singleChooser = await singleChooserPromise;
+      expect(singleChooser.isMultiple()).toBe(false);
+      await singleChooser.setFiles(samplePdf);
+
+      const confirmBtn = page.locator('.orient-btn-confirm');
+      await expect(confirmBtn).toBeVisible({ timeout: 15_000 });
+      await page.getByRole('button', { name: /cancel/i }).first().click();
+      await expect(confirmBtn).toBeHidden({ timeout: 5_000 });
+
+      // Dismiss the first-run guide dialog if it popped in asynchronously.
+      if (await closeGuideBtn.isVisible({ timeout: 2_000 }).catch(() => false)) {
+        await closeGuideBtn.click();
+        await expect(closeGuideBtn).toBeHidden({ timeout: 5_000 });
+      }
+
+      // 2. Header "Batch Upload" button opens multi-file chooser -> BatchUploadModal.
+      const batchChooserPromise = page.waitForEvent('filechooser');
+      await page.getByRole('button', { name: /^batch upload$/i }).click();
+      const batchChooser = await batchChooserPromise;
+      expect(batchChooser.isMultiple()).toBe(true);
+      await batchChooser.setFiles([samplePdf]);
+
+      const batchDialog = page.locator('[role="dialog"]').filter({ hasText: /adding pdfs|pdf ready|pdfs ready/i }).first();
+      await expect(batchDialog).toBeVisible({ timeout: 15_000 });
+      expect(consoleErrors).toEqual([]);
+    } finally {
+      for (const id of uploadedDocIds) {
+        await page.request
+          .delete(`/api/v1/documents/${id}`, {
+            headers: workstationSessionId
+              ? { 'X-Workstation-Session-Id': workstationSessionId }
+              : undefined,
+          })
+          .catch(() => undefined);
+      }
+    }
+  });
 });
