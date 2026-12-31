@@ -506,7 +506,7 @@ class WorkerPipelineProcessor:
                     base_order += 1
                 return merged
 
-            # Lane A & Lane B: Overlap native batch extraction + async DB flush with bounded OCR lane
+            # Lane A & Lane B: Overlap native extraction + bounded OCR with a single-writer DB queue
             # Small native docs (<=50p) commit once via commit_document_ready; larger docs stream per 50 pages to bound RAM.
             deferred_lexicon_regions: List[PageTextRegion] = []
             deferred_lexicon_pages: List[int] = []
@@ -516,123 +516,125 @@ class WorkerPipelineProcessor:
             lane_a_extract_ms = 0.0
             lane_a_db_ms = 0.0
             lane_b_ms = 0.0
+            lane_a_db_s = 0.0
+
+            db_queue: asyncio.Queue[
+                Tuple[str, List[PageTextRegion], List[Tuple[int, PageStatus, str | None]]] | None
+            ] = asyncio.Queue(maxsize=2)
+
+            def _flush_batch_sync(
+                regs_buf: List[PageTextRegion],
+                stat_buf: List[Tuple[int, PageStatus, str | None]],
+            ) -> float:
+                if not regs_buf and not stat_buf:
+                    return 0.0
+                tb0 = time.perf_counter()
+                if hasattr(repo, "add_regions_and_statuses_batch"):
+                    repo.add_regions_and_statuses_batch(
+                        document_id,
+                        regs_buf,
+                        stat_buf,
+                        seen_terms=seen_terms,
+                        defer_stats=True,
+                        update_memory_cache=False,
+                        include_lexicon=False,
+                    )
+                else:
+                    if regs_buf:
+                        repo.add_regions(document_id, regs_buf)
+                    for p_num, st, warn in stat_buf:
+                        repo.update_page_status(document_id, p_num, st, warning=warn)
+                return time.perf_counter() - tb0
+
+            async def _db_writer() -> None:
+                nonlocal lane_a_db_s
+                while True:
+                    item = await db_queue.get()
+                    try:
+                        if item is None:
+                            return
+                        lane_tag, regs_buf, stat_buf = item
+                        dt = await asyncio.to_thread(_flush_batch_sync, regs_buf, stat_buf)
+                        if lane_tag == "A":
+                            lane_a_db_s += dt
+                    finally:
+                        db_queue.task_done()
 
             async def _run_lane_a() -> None:
-                nonlocal lane_a_ms, lane_a_extract_ms, lane_a_db_ms, deferred_lexicon_regions
+                nonlocal lane_a_ms, lane_a_extract_ms, deferred_lexicon_regions
                 t_lane_a0 = time.perf_counter()
                 lane_a_extract_s = 0.0
-                lane_a_db_s = 0.0
                 if native_pages:
                     native_sem = asyncio.Semaphore(native_conc)
                     lane_a_batch = len(native_pages) if use_single_commit else max(batch_size, 50)
-                    pending_db_task: asyncio.Task[float] | None = None
 
-                    def _flush_native_batch(
-                        regs_buf: List[PageTextRegion],
-                        stat_buf: List[Tuple[int, PageStatus, str | None]],
-                    ) -> float:
-                        tb0 = time.perf_counter()
-                        if hasattr(repo, "add_regions_and_statuses_batch"):
-                            repo.add_regions_and_statuses_batch(
-                                document_id,
-                                regs_buf,
-                                stat_buf,
-                                seen_terms=seen_terms,
-                                defer_stats=True,
-                                update_memory_cache=False,
-                                include_lexicon=False,
-                            )
-                        else:
-                            if regs_buf:
-                                repo.add_regions(document_id, regs_buf)
-                            for p_num, st, warn in stat_buf:
-                                repo.update_page_status(document_id, p_num, st, warning=warn)
-                        return time.perf_counter() - tb0
+                    for start_idx in range(0, len(native_pages), lane_a_batch):
+                        if canceller.is_cancelled():
+                            logger.info("worker_pipeline_aborted_cancelled_native_batch", document_id=doc_str)
+                            return
+                        chunk = native_pages[start_idx : start_idx + lane_a_batch]
 
-                    try:
-                        for start_idx in range(0, len(native_pages), lane_a_batch):
+                        async def _run_native(inv: PageInventoryRecord) -> Tuple[PageInventoryRecord, List[PageTextRegion] | None, str | None]:
                             if canceller.is_cancelled():
-                                logger.info("worker_pipeline_aborted_cancelled_native_batch", document_id=doc_str)
-                                return
-                            chunk = native_pages[start_idx : start_idx + lane_a_batch]
-
-                            async def _run_native(inv: PageInventoryRecord) -> Tuple[PageInventoryRecord, List[PageTextRegion] | None, str | None]:
-                                if canceller.is_cancelled():
-                                    return inv, None, "__CANCELLED__"
-                                try:
-                                    async with native_sem:
-                                        if canceller.is_cancelled():
-                                            return inv, None, "__CANCELLED__"
-                                        regs = await asyncio.to_thread(_extract_native_only, inv, page_id_map[inv.page_number])
-                                        return inv, regs, None
-                                except Exception as ex:
-                                    return inv, None, str(ex)
-
-                            te0 = time.perf_counter()
-                            results = await asyncio.gather(*[_run_native(inv) for inv in chunk])
-                            lane_a_extract_s += (time.perf_counter() - te0)
-                            if canceller.is_cancelled():
-                                return
-
-                            batch_regions: List[PageTextRegion] = []
-                            batch_statuses: List[Tuple[int, PageStatus, str | None]] = []
-                            for inv, regs, err in results:
-                                if err == "__CANCELLED__":
-                                    return
-                                if err is not None:
-                                    batch_statuses.append((inv.page_number, PageStatus.PARTIAL_WARNING, err))
-                                    unindexed_pages.append(inv.page_number)
-                                    warnings.append({"page": inv.page_number, "code": "EXTRACTION_FAILED", "detail": err})
-                                elif regs:
-                                    batch_regions.extend(regs)
-                                    batch_statuses.append((inv.page_number, PageStatus.INDEXED, None))
-                                    deferred_lexicon_pages.append(inv.page_number)
-                                else:
-                                    batch_statuses.append((inv.page_number, PageStatus.SKIPPED, None))
-
-                            for inv, _regs, err in results[:-1]:
-                                await _report_page_progress(
-                                    inv.page_number,
-                                    inv.route.value,
-                                    "PARTIAL_WARNING" if err else "INDEXED",
-                                )
-                            if results:
-                                last_inv, _last_regs, last_err = results[-1]
-                                await _report_page_progress(
-                                    last_inv.page_number,
-                                    last_inv.route.value,
-                                    "PARTIAL_WARNING" if last_err else "INDEXED",
-                                    force=True,
-                                )
-
-                            if use_single_commit:
-                                all_native_regions.extend(batch_regions)
-                                all_native_statuses.extend(batch_statuses)
-                                deferred_lexicon_regions = all_native_regions
-                            else:
-                                if pending_db_task is not None:
-                                    lane_a_db_s += await pending_db_task
-                                    pending_db_task = None
-                                pending_db_task = asyncio.create_task(
-                                    asyncio.to_thread(_flush_native_batch, batch_regions, batch_statuses)
-                                )
-                                pymupdf.TOOLS.store_shrink(100)
-                        if pending_db_task is not None:
-                            lane_a_db_s += await pending_db_task
-                            pending_db_task = None
-                    finally:
-                        if pending_db_task is not None and not pending_db_task.done():
-                            pending_db_task.cancel()
+                                return inv, None, "__CANCELLED__"
                             try:
-                                await pending_db_task
-                            except BaseException:
-                                pass
+                                async with native_sem:
+                                    if canceller.is_cancelled():
+                                        return inv, None, "__CANCELLED__"
+                                    regs = await asyncio.to_thread(_extract_native_only, inv, page_id_map[inv.page_number])
+                                    return inv, regs, None
+                            except Exception as ex:
+                                return inv, None, str(ex)
+
+                        te0 = time.perf_counter()
+                        results = await asyncio.gather(*[_run_native(inv) for inv in chunk])
+                        lane_a_extract_s += (time.perf_counter() - te0)
+                        if canceller.is_cancelled():
+                            return
+
+                        batch_regions: List[PageTextRegion] = []
+                        batch_statuses: List[Tuple[int, PageStatus, str | None]] = []
+                        for inv, regs, err in results:
+                            if err == "__CANCELLED__":
+                                return
+                            if err is not None:
+                                batch_statuses.append((inv.page_number, PageStatus.PARTIAL_WARNING, err))
+                                unindexed_pages.append(inv.page_number)
+                                warnings.append({"page": inv.page_number, "code": "EXTRACTION_FAILED", "detail": err})
+                            elif regs:
+                                batch_regions.extend(regs)
+                                batch_statuses.append((inv.page_number, PageStatus.INDEXED, None))
+                                deferred_lexicon_pages.append(inv.page_number)
+                            else:
+                                batch_statuses.append((inv.page_number, PageStatus.SKIPPED, None))
+
+                        for inv, _regs, err in results[:-1]:
+                            await _report_page_progress(
+                                inv.page_number,
+                                inv.route.value,
+                                "PARTIAL_WARNING" if err else "INDEXED",
+                            )
+                        if results:
+                            last_inv, _last_regs, last_err = results[-1]
+                            await _report_page_progress(
+                                last_inv.page_number,
+                                last_inv.route.value,
+                                "PARTIAL_WARNING" if last_err else "INDEXED",
+                                force=True,
+                            )
+
+                        if use_single_commit:
+                            all_native_regions.extend(batch_regions)
+                            all_native_statuses.extend(batch_statuses)
+                            deferred_lexicon_regions = all_native_regions
+                        else:
+                            await db_queue.put(("A", batch_regions, batch_statuses))
+                            pymupdf.TOOLS.store_shrink(100)
 
                 import gc
                 gc.collect()
                 lane_a_ms = round((time.perf_counter() - t_lane_a0) * 1000.0, 2)
                 lane_a_extract_ms = round(lane_a_extract_s * 1000.0, 2)
-                lane_a_db_ms = round(lane_a_db_s * 1000.0, 2)
 
             async def _run_lane_b() -> None:
                 nonlocal lane_b_ms
@@ -654,28 +656,6 @@ class WorkerPipelineProcessor:
                             return inv, regions, None
                         except Exception as ex:
                             return inv, None, str(ex)
-
-                    def _flush_ocr_batch(
-                        regs_buf: List[PageTextRegion],
-                        stat_buf: List[Tuple[int, PageStatus, str | None]],
-                    ) -> None:
-                        if not regs_buf and not stat_buf:
-                            return
-                        if hasattr(repo, "add_regions_and_statuses_batch"):
-                            repo.add_regions_and_statuses_batch(
-                                document_id,
-                                regs_buf,
-                                stat_buf,
-                                seen_terms=seen_terms,
-                                defer_stats=True,
-                                update_memory_cache=False,
-                                include_lexicon=False,
-                            )
-                        else:
-                            if regs_buf:
-                                repo.add_regions(document_id, regs_buf)
-                            for p_num, st, warn in stat_buf:
-                                repo.update_page_status(document_id, p_num, st, warning=warn)
 
                     ocr_tasks = [asyncio.create_task(_run_ocr(inv)) for inv in ocr_pages]
                     ocr_batch_regions: List[PageTextRegion] = []
@@ -701,7 +681,7 @@ class WorkerPipelineProcessor:
 
                             completed_in_buf += 1
                             if completed_in_buf >= ocr_flush_size:
-                                await asyncio.to_thread(_flush_ocr_batch, list(ocr_batch_regions), list(ocr_batch_statuses))
+                                await db_queue.put(("B", list(ocr_batch_regions), list(ocr_batch_statuses)))
                                 ocr_batch_regions.clear()
                                 ocr_batch_statuses.clear()
                                 completed_in_buf = 0
@@ -715,14 +695,20 @@ class WorkerPipelineProcessor:
                             )
 
                         if ocr_batch_regions or ocr_batch_statuses:
-                            await asyncio.to_thread(_flush_ocr_batch, ocr_batch_regions, ocr_batch_statuses)
+                            await db_queue.put(("B", ocr_batch_regions, ocr_batch_statuses))
                     finally:
                         for t in ocr_tasks:
                             if not t.done():
                                 t.cancel()
                 lane_b_ms = round((time.perf_counter() - t_lane_b0) * 1000.0, 2)
 
-            await asyncio.gather(_run_lane_a(), _run_lane_b())
+            writer_task = asyncio.create_task(_db_writer())
+            try:
+                await asyncio.gather(_run_lane_a(), _run_lane_b())
+            finally:
+                await db_queue.put(None)
+                await writer_task
+            lane_a_db_ms = round(lane_a_db_s * 1000.0, 2)
 
             if canceller.is_cancelled(force=True):
                 logger.info("worker_pipeline_aborted_cancelled_before_finalize", document_id=doc_str)

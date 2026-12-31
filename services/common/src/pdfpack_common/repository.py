@@ -70,6 +70,7 @@ class DurableRepository:
 
     def __init__(self, db_path: Optional[Path] = None) -> None:
         self._cas_lock = threading.Lock()
+        self._write_lock = threading.RLock()
         self.documents: Dict[UUID, dict] = {}
         self.pages: Dict[UUID, List[dict]] = {}
         self.regions: "OrderedDict[UUID, List[PageTextRegion]]" = OrderedDict()
@@ -689,10 +690,11 @@ class DurableRepository:
 
         for attempt in range(max_attempts):
             try:
-                with self._get_connection() as conn:
-                    res = fn(conn)
-                    conn.commit()
-                    return res
+                with self._write_lock:
+                    with self._get_connection() as conn:
+                        res = fn(conn)
+                        conn.commit()
+                        return res
             except sqlite3.OperationalError as e:
                 msg = str(e).lower()
                 is_lock = ("locked" in msg) or ("busy" in msg)
@@ -1045,12 +1047,17 @@ class DurableRepository:
             )
 
     def finalize_document_search_stats(self, doc_id: UUID) -> None:
-        """Computes and stores doc-level BM25 stats once after bulk ingestion."""
+        """Computes and stores doc-level BM25 stats once after bulk ingestion, then checkpoints WAL."""
         doc_id_str = str(doc_id)
-        self._run_write_tx(
-            "finalize_document_search_stats",
-            lambda conn: self._finalize_document_search_stats_with_conn(conn, doc_id_str),
-        )
+
+        def _tx(conn: sqlite3.Connection) -> None:
+            self._finalize_document_search_stats_with_conn(conn, doc_id_str)
+            try:
+                conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
+            except Exception:
+                pass
+
+        self._run_write_tx("finalize_document_search_stats", _tx)
 
     def commit_document_ready(
         self,
@@ -1674,6 +1681,7 @@ class DurableRepository:
         defer_stats: bool = True,
         update_memory_cache: bool = True,
         include_lexicon: bool = True,
+        defer_wal_checkpoint: bool = True,
     ) -> None:
         """
         Atomically replaces prior regions for the batch's pages and writes new text regions,
@@ -1729,6 +1737,8 @@ class DurableRepository:
         batch_page_nums = sorted(batch_page_num_set)
 
         def _tx(conn: sqlite3.Connection) -> None:
+            if defer_wal_checkpoint:
+                conn.execute("PRAGMA wal_autocheckpoint = 0;")
             self._delete_page_regions_with_conn(conn, str(doc_uuid), batch_page_ids, batch_page_nums)
             if regions:
                 self._add_regions_with_conn(
