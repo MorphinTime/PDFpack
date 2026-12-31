@@ -16,7 +16,11 @@ import {
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react';
-import { countExactAndLookalike, isLookalikeTier } from './evidence-matrix/matchHelpers';
+import {
+  classifyMatchCountGroup,
+  formatSearchCountSummary,
+  resolveSearchCounts,
+} from './evidence-matrix/matchHelpers';
 import { useEvidenceMatrixScroll } from './evidence-matrix/useEvidenceMatrixScroll';
 import { ZeroResultPanel } from './evidence-matrix/ZeroResultPanel';
 import { MatchHitCard } from './evidence-matrix/MatchHitCard';
@@ -148,10 +152,25 @@ export const EvidenceMatrix: React.FC = () => {
   const workpackPageSet = new Set(
     workpackSheets.map((s) => `${s.documentId}::${s.pageNumber}`)
   );
-  const { exact: exactHitsCount, lookalike: lookalikeHitsCount } = countExactAndLookalike(
-    searchResponse.hits,
-    searchResponse.total_hits
+  const searchCounts = resolveSearchCounts(searchResponse);
+  const hasFullBreakdown = searchCounts.source === 'facets' || !searchCounts.isPartiallyLoaded;
+  const hasSecondaryGroups = hasFullBreakdown && (searchCounts.variant > 0 || searchCounts.lookalike > 0);
+  const countSummaryTitle = formatSearchCountSummary(searchCounts);
+
+  const firstExactIndex = searchResponse.hits.findIndex(
+    (h) => classifyMatchCountGroup(h.match_tier) === 'exact'
   );
+  const firstVariantIndex = searchResponse.hits.findIndex(
+    (h) => classifyMatchCountGroup(h.match_tier) === 'variant'
+  );
+  const firstLookalikeIndex = searchResponse.hits.findIndex(
+    (h) => classifyMatchCountGroup(h.match_tier) === 'lookalike'
+  );
+  const showGroupDividers =
+    (firstExactIndex >= 0 ? 1 : 0) +
+      (firstVariantIndex >= 0 ? 1 : 0) +
+      (firstLookalikeIndex >= 0 ? 1 : 0) >
+    1;
 
   return (
     <section
@@ -201,15 +220,11 @@ export const EvidenceMatrix: React.FC = () => {
               padding: '2px 5px',
               lineHeight: 1.1,
             }}
-            title={
-              lookalikeHitsCount > 0
-                ? `${exactHitsCount} exact, ${lookalikeHitsCount} lookalike`
-                : `${exactHitsCount} matches`
-            }
+            title={countSummaryTitle}
           >
             <RollingNumber
               key={`rail-hits-${searchResponse?.search_run_id ?? 'none'}`}
-              value={exactHitsCount}
+              value={searchCounts.total}
               ariaLive="polite"
             />
           </span>
@@ -260,6 +275,7 @@ export const EvidenceMatrix: React.FC = () => {
               }}
             >
               <span
+                title={countSummaryTitle}
                 style={{
                   fontSize: '13px',
                   fontWeight: 600,
@@ -269,31 +285,54 @@ export const EvidenceMatrix: React.FC = () => {
                   flexShrink: 0,
                 }}
               >
-                <RollingNumber
-                  key={`hdr-hits-${searchResponse?.search_run_id ?? 'none'}`}
-                  value={exactHitsCount}
-                  ariaLive="polite"
-                />{' '}
-                {exactHitsCount === 1 ? 'match' : 'matches'}
+                {hasSecondaryGroups ? (
+                  <>
+                    <RollingNumber
+                      key={`hdr-hits-${searchResponse?.search_run_id ?? 'none'}`}
+                      value={searchCounts.exact}
+                      ariaLive="polite"
+                    />{' '}
+                    exact
+                  </>
+                ) : (
+                  <>
+                    <RollingNumber
+                      key={`hdr-hits-${searchResponse?.search_run_id ?? 'none'}`}
+                      value={searchCounts.total}
+                      ariaLive="polite"
+                    />{' '}
+                    {searchCounts.total === 1 ? 'match' : 'matches'}
+                  </>
+                )}
               </span>
-              {lookalikeHitsCount > 0 && (
+              {hasSecondaryGroups && searchCounts.variant > 0 && (
                 <span
                   className="search-loaded-pill"
-                  title={`${lookalikeHitsCount} OCR lookalike or fuzzy ${lookalikeHitsCount === 1 ? 'match' : 'matches'}`}
+                  title={`${searchCounts.variant} normalized variant ${searchCounts.variant === 1 ? 'match' : 'matches'}`}
                 >
-                  +{lookalikeHitsCount} lookalike
+                  +{searchCounts.variant} variant
+                </span>
+              )}
+              {hasSecondaryGroups && searchCounts.lookalike > 0 && (
+                <span
+                  className="search-loaded-pill"
+                  title={`${searchCounts.lookalike} OCR lookalike or fuzzy ${searchCounts.lookalike === 1 ? 'match' : 'matches'}`}
+                >
+                  +{searchCounts.lookalike} lookalike
                 </span>
               )}
               {hasMoreHits && (
                 <span
                   className="search-loaded-pill"
-                  title={`${searchResponse.hits.length} of ${searchResponse.total_hits} matches loaded. Scroll to load more.`}
+                  title={`${searchCounts.loaded.total} of ${searchCounts.total} matches loaded. Scroll to load more.`}
                 >
+                  Loaded{' '}
                   <RollingNumber
                     key={`hdr-loaded-${searchResponse?.search_run_id ?? 'none'}`}
-                    value={searchResponse.hits.length}
+                    value={searchCounts.loaded.total}
                     ariaLive="off"
-                  /> loaded
+                  />
+                  /{searchCounts.total}
                 </span>
               )}
             </div>
@@ -496,12 +535,21 @@ export const EvidenceMatrix: React.FC = () => {
                 const cardIdx = Math.min(idx, 9);
                 const revIdx = Math.max(0, visibleCount - 1 - cardIdx);
 
-                const hitIsLookalike = isLookalikeTier(hit.match_tier);
-                const prevHit = idx > 0 ? searchResponse.hits[idx - 1] : null;
-                const prevIsLookalike = Boolean(prevHit && isLookalikeTier(prevHit.match_tier));
-                const showExactDivider =
-                  idx === 0 && !hitIsLookalike && lookalikeHitsCount > 0;
-                const showLookalikeDivider = hitIsLookalike && !prevIsLookalike;
+                const showExactDivider = showGroupDividers && idx === firstExactIndex;
+                const showVariantDivider = showGroupDividers && idx === firstVariantIndex;
+                const showLookalikeDivider = showGroupDividers && idx === firstLookalikeIndex;
+                const exactDividerCount =
+                  searchCounts.isPartiallyLoaded && searchCounts.source === 'facets'
+                    ? `${searchCounts.loaded.exact}/${searchCounts.exact}`
+                    : String(searchCounts.loaded.exact);
+                const variantDividerCount =
+                  searchCounts.isPartiallyLoaded && searchCounts.source === 'facets'
+                    ? `${searchCounts.loaded.variant}/${searchCounts.variant}`
+                    : String(searchCounts.loaded.variant);
+                const lookalikeDividerCount =
+                  searchCounts.isPartiallyLoaded && searchCounts.source === 'facets'
+                    ? `${searchCounts.loaded.lookalike}/${searchCounts.lookalike}`
+                    : String(searchCounts.loaded.lookalike);
 
                 return (
                   <React.Fragment key={`${lastSearchQuery || ''}-${hit.document_id || ''}-${hit.page_number}-${idx}`}>
@@ -523,7 +571,29 @@ export const EvidenceMatrix: React.FC = () => {
                       >
                         <span>Exact matches</span>
                         <span style={{ fontFamily: 'var(--font-mono)' }}>
-                          {searchResponse.hits.length - lookalikeHitsCount}
+                          {exactDividerCount}
+                        </span>
+                      </div>
+                    )}
+                    {showVariantDivider && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '6px 10px',
+                          margin: '6px 0 4px',
+                          borderRadius: 'var(--radius-xs)',
+                          backgroundColor: 'var(--surface-alt)',
+                          border: '1px solid var(--neutral-1)',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          color: 'var(--muted)',
+                        }}
+                      >
+                        <span>Variant matches</span>
+                        <span style={{ fontFamily: 'var(--font-mono)' }}>
+                          {variantDividerCount}
                         </span>
                       </div>
                     )}
@@ -544,7 +614,9 @@ export const EvidenceMatrix: React.FC = () => {
                         }}
                       >
                         <span>Lookalike &amp; fuzzy matches</span>
-                        <span style={{ fontFamily: 'var(--font-mono)' }}>{lookalikeHitsCount}</span>
+                        <span style={{ fontFamily: 'var(--font-mono)' }}>
+                          {lookalikeDividerCount}
+                        </span>
                       </div>
                     )}
                     <MatchHitCard

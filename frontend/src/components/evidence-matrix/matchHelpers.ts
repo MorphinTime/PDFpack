@@ -1,4 +1,4 @@
-import type { DocumentMeta, MatchTier, SearchHit, SearchResponse } from '../../types';
+import type { DocumentMeta, MatchTier, SearchResponse } from '../../types';
 
 export interface TierBadgeStyle {
   label: string;
@@ -53,14 +53,137 @@ export function getTierBadge(tier: MatchTier): TierBadgeStyle {
   }
 }
 
+export type MatchCountGroup = 'exact' | 'variant' | 'lookalike';
+
+export interface SearchCountSummary {
+  /** Authoritative full-result-set total (equals total_hits). */
+  total: number;
+  /** Exact matches (EXACT_NATIVE + EXACT_OCR). Uses facets.by_tier when complete, otherwise loaded hits. */
+  exact: number;
+  /** Normalized variants (NORMALIZED_VARIANT). Uses facets.by_tier when complete, otherwise loaded hits. */
+  variant: number;
+  /** OCR lookalikes and fuzzy candidates (OCR_CONFUSION + FUZZY_CANDIDATE). */
+  lookalike: number;
+  /** Counts computed strictly over the currently loaded hits slice. */
+  loaded: {
+    total: number;
+    exact: number;
+    variant: number;
+    lookalike: number;
+  };
+  /** True when hits.length < total_hits. */
+  isPartiallyLoaded: boolean;
+  /** 'facets' when breakdown covers all total_hits; 'loaded' when falling back to the loaded slice. */
+  source: 'facets' | 'loaded';
+}
+
+export function isExactTier(tier: MatchTier): boolean {
+  return tier === 'EXACT_NATIVE' || tier === 'EXACT_OCR';
+}
+
+export function isVariantTier(tier: MatchTier): boolean {
+  return tier === 'NORMALIZED_VARIANT';
+}
+
 export function isLookalikeTier(tier: MatchTier): boolean {
   return tier === 'OCR_CONFUSION' || tier === 'FUZZY_CANDIDATE';
 }
 
-export function countExactAndLookalike(hits: SearchHit[], totalHits: number) {
-  const lookalike = hits.filter((h) => isLookalikeTier(h.match_tier)).length;
-  const exact = Math.max(0, totalHits - lookalike);
-  return { exact, lookalike };
+export function classifyMatchCountGroup(tier: MatchTier): MatchCountGroup {
+  if (isExactTier(tier)) return 'exact';
+  if (isVariantTier(tier)) return 'variant';
+  return 'lookalike';
+}
+
+/**
+ * Single source of truth for search match counts across header, collapsed rail,
+ * and list section dividers.
+ *
+ * Uses backend `facets.by_tier` (computed over the full post-NMS result set)
+ * whenever present and complete. Never subtracts loaded lookalikes from total_hits.
+ */
+export function resolveSearchCounts(
+  searchResponse: Pick<SearchResponse, 'hits' | 'total_hits' | 'facets'>
+): SearchCountSummary {
+  const hits = searchResponse.hits ?? [];
+  const totalHits = Math.max(0, searchResponse.total_hits ?? hits.length);
+
+  let loadedExact = 0;
+  let loadedVariant = 0;
+  let loadedLookalike = 0;
+  for (const hit of hits) {
+    if (isExactTier(hit.match_tier)) {
+      loadedExact += 1;
+    } else if (isVariantTier(hit.match_tier)) {
+      loadedVariant += 1;
+    } else {
+      loadedLookalike += 1;
+    }
+  }
+
+  const loaded = {
+    total: hits.length,
+    exact: loadedExact,
+    variant: loadedVariant,
+    lookalike: loadedLookalike,
+  };
+  const isPartiallyLoaded = loaded.total < totalHits;
+
+  const byTier = searchResponse.facets?.by_tier;
+  if (byTier) {
+    const facetExact = (byTier.EXACT_NATIVE ?? 0) + (byTier.EXACT_OCR ?? 0);
+    const facetVariant = byTier.NORMALIZED_VARIANT ?? 0;
+    const facetLookalike = (byTier.OCR_CONFUSION ?? 0) + (byTier.FUZZY_CANDIDATE ?? 0);
+    const facetTotal = facetExact + facetVariant + facetLookalike;
+
+    if (facetTotal === totalHits && (totalHits === 0 || facetTotal > 0)) {
+      return {
+        total: totalHits,
+        exact: facetExact,
+        variant: facetVariant,
+        lookalike: facetLookalike,
+        loaded,
+        isPartiallyLoaded,
+        source: 'facets',
+      };
+    }
+  }
+
+  return {
+    total: totalHits,
+    exact: loadedExact,
+    variant: loadedVariant,
+    lookalike: loadedLookalike,
+    loaded,
+    isPartiallyLoaded,
+    source: 'loaded',
+  };
+}
+
+/**
+ * Formats a concise, plain-language summary of exact/variant/lookalike/loaded counts
+ * for tooltips and aria descriptions.
+ */
+export function formatSearchCountSummary(counts: SearchCountSummary): string {
+  if (counts.total === 0) return '0 matches';
+  const hasFullBreakdown = counts.source === 'facets' || !counts.isPartiallyLoaded;
+  const parts: string[] = [];
+
+  if (hasFullBreakdown) {
+    if (counts.exact > 0) parts.push(`${counts.exact} exact`);
+    if (counts.variant > 0) parts.push(`${counts.variant} variant`);
+    if (counts.lookalike > 0) parts.push(`${counts.lookalike} lookalike`);
+    const base = parts.length > 0 ? parts.join(', ') : `${counts.total} matches`;
+    return counts.isPartiallyLoaded
+      ? `${base} (${counts.loaded.total}/${counts.total} loaded)`
+      : base;
+  }
+
+  if (counts.loaded.exact > 0) parts.push(`${counts.loaded.exact} exact`);
+  if (counts.loaded.variant > 0) parts.push(`${counts.loaded.variant} variant`);
+  if (counts.loaded.lookalike > 0) parts.push(`${counts.loaded.lookalike} lookalike`);
+  const loadedDetail = parts.length > 0 ? `: ${parts.join(', ')}` : '';
+  return `${counts.total} matches (${counts.loaded.total}/${counts.total} loaded${loadedDetail})`;
 }
 
 /**
