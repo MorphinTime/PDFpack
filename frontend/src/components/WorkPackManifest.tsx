@@ -403,16 +403,19 @@ export const WorkPackManifest: React.FC = () => {
       {workpackSheets.length > 0 && (
         <div
           style={{
-            padding: '7px 12px',
+            padding: '8px 12px',
             backgroundColor: 'var(--canvas)',
             borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '8px',
+            gap: '4px',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0 }}>
+          <div
+            style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}
+            title={workpackSheets.length > 1 ? 'Drag cards below to reorder' : undefined}
+          >
             <ListOrdered size={13} color="var(--muted)" style={{ flexShrink: 0 }} />
             <span
               style={{
@@ -420,11 +423,9 @@ export const WorkPackManifest: React.FC = () => {
                 color: 'var(--muted)',
                 fontWeight: 500,
                 whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
               }}
             >
-              {workpackSheets.length > 1 ? 'Drag to reorder' : '1 sheet selected'}
+              {workpackSheets.length > 1 ? 'Reorder' : '1 sheet selected'}
             </span>
           </div>
 
@@ -436,9 +437,9 @@ export const WorkPackManifest: React.FC = () => {
                 onClick={() => sortSelectedPages('asc')}
                 style={{
                   height: '24px',
-                  padding: '0 7px',
+                  padding: '0 6px',
                   fontSize: '11px',
-                  fontWeight: 600,
+                  fontWeight: 500,
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',
@@ -469,9 +470,9 @@ export const WorkPackManifest: React.FC = () => {
                 onClick={() => reverseSelectedPages()}
                 style={{
                   height: '24px',
-                  padding: '0 7px',
+                  padding: '0 6px',
                   fontSize: '11px',
-                  fontWeight: 600,
+                  fontWeight: 500,
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',

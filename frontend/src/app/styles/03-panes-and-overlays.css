@@ -760,9 +760,10 @@ main [style*="overflow"] {
 
 .hit-card-actions-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   padding-top: 8px;
   border-top: 1px solid var(--neutral-1);
 }
@@ -816,15 +817,15 @@ main [style*="overflow"] {
 .workpack-toggle-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--neutral-1);
   background-color: var(--surface);
   color: var(--body);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
@@ -868,15 +869,15 @@ main [style*="overflow"] {
 .hit-card-markup-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 28px;
-  padding: 0 9px 0 7px;
+  padding: 0 8px 0 6px;
   border-radius: 6px;
   border: 1px solid var(--neutral-1);
   background-color: var(--surface);
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
@@ -1598,13 +1599,14 @@ main [style*="overflow"] {
 
 .export-batch-bar {
   position: relative;
-  padding: 7px 10px 7px 14px;
+  padding: 8px 12px;
   background-color: var(--surface-alt);
   border-bottom: 1px solid var(--neutral-1);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
   box-sizing: border-box;
 }
@@ -1612,8 +1614,9 @@ main [style*="overflow"] {
 .export-batch-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .export-batch-label {
@@ -1710,6 +1713,7 @@ main [style*="overflow"] {
   font-weight: 600;
   color: var(--ink);
   white-space: nowrap;
+  flex-shrink: 0;
   transition: color var(--dur-normal) var(--ease-standard);
 }
 
