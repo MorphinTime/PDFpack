@@ -631,8 +631,19 @@ class TagNormalizer:
             return ""
 
         # Strip surrounding wrapper punctuation (parens, commas, colons, quotes)
+        # without breaking balanced internal parentheses/brackets like 'NET(M)'.
         cleaned = cls._WRAPPER_LEADING_RE.sub("", nfkc)
-        cleaned = cls._WRAPPER_TRAILING_RE.sub("", cleaned).strip()
+        while cleaned:
+            m = cls._WRAPPER_TRAILING_RE.search(cleaned)
+            if not m:
+                break
+            tail = m.group(0)
+            if tail.endswith(")") and cleaned.count("(") == cleaned.count(")") and "(" in cleaned:
+                # Keep balanced closing paren; strip only punctuation after it if any
+                break
+            if tail.endswith("]") and cleaned.count("[") == cleaned.count("]") and "[" in cleaned:
+                break
+            cleaned = cleaned[: m.start()].strip()
 
         # Trim stray leading/trailing hyphens or slashes when not part of a signed number/spec
         cleaned = cls._STRAY_LEAD_SIGN_RE.sub("", cleaned)
@@ -749,7 +760,11 @@ class TagNormalizer:
         '10-FV-102BFEEDWATERCONTROLVALVEPID-4001', 'FACILITYSPECIFICATION:HYDROCARBONPROCESSINGUNIT4B'.
         """
         # Internal unmatched brackets/braces are always stitched debris
-        if any(ch in term_norm for ch in "[]{}()"):
+        if (
+            term_norm.count("(") != term_norm.count(")")
+            or term_norm.count("[") != term_norm.count("]")
+            or any(ch in term_norm for ch in "{}")
+        ):
             return True
         if len(term_norm) <= 22:
             # Even short stitched blobs containing tag-like suffix glued to long prose (e.g. RANGESUCTION0-25)

@@ -79,6 +79,7 @@ def _get_tesserocr_api() -> Optional[Any]:
         )
         _TESSEROCR_LOCAL.api = api
         _TESSEROCR_LOCAL.ril_word = tesserocr.RIL.WORD
+        _TESSEROCR_LOCAL.psm_auto = tesserocr.PSM.AUTO
         _TESSEROCR_LOCAL.psm_sparse = tesserocr.PSM.SPARSE_TEXT
         _TESSEROCR_LOCAL.psm_sparse_osd = tesserocr.PSM.SPARSE_TEXT_OSD
         _TESSEROCR_LOCAL.current_psm = tesserocr.PSM.SPARSE_TEXT
@@ -217,6 +218,7 @@ def run_fast_ocr_dict(
     *,
     dpi: Optional[int] = None,
     use_osd: bool = False,
+    psm: Optional[str] = None,
 ) -> Dict[str, List[Any]]:
     """
     Executes OCR on a grayscale PIL Image using persistent in-process tesserocr when
@@ -235,7 +237,12 @@ def run_fast_ocr_dict(
         widths: List[int] = []
         heights: List[int] = []
         try:
-            target_psm = _TESSEROCR_LOCAL.psm_sparse_osd if use_osd else _TESSEROCR_LOCAL.psm_sparse
+            if psm == "auto":
+                target_psm = _TESSEROCR_LOCAL.psm_auto
+            elif psm == "sparse_osd" or (psm is None and use_osd):
+                target_psm = _TESSEROCR_LOCAL.psm_sparse_osd
+            else:
+                target_psm = _TESSEROCR_LOCAL.psm_sparse
             if getattr(_TESSEROCR_LOCAL, "current_psm", None) != target_psm:
                 api.SetPageSegMode(target_psm)
                 _TESSEROCR_LOCAL.current_psm = target_psm
@@ -289,7 +296,12 @@ def run_fast_ocr_dict(
         except Exception as exc:
             logger.warning("tesserocr_pass_failed_fallback_pytesseract", error=str(exc))
 
-    psm_flag = "--psm 12 --oem 1" if use_osd else "--psm 11 --oem 1"
+    if psm == "auto":
+        psm_flag = "--psm 3 --oem 1"
+    elif psm == "sparse_osd" or (psm is None and use_osd):
+        psm_flag = "--psm 12 --oem 1"
+    else:
+        psm_flag = "--psm 11 --oem 1"
     return pytesseract.image_to_data(
         img,
         config=psm_flag,
@@ -433,7 +445,7 @@ class TiledOCREngine:
                             tile_offset_y=y_offset,
                             out_regions=raw_regions,
                             user_orientation=user_orientation,
-                            is_engineering_drawing=is_engineering_drawing,
+                            is_engineering_drawing=True,
                             orientation_hint_store=orientation_hint_store,
                             dpi=effective_dpi,
                             use_osd=False,
@@ -537,6 +549,21 @@ class TiledOCREngine:
         except Exception:
             pass
 
+        def _run_auto_complement(target_img: Image.Image, target_angle: int) -> None:
+            if not use_osd:
+                cls._extract_image_words(
+                    img=target_img,
+                    angle=target_angle,
+                    transform=transform,
+                    tile_offset_x=tile_offset_x,
+                    tile_offset_y=tile_offset_y,
+                    out_regions=out_regions,
+                    enable_line_thinning=False,
+                    dpi=dpi,
+                    use_osd=False,
+                    psm="auto",
+                )
+
         if not is_engineering_drawing:
             # user_orientation is in clockwise degrees (0, 90, 180, 270); convert to PIL CCW
             default_angle = (360 - user_orientation) % 360 if user_orientation != 0 else 0
@@ -571,6 +598,7 @@ class TiledOCREngine:
             # word boxes are predominantly vertical (sideways landscape-on-portrait drawings).
             fast_ratio_thresh = 0.65 if use_osd else 0.45
             if not is_sideways and hi0 >= 25 and ratio0 >= fast_ratio_thresh:
+                _run_auto_complement(cur_img, primary_angle)
                 return primary_angle
 
             # Sideways/inverted scan detected: probe remaining cardinal angles at half resolution
@@ -637,6 +665,7 @@ class TiledOCREngine:
                     dpi=dpi,
                     use_osd=use_osd,
                 )
+                _run_auto_complement(win_img, winner_angle)
             elif hi0 < LOW_YIELD_HI_CONF_THRESHOLD and get_ocr_fallback_passes():
                 # Truly faint/bordered upright page: run fallback filters at primary_angle
                 cls._extract_image_words(
@@ -650,6 +679,9 @@ class TiledOCREngine:
                     dpi=dpi,
                     use_osd=use_osd,
                 )
+                _run_auto_complement(cur_img, primary_angle)
+            else:
+                _run_auto_complement(cur_img, primary_angle)
             return winner_angle
 
         # -----------------------------------------------------------------
@@ -728,6 +760,7 @@ class TiledOCREngine:
         enable_line_thinning: bool = False,
         dpi: Optional[int] = None,
         use_osd: bool = False,
+        psm: Optional[str] = None,
     ) -> None:
         # Run a SINGLE fast LSTM pass (--oem 1 --psm 11, or --psm 12 OSD for vector-CAD).
         # Only run fallback contrast/line-thinning passes when yield is low,
@@ -743,12 +776,14 @@ class TiledOCREngine:
             pass_dpi: Optional[int] = None,
         ) -> int:
             try:
-                data = run_fast_ocr_dict(
-                    cur_img,
-                    timeout_sec=timeout_sec,
-                    dpi=pass_dpi if pass_dpi is not None else dpi,
-                    use_osd=use_osd,
-                )
+                ocr_kwargs: Dict[str, Any] = {
+                    "timeout_sec": timeout_sec,
+                    "dpi": pass_dpi if pass_dpi is not None else dpi,
+                    "use_osd": use_osd,
+                }
+                if psm is not None:
+                    ocr_kwargs["psm"] = psm
+                data = run_fast_ocr_dict(cur_img, **ocr_kwargs)
             except RuntimeError as timeout_err:
                 raise RuntimeError(f"OCR_TIMEOUT: {timeout_err}") from timeout_err
             except pytesseract.TesseractNotFoundError:

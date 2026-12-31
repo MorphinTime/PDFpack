@@ -279,3 +279,38 @@ def test_ocr_fallback_upscale_1_5x_maps_bbox_and_respects_size_guard(monkeypatch
         )
 
     assert large_sizes == [(3601, 100), (3601, 100), (3601, 100)]
+
+
+def test_run_ocr_passes_runs_auto_complement_for_standard_pages():
+    """Standard non-drawing, non-OSD pages run a complementary PSM.AUTO pass."""
+    from uuid import uuid4
+    seen_psms: list[str | None] = []
+
+    def _fake_ocr(cur_img, timeout_sec=45, dpi=None, use_osd=False, psm=None):
+        seen_psms.append(psm)
+        return {
+            "text": ["word"] * 30,
+            "conf": [90.0] * 30,
+            "left": [10 * i for i in range(30)],
+            "top": [20] * 30,
+            "width": [30] * 30,
+            "height": [12] * 30,
+        }
+
+    tf = CoordinateTransform(page_width_points=200, page_height_points=200, rotation_degrees=0, dpi=200)
+    img = Image.new("L", (200, 200), 255)
+    img.putpixel((0, 0), 0)
+    with patch.object(ocr_mod, "run_fast_ocr_dict", side_effect=_fake_ocr):
+        ocr_mod.TiledOCREngine._run_ocr_passes(
+            img=img,
+            transform=tf,
+            document_id=uuid4(),
+            page_id=uuid4(),
+            tile_offset_x=0,
+            tile_offset_y=0,
+            out_regions=[],
+            is_engineering_drawing=False,
+            use_osd=False,
+        )
+
+    assert seen_psms == [None, "auto"]

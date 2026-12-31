@@ -69,3 +69,11 @@ def test_strict_boundary_regex_rejections():
 
     assert regex.search("SUCTION LINE PT-001A-1 SPEC") is None
     assert regex.search("SUCTION LINE PT 001A-B SPEC") is None
+
+
+def test_normalize_suggest_term_preserves_balanced_internal_parens():
+    """Tokens like 'NET(M)' keep balanced parens while outer wrappers like '(PT-101)' still strip."""
+    assert TagNormalizer.normalize_suggest_term("NET(M)") == "NET(M)"
+    assert TagNormalizer.normalize_suggest_term("(PT-101)") == "PT-101"
+    tokens = TagNormalizer.extract_suggest_tokens("NET(M)", "NET(M)", "OCR_WORD")
+    assert [t["term_norm"] for t in tokens] == ["NET(M)"]
