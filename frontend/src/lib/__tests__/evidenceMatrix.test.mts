@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import {
   formatSearchCountSummary,
+  groupSearchHitsByTier,
   resolveCheckedSheetsCount,
   resolveSearchCounts,
 } from '../../components/evidence-matrix/matchHelpers.ts';
@@ -164,4 +165,78 @@ test('SearchSuggestDropdown labels raw index counts clearly instead of misleadin
   assert.match(src, /indexed/);
   assert.doesNotMatch(src, /Matches in vault/);
   assert.doesNotMatch(src, /Matches in this PDF/);
+});
+
+test('formatSearchCountSummary shows 0 variant even when variant count is zero', () => {
+  const counts = resolveSearchCounts({
+    total_hits: 287,
+    hits: [
+      ...Array.from({ length: 194 }, () => ({ match_tier: 'EXACT_NATIVE' })),
+      ...Array.from({ length: 6 }, () => ({ match_tier: 'OCR_CONFUSION' })),
+    ] as never,
+    facets: {
+      by_tier: {
+        EXACT_NATIVE: 281,
+        EXACT_OCR: 0,
+        NORMALIZED_VARIANT: 0,
+        OCR_CONFUSION: 6,
+        FUZZY_CANDIDATE: 0,
+      },
+      by_source_type: {},
+      by_document: [],
+      top_pages: [],
+    },
+  });
+
+  assert.equal(counts.exact, 281);
+  assert.equal(counts.variant, 0);
+  assert.equal(counts.lookalike, 6);
+  assert.equal(
+    formatSearchCountSummary(counts),
+    '281 exact, 0 variant, 6 lookalike (200/287 loaded)'
+  );
+});
+
+test('groupSearchHitsByTier separates interleaved exact, variant, and lookalike hits while preserving indices', () => {
+  const hits = [
+    { id: 'e0', match_tier: 'EXACT_NATIVE' as const },
+    { id: 'l1', match_tier: 'OCR_CONFUSION' as const },
+    { id: 'e2', match_tier: 'EXACT_OCR' as const },
+    { id: 'v3', match_tier: 'NORMALIZED_VARIANT' as const },
+    { id: 'l4', match_tier: 'FUZZY_CANDIDATE' as const },
+    { id: 'e5', match_tier: 'EXACT_NATIVE' as const },
+  ];
+
+  const grouped = groupSearchHitsByTier(hits);
+  assert.equal(grouped.showGroupDividers, true);
+  assert.deepEqual(
+    grouped.exact.map((g) => ({ id: g.hit.id, hitIndex: g.hitIndex })),
+    [
+      { id: 'e0', hitIndex: 0 },
+      { id: 'e2', hitIndex: 2 },
+      { id: 'e5', hitIndex: 5 },
+    ]
+  );
+  assert.deepEqual(
+    grouped.variant.map((g) => ({ id: g.hit.id, hitIndex: g.hitIndex })),
+    [{ id: 'v3', hitIndex: 3 }]
+  );
+  assert.deepEqual(
+    grouped.lookalike.map((g) => ({ id: g.hit.id, hitIndex: g.hitIndex })),
+    [
+      { id: 'l1', hitIndex: 1 },
+      { id: 'l4', hitIndex: 4 },
+    ]
+  );
+});
+
+test('EvidenceMatrix always shows variant count pill on full breakdown and renders grouped displayEntries', () => {
+  const matrixPath = path.resolve(process.cwd(), 'src/components/EvidenceMatrix.tsx');
+  const src = fs.readFileSync(matrixPath, 'utf8');
+  assert.match(src, /hasFullBreakdown && searchCounts\.total > 0/);
+  assert.match(src, /\+\{searchCounts\.variant\} variant/);
+  assert.doesNotMatch(src, /hasSecondaryGroups && searchCounts\.variant > 0/);
+  assert.match(src, /groupSearchHitsByTier\(searchResponse\.hits\)/);
+  assert.match(src, /displayEntries\.slice\(hitStartIdx, hitEndIdx\)/);
+  assert.match(src, /data-match-section=\{entry\.group\}/);
 });
