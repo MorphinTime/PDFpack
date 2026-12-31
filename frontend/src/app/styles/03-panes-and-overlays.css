@@ -209,8 +209,8 @@ main [style*="overflow"] {
 }
 
 .pane-expand-icon {
-  width: 30px;
-  height: 30px;
+  width: var(--pane-header-btn-size);
+  height: var(--pane-header-btn-size);
   border-radius: var(--radius-xs);
   background-color: var(--canvas);
   border: 1px solid var(--neutral-1);
@@ -229,8 +229,8 @@ main [style*="overflow"] {
 }
 
 .pane-collapse-btn {
-  width: 30px;
-  height: 30px;
+  width: var(--pane-header-btn-size);
+  height: var(--pane-header-btn-size);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2449,17 +2449,10 @@ main [style*="overflow"] {
   flex-shrink: 0;
 }
 
-.vault-pane-header-actions .pane-collapse-btn {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-}
-
-/* Matches .pane-collapse-btn geometry so header controls sit aligned (min 36px touch height) */
+/* Matches .pane-collapse-btn geometry via --pane-header-btn-size (no local override) */
 .vault-header-btn {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  width: var(--pane-header-btn-size);
+  height: var(--pane-header-btn-size);
   padding: 0;
   border-radius: var(--radius-xs);
   border: 1px solid var(--neutral-1);

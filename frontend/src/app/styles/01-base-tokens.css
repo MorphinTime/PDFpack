@@ -201,6 +201,7 @@
   /* Layout Constants (4px grid) */
   --header-height: 60px;
   --pane-header-height: 56px;
+  --pane-header-btn-size: 30px;
   --footer-height: 36px;
   --side-pane-width: clamp(232px, 18vw, 260px);
   --left-rail-width: var(--side-pane-width);
