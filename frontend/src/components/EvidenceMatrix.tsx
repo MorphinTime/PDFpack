@@ -490,7 +490,7 @@ export const EvidenceMatrix: React.FC = () => {
           style={{
             writingMode: 'vertical-rl',
             fontSize: '12px',
-            fontWeight: 600,
+            fontWeight: 500,
             color: 'var(--ink)',
           }}
         >
@@ -1188,7 +1188,6 @@ export const EvidenceMatrix: React.FC = () => {
                         fontWeight: 600,
                         color: 'var(--ink)',
                         textDecoration: 'none',
-                        letterSpacing: '-0.01em',
                         lineHeight: 1.25,
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',

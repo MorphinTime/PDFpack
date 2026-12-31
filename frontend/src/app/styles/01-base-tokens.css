@@ -48,11 +48,13 @@
   --surface-alt: #FFFFFF;      /* Clean white card & surface background */
   --on-primary: #FFFFFF;       /* Text on primary surfaces */
   --ink: #161616;              /* Primary headings and critical text */
+  --ink-2: #33333B;            /* Secondary headings and body alias */
   --body: #33333B;             /* Primary body copy */
   --muted: #47474F;            /* Captions, nav items, secondary copy */
   --faint: #707078;            /* Placeholders and disabled states */
   --accent-1: #292931;         /* Decorative dark tone / filled dark badges */
   --neutral-1: #D6D6DF;        /* Hairline borders, dividers, subtle boundaries */
+  --neutral-2: #B8B8C6;        /* Scrollbar thumbs and hover borders */
 
   /* Application Workspace Semantic Mappings */
   --bg-app: var(--canvas);
@@ -105,6 +107,8 @@
   --danger-surface-tint: #FFF9F9;
   --danger-border: rgba(200, 40, 35, 0.34);
   --danger-border-strong: rgba(200, 40, 35, 0.68);
+  --primary-surface: var(--danger-surface);
+  --primary-border: var(--danger-border);
   --danger-text: #B91C1C;
   --danger-text-strong: #991B1B;
   --success-surface: #ECFDF5;
@@ -198,8 +202,9 @@
   --header-height: 60px;
   --pane-header-height: 56px;
   --footer-height: 36px;
-  --left-rail-width: clamp(180px, 16vw, 220px);
-  --right-panel-width: clamp(240px, 20vw, 300px);
+  --side-pane-width: clamp(232px, 18vw, 260px);
+  --left-rail-width: var(--side-pane-width);
+  --right-panel-width: var(--side-pane-width);
 
   /* Motion — one unified drafting curve, dedicated exit, and 5 exact duration steps */
   --pane-empty-top: clamp(72px, 17vh, 180px);

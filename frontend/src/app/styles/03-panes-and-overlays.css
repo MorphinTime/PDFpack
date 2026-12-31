@@ -80,12 +80,12 @@
     scale var(--dur-exit) var(--ease-exit) calc(min(var(--card-rev-i, 0), 8) * 20ms);
 }
 
-/* Tactile card hover, press, and selection pop (never triggers on deselect) */
+/* Tactile card hover, press, and selection settle (never triggers on deselect) */
 .pane-card-item {
   transform-origin: center center;
   transition:
-    translate var(--dur-normal) var(--ease-standard),
-    scale var(--dur-emphasis) var(--ease-spring),
+    translate var(--dur-fast) var(--ease-standard),
+    scale var(--dur-fast) var(--ease-standard),
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
     box-shadow var(--dur-fast) var(--ease-standard);
@@ -106,12 +106,7 @@
 
 @keyframes pane-card-select-pop {
   0% {
-    scale: 0.98;
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 24%, transparent);
-  }
-  50% {
-    scale: 1.008;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
+    scale: 0.985;
   }
   100% {
     scale: 1;
@@ -121,7 +116,16 @@
 .pane-card-item--active {
   position: relative;
   z-index: 1;
-  animation: pane-card-select-pop var(--dur-emphasis) var(--ease-spring) backwards;
+  animation: pane-card-select-pop var(--dur-fast) var(--ease-standard) backwards;
+}
+
+/* Consistent smooth scrollbars & overscroll containment across all 5 panes */
+.side-pane [style*="overflow-y"],
+.side-pane [style*="overflowY"],
+main [style*="overflow"] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--neutral-2) transparent;
+  overscroll-behavior: contain;
 }
 
 .side-pane--left.side-pane--collapsed .side-pane-inner {
@@ -917,13 +921,13 @@
   pointer-events: none;
   transform-origin: center center;
   will-change: transform, opacity;
-  filter: drop-shadow(0 6px 14px rgba(15, 23, 42, 0.16));
+  filter: drop-shadow(0 4px 10px rgba(22, 22, 22, 0.14));
 }
 
 .cad-stamp-nib {
   border-radius: 3px;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.95), rgba(217, 119, 6, 0.85));
-  box-shadow: 0 4px 12px rgba(217, 119, 6, 0.35);
+  background-color: var(--accent-hover);
+  box-shadow: var(--shadow-sm);
 }
 
 .cad-stamp-highlight-sweep {
@@ -931,7 +935,7 @@
   pointer-events: none;
   transform-origin: left center;
   border-radius: 2px;
-  background: rgba(245, 158, 11, 0.42);
+  background: rgba(239, 158, 2, 0.35);
   mix-blend-mode: multiply;
   will-change: transform, opacity;
 }
@@ -939,7 +943,7 @@
 .cad-stamp-ripple {
   position: fixed;
   pointer-events: none;
-  border: 2px solid #DC2626;
+  border: 2px solid var(--primary);
   background: transparent;
   transform-origin: center center;
   will-change: transform, scale, opacity;

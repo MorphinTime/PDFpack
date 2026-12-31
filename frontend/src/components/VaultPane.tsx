@@ -193,22 +193,16 @@ export const VaultPane: React.FC = () => {
 
   return (
     <aside
-      className={isVaultPaneCollapsed ? 'side-pane side-pane--collapsed' : 'side-pane'}
+      className={`side-pane side-pane--left${isVaultPaneCollapsed ? ' side-pane--collapsed' : ''}`}
       data-collapsed={isVaultPaneCollapsed ? 'true' : 'false'}
       aria-label="Vault"
       style={{
-        width: isVaultPaneCollapsed ? '44px' : 'clamp(210px, 18vw, 270px)',
-        minWidth: isVaultPaneCollapsed ? '44px' : 'clamp(210px, 18vw, 270px)',
-        flexShrink: 0,
-        height: '100%',
+        width: isVaultPaneCollapsed ? '44px' : 'var(--side-pane-width)',
+        minWidth: isVaultPaneCollapsed ? '44px' : 'var(--side-pane-width)',
         backgroundColor: 'var(--surface)',
         borderRight: '1px solid var(--neutral-1)',
         display: 'flex',
         flexDirection: 'column',
-        position: 'relative',
-        overflow: 'hidden',
-        transition:
-          'width var(--dur-emphasis) var(--ease-standard), min-width var(--dur-emphasis) var(--ease-standard)',
         fontFamily: 'var(--font-sans)',
       }}
     >
@@ -237,10 +231,10 @@ export const VaultPane: React.FC = () => {
         <span
           style={{
             writingMode: 'vertical-rl',
+            transform: 'rotate(180deg)',
             fontSize: '12px',
-            fontWeight: 600,
-            letterSpacing: '0.02em',
-            color: 'var(--ink-2)',
+            fontWeight: 500,
+            color: 'var(--ink)',
             userSelect: 'none',
           }}
         >
@@ -269,7 +263,7 @@ export const VaultPane: React.FC = () => {
       <div
         className="side-pane-inner"
         aria-hidden={isVaultPaneCollapsed}
-        style={{ width: 'clamp(210px, 18vw, 270px)' }}
+        style={{ width: 'var(--side-pane-width)' }}
       >
         {/* Header */}
         <div
@@ -278,7 +272,7 @@ export const VaultPane: React.FC = () => {
             minHeight: 'var(--pane-header-height)',
             flexShrink: 0,
             boxSizing: 'border-box',
-            padding: '0 10px 0 14px',
+            padding: '0 12px',
             borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             alignItems: 'center',
@@ -336,37 +330,14 @@ export const VaultPane: React.FC = () => {
           </div>
         </div>
 
-        {/* 1-2-3 Workflow Guide Banner (shown when no doc open or vault empty) */}
-        {(!document || vaultDocuments.length === 0) && (
-          <div
-            style={{
-              padding: '8px 12px',
-              borderBottom: '1px solid var(--neutral-1)',
-              backgroundColor: 'var(--canvas)',
-              fontSize: '11.5px',
-              color: 'var(--ink-2)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '4px',
-            }}
-          >
-            <div style={{ fontWeight: 600, color: 'var(--ink)' }}>Quick workflow</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', color: 'var(--muted)' }}>
-              <span>1. Upload or select a PDF below</span>
-              <span>2. Search tags or phrases across Vault</span>
-              <span>3. Add sheets and export your WorkPack</span>
-            </div>
-          </div>
-        )}
-
         {/* Search Filter + Tabs */}
         <div
           style={{
-            padding: '8px 10px',
+            padding: '8px 12px',
             borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
             flexDirection: 'column',
-            gap: '6px',
+            gap: '8px',
             backgroundColor: 'var(--surface)',
           }}
         >
@@ -374,7 +345,7 @@ export const VaultPane: React.FC = () => {
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '6px',
+              gap: '8px',
               padding: '4px 8px',
               borderRadius: 'var(--radius-sm)',
               border: '1px solid var(--neutral-1)',
@@ -386,7 +357,7 @@ export const VaultPane: React.FC = () => {
               type="text"
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
-              placeholder="Filter files..."
+              placeholder="Filter files"
               aria-label="Filter Vault files"
               style={{
                 flex: 1,
@@ -418,8 +389,8 @@ export const VaultPane: React.FC = () => {
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-            <div style={{ display: 'flex', gap: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+            <div style={{ display: 'flex', gap: '2px', minWidth: 0 }}>
               {(
                 [
                   { id: 'ALL', label: 'All' },
@@ -434,7 +405,7 @@ export const VaultPane: React.FC = () => {
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
                     style={{
-                      padding: '3px 8px',
+                      padding: '3px 6px',
                       fontSize: '11px',
                       fontWeight: active ? 600 : 500,
                       borderRadius: 'var(--radius-xs)',

@@ -1631,7 +1631,7 @@ export const PdfViewport: React.FC = () => {
         flex: 1,
         minWidth: 0,
         height: 'calc(100vh - var(--header-height) - var(--footer-height))',
-        backgroundColor: '#EBEBEF',
+        backgroundColor: 'var(--bg-canvas-rail)',
         position: 'relative',
         display: 'flex',
         flexDirection: 'column',
