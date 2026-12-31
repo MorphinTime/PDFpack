@@ -54,8 +54,8 @@ def is_postgres_enabled() -> bool:
 
 
 def is_hash_precheck_enabled() -> bool:
-    """Opt-in client SHA-256 duplicate precheck before uploading (False by default)."""
-    return env_bool("ENABLE_HASH_PRECHECK", False)
+    """Client SHA-256 duplicate precheck before uploading (True by default)."""
+    return env_bool("ENABLE_HASH_PRECHECK", True)
 
 
 def is_tus_upload_enabled() -> bool:

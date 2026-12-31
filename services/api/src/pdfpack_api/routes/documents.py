@@ -120,6 +120,10 @@ class CloneByHashRequest(BaseModel):
     sha256: str
     filename: str
     size: int | None = None
+    orientation: int = 0
+    is_engineering_drawing: bool = False
+    skip_indexing: bool = False
+    page_orientations: dict[str, int] | None = None
 
 
 def _validate_sha256_hex(raw: str) -> str:
@@ -1077,6 +1081,12 @@ async def list_vault_documents(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workstation session required.")
     org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
     raw_docs = await asyncio.to_thread(repo.list_documents, org_id, identity.workstation_id)
+    sha_counts: dict[str, int] = {}
+    for d in raw_docs:
+        sha = (d.get("sha256_hash") or "").strip().lower()
+        if sha:
+            sha_counts[sha] = sha_counts.get(sha, 0) + 1
+
     total_items = len(raw_docs)
     total_pages = max(1, (total_items + pageSize - 1) // pageSize) if total_items else 0
     start = (page - 1) * pageSize
@@ -1087,14 +1097,21 @@ async def list_vault_documents(
         s_val = d.get("status")
         if hasattr(s_val, "value"):
             s_val = s_val.value
+        sha_raw = d.get("sha256_hash") or ""
+        sha_norm = sha_raw.strip().lower()
+        dup_count = sha_counts.get(sha_norm, 1) if sha_norm else 1
+        created_at = d.get("created_at")
         result.append({
             "document_id": str(d["id"]),
             "filename": d["original_filename"],
             "status": s_val,
-            "sha256": d["sha256_hash"],
+            "sha256": sha_raw,
             "total_pages": d["total_pages"],
             "file_size_bytes": d["file_size_bytes"],
             "unindexed_pages": d.get("unindexed_pages", []),
+            "created_at": str(created_at) if created_at else None,
+            "duplicate_count": dup_count,
+            "is_duplicate": dup_count > 1,
         })
 
     response.headers["X-Total-Count"] = str(total_items)
@@ -1354,6 +1371,39 @@ async def tus_delete_upload(
     return Response(status_code=status.HTTP_204_NO_CONTENT, headers={"Tus-Resumable": _TUS_VERSION})
 
 
+def _find_scoped_doc_by_sha256(sha256_hash: str, identity: UserIdentity) -> tuple[UUID | None, dict | None]:
+    """Looks up any same-scope document by SHA-256 regardless of indexing status."""
+    if not hasattr(repo, "find_document_by_sha256"):
+        return _find_scoped_indexed_doc_by_sha256(sha256_hash, identity)
+
+    if settings.is_production_like and not identity.workstation_id:
+        return None, None
+
+    existing_id = repo.find_document_by_sha256(
+        sha256_hash,
+        identity.organization_id,
+        identity.workstation_id,
+    )
+    if existing_id is None:
+        return None, None
+
+    doc = repo.get_document(existing_id)
+    if not doc:
+        return None, None
+
+    try:
+        check_document_access(doc, identity)
+    except HTTPException:
+        return None, None
+
+    if doc.get("organization_id") != identity.organization_id:
+        return None, None
+    if doc.get("workstation_id") != identity.workstation_id:
+        return None, None
+
+    return existing_id, doc
+
+
 def _find_scoped_indexed_doc_by_sha256(sha256_hash: str, identity: UserIdentity) -> tuple[UUID | None, dict | None]:
     """Looks up an indexed same-scope document by SHA-256 with Postgres fallback safety."""
     if not (
@@ -1420,15 +1470,16 @@ async def check_document_hash(
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """
-    Checks whether an identical indexed PDF already exists strictly within the caller's
-    organization and workstation scope. Disabled (404) when ENABLE_HASH_PRECHECK is off.
+    Checks whether an identical PDF (by SHA-256) already exists strictly within the caller's
+    organization and workstation scope regardless of filename or indexing status.
+    Disabled (404) when ENABLE_HASH_PRECHECK is off.
     """
     if not _is_hash_precheck_enabled():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
 
     sha256_hash = _validate_sha256_hex(payload.sha256)
     existing_id, doc = await asyncio.to_thread(
-        _find_scoped_indexed_doc_by_sha256,
+        _find_scoped_doc_by_sha256,
         sha256_hash,
         identity,
     )
@@ -1440,14 +1491,28 @@ async def check_document_hash(
         status_val = status_val.value
 
     created_at = await asyncio.to_thread(_lookup_document_created_at, existing_id, doc)
+    dup_count = 1
+    if hasattr(repo, "count_documents_by_sha256"):
+        dup_count = max(
+            1,
+            await asyncio.to_thread(
+                repo.count_documents_by_sha256,
+                sha256_hash,
+                identity.organization_id,
+                identity.workstation_id,
+            ),
+        )
     return {
         "exists": True,
         "document": {
             "document_id": str(existing_id),
             "filename": doc["original_filename"],
             "total_pages": int(doc.get("total_pages") or 0),
+            "file_size_bytes": int(doc.get("file_size_bytes") or 0),
+            "sha256": sha256_hash,
             "status": status_val,
             "created_at": created_at,
+            "duplicate_count": dup_count,
         },
     }
 
@@ -1455,12 +1520,14 @@ async def check_document_hash(
 @router.post("/upload-as-copy", status_code=status.HTTP_201_CREATED)
 async def upload_document_as_copy(
     payload: CloneByHashRequest,
+    background_tasks: BackgroundTasks,
     identity: UserIdentity = Depends(get_current_identity),
 ):
     """
-    Creates a new document record referencing an existing same-scope PDF by SHA-256
-    and clones its search index so both copies remain independent. Deleting one copy
-    keeps the shared vault file intact until the last reference is removed.
+    Creates a new document record referencing an existing same-scope PDF by SHA-256.
+    When an indexed match exists for the current pipeline version, clones its search index
+    for instant availability. Otherwise shares the stored CAS file and dispatches indexing.
+    Deleting one copy keeps the shared vault file intact until the last reference is removed.
     """
     if not _is_hash_precheck_enabled():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found.")
@@ -1477,6 +1544,15 @@ async def upload_document_as_copy(
         sha256_hash,
         identity,
     )
+    can_clone_index = source_id is not None and source_doc is not None
+
+    if not can_clone_index:
+        source_id, source_doc = await asyncio.to_thread(
+            _find_scoped_doc_by_sha256,
+            sha256_hash,
+            identity,
+        )
+
     if source_id is None or source_doc is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1505,6 +1581,43 @@ async def upload_document_as_copy(
         identity.user_id,
         identity.workstation_id,
     )
+
+    if not can_clone_index:
+        page_overrides = _normalize_page_orientations(payload.page_orientations)
+        await asyncio.to_thread(
+            _dispatch_indexing_task,
+            background_tasks,
+            new_doc_id,
+            Path(storage_path),
+            payload.orientation,
+            payload.is_engineering_drawing,
+            payload.skip_indexing,
+            page_overrides,
+        )
+        await asyncio.to_thread(
+            repo.record_audit_log,
+            identity.user_id,
+            identity.role,
+            identity.organization_id,
+            "document.copied_from_hash",
+            "document",
+            str(new_doc_id),
+            identity.workstation_id,
+            {"source_document_id": str(source_id)},
+        )
+        return {
+            "document_id": str(new_doc_id),
+            "filename": payload.filename,
+            "status": DocStatus.VALIDATING.value,
+            "sha256": sha256_hash,
+            "total_pages": int(source_doc.get("total_pages") or 0),
+            "file_size_bytes": file_size,
+            "pages": [],
+            "unindexed_pages": [],
+            "indexing_bypassed": False,
+            "cloned": False,
+            "sse_stream_url": f"/api/v1/documents/{new_doc_id}/events",
+        }
 
     try:
         cloned_pages = await asyncio.to_thread(repo.clone_document_index, source_id, new_doc_id)

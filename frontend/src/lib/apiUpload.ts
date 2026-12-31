@@ -45,13 +45,22 @@ export interface UploadOptions {
 export async function uploadDocumentAsCopy(
   sha256: string,
   filename: string,
-  size: number
+  size: number,
+  options?: Pick<UploadOptions, 'orientation' | 'isEngineeringDrawing' | 'skipIndexing' | 'pageOrientations'>
 ): Promise<DocumentMeta | null> {
   try {
     const res = await apiFetch(`${API_BASE}/documents/upload-as-copy`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sha256, filename, size }),
+      body: JSON.stringify({
+        sha256,
+        filename,
+        size,
+        orientation: options?.orientation ?? 0,
+        is_engineering_drawing: options?.isEngineeringDrawing ?? false,
+        skip_indexing: options?.skipIndexing ?? false,
+        page_orientations: options?.pageOrientations ?? null,
+      }),
     });
     if (!res.ok) return null;
     return (await res.json()) as DocumentMeta;
