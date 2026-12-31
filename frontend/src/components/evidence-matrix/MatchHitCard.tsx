@@ -243,84 +243,39 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
           <div className="hit-card-expand-clip">
             <div className="hit-card-expand-inner">
               <div className="hit-card-meta-grid">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                  <span style={{ fontSize: '11px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1.2 }}>
-                    Match
-                  </span>
+                <div className="hit-card-meta-cell hit-card-meta-cell--match">
+                  <span className="hit-card-meta-label">Match</span>
                   <span
+                    className="hit-card-meta-value hit-card-meta-value--match"
                     title={getMatchTierExplanation(hit.match_tier, confidencePct)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: badge.color,
-                      lineHeight: 1.3,
-                      whiteSpace: 'nowrap',
-                    }}
+                    style={{ color: badge.color }}
                   >
                     <span
-                      style={{
-                        width: '6px',
-                        height: '6px',
-                        borderRadius: '50%',
-                        backgroundColor: badge.dotColor,
-                        flexShrink: 0,
-                      }}
+                      className="hit-card-meta-dot"
+                      style={{ backgroundColor: badge.dotColor }}
                       aria-hidden="true"
                     />
                     <span>{badge.label}</span>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
+                    <span className="hit-card-meta-pct">
                       <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
                     </span>
                   </span>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 }}>
-                  <span style={{ fontSize: '11px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1.2 }}>
-                    Found in
-                  </span>
-                  <span
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--ink)',
-                      lineHeight: 1.3,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {formatHitOriginLabel(hit)}
+                <div className="hit-card-meta-cell hit-card-meta-cell--source">
+                  <span className="hit-card-meta-label">Source</span>
+                  <span className="hit-card-meta-value">
+                    {formatHitSourceLabel(hit)}
                   </span>
                 </div>
 
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-end',
-                    gap: '2px',
-                    minWidth: 0,
-                    textAlign: 'right',
-                  }}
-                >
-                  <span style={{ fontSize: '11px', fontWeight: 500, color: 'var(--faint)', lineHeight: 1.2, whiteSpace: 'nowrap' }}>
-                    Source
-                  </span>
+                <div className="hit-card-meta-origin">
+                  <span className="hit-card-meta-label">Found in</span>
                   <span
-                    style={{
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: 'var(--ink)',
-                      lineHeight: 1.3,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
+                    className="hit-card-meta-value"
+                    title={formatHitOriginLabel(hit)}
                   >
-                    {formatHitSourceLabel(hit)}
+                    {formatHitOriginLabel(hit)}
                   </span>
                 </div>
               </div>
