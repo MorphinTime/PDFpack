@@ -25,6 +25,8 @@ import {
 } from '../searchOptions.ts';
 import {
   deleteDocumentRotationEntries,
+  filterPdfFiles,
+  isPdfFile,
   normalizePageOrientations,
   normalizeRotationAngle,
   resolveDocumentRotation,
@@ -489,5 +491,22 @@ describe('UI control helpers', () => {
     assert.equal(cycleSortDirection('none'), 'ascending');
     assert.equal(cycleSortDirection('ascending'), 'descending');
     assert.equal(cycleSortDirection('descending'), 'none');
+  });
+});
+
+describe('PDF file filter helpers', () => {
+  it('accepts .pdf extensions case-insensitively or application/pdf MIME types', () => {
+    assert.equal(isPdfFile({ name: 'drawing.pdf', type: '' }), true);
+    assert.equal(isPdfFile({ name: 'DRAWING.PDF', type: 'application/octet-stream' }), true);
+    assert.equal(isPdfFile({ name: 'blob', type: 'application/pdf' }), true);
+    assert.equal(isPdfFile({ name: 'notes.txt', type: 'text/plain' }), false);
+  });
+
+  it('filters mixed file lists down to PDF files only', () => {
+    const a = { name: 'a.pdf', type: 'application/pdf' } as File;
+    const b = { name: 'b.png', type: 'image/png' } as File;
+    const c = { name: 'c.PDF', type: '' } as File;
+    assert.deepEqual(filterPdfFiles([a, b, c]), [a, c]);
+    assert.deepEqual(filterPdfFiles(null), []);
   });
 });

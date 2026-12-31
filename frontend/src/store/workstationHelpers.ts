@@ -340,3 +340,12 @@ export function persistPaneLayout(layout: PaneLayoutState) {
     }
   }
 }
+
+export function isPdfFile(file: Pick<File, 'name' | 'type'>): boolean {
+  return file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+}
+
+export function filterPdfFiles(fileList: FileList | Iterable<File> | null | undefined): File[] {
+  if (!fileList) return [];
+  return Array.from(fileList).filter((file) => isPdfFile(file));
+}
