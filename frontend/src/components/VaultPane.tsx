@@ -410,7 +410,7 @@ export const VaultPane: React.FC = () => {
               aria-label="Refresh Vault list"
               disabled={isRefreshing}
             >
-              <RefreshCw size={15} className={isRefreshing ? 'spin-slow' : ''} />
+              <RefreshCw size={16} className={isRefreshing ? 'spin-slow' : ''} />
             </button>
 
             <button
