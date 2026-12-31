@@ -180,17 +180,7 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
           )}
         </div>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '5px',
-            fontSize: '11px',
-            lineHeight: 1.3,
-            color: 'var(--muted)',
-            minWidth: 0,
-          }}
-        >
+        <div className={isVaultMode ? 'hit-card-file-row hit-card-file-row--vault' : 'hit-card-file-row'}>
           {isVaultMode && (
             <>
               <FileText
@@ -199,37 +189,24 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
                 style={{ flexShrink: 0 }}
                 aria-hidden="true"
               />
-              <span
-                title={docName}
-                style={{
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  minWidth: 0,
-                  flex: '0 1 auto',
-                }}
-              >
+              <span className="hit-card-file-name" title={docName}>
                 {docName}
-              </span>
-              <span style={{ color: 'var(--faint)', flexShrink: 0 }} aria-hidden="true">
-                ·
               </span>
             </>
           )}
           <span
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: '11px',
-              fontWeight: 500,
-              color: isTarget ? 'var(--ink)' : 'var(--muted)',
-              whiteSpace: 'nowrap',
-              flexShrink: 0,
-            }}
+            className="hit-card-sheet-meta"
+            style={{ color: isTarget ? 'var(--ink)' : 'var(--muted)' }}
+            title={
+              sheetCount > 1
+                ? `${sheetCount} matches on sheet ${hit.page_number}`
+                : `Sheet ${hit.page_number}`
+            }
           >
             Sheet <RollingNumber value={hit.page_number} ariaLive="off" />
             {sheetCount > 1 && (
-              <span style={{ color: 'var(--faint)', marginLeft: '5px' }}>
-                · {sheetCount} on sheet
+              <span style={{ color: 'var(--faint)', marginLeft: '4px' }}>
+                {isVaultMode ? `· ${sheetCount}×` : `· ${sheetCount} on sheet`}
               </span>
             )}
           </span>

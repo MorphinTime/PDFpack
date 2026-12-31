@@ -206,7 +206,11 @@ export const EvidenceMatrix: React.FC = () => {
                 : `${exactHitsCount} matches`
             }
           >
-            <RollingNumber value={exactHitsCount} ariaLive="polite" />
+            <RollingNumber
+              key={`rail-hits-${searchResponse?.search_run_id ?? 'none'}`}
+              value={exactHitsCount}
+              ariaLive="polite"
+            />
           </span>
         )}
       </button>
@@ -259,7 +263,11 @@ export const EvidenceMatrix: React.FC = () => {
                   flexShrink: 0,
                 }}
               >
-                <RollingNumber value={exactHitsCount} ariaLive="polite" />{' '}
+                <RollingNumber
+                  key={`hdr-hits-${searchResponse?.search_run_id ?? 'none'}`}
+                  value={exactHitsCount}
+                  ariaLive="polite"
+                />{' '}
                 {exactHitsCount === 1 ? 'match' : 'matches'}
               </span>
               {lookalikeHitsCount > 0 && (
@@ -275,7 +283,11 @@ export const EvidenceMatrix: React.FC = () => {
                   className="search-loaded-pill"
                   title={`${searchResponse.hits.length} of ${searchResponse.total_hits} matches loaded. Scroll to load more.`}
                 >
-                  <RollingNumber value={searchResponse.hits.length} ariaLive="off" /> loaded
+                  <RollingNumber
+                    key={`hdr-loaded-${searchResponse?.search_run_id ?? 'none'}`}
+                    value={searchResponse.hits.length}
+                    ariaLive="off"
+                  /> loaded
                 </span>
               )}
             </div>
