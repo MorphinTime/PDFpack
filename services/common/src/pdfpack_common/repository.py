@@ -1200,23 +1200,35 @@ class DurableRepository:
 
         self._run_write_tx("commit_document_ready", _tx)
 
+    _INDEX_TABLES = (
+        "text_regions",
+        "text_regions_fts",
+        "search_term_pages",
+        "search_terms",
+        "search_term_deletes",
+        "search_specs",
+        "doc_search_stats",
+        "search_bigram_pages",
+        "search_bigrams",
+    )
+
     def _clear_document_index_with_conn(self, conn: sqlite3.Connection, doc_id_str: str) -> None:
         """Removes derived index rows for a document before reindexing."""
-        for tbl in (
-            "text_regions",
-            "text_regions_fts",
-            "search_term_pages",
-            "search_terms",
-            "search_term_deletes",
-            "search_specs",
-            "doc_search_stats",
-            "search_bigram_pages",
-            "search_bigrams",
-        ):
+        for tbl in self._INDEX_TABLES:
             try:
                 conn.execute(f"DELETE FROM {tbl} WHERE document_id = ?", (doc_id_str,))
             except sqlite3.OperationalError:
                 pass
+
+    def clear_document_index(self, document_id: UUID) -> None:
+        """Removes derived index rows for a single document before reindexing."""
+        doc_id_str = str(document_id)
+
+        def _tx(conn: sqlite3.Connection) -> None:
+            self._clear_document_index_with_conn(conn, doc_id_str)
+            conn.commit()
+
+        self._run_write_tx("clear_document_index", _tx)
 
     def _invalidate_stale_pipeline_documents_with_conn(
         self,
@@ -1232,7 +1244,7 @@ class DurableRepository:
             """,
             (DocStatus.READY_FOR_SEARCH.value, DocStatus.COMPLETED_WITH_WARNINGS.value),
         ).fetchall()
-        invalidated = 0
+        stale_updates: list[tuple[str, str]] = []
         for row in rows:
             details = json.loads(row["status_details"]) if row["status_details"] else {}
             if details.get("indexing_bypassed"):
@@ -1242,18 +1254,23 @@ class DurableRepository:
             doc_id_str = str(row["id"])
             details["needs_reindex"] = True
             details["stale_pipeline_version"] = details.get("pipeline_version")
-            self._clear_document_index_with_conn(conn, doc_id_str)
-            conn.execute(
-                "UPDATE documents SET status = ?, status_details = ? WHERE id = ?",
-                (DocStatus.CREATED.value, json.dumps(details), doc_id_str),
-            )
-            invalidated += 1
-        if invalidated:
-            logger.info(
-                "pipeline_version_changed_forced_reindex",
-                expected_version=expected_version,
-                invalidated_documents=invalidated,
-            )
+            stale_updates.append((doc_id_str, json.dumps(details)))
+
+        if not stale_updates:
+            return 0
+
+        # Only mark stale documents for reindex here; derived index rows are cleared
+        # lazily per-document when the worker reindexes them, avoiding multi-GB startup locks.
+        conn.executemany(
+            "UPDATE documents SET status = ?, status_details = ? WHERE id = ?",
+            [(DocStatus.CREATED.value, details_json, doc_id_str) for doc_id_str, details_json in stale_updates],
+        )
+        invalidated = len(stale_updates)
+        logger.info(
+            "pipeline_version_changed_forced_reindex",
+            expected_version=expected_version,
+            invalidated_documents=invalidated,
+        )
         return invalidated
 
     def list_documents_needing_reindex(self, limit: int = 100) -> List[dict]:

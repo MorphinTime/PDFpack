@@ -266,6 +266,13 @@ class WorkerPipelineProcessor:
                     raise ValueError("Security Violation: File lacks valid %PDF- magic header.")
 
             doc_entry = repo.get_document(document_id)
+            if (
+                doc_entry
+                and isinstance(doc_entry.get("status_details"), dict)
+                and doc_entry["status_details"].get("needs_reindex")
+                and hasattr(repo, "clear_document_index")
+            ):
+                repo.clear_document_index(document_id)
             doc_inspect = pymupdf.open(str(pdf_path))
             try:
                 if doc_inspect.is_encrypted:
