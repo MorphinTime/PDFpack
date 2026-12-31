@@ -14,6 +14,7 @@ import {
 } from '../../lib/api';
 import { getErrorMessage } from '../../lib/format';
 import { computeFileSha256 } from '../../lib/hashFile';
+import { invalidateDocumentThumbnails } from '../../lib/thumbnailCache';
 import {
   deleteDocumentRotationEntries,
   getInitialDocumentRotations,
@@ -729,6 +730,7 @@ export const createDocumentAndUploadSlice: StateCreator<
     try {
       await offloadDocument(doc.document_id, purgeVault);
       if (purgeVault) {
+        invalidateDocumentThumbnails(doc.document_id);
         const remaining = get().workpackSheets.filter((s) => s.documentId !== doc.document_id);
         const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, [
           doc.document_id,

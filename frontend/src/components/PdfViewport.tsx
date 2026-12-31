@@ -4,6 +4,8 @@ import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react'
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getPagePreviewUrl, getPageThumbnailUrl } from '../lib/api';
+import { buildDocumentVersion } from '../lib/thumbnailCache';
+import { useCachedThumbnail } from '../hooks/useCachedThumbnail';
 
 import type { ManualAnnotation } from '../types';
 import { PixelSnakeLoader } from './ui/CreativeLoaders';
@@ -182,7 +184,6 @@ export const PdfViewport: React.FC = () => {
 
   const [isDragOver, setIsDragOver] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
-  const [thumbLoaded, setThumbLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [displayedPreviewUrl, setDisplayedPreviewUrl] = useState('');
   const [displayedDocId, setDisplayedDocId] = useState<string | null>(null);
@@ -211,7 +212,6 @@ export const PdfViewport: React.FC = () => {
       setDisplayedDocId(docIdKey || null);
       setImageLoaded(false);
     }
-    setThumbLoaded(false);
     setImageError(false);
   }
 
@@ -576,9 +576,20 @@ export const PdfViewport: React.FC = () => {
   const hiResPreviewUrl = document
     ? getPagePreviewUrl(document.document_id, activePageNumber, previewDpi)
     : '';
+  const docVersion = useMemo(() => buildDocumentVersion(document), [document]);
   const thumbnailUrl = document
     ? getPageThumbnailUrl(document.document_id, activePageNumber)
     : '';
+  const activeThumb = useCachedThumbnail({
+    docId: document?.document_id,
+    version: docVersion,
+    pageNumber: activePageNumber,
+    url: thumbnailUrl,
+    priority: 'high',
+    enabled: Boolean(document),
+  });
+  const thumbLoaded = activeThumb.status === 'ready' && Boolean(activeThumb.blobUrl);
+  const cachedThumbnailUrl = thumbLoaded ? (activeThumb.blobUrl ?? undefined) : undefined;
 
   // Decode target preview offscreen with decoding='async' + Image.decode(); keep previous page visible until ready
   useEffect(() => {
@@ -867,22 +878,10 @@ export const PdfViewport: React.FC = () => {
                   </div>
                 )}
 
-                {thumbnailUrl && !displayedPreviewUrl && (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={thumbnailUrl}
-                    alt=""
-                    aria-hidden="true"
-                    decoding="async"
-                    style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 1, height: 1 }}
-                    onLoad={() => setThumbLoaded(true)}
-                  />
-                )}
-
                 <ViewportSvgOverlay
                   svgRef={svgRef}
                   previewUrl={displayedPreviewUrl}
-                  thumbnailUrl={thumbnailUrl}
+                  thumbnailUrl={cachedThumbnailUrl}
                   imageLoaded={Boolean(displayedPreviewUrl)}
                   pageWidthPoints={currentPage.width_points}
                   pageHeightPoints={currentPage.height_points}
