@@ -34,7 +34,7 @@ interface ViewportSvgOverlayProps {
   pageHeightPoints: number;
   activePageNumber: number;
   documentId: string;
-  onImageLoad: () => void;
+  onImageLoad?: () => void;
   showHighlights: boolean;
   pageHits: SearchHit[];
   allSearchHits: SearchHit[];
@@ -59,7 +59,7 @@ interface ViewportSvgOverlayProps {
   activeAnnotationStyle: 'BOX' | 'HIGHLIGHT';
 }
 
-export const ViewportSvgOverlay: React.FC<ViewportSvgOverlayProps> = ({
+const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
   svgRef,
   previewUrl,
   thumbnailUrl,
@@ -111,16 +111,18 @@ export const ViewportSvgOverlay: React.FC<ViewportSvgOverlayProps> = ({
           style={{ pointerEvents: 'none' }}
         />
       )}
-      <image
-        href={previewUrl}
-        x="0"
-        y="0"
-        width={pageWidthPoints}
-        height={pageHeightPoints}
-        preserveAspectRatio="none"
-        style={{ opacity: imageLoaded ? 1 : 0 }}
-        onLoad={onImageLoad}
-      />
+      {previewUrl && (
+        <image
+          href={previewUrl}
+          x="0"
+          y="0"
+          width={pageWidthPoints}
+          height={pageHeightPoints}
+          preserveAspectRatio="none"
+          style={{ opacity: imageLoaded ? 1 : 0 }}
+          onLoad={onImageLoad}
+        />
+      )}
 
       {/* Pass 1: Render crisp, high-readability highlight & CAD bounding boxes */}
       {showHighlights &&
@@ -478,3 +480,5 @@ export const ViewportSvgOverlay: React.FC<ViewportSvgOverlayProps> = ({
     </svg>
   );
 };
+
+export const ViewportSvgOverlay = React.memo(ViewportSvgOverlayInner);
