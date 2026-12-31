@@ -555,6 +555,7 @@ body {
   align-items: center;
   justify-content: center;
   padding: 20px;
+  white-space: normal;
   opacity: 1;
   transition: opacity var(--dur-normal) var(--ease-standard);
 }
@@ -579,6 +580,8 @@ body {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  white-space: normal;
+  text-align: left;
   opacity: 1;
   transform: translateY(0) scale(1);
   transition:
@@ -907,6 +910,12 @@ body {
 .hold-confirm-btn[data-holding='true'] .hold-confirm-fill {
   clip-path: inset(0 0 0 0);
   transition: clip-path var(--hold-duration, 1600ms) linear;
+}
+
+.btn-primary .hold-confirm-fill,
+.wipe-modal-submit .hold-confirm-fill {
+  background-color: rgba(255, 255, 255, 0.26);
+  box-shadow: inset -2px 0 0 rgba(255, 255, 255, 0.55);
 }
 
 .cp-hdr-reset-btn .hold-confirm-fill {

@@ -471,21 +471,26 @@ async function purgeBrowserEvidence(): Promise<void> {
       'indexedDB' in window &&
       typeof window.indexedDB?.databases === 'function'
     ) {
-      const dbs = await window.indexedDB.databases();
-      await Promise.all(
-        dbs
-          .map((db) => db.name)
-          .filter((name): name is string => Boolean(name))
-          .map(
-            (name) =>
-              new Promise<void>((resolve) => {
-                const req = window.indexedDB.deleteDatabase(name);
-                req.onsuccess = () => resolve();
-                req.onerror = () => resolve();
-                req.onblocked = () => resolve();
-              })
-          )
-      );
+      await Promise.race([
+        (async () => {
+          const dbs = await window.indexedDB.databases();
+          await Promise.all(
+            dbs
+              .map((db) => db.name)
+              .filter((name): name is string => Boolean(name))
+              .map(
+                (name) =>
+                  new Promise<void>((resolve) => {
+                    const req = window.indexedDB.deleteDatabase(name);
+                    req.onsuccess = () => resolve();
+                    req.onerror = () => resolve();
+                    req.onblocked = () => resolve();
+                  })
+              )
+          );
+        })(),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 300)),
+      ]);
     }
   } catch {
     // Ignore IndexedDB restrictions

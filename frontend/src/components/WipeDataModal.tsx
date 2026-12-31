@@ -266,13 +266,13 @@ export const WipeDataModal: React.FC<WipeDataModalProps> = ({ isOpen, onClose })
               <HoldToConfirmButton
                 onConfirm={executeWipe}
                 disabled={!isPhraseValid || isBusy}
-                holdMs={1500}
+                holdMs={900}
                 ariaBusy={phase === 'wiping'}
                 ariaLabel="Hold to wipe all session data"
                 title={isPhraseValid ? 'Hold to confirm wipe' : 'Type WIPE first'}
                 className="btn-primary wipe-modal-submit"
+                overlay={<ButtonProgressFill active={phase === 'wiping'} />}
               >
-                <ButtonProgressFill active={phase === 'wiping'} />
                 {phase === 'wiping' ? (
                   <>
                     <GooeyOrbitLoader size="xs" />

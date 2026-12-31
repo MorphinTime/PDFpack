@@ -3773,6 +3773,8 @@
   flex-direction: column;
   gap: 12px;
   background-color: var(--canvas);
+  white-space: normal;
+  text-align: left;
 }
 
 .wipe-modal-desc {

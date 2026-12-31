@@ -416,36 +416,31 @@ async def wipe_all_data(
         except Exception:
             pass
 
-    # 3. Purge Redis stream/DLQ tasks and SSE replay history
-    await asyncio.to_thread(TaskQueue.purge_document_tasks, wiped_doc_ids)
-    await event_bus.purge_documents(wiped_doc_ids)
-
-    # 4. Zero-fill & unlink all unreferenced master PDFs and exported PDFs
-    purged_files = 0
-    files_to_delete = list(
-        dict.fromkeys(
+    # 3. Purge Redis stream/DLQ tasks and SSE replay history in parallel
+    # 4 & 5. Zero-fill & unlink master/exported PDFs and purge preview/chunk sessions in parallel
+    files_to_delete = [
+        Path(fpath)
+        for fpath in dict.fromkeys(
             wipe_result["unreferenced_storage_paths"] + wipe_result["export_file_paths"]
         )
-    )
-    for fpath in files_to_delete:
-        try:
-            if await asyncio.to_thread(storage_vault.secure_unlink, Path(fpath)):
-                purged_files += 1
-        except Exception:
-            pass
+    ]
 
-    # 5. Purge scoped preview sessions & chunk upload sessions
-    purged_previews = await asyncio.to_thread(
-        storage_vault.purge_preview_sessions,
-        org_id,
-        ws_id,
-        is_global_scope,
-    )
-    purged_chunks = await asyncio.to_thread(
-        storage_vault.purge_chunk_sessions,
-        org_id,
-        ws_id,
-        is_global_scope,
+    _, _, purged_files, purged_previews, purged_chunks = await asyncio.gather(
+        asyncio.to_thread(TaskQueue.purge_document_tasks, wiped_doc_ids),
+        event_bus.purge_documents(wiped_doc_ids),
+        asyncio.to_thread(storage_vault.secure_unlink_many, files_to_delete),
+        asyncio.to_thread(
+            storage_vault.purge_preview_sessions,
+            org_id,
+            ws_id,
+            is_global_scope,
+        ),
+        asyncio.to_thread(
+            storage_vault.purge_chunk_sessions,
+            org_id,
+            ws_id,
+            is_global_scope,
+        ),
     )
 
     # 6. Sweep leftover orphaned vault artifacts when the vault DB is completely empty
