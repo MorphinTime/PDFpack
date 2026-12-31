@@ -123,7 +123,6 @@ export const ExportResultModal: React.FC = () => {
     setExportModal,
     exportResult,
     document: activeDocument,
-    selectedPages,
     workpackSheets,
     updateExportFilename,
   } = useWorkstationStore(
@@ -132,7 +131,6 @@ export const ExportResultModal: React.FC = () => {
       setExportModal: s.setExportModal,
       exportResult: s.exportResult,
       document: s.document,
-      selectedPages: s.selectedPages,
       workpackSheets: s.workpackSheets,
       updateExportFilename: s.updateExportFilename,
     }))
@@ -255,31 +253,21 @@ export const ExportResultModal: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [exportModalOpen, setExportModal]);
 
-  const rawSheetCount =
-    workpackSheets.length > 0 ? workpackSheets.length : selectedPages.length;
+  const rawSheetCount = workpackSheets.length;
   const coverIncluded = Boolean(
     exportResult && rawSheetCount > 0 && exportResult.output_pages === rawSheetCount + 1
   );
 
   const sheetEntries = useMemo<SheetEntry[]>(() => {
     const startPage = coverIncluded ? 2 : 1;
-    if (workpackSheets.length > 0) {
-      return workpackSheets.map((sheet, i) => ({
-        key: sheet.id || `sheet-${i}`,
-        index: i + 1,
-        documentName: sheet.documentName || activeDocument?.filename || 'Document',
-        pageNumber: sheet.pageNumber,
-        outputPage: startPage + i,
-      }));
-    }
-    return selectedPages.map((pageNumber, i) => ({
-      key: `page-${pageNumber}-${i}`,
+    return workpackSheets.map((sheet, i) => ({
+      key: sheet.id || `sheet-${i}`,
       index: i + 1,
-      documentName: activeDocument?.filename || 'Document',
-      pageNumber,
+      documentName: sheet.documentName || activeDocument?.filename || 'Document',
+      pageNumber: sheet.pageNumber,
       outputPage: startPage + i,
     }));
-  }, [workpackSheets, selectedPages, activeDocument?.filename, coverIncluded]);
+  }, [workpackSheets, activeDocument?.filename, coverIncluded]);
 
   if (!shouldRender || !exportResult) return null;
 

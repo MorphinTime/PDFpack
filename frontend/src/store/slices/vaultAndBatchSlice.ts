@@ -17,6 +17,11 @@ import {
   invalidateDocumentThumbnails,
 } from '../../lib/thumbnailCache';
 import {
+  buildWorkpackSyncState,
+  normalizeDocId,
+  removeDocSheetsFromList,
+} from '../selectionHelpers';
+import {
   computeBatchMetrics,
   deleteDocumentRotationEntries,
   persistAttachedMarkups,
@@ -138,22 +143,25 @@ export const createVaultAndBatchSlice: StateCreator<
       abortActivePipeline(docId);
       await apiDeleteDocument(docId);
       invalidateDocumentThumbnails(docId);
-      if (get().document?.document_id === docId) {
+      if (sameDocId(get().document?.document_id, docId)) {
         get().resetDocument();
       }
-      const remaining = get().workpackSheets.filter((s) => s.documentId !== docId);
+      const synced = buildWorkpackSyncState(
+        removeDocSheetsFromList(get().workpackSheets, [docId]),
+        get().document?.document_id
+      );
       const remainingMarkups = get().attachedMarkups.filter(
         (m) => !sameDocId(m.documentId, docId)
       );
       const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, [docId]);
-      persistWorkpackSheets(remaining);
+      persistWorkpackSheets(synced.workpackSheets);
       persistAttachedMarkups(remainingMarkups);
       persistDocumentRotations(remainingRotations);
       set((state) => ({
-        workpackSheets: remaining,
+        ...synced,
         attachedMarkups: remainingMarkups,
         documentRotations: remainingRotations,
-        vaultDocuments: state.vaultDocuments.filter((d) => d.document_id !== docId),
+        vaultDocuments: state.vaultDocuments.filter((d) => !sameDocId(d.document_id, docId)),
       }));
       if (get().searchScope === 'ALL_VAULT' && get().searchQuery.trim()) {
         await get().runSearch(undefined, { preserveActiveHit: true });
@@ -171,22 +179,28 @@ export const createVaultAndBatchSlice: StateCreator<
       docIds.forEach((id) => abortActivePipeline(id));
       await apiBulkDeleteVaultDocuments(docIds);
       docIds.forEach((id) => invalidateDocumentThumbnails(id));
-      if (get().document && docIds.includes(get().document!.document_id)) {
+      const normalizedIds = new Set(docIds.map(normalizeDocId));
+      if (get().document && normalizedIds.has(normalizeDocId(get().document!.document_id))) {
         get().resetDocument();
       }
-      const remaining = get().workpackSheets.filter((s) => !docIds.includes(s.documentId));
+      const synced = buildWorkpackSyncState(
+        removeDocSheetsFromList(get().workpackSheets, docIds),
+        get().document?.document_id
+      );
       const remainingMarkups = get().attachedMarkups.filter(
-        (m) => !docIds.some((id) => sameDocId(m.documentId, id))
+        (m) => !normalizedIds.has(normalizeDocId(m.documentId))
       );
       const remainingRotations = deleteDocumentRotationEntries(get().documentRotations, docIds);
-      persistWorkpackSheets(remaining);
+      persistWorkpackSheets(synced.workpackSheets);
       persistAttachedMarkups(remainingMarkups);
       persistDocumentRotations(remainingRotations);
       set((state) => ({
-        workpackSheets: remaining,
+        ...synced,
         attachedMarkups: remainingMarkups,
         documentRotations: remainingRotations,
-        vaultDocuments: state.vaultDocuments.filter((d) => !docIds.includes(d.document_id)),
+        vaultDocuments: state.vaultDocuments.filter(
+          (d) => !normalizedIds.has(normalizeDocId(d.document_id))
+        ),
       }));
       if (get().searchScope === 'ALL_VAULT' && get().searchQuery.trim()) {
         await get().runSearch(undefined, { preserveActiveHit: true });

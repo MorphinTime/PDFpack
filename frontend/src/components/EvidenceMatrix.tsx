@@ -9,6 +9,10 @@ import { RollingNumber } from './RollingNumber';
 import { BlockHopLoader } from './ui/CreativeLoaders';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
+  buildWorkpackSheetKeySet,
+  makeSheetSelectionKey,
+} from '../store/selectionHelpers';
+import {
   Search,
   ArrowRight,
   AlertCircle,
@@ -269,9 +273,7 @@ export const EvidenceMatrix: React.FC = () => {
   const includedHitsCount = allHitIndices.filter(
     (idx) => !excludedHitIndicesForExport.includes(idx)
   ).length;
-  const workpackPageSet = new Set(
-    workpackSheets.map((s) => `${s.documentId}::${s.pageNumber}`)
-  );
+  const workpackPageSet = buildWorkpackSheetKeySet(workpackSheets);
 
   return (
     <section
@@ -657,7 +659,8 @@ export const EvidenceMatrix: React.FC = () => {
                 const isExcluded = excludedHitIndicesForExport.includes(idx);
                 const targetDocId = hit.document_id || document?.document_id;
                 const isInWorkPack = Boolean(
-                  targetDocId && workpackPageSet.has(`${targetDocId}::${hit.page_number}`)
+                  targetDocId &&
+                    workpackPageSet.has(makeSheetSelectionKey(targetDocId, hit.page_number))
                 );
                 const visibleCount = Math.min(searchResponse.hits.length, 10);
                 const cardIdx = Math.min(idx, 9);

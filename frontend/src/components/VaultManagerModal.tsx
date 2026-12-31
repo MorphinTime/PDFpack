@@ -28,7 +28,13 @@ import { formatBytes, getErrorMessage } from '../lib/format';
 import { SlidingPill } from './SlidingIndicator';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
-import { Checkbox, getSelectAllState, cycleSortDirection, type SortDirection } from './ui';
+import { Checkbox, cycleSortDirection, type SortDirection } from './ui';
+import {
+  deriveAllVaultSelectionState,
+  deriveDocumentSelectionState,
+  deriveGroupSelectionState,
+  normalizeDocId,
+} from '../store/selectionHelpers';
 import { SlidingPuzzleLoader } from './ui/CreativeLoaders';
 import { ButtonProgressFill } from './ui/InteractiveEffects';
 import { RollingNumber } from './RollingNumber';
@@ -48,6 +54,9 @@ export const VaultManagerModal: React.FC = () => {
     emptyEntireVault,
     addAllSheetsToWorkPack,
     removeAllSheetsFromWorkPack,
+    addMultipleDocsToWorkPack,
+    removeMultipleDocsFromWorkPack,
+    clearWorkpack,
     workpackSheets,
     uploadFile,
     batchUploadFiles,
@@ -69,6 +78,9 @@ export const VaultManagerModal: React.FC = () => {
       emptyEntireVault: s.emptyEntireVault,
       addAllSheetsToWorkPack: s.addAllSheetsToWorkPack,
       removeAllSheetsFromWorkPack: s.removeAllSheetsFromWorkPack,
+      addMultipleDocsToWorkPack: s.addMultipleDocsToWorkPack,
+      removeMultipleDocsFromWorkPack: s.removeMultipleDocsFromWorkPack,
+      clearWorkpack: s.clearWorkpack,
       workpackSheets: s.workpackSheets,
       uploadFile: s.uploadFile,
       batchUploadFiles: s.batchUploadFiles,
@@ -106,7 +118,6 @@ export const VaultManagerModal: React.FC = () => {
 
   const [searchFilter, setSearchFilter] = useState('');
   const [activeTab, setActiveTab] = useState<'ALL' | 'AUDITED' | 'WARNINGS' | 'IN_PACK'>('ALL');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isAddingBulkToPack, setIsAddingBulkToPack] = useState(false);
@@ -157,7 +168,6 @@ export const VaultManagerModal: React.FC = () => {
     setPrevVaultModalOpen(vaultModalOpen);
     setOpenMenu(null);
     if (vaultModalOpen) {
-      setSelectedIds([]);
       setConfirmEmptyOpen(false);
       setEmptyConfirmationText('');
       setSearchFilter('');
@@ -241,7 +251,10 @@ export const VaultManagerModal: React.FC = () => {
       } else {
         audited++;
       }
-      if (workpackSheets.some((s) => s.documentId === doc.document_id)) {
+      if (
+        deriveDocumentSelectionState(workpackSheets, doc.document_id, doc.total_pages)
+          .selectedCount > 0
+      ) {
         inPack++;
       }
     }
@@ -269,7 +282,10 @@ export const VaultManagerModal: React.FC = () => {
         return (doc.unindexed_pages?.length || 0) > 0;
       }
       if (activeTab === 'IN_PACK') {
-        return workpackSheets.some((s) => s.documentId === doc.document_id);
+        return (
+          deriveDocumentSelectionState(workpackSheets, doc.document_id, doc.total_pages)
+            .selectedCount > 0
+        );
       }
       return true;
     });
@@ -279,8 +295,8 @@ export const VaultManagerModal: React.FC = () => {
     return [...filtered].sort((a, b) => {
       if (sortKey === 'filename') return a.filename.localeCompare(b.filename) * mult;
       if (sortKey === 'pages') return ((a.total_pages || 0) - (b.total_pages || 0)) * mult;
-      const aPack = workpackSheets.filter((s) => s.documentId === a.document_id).length;
-      const bPack = workpackSheets.filter((s) => s.documentId === b.document_id).length;
+      const aPack = deriveDocumentSelectionState(workpackSheets, a.document_id, a.total_pages).selectedCount;
+      const bPack = deriveDocumentSelectionState(workpackSheets, b.document_id, b.total_pages).selectedCount;
       return (aPack - bPack) * mult;
     });
   }, [vaultDocuments, searchFilter, activeTab, workpackSheets, sortKey, sortDir]);
@@ -296,24 +312,54 @@ export const VaultManagerModal: React.FC = () => {
     if (next === 'none') setSortKey(null);
   }, [sortKey, sortDir]);
 
-  const selectAllState = getSelectAllState(selectedIds.length, filteredDocuments.length);
+  const filteredSelection = useMemo(
+    () => deriveGroupSelectionState(workpackSheets, filteredDocuments),
+    [workpackSheets, filteredDocuments]
+  );
 
+  const globalSelection = useMemo(
+    () => deriveAllVaultSelectionState(workpackSheets, vaultDocuments, activeDoc),
+    [workpackSheets, vaultDocuments, activeDoc]
+  );
 
+  const selectAllState = filteredSelection.state;
+  const selectedIds = globalSelection.selectedDocIds;
 
-  // Toggle selection
-  const handleToggleSelect = useCallback((docId: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId]
-    );
-  }, []);
+  // Toggle document selection against single source of truth (workpackSheets)
+  const handleToggleSelect = useCallback(
+    async (doc: { document_id: string; total_pages: number }) => {
+      const summary = deriveDocumentSelectionState(
+        workpackSheets,
+        doc.document_id,
+        doc.total_pages
+      );
+      if (summary.state === 'checked') {
+        removeAllSheetsFromWorkPack(doc.document_id);
+      } else if (doc.total_pages > 0) {
+        await addAllSheetsToWorkPack(doc.document_id);
+      }
+    },
+    [workpackSheets, addAllSheetsToWorkPack, removeAllSheetsFromWorkPack]
+  );
 
-  const handleSelectAll = useCallback(() => {
-    if (selectedIds.length === filteredDocuments.length) {
-      setSelectedIds([]);
+  const handleSelectAll = useCallback(async () => {
+    if (filteredDocuments.length === 0) return;
+    if (filteredSelection.state === 'checked') {
+      removeMultipleDocsFromWorkPack(filteredDocuments.map((d) => d.document_id));
     } else {
-      setSelectedIds(filteredDocuments.map((d) => d.document_id));
+      const selectableIds = filteredDocuments
+        .filter((d) => d.total_pages > 0)
+        .map((d) => d.document_id);
+      if (selectableIds.length > 0) {
+        await addMultipleDocsToWorkPack(selectableIds);
+      }
     }
-  }, [selectedIds.length, filteredDocuments]);
+  }, [
+    filteredDocuments,
+    filteredSelection.state,
+    addMultipleDocsToWorkPack,
+    removeMultipleDocsFromWorkPack,
+  ]);
 
   const handleCopyHash = (text: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -340,7 +386,7 @@ export const VaultManagerModal: React.FC = () => {
 
   const handleDeleteSingle = async (docId: string, filename: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    const sheetsInPack = workpackSheets.filter((s) => s.documentId === docId).length;
+    const sheetsInPack = deriveDocumentSelectionState(workpackSheets, docId).selectedCount;
     const confirmed = await confirmDialog({
       title: 'Delete document?',
       message: `"${filename}" and its search index will be permanently removed from the vault.`,
@@ -357,7 +403,6 @@ export const VaultManagerModal: React.FC = () => {
     setIsDeleting(true);
     try {
       await deleteVaultDocument(docId);
-      setSelectedIds((prev) => prev.filter((id) => id !== docId));
     } catch (err: unknown) {
       await alertDialog({
         title: 'Delete failed',
@@ -371,7 +416,7 @@ export const VaultManagerModal: React.FC = () => {
 
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return;
-    const affectedSheets = workpackSheets.filter((s) => selectedIds.includes(s.documentId)).length;
+    const affectedSheets = globalSelection.selectedSheetCount;
     const count = selectedIds.length;
     const confirmed = await confirmDialog({
       title: `Delete ${count} document${count === 1 ? '' : 's'}?`,
@@ -389,7 +434,6 @@ export const VaultManagerModal: React.FC = () => {
     setIsDeleting(true);
     try {
       await bulkDeleteVaultDocuments(selectedIds);
-      setSelectedIds([]);
     } catch (err: unknown) {
       await alertDialog({
         title: 'Bulk delete failed',
@@ -402,12 +446,11 @@ export const VaultManagerModal: React.FC = () => {
   };
 
   const handleBulkAddToWorkPack = async () => {
-    if (selectedIds.length === 0) return;
+    const partialIds = globalSelection.partiallySelectedDocIds;
+    if (partialIds.length === 0) return;
     setIsAddingBulkToPack(true);
     try {
-      for (const id of selectedIds) {
-        await addAllSheetsToWorkPack(id);
-      }
+      await addMultipleDocsToWorkPack(partialIds);
     } finally {
       setIsAddingBulkToPack(false);
     }
@@ -427,7 +470,6 @@ export const VaultManagerModal: React.FC = () => {
       await emptyEntireVault();
       setConfirmEmptyOpen(false);
       setEmptyConfirmationText('');
-      setSelectedIds([]);
     } catch (err: unknown) {
       await alertDialog({
         title: 'Could not empty vault',
@@ -897,7 +939,9 @@ export const VaultManagerModal: React.FC = () => {
                 <CheckSquare size={15} color="var(--primary)" />
                 <span>
                   <RollingNumber value={selectedIds.length} ariaLive="polite" /> document
-                  {selectedIds.length === 1 ? '' : 's'} selected
+                  {selectedIds.length === 1 ? '' : 's'} selected (
+                  <RollingNumber value={globalSelection.selectedSheetCount} ariaLive="polite" />{' '}
+                  {globalSelection.selectedSheetCount === 1 ? 'sheet' : 'sheets'})
                 </span>
               </div>
               <span style={{ color: 'var(--neutral-1)' }}>|</span>
@@ -915,7 +959,7 @@ export const VaultManagerModal: React.FC = () => {
                   textDecoration: 'underline',
                 }}
               >
-                {selectedIds.length === filteredDocuments.length ? (
+                {filteredSelection.state === 'checked' ? (
                   'Deselect all'
                 ) : (
                   <>
@@ -923,31 +967,48 @@ export const VaultManagerModal: React.FC = () => {
                   </>
                 )}
               </button>
+              <button
+                type="button"
+                onClick={clearWorkpack}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  color: 'var(--muted)',
+                  fontSize: '12px',
+                  fontWeight: 500,
+                  cursor: 'pointer',
+                }}
+              >
+                Clear all
+              </button>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              {/* Bulk Add to WorkPack */}
-              <button
-                type="button"
-                onClick={handleBulkAddToWorkPack}
-                disabled={isAddingBulkToPack}
-                className="btn-ghost"
-                style={{
-                  height: '32px',
-                  padding: '0 12px',
-                  fontSize: '12px',
-                  gap: '6px',
-                }}
-                title="Add all pages from selected PDFs to the WorkPack"
-              >
-                <ButtonProgressFill active={isAddingBulkToPack} />
-                {isAddingBulkToPack ? (
-                  <SlidingPuzzleLoader size="xs" />
-                ) : (
-                  <Layers size={16} aria-hidden="true" />
-                )}
-                <span>Add Selected Sheets to WorkPack</span>
-              </button>
+              {/* Bulk Add Remaining Sheets to WorkPack (only when partially selected) */}
+              {globalSelection.partiallySelectedDocIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleBulkAddToWorkPack}
+                  disabled={isAddingBulkToPack}
+                  className="btn-ghost"
+                  style={{
+                    height: '32px',
+                    padding: '0 12px',
+                    fontSize: '12px',
+                    gap: '6px',
+                  }}
+                  title="Add remaining sheets from selected PDFs to the WorkPack"
+                >
+                  <ButtonProgressFill active={isAddingBulkToPack} />
+                  {isAddingBulkToPack ? (
+                    <SlidingPuzzleLoader size="xs" />
+                  ) : (
+                    <Layers size={16} aria-hidden="true" />
+                  )}
+                  <span>Add remaining sheets to WorkPack</span>
+                </button>
+              )}
 
               {/* Bulk Delete */}
               <button
@@ -1134,9 +1195,16 @@ export const VaultManagerModal: React.FC = () => {
               </thead>
               <tbody>
                 {filteredDocuments.map((doc) => {
-                  const isSelected = selectedIds.includes(doc.document_id);
-                  const isCurrent = activeDoc?.document_id === doc.document_id;
-                  const packSheetsCount = workpackSheets.filter((s) => s.documentId === doc.document_id).length;
+                  const docSelection = deriveDocumentSelectionState(
+                    workpackSheets,
+                    doc.document_id,
+                    doc.total_pages
+                  );
+                  const isSelected = docSelection.state === 'checked';
+                  const isIndeterminate = docSelection.state === 'indeterminate';
+                  const isCurrent =
+                    normalizeDocId(activeDoc?.document_id) === normalizeDocId(doc.document_id);
+                  const packSheetsCount = docSelection.selectedCount;
 
                   const shaPreview = doc.sha256 ? `${doc.sha256.slice(0, 10)}...${doc.sha256.slice(-6)}` : null;
 
@@ -1145,6 +1213,7 @@ export const VaultManagerModal: React.FC = () => {
                       key={doc.document_id}
                       className="ui-tr"
                       data-selected={isSelected ? 'true' : undefined}
+                      data-pack-state={docSelection.state !== 'unchecked' ? docSelection.state : undefined}
                       data-current={isCurrent ? 'true' : undefined}
                     >
                       {/* Checkbox */}
@@ -1152,8 +1221,10 @@ export const VaultManagerModal: React.FC = () => {
                         <div style={{ display: 'flex', justifyContent: 'center' }}>
                           <Checkbox
                             checked={isSelected}
+                            indeterminate={isIndeterminate}
+                            disabled={doc.total_pages <= 0 && packSheetsCount === 0}
                             ariaLabel={`Select ${doc.filename}`}
-                            onChange={() => handleToggleSelect(doc.document_id)}
+                            onChange={() => void handleToggleSelect(doc)}
                           />
                         </div>
                       </td>
@@ -1353,11 +1424,11 @@ export const VaultManagerModal: React.FC = () => {
             const targetDoc = filteredDocuments.find((d) => d.document_id === openMenu.docId);
             if (!targetDoc) return null;
             const isDownloading = downloadingDocId === targetDoc.document_id;
-            const inPackCount = new Set(
-              workpackSheets
-                .filter((s) => s.documentId === targetDoc.document_id)
-                .map((s) => s.pageNumber)
-            ).size;
+            const inPackCount = deriveDocumentSelectionState(
+              workpackSheets,
+              targetDoc.document_id,
+              targetDoc.total_pages
+            ).selectedCount;
             const totalPages = targetDoc.total_pages || 0;
             const remainingCount = Math.max(0, totalPages - inPackCount);
             const allInPack = totalPages > 0 && inPackCount >= totalPages;

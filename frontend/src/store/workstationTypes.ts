@@ -286,6 +286,8 @@ export interface WorkstationState {
   clearBatchUploadState: () => void;
   addAllSheetsToWorkPack: (docId: string) => Promise<void>;
   removeAllSheetsFromWorkPack: (docId: string) => void;
+  addMultipleDocsToWorkPack: (docIds: string[]) => Promise<void>;
+  removeMultipleDocsFromWorkPack: (docIds: string[]) => void;
   resetDocument: () => void;
   offloadActiveDocument: (purgeVault?: boolean) => Promise<void>;
   cancelIndexing: () => Promise<void>;

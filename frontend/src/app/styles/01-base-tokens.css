@@ -1040,7 +1040,10 @@ body {
   .ui-switch-thumb--squash,
   .ui-toast-ring-progress,
   .ui-skeleton,
+  .ui-check-box,
   .ui-check-tick,
+  .ui-check-minus,
+  .rail-sheet-check,
   .ui-dropzone-progress-fill,
   .ui-step-connector-fill,
   .ui-step-tick {

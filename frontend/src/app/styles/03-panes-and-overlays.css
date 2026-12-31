@@ -916,6 +916,10 @@ main [style*="overflow"] {
   line-height: 1;
   white-space: nowrap;
   flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
 }
 
 .hit-status-chip--pack {
@@ -3167,11 +3171,68 @@ main [style*="overflow"] {
   background-color: var(--surface);
 }
 
+/* Selected-in-WorkPack row highlight (distinct from currently open active viewer doc) */
+.vault-doc-card[data-pack-state='checked'] {
+  border-color: var(--primary-border);
+  background-color: var(--danger-surface-tint);
+}
+
+.vault-doc-card[data-pack-state='indeterminate'] {
+  border-color: var(--danger-border);
+  background-color: var(--surface-card-quiet);
+}
+
 /* Inset accent bar keeps checkbox column perfectly aligned with inactive cards */
 .vault-doc-card.pane-card-item--active {
   border-color: var(--primary-border);
   background-color: var(--primary-surface);
   box-shadow: inset 3px 0 0 var(--primary);
+}
+
+/* Subtle selected styling for non-active table rows with partial WorkPack selection */
+.ui-tr[data-pack-state='indeterminate'] {
+  background-color: var(--surface-card-quiet);
+  box-shadow: inset 3px 0 0 var(--danger-border);
+}
+
+/* Pages rail sheet checkbox transition (zero layout shift, reduced-motion safe) */
+.rail-sheet-check {
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard);
+}
+
+.rail-sheet-check[aria-checked='true'] {
+  color: var(--primary);
+}
+
+.rail-sheet-check:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.rail-sheet-check:active {
+  scale: var(--press-scale-control);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rail-sheet-check:hover:not([aria-checked='true']) {
+    color: var(--ink);
+  }
+}
+
+.vault-doc-meta-selected {
+  color: var(--primary);
+  font-weight: 500;
 }
 
 .vault-doc-checkbox {
@@ -3291,7 +3352,12 @@ main [style*="overflow"] {
   .vault-meta-checkbox,
   .vault-bulk-btn,
   .vault-doc-checkbox,
-  .workpack-drag-handle {
+  .rail-sheet-check,
+  .hit-status-chip,
+  .workpack-drag-handle,
+  .ui-check-box,
+  .ui-check-tick,
+  .ui-check-minus {
     transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
   }

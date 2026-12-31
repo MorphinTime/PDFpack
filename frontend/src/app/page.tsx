@@ -22,6 +22,7 @@ import {
 } from '../components/SheetFlightOverlay';
 import { CadStampOverlay } from '../components/CadStampOverlay';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { isSheetSelectedInWorkPack } from '../store/selectionHelpers';
 
 const FailClosedAlertModal = dynamic(
   () => import('../components/FailClosedAlertModal').then((m) => m.FailClosedAlertModal),
@@ -239,9 +240,11 @@ function WorkstationContent() {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        const isAlreadySelected = useWorkstationStore
-          .getState()
-          .selectedPages.includes(activePageNumber);
+        const isAlreadySelected = isSheetSelectedInWorkPack(
+          useWorkstationStore.getState().workpackSheets,
+          document.document_id,
+          activePageNumber
+        );
         const itemId = `${document.document_id}_p${activePageNumber}`;
         const wpThumbRect = isAlreadySelected
           ? window.document

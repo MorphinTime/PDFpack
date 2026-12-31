@@ -83,23 +83,27 @@ export const Checkbox: React.FC<CheckboxProps> = ({
         />
         <span
           className="ui-check-box"
-          data-indeterminate={indeterminate ? 'true' : undefined}
+          data-checked={checked ? 'true' : 'false'}
+          data-indeterminate={indeterminate ? 'true' : 'false'}
           aria-hidden="true"
         >
-          {indeterminate ? (
-            <span className="ui-check-minus" />
-          ) : (
-            <svg viewBox="0 0 12 12" width="10" height="10" fill="none">
-              <path
-                className="ui-check-tick"
-                d="M2.2 6.3L4.8 8.9L9.8 3.4"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          )}
+          <span className="ui-check-minus" />
+          <svg
+            className="ui-check-svg"
+            viewBox="0 0 12 12"
+            width="10"
+            height="10"
+            fill="none"
+          >
+            <path
+              className="ui-check-tick"
+              d="M2.2 6.3L4.8 8.9L9.8 3.4"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
         </span>
         {label && <span>{label}</span>}
       </label>

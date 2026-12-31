@@ -4,6 +4,7 @@ import type {
   SearchHit,
   WorkPackSheetItem,
 } from '../types';
+import { normalizeWorkpackSheets } from './selectionHelpers.ts';
 import type {
   BatchUploadItem,
   DocumentRotationState,
@@ -223,7 +224,8 @@ export function getInitialWorkpackSheets(): WorkPackSheetItem[] {
   if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem('pdfpack_workpack_sheets');
-    return raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    return normalizeWorkpackSheets(parsed);
   } catch {
     return [];
   }
