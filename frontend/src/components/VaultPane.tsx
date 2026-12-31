@@ -55,6 +55,7 @@ export const VaultPane: React.FC = () => {
     workpackSheets,
     isVaultPaneCollapsed,
     toggleVaultPane,
+    expandSidePane,
     refreshVaultDocuments,
     loadDocumentById,
     addAllSheetsToWorkPack,
@@ -67,6 +68,7 @@ export const VaultPane: React.FC = () => {
       workpackSheets: s.workpackSheets,
       isVaultPaneCollapsed: s.isVaultPaneCollapsed,
       toggleVaultPane: s.toggleVaultPane,
+      expandSidePane: s.expandSidePane,
       refreshVaultDocuments: s.refreshVaultDocuments,
       loadDocumentById: s.loadDocumentById,
       addAllSheetsToWorkPack: s.addAllSheetsToWorkPack,
@@ -246,6 +248,14 @@ export const VaultPane: React.FC = () => {
       return true;
     });
   }, [vaultDocuments, filterText, activeTab, packPagesByDoc]);
+
+  const handleOpenDocument = useCallback(
+    (docId: string) => {
+      expandSidePane('pages');
+      loadDocumentById(docId);
+    },
+    [expandSidePane, loadDocumentById]
+  );
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -632,7 +642,7 @@ export const VaultPane: React.FC = () => {
                     <button
                       type="button"
                       className="vault-doc-open-btn"
-                      onClick={() => loadDocumentById(doc.document_id)}
+                      onClick={() => handleOpenDocument(doc.document_id)}
                       title={`Open ${doc.filename}`}
                     >
                       <div
@@ -752,7 +762,7 @@ export const VaultPane: React.FC = () => {
               className="vault-action-item"
               onClick={() => {
                 closeMenu(false);
-                loadDocumentById(activeMenuDoc.document_id);
+                handleOpenDocument(activeMenuDoc.document_id);
               }}
             >
               <ExternalLink size={13} />

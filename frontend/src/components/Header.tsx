@@ -45,6 +45,7 @@ export const Header: React.FC = () => {
     setSearchQuery,
     clearSearch,
     runSearch,
+    expandSidePane,
     uploadFile,
     batchUploadFiles,
     isUploading,
@@ -80,6 +81,7 @@ export const Header: React.FC = () => {
     setSearchQuery: s.setSearchQuery,
     clearSearch: s.clearSearch,
     runSearch: s.runSearch,
+    expandSidePane: s.expandSidePane,
     uploadFile: s.uploadFile,
     batchUploadFiles: s.batchUploadFiles,
     isUploading: s.isUploading,
@@ -394,6 +396,7 @@ export const Header: React.FC = () => {
     setSuggestLoading(false);
     setSuggestOpen(false);
     if (executeSearch) {
+      expandSidePane('matches');
       setSearchQuery(trimmed);
       runSearch();
     }
@@ -470,6 +473,7 @@ export const Header: React.FC = () => {
     setSuggestLoading(false);
     setSuggestActiveIndex(-1);
     if (trimmed) {
+      expandSidePane('matches');
       setSearchQuery(trimmed);
       runSearch();
     } else {
