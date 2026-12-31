@@ -219,6 +219,9 @@ export interface DocumentMeta {
   pages: DocumentPage[];
   unindexed_pages: number[];
   indexing_bypassed?: boolean;
+  created_at?: string | null;
+  duplicate_count?: number;
+  is_duplicate?: boolean;
 }
 
 

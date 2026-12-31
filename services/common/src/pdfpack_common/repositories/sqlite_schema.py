@@ -361,6 +361,8 @@ class SqliteSchemaMixin:
                     )
 
                 conn.commit()
+            if hasattr(self, "backfill_missing_sha256"):
+                self.backfill_missing_sha256()
         except Exception as e:
             logger.error("durable_db_init_failed", error=str(e))
 
@@ -390,6 +392,7 @@ class SqliteSchemaMixin:
                         "organization_id": org_id,
                         "uploaded_by": up_by,
                         "workstation_id": ws_id,
+                        "created_at": row["created_at"] if "created_at" in row_keys else None,
                     }
                     self.pages[doc_id] = []
                     self.regions[doc_id] = []

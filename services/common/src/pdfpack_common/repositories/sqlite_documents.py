@@ -21,6 +21,7 @@ class SqliteDocumentsMixin:
                 org_id = row["organization_id"] if "organization_id" in row_keys else "org_default"
                 up_by = row["uploaded_by"] if "uploaded_by" in row_keys else "pdfpack_engineer"
                 ws_id = row["workstation_id"] if "workstation_id" in row_keys else None
+                created_at = row["created_at"] if "created_at" in row_keys else None
                 doc_record = {
                     "id": doc_id,
                     "original_filename": row["original_filename"],
@@ -34,6 +35,7 @@ class SqliteDocumentsMixin:
                     "organization_id": org_id,
                     "uploaded_by": up_by,
                     "workstation_id": ws_id,
+                    "created_at": created_at,
                 }
                 self.documents[doc_id] = doc_record
 
@@ -719,6 +721,136 @@ class SqliteDocumentsMixin:
             logger.debug("list_documents_needing_reindex_failed", error=str(e))
         return results
 
+    def backfill_missing_sha256(self) -> int:
+        """Computes and stores SHA-256 digests for any existing document rows missing one."""
+        import hashlib
+
+        updated = 0
+        try:
+            with self._get_connection() as conn:
+                rows = conn.execute(
+                    """
+                    SELECT id, storage_path
+                    FROM documents
+                    WHERE sha256_hash IS NULL OR TRIM(sha256_hash) = ''
+                    """
+                ).fetchall()
+                if not rows:
+                    return 0
+                updates: List[Tuple[str, str]] = []
+                for row in rows:
+                    sp = row["storage_path"]
+                    if not sp:
+                        continue
+                    p = Path(sp)
+                    if not p.exists() or not p.is_file():
+                        continue
+                    hasher = hashlib.sha256()
+                    try:
+                        with open(p, "rb") as f:
+                            while chunk := f.read(4 * 1024 * 1024):
+                                hasher.update(chunk)
+                        digest = hasher.hexdigest().lower()
+                        updates.append((digest, str(row["id"])))
+                    except OSError:
+                        continue
+                if updates:
+                    conn.executemany(
+                        "UPDATE documents SET sha256_hash = ? WHERE id = ?",
+                        updates,
+                    )
+                    conn.commit()
+                    updated = len(updates)
+                    for digest, doc_id_str in updates:
+                        try:
+                            d_uuid = UUID(doc_id_str)
+                            if d_uuid in self.documents:
+                                self.documents[d_uuid]["sha256_hash"] = digest
+                        except ValueError:
+                            pass
+                    logger.info("sha256_backfill_completed", updated_documents=updated)
+        except Exception as e:
+            logger.warning("sha256_backfill_failed", error=str(e))
+        return updated
+
+    def find_document_by_sha256(
+        self,
+        sha256_hash: str,
+        organization_id: str,
+        workstation_id: Optional[str],
+        exclude_doc_id: Optional[UUID] = None,
+    ) -> Optional[UUID]:
+        """
+        Finds any existing same-scope document with identical SHA-256 regardless of
+        filename or indexing status, preferring READY_FOR_SEARCH documents and newest first.
+        """
+        if not sha256_hash:
+            return None
+        normalized_sha = sha256_hash.strip().lower()
+        clauses = ["LOWER(sha256_hash) = ?", "organization_id = ?"]
+        params: List[Any] = [normalized_sha, organization_id]
+        if workstation_id is not None:
+            clauses.append("workstation_id = ?")
+            params.append(workstation_id)
+        else:
+            clauses.append("workstation_id IS NULL")
+        if exclude_doc_id is not None:
+            clauses.append("id != ?")
+            params.append(str(exclude_doc_id))
+        where_sql = " AND ".join(clauses)
+        try:
+            with self._get_connection() as conn:
+                rows = conn.execute(
+                    f"""
+                    SELECT id, status, total_pages
+                    FROM documents
+                    WHERE {where_sql}
+                    ORDER BY
+                        CASE WHEN status = 'READY_FOR_SEARCH' AND total_pages > 0 THEN 0
+                             WHEN status = 'COMPLETED_WITH_WARNINGS' THEN 1
+                             ELSE 2 END ASC,
+                        created_at DESC
+                    LIMIT 20
+                    """,
+                    tuple(params),
+                ).fetchall()
+                for r in rows:
+                    d_uuid = UUID(str(r["id"]))
+                    if d_uuid in self.deleted_documents or str(d_uuid) in self.deleted_documents:
+                        continue
+                    return d_uuid
+        except Exception as e:
+            logger.debug("find_document_by_sha256_failed", error=str(e))
+        return None
+
+    def count_documents_by_sha256(
+        self,
+        sha256_hash: str,
+        organization_id: str,
+        workstation_id: Optional[str],
+    ) -> int:
+        """Counts documents sharing the same SHA-256 within the caller's scope."""
+        if not sha256_hash:
+            return 0
+        normalized_sha = sha256_hash.strip().lower()
+        clauses = ["LOWER(sha256_hash) = ?", "organization_id = ?"]
+        params: List[Any] = [normalized_sha, organization_id]
+        if workstation_id is not None:
+            clauses.append("workstation_id = ?")
+            params.append(workstation_id)
+        else:
+            clauses.append("workstation_id IS NULL")
+        where_sql = " AND ".join(clauses)
+        try:
+            with self._get_connection() as conn:
+                row = conn.execute(
+                    f"SELECT COUNT(*) AS cnt FROM documents WHERE {where_sql}",
+                    tuple(params),
+                ).fetchone()
+                return int(row["cnt"]) if row else 0
+        except Exception:
+            return 0
+
     def find_indexed_document_by_sha256(
         self,
         sha256_hash: str,
@@ -1027,6 +1159,7 @@ class SqliteDocumentsMixin:
 
         purged_file = False
         deleted_records = 0
+        remaining_copies = 0
 
         if purge_vault:
             self.deleted_documents.add(doc_uuid)
@@ -1037,16 +1170,26 @@ class SqliteDocumentsMixin:
             try:
                 # Atomic CAS ref-count check + delete inside single BEGIN IMMEDIATE transaction
                 should_unlink = False
+                deleted_sha: Optional[str] = None
+                deleted_org: Optional[str] = None
+                deleted_ws: Optional[str] = None
                 with self._cas_lock:
                     with self._get_connection() as conn:
                         conn.isolation_level = None
                         cursor = conn.cursor()
                         cursor.execute("BEGIN IMMEDIATE")
                         try:
-                            cursor.execute("SELECT storage_path FROM documents WHERE id = ?", (str(doc_id),))
+                            cursor.execute(
+                                "SELECT storage_path, sha256_hash, organization_id, workstation_id FROM documents WHERE id = ?",
+                                (str(doc_id),),
+                            )
                             row = cursor.fetchone()
-                            if row and row["storage_path"]:
-                                storage_path = row["storage_path"]
+                            if row:
+                                if row["storage_path"]:
+                                    storage_path = row["storage_path"]
+                                deleted_sha = row["sha256_hash"]
+                                deleted_org = row["organization_id"]
+                                deleted_ws = row["workstation_id"]
 
                             cursor.execute("DELETE FROM text_regions WHERE document_id = ?", (str(doc_id),))
                             deleted_records += cursor.rowcount
@@ -1071,14 +1214,30 @@ class SqliteDocumentsMixin:
                             cursor.execute("DELETE FROM documents WHERE id = ?", (str(doc_id),))
                             deleted_records += cursor.rowcount
 
+                            other_path_refs = 0
                             if storage_path:
                                 cursor.execute(
                                     "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ? AND id != ?",
                                     (storage_path, str(doc_id)),
                                 )
                                 cnt_row = cursor.fetchone()
-                                other_refs = cnt_row["cnt"] if cnt_row else 0
-                                should_unlink = other_refs == 0
+                                other_path_refs = int(cnt_row["cnt"]) if cnt_row else 0
+                                should_unlink = other_path_refs == 0
+
+                            if deleted_sha and deleted_org is not None:
+                                if deleted_ws is not None:
+                                    rc_row = cursor.execute(
+                                        "SELECT COUNT(*) AS cnt FROM documents WHERE LOWER(sha256_hash) = ? AND organization_id = ? AND workstation_id = ?",
+                                        (deleted_sha.strip().lower(), deleted_org, deleted_ws),
+                                    ).fetchone()
+                                else:
+                                    rc_row = cursor.execute(
+                                        "SELECT COUNT(*) AS cnt FROM documents WHERE LOWER(sha256_hash) = ? AND organization_id = ? AND workstation_id IS NULL",
+                                        (deleted_sha.strip().lower(), deleted_org),
+                                    ).fetchone()
+                                remaining_copies = int(rc_row["cnt"]) if rc_row else 0
+                            else:
+                                remaining_copies = other_path_refs
 
                             cursor.execute("COMMIT")
                         except Exception:
@@ -1101,6 +1260,7 @@ class SqliteDocumentsMixin:
             "purged_file": purged_file,
             "purge_vault": purge_vault,
             "deleted_records": deleted_records,
+            "remaining_copies": remaining_copies,
         }
 
     def count_scope_records(

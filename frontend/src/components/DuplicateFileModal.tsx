@@ -3,6 +3,8 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { Copy, FileText, X } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
+import { formatBytes } from '../lib/format';
+import { formatVaultDate, shortSha256 } from '../lib/vaultDuplicates';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 
@@ -39,10 +41,22 @@ export const DuplicateFileModal: React.FC = () => {
 
   const pageCount = prompt.existing.total_pages;
   const pageLabel = pageCount === 1 ? '1 page' : `${pageCount} pages`;
+  const existingSize = prompt.existing.file_size_bytes
+    ? formatBytes(prompt.existing.file_size_bytes)
+    : null;
+  const existingDate = formatVaultDate(prompt.existing.created_at);
+  const shaLabel = shortSha256(prompt.sha256);
+  const existingCount = prompt.existing.duplicate_count ?? 1;
+  const metaParts = [
+    pageLabel,
+    existingSize,
+    existingDate ? `Added ${existingDate}` : null,
+    existingCount > 1 ? `${existingCount} copies in vault` : null,
+  ].filter(Boolean);
   const renamedNote =
     prompt.file.name !== prompt.existing.filename
-      ? `Saving a copy keeps your new name: "${prompt.file.name}".`
-      : 'Saving a copy adds a separate entry without uploading the file again.';
+      ? `Uploading a copy keeps your new name: "${prompt.file.name}".`
+      : 'Uploading a copy adds a separate entry without re-storing the file bytes.';
 
   return (
     <div
@@ -136,7 +150,7 @@ export const DuplicateFileModal: React.FC = () => {
               color: 'var(--body)',
             }}
           >
-            This exact PDF is already uploaded as <strong>{prompt.existing.filename}</strong> ({pageLabel}).
+            This exact PDF is already in your vault as <strong>{prompt.existing.filename}</strong>.
           </p>
           <div
             style={{
@@ -145,11 +159,22 @@ export const DuplicateFileModal: React.FC = () => {
               backgroundColor: 'var(--bg-surface-raised)',
               border: '1px solid var(--neutral-1)',
               fontSize: '12px',
-              lineHeight: 1.45,
+              lineHeight: 1.5,
               color: 'var(--body)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4px',
             }}
           >
-            {renamedNote}
+            <div style={{ fontWeight: 500, color: 'var(--ink)' }}>
+              {metaParts.join(' · ')}
+            </div>
+            {shaLabel && (
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--muted)' }}>
+                SHA-256: {shaLabel}
+              </div>
+            )}
+            <div style={{ color: 'var(--muted)' }}>{renamedNote}</div>
           </div>
         </div>
 
@@ -178,7 +203,7 @@ export const DuplicateFileModal: React.FC = () => {
             }}
           >
             <Copy size={16} aria-hidden="true" />
-            Upload as copy
+            Upload copy
           </button>
           <button
             ref={openBtnRef}

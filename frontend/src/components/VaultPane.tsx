@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import {
   Check,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
@@ -26,6 +27,14 @@ import {
   deriveGroupSelectionState,
   normalizeDocId,
 } from '../store/selectionHelpers';
+import {
+  buildBulkDeleteConfirmCopy,
+  buildDeleteConfirmCopy,
+  formatVaultDate,
+  groupVaultDocumentsBySha,
+  normalizeSha256,
+  shortSha256,
+} from '../lib/vaultDuplicates';
 import { downloadMasterPdfBlob } from '../lib/api';
 import { MOTION_DUR, prefersReducedMotion } from '../lib/motion';
 import { ConfirmModal } from './ConfirmModal';
@@ -74,6 +83,7 @@ export const VaultPane: React.FC = () => {
     clearWorkpack,
     deleteVaultDocument,
     bulkDeleteVaultDocuments,
+    highlightedVaultDocId,
   } = useWorkstationStore(
     useShallow((s) => ({
       document: s.document,
@@ -93,6 +103,7 @@ export const VaultPane: React.FC = () => {
       clearWorkpack: s.clearWorkpack,
       deleteVaultDocument: s.deleteVaultDocument,
       bulkDeleteVaultDocuments: s.bulkDeleteVaultDocuments,
+      highlightedVaultDocId: s.highlightedVaultDocId,
     }))
   );
 
@@ -107,9 +118,15 @@ export const VaultPane: React.FC = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{
     ids: string[];
+    title?: string;
+    message?: string;
     label: string;
     detail?: string;
   } | null>(null);
+  const [collapsedDupGroups, setCollapsedDupGroups] = useState<Record<string, boolean>>({});
+  const toggleDupGroup = useCallback((sha: string) => {
+    setCollapsedDupGroups((prev) => ({ ...prev, [sha]: !prev[sha] }));
+  }, []);
 
   const tabsContainerRef = useRef<HTMLDivElement>(null);
   const listContainerRef = useRef<HTMLDivElement>(null);
@@ -288,6 +305,38 @@ export const VaultPane: React.FC = () => {
     () => deriveGroupSelectionState(workpackSheets, filteredDocs),
     [workpackSheets, filteredDocs]
   );
+
+  const vaultGrouping = useMemo(
+    () => groupVaultDocumentsBySha(filteredDocs),
+    [filteredDocs]
+  );
+
+  const fullCountsBySha = useMemo(
+    () => groupVaultDocumentsBySha(vaultDocuments).countsBySha,
+    [vaultDocuments]
+  );
+
+  const highlightedSha = useMemo(() => {
+    if (!highlightedVaultDocId) return null;
+    const normId = normalizeDocId(highlightedVaultDocId);
+    const targetDoc = vaultDocuments.find((d) => normalizeDocId(d.document_id) === normId);
+    return targetDoc?.sha256 ? normalizeSha256(targetDoc.sha256) : null;
+  }, [highlightedVaultDocId, vaultDocuments]);
+
+  // Scroll highlighted document into view when triggered by "Open existing"
+  useEffect(() => {
+    if (isVaultPaneCollapsed || !highlightedVaultDocId) return;
+    const raf = requestAnimationFrame(() => {
+      const el = listContainerRef.current?.querySelector<HTMLElement>(
+        `[data-vault-doc-id="${CSS.escape(highlightedVaultDocId)}"]`
+      );
+      el?.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'nearest',
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isVaultPaneCollapsed, highlightedVaultDocId, vaultDocuments]);
 
   const globalSelection = useMemo(
     () => deriveAllVaultSelectionState(workpackSheets, vaultDocuments, document),
@@ -660,16 +709,20 @@ export const VaultPane: React.FC = () => {
                   title="Delete selected files"
                   aria-label="Delete selected files"
                   tabIndex={selectedDocCount > 0 ? 0 : -1}
-                  onClick={() =>
+                  onClick={() => {
+                    const copy = buildBulkDeleteConfirmCopy(
+                      globalSelection.selectedDocIds,
+                      vaultDocuments,
+                      globalSelection.selectedSheetCount
+                    );
                     setConfirmDelete({
                       ids: globalSelection.selectedDocIds,
+                      title: copy.title,
+                      message: copy.message,
                       label: `${selectedDocCount} selected ${selectedDocCount === 1 ? 'file' : 'files'}`,
-                      detail:
-                        globalSelection.selectedSheetCount > 0
-                          ? ` This also removes ${globalSelection.selectedSheetCount} ${globalSelection.selectedSheetCount === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
-                          : undefined,
-                    })
-                  }
+                      detail: copy.detail,
+                    });
+                  }}
                 >
                   <Trash2 size={14} aria-hidden="true" />
                 </button>
@@ -735,87 +788,172 @@ export const VaultPane: React.FC = () => {
               </span>
             </div>
           ) : (
-            filteredDocs.map((doc, idx) => {
-              const isActive =
-                normalizeDocId(document?.document_id) === normalizeDocId(doc.document_id);
-              const docSelection = deriveDocumentSelectionState(
-                workpackSheets,
-                doc.document_id,
-                doc.total_pages
-              );
-              const isDocChecked = docSelection.state === 'checked';
-              const isDocMixed = docSelection.state === 'indeterminate';
-              const menuOpen = Boolean(
-                menuState &&
-                  normalizeDocId(menuState.docId) === normalizeDocId(doc.document_id) &&
-                  !menuState.exiting
-              );
-              const revIdx = Math.max(0, Math.min(8, filteredDocs.length - 1 - idx));
-              const sheetMetaLabel =
-                docSelection.selectedCount > 0
-                  ? docSelection.totalPages > 0
-                    ? `${docSelection.selectedCount}/${docSelection.totalPages} in pack`
-                    : `${docSelection.selectedCount} in pack`
-                  : `${doc.total_pages} ${doc.total_pages === 1 ? 'sheet' : 'sheets'}`;
+            vaultGrouping.entries.map((entry, entryIdx) => {
+              const renderDocCard = (
+                doc: DocumentMeta,
+                idx: number,
+                options?: { inCluster?: boolean; copyIndex?: number; clusterCount?: number }
+              ) => {
+                const isActive =
+                  normalizeDocId(document?.document_id) === normalizeDocId(doc.document_id);
+                const isHighlighted =
+                  Boolean(highlightedVaultDocId) &&
+                  normalizeDocId(highlightedVaultDocId) === normalizeDocId(doc.document_id);
+                const docSelection = deriveDocumentSelectionState(
+                  workpackSheets,
+                  doc.document_id,
+                  doc.total_pages
+                );
+                const isDocChecked = docSelection.state === 'checked';
+                const isDocMixed = docSelection.state === 'indeterminate';
+                const menuOpen = Boolean(
+                  menuState &&
+                    normalizeDocId(menuState.docId) === normalizeDocId(doc.document_id) &&
+                    !menuState.exiting
+                );
+                const revIdx = Math.max(0, Math.min(8, filteredDocs.length - 1 - idx));
+                const sheetMetaLabel =
+                  docSelection.selectedCount > 0
+                    ? docSelection.totalPages > 0
+                      ? `${docSelection.selectedCount}/${docSelection.totalPages} in pack`
+                      : `${docSelection.selectedCount} in pack`
+                    : `${doc.total_pages} ${doc.total_pages === 1 ? 'sheet' : 'sheets'}`;
+                const dateShort = formatVaultDate(doc.created_at);
+                const shaNorm = normalizeSha256(doc.sha256);
+                const totalDupCount = Math.max(
+                  doc.duplicate_count ?? 1,
+                  shaNorm ? (fullCountsBySha.get(shaNorm) ?? 1) : 1
+                );
+                const showSplitDupBadge = !options?.inCluster && (doc.is_duplicate || totalDupCount > 1);
 
+                return (
+                  <div
+                    key={doc.document_id}
+                    data-vault-doc-id={doc.document_id}
+                    className={`pane-card-slot${options?.inCluster ? ' vault-dup-cluster-slot' : ''}`}
+                    style={
+                      {
+                        '--card-i': Math.min(idx, 6),
+                        '--card-rev-i': revIdx,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <div
+                      className={`pane-card-item vault-doc-card${isActive ? ' pane-card-item--active' : ''}${options?.inCluster ? ' vault-doc-card--dup' : ''}${isHighlighted ? ' vault-doc-card--highlighted' : ''}`}
+                      data-selected={isActive ? 'true' : undefined}
+                      data-pack-state={docSelection.state !== 'unchecked' ? docSelection.state : undefined}
+                      data-duplicate={options?.inCluster ? 'true' : undefined}
+                    >
+                      <Checkbox
+                        checked={isDocChecked}
+                        indeterminate={isDocMixed}
+                        disabled={doc.total_pages <= 0 && docSelection.selectedCount === 0}
+                        onChange={() => void handleToggleDocSelection(doc)}
+                        ariaLabel={`Select ${doc.filename}`}
+                      />
+
+                      <button
+                        type="button"
+                        className="vault-doc-open-btn"
+                        onClick={() => handleOpenDocument(doc.document_id)}
+                        title={`Open ${doc.filename}`}
+                      >
+                        <div className="vault-doc-title-row">
+                          <span
+                            className="vault-doc-title"
+                            data-active={isActive ? 'true' : undefined}
+                          >
+                            {doc.filename}
+                          </span>
+                          {options?.inCluster && options.copyIndex !== undefined && options.clusterCount !== undefined && (
+                            <span
+                              className="vault-dup-badge"
+                              title={`Identical file (${options.copyIndex + 1} of ${options.clusterCount})`}
+                            >
+                              {options.copyIndex + 1}/{options.clusterCount}
+                            </span>
+                          )}
+                          {showSplitDupBadge && (
+                            <span
+                              className="vault-dup-badge"
+                              title={`${totalDupCount} identical copies exist in your vault (some hidden by current filter)`}
+                            >
+                              ×{totalDupCount}
+                            </span>
+                          )}
+                        </div>
+                        <div
+                          className={`vault-doc-meta${docSelection.selectedCount > 0 ? ' vault-doc-meta-selected' : ''}`}
+                        >
+                          {sheetMetaLabel}
+                          {doc.file_size_bytes ? ` · ${formatBytes(doc.file_size_bytes)}` : ''}
+                          {options?.inCluster && dateShort ? ` · ${dateShort}` : ''}
+                        </div>
+                      </button>
+
+                      <button
+                        ref={(el) => {
+                          if (el) triggerRefs.current.set(doc.document_id, el);
+                          else triggerRefs.current.delete(doc.document_id);
+                        }}
+                        type="button"
+                        className="vault-action-trigger"
+                        onClick={(e) => openMenuForDoc(doc.document_id, e.currentTarget)}
+                        title="More actions"
+                        aria-label={`Actions for ${doc.filename}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuOpen}
+                      >
+                        <MoreVertical size={15} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              };
+
+              if (entry.kind === 'single') {
+                return renderDocCard(entry.doc, entryIdx);
+              }
+
+              const isCollapsed =
+                highlightedSha === entry.sha256
+                  ? false
+                  : Boolean(collapsedDupGroups[entry.sha256]);
+              const clusterSha = shortSha256(entry.sha256);
               return (
                 <div
-                  key={doc.document_id}
-                  className="pane-card-slot"
-                  style={
-                    {
-                      '--card-i': Math.min(idx, 6),
-                      '--card-rev-i': revIdx,
-                    } as React.CSSProperties
-                  }
+                  key={`pane-dup-${entry.sha256}`}
+                  className="vault-dup-cluster"
+                  data-collapsed={isCollapsed ? 'true' : 'false'}
                 >
-                  <div
-                    className={`pane-card-item vault-doc-card${isActive ? ' pane-card-item--active' : ''}`}
-                    data-selected={isActive ? 'true' : undefined}
-                    data-pack-state={docSelection.state !== 'unchecked' ? docSelection.state : undefined}
+                  <button
+                    type="button"
+                    className="vault-dup-cluster-header"
+                    aria-expanded={!isCollapsed}
+                    onClick={() => toggleDupGroup(entry.sha256)}
                   >
-                    <Checkbox
-                      checked={isDocChecked}
-                      indeterminate={isDocMixed}
-                      disabled={doc.total_pages <= 0 && docSelection.selectedCount === 0}
-                      onChange={() => void handleToggleDocSelection(doc)}
-                      ariaLabel={`Select ${doc.filename}`}
+                    <ChevronRight
+                      size={14}
+                      className={`vault-dup-cluster-chevron${isCollapsed ? '' : ' vault-dup-cluster-chevron--open'}`}
+                      aria-hidden="true"
                     />
-
-                    <button
-                      type="button"
-                      className="vault-doc-open-btn"
-                      onClick={() => handleOpenDocument(doc.document_id)}
-                      title={`Open ${doc.filename}`}
-                    >
-                      <div
-                        className="vault-doc-title"
-                        data-active={isActive ? 'true' : undefined}
-                      >
-                        {doc.filename}
-                      </div>
-                      <div
-                        className={`vault-doc-meta${docSelection.selectedCount > 0 ? ' vault-doc-meta-selected' : ''}`}
-                      >
-                        {sheetMetaLabel}
-                      </div>
-                    </button>
-
-                    <button
-                      ref={(el) => {
-                        if (el) triggerRefs.current.set(doc.document_id, el);
-                        else triggerRefs.current.delete(doc.document_id);
-                      }}
-                      type="button"
-                      className="vault-action-trigger"
-                      onClick={(e) => openMenuForDoc(doc.document_id, e.currentTarget)}
-                      title="More actions"
-                      aria-label={`Actions for ${doc.filename}`}
-                      aria-haspopup="menu"
-                      aria-expanded={menuOpen}
-                    >
-                      <MoreVertical size={15} />
-                    </button>
+                    <span className="vault-dup-badge vault-dup-badge--strong">
+                      {entry.count} copies
+                    </span>
+                    <span className="vault-dup-cluster-meta">
+                      {clusterSha ?? 'Identical content'}
+                    </span>
+                  </button>
+                  <div className="vault-dup-cluster-body" data-collapsed={isCollapsed ? 'true' : 'false'}>
+                    <div className="vault-dup-cluster-body-inner">
+                      {entry.docs.map((doc, copyIndex) =>
+                        renderDocCard(doc, entryIdx + copyIndex, {
+                          inCluster: true,
+                          copyIndex,
+                          clusterCount: entry.count,
+                        })
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -968,7 +1106,19 @@ export const VaultPane: React.FC = () => {
               onClick={() => {
                 const target = activeMenuDoc;
                 closeMenu(false);
-                setConfirmDelete({ ids: [target.document_id], label: target.filename });
+                const sheetsInPack = deriveDocumentSelectionState(
+                  workpackSheets,
+                  target.document_id,
+                  target.total_pages
+                ).selectedCount;
+                const copy = buildDeleteConfirmCopy(target, vaultDocuments, sheetsInPack);
+                setConfirmDelete({
+                  ids: [target.document_id],
+                  title: copy.title,
+                  message: copy.message,
+                  label: target.filename,
+                  detail: copy.detail,
+                });
               }}
             >
               <Trash2 size={16} aria-hidden="true"/>
@@ -981,8 +1131,12 @@ export const VaultPane: React.FC = () => {
       {confirmDelete && (
         <ConfirmModal
           isOpen={true}
-          title="Delete from Vault"
-          message={`Permanently delete ${confirmDelete.label}?${confirmDelete.detail ?? ''} This cannot be undone.`}
+          title={confirmDelete.title ?? 'Delete from Vault'}
+          message={
+            confirmDelete.message ??
+            `Permanently delete ${confirmDelete.label}? This cannot be undone.`
+          }
+          detail={confirmDelete.detail}
           confirmLabel="Delete"
           variant="danger"
           onConfirm={handleConfirmDelete}

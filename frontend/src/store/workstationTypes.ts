@@ -181,6 +181,8 @@ export interface WorkstationState {
     sha256: string;
     existing: ExistingHashDocument;
   } | null;
+  highlightedVaultDocId: string | null;
+  setHighlightedVaultDocId: (docId: string | null) => void;
   setPendingUploadFile: (file: File | null) => void;
   confirmUploadWithOrientation: (
     orientation: number,

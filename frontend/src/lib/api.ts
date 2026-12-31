@@ -635,8 +635,11 @@ export interface ExistingHashDocument {
   document_id: string;
   filename: string;
   total_pages: number;
+  file_size_bytes?: number;
+  sha256?: string;
   status: string;
   created_at?: string | null;
+  duplicate_count?: number;
 }
 
 export interface CheckHashResponse {

@@ -50,6 +50,7 @@ export type DocumentAndUploadSlice = Pick<
   | 'pendingUploadFile'
   | 'isOrientationModalOpen'
   | 'duplicateUploadPrompt'
+  | 'highlightedVaultDocId'
   | 'isUploading'
   | 'uploadProgress'
   | 'uploadStage'
@@ -63,6 +64,7 @@ export type DocumentAndUploadSlice = Pick<
   | 'setPreviewDpi'
   | 'rotateClockwise'
   | 'setPendingUploadFile'
+  | 'setHighlightedVaultDocId'
   | 'confirmUploadWithOrientation'
   | 'startIndexingForDocument'
   | 'cancelPendingUpload'
@@ -125,6 +127,8 @@ function startDocumentIndexingPoll(
   }, 800);
 }
 
+let highlightClearTimer: ReturnType<typeof setTimeout> | null = null;
+
 export const createDocumentAndUploadSlice: StateCreator<
   WorkstationState,
   [],
@@ -143,6 +147,7 @@ export const createDocumentAndUploadSlice: StateCreator<
   pendingUploadFile: null,
   isOrientationModalOpen: false,
   duplicateUploadPrompt: null,
+  highlightedVaultDocId: null,
   isUploading: false,
   uploadProgress: 0,
   uploadStage: '',
@@ -372,9 +377,26 @@ export const createDocumentAndUploadSlice: StateCreator<
     });
   },
 
+  setHighlightedVaultDocId: (docId: string | null) => {
+    if (highlightClearTimer) {
+      clearTimeout(highlightClearTimer);
+      highlightClearTimer = null;
+    }
+    set({ highlightedVaultDocId: docId });
+    if (docId) {
+      highlightClearTimer = setTimeout(() => {
+        highlightClearTimer = null;
+        if (get().highlightedVaultDocId === docId) {
+          set({ highlightedVaultDocId: null });
+        }
+      }, 2800);
+    }
+  },
+
   resolveDuplicateOpenExisting: async () => {
     const prompt = get().duplicateUploadPrompt;
     if (!prompt) return;
+    const existingId = prompt.existing.document_id;
     set({
       duplicateUploadPrompt: null,
       isUploading: false,
@@ -383,7 +405,11 @@ export const createDocumentAndUploadSlice: StateCreator<
       uploadDetails: null,
       uploadError: null,
     });
-    await get().loadDocumentById(prompt.existing.document_id);
+    if (get().isVaultPaneCollapsed) {
+      get().expandSidePane('vault');
+    }
+    get().setHighlightedVaultDocId(existingId);
+    await get().loadDocumentById(existingId);
   },
 
   resolveDuplicateUploadAsCopy: async () => {
@@ -398,11 +424,17 @@ export const createDocumentAndUploadSlice: StateCreator<
       uploadError: null,
     });
 
-    const copied = await uploadDocumentAsCopy(sha256, file.name, file.size);
+    const copied = await uploadDocumentAsCopy(sha256, file.name, file.size, options);
     if (!copied) {
       await get().uploadFile(file, { ...options, skipHashPrecheck: true });
       return;
     }
+
+    const isStillIndexing =
+      copied.status === 'VALIDATING' ||
+      copied.status === 'INVENTORYING' ||
+      copied.status === 'EXTRACTING' ||
+      copied.status === 'CREATED';
 
     const nextDocumentRotations = setDocumentRotationEntry(
       get().documentRotations,
@@ -422,12 +454,13 @@ export const createDocumentAndUploadSlice: StateCreator<
       documentRotations: nextDocumentRotations,
       selectedPages: deriveSelectedPagesForDoc(get().workpackSheets, copied.document_id),
       isUploading: false,
-      isBackgroundIndexing: false,
-      uploadProgress: 100,
-      uploadStage: 'READY_FOR_SEARCH',
+      isBackgroundIndexing: isStillIndexing,
+      uploadProgress: isStillIndexing ? 25 : 100,
+      uploadStage: isStillIndexing ? 'INDEXING_IN_BACKGROUND' : 'READY_FOR_SEARCH',
       uploadDetails: null,
       uploadError: null,
     });
+    get().setHighlightedVaultDocId(copied.document_id);
     get().refreshVaultDocuments();
     get().refreshVaultStats();
     if (typeof window !== 'undefined') {
@@ -436,7 +469,9 @@ export const createDocumentAndUploadSlice: StateCreator<
       url.searchParams.set('documentId', copied.document_id);
       window.history.replaceState({}, '', url.toString());
     }
-    if (get().searchQuery.trim()) {
+    if (isStillIndexing) {
+      startDocumentIndexingPoll(copied.document_id, set, get, true);
+    } else if (get().searchQuery.trim()) {
       await get().runSearch(undefined, {
         preserveActiveHit: get().searchScope === 'ALL_VAULT',
       });

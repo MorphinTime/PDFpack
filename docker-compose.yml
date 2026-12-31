@@ -118,6 +118,7 @@ services:
       - DEFAULT_USER_ROLE=${DEFAULT_USER_ROLE:-engineer}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in .env}
       - REQUIRE_AUTH=${REQUIRE_AUTH:-true}
+      - ENABLE_HASH_PRECHECK=${ENABLE_HASH_PRECHECK:-true}
       - WEB_CONCURRENCY=${WEB_CONCURRENCY:-4}
       - UVICORN_WORKERS=${UVICORN_WORKERS:-4}
     mem_limit: ${API_MEM_LIMIT:-2g}

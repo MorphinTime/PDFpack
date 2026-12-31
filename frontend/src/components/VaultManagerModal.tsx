@@ -18,6 +18,7 @@ import {
   Flame,
   Copy,
   Check,
+  ChevronRight,
   Eye,
   Plus,
   Upload,
@@ -35,6 +36,15 @@ import {
   deriveGroupSelectionState,
   normalizeDocId,
 } from '../store/selectionHelpers';
+import {
+  buildBulkDeleteConfirmCopy,
+  buildDeleteConfirmCopy,
+  formatVaultDate,
+  groupVaultDocumentsBySha,
+  normalizeSha256,
+  shortSha256,
+} from '../lib/vaultDuplicates';
+import { prefersReducedMotion } from '../lib/motion';
 import { SlidingPuzzleLoader } from './ui/CreativeLoaders';
 import { ButtonProgressFill } from './ui/InteractiveEffects';
 import { RollingNumber } from './RollingNumber';
@@ -63,6 +73,7 @@ export const VaultManagerModal: React.FC = () => {
     isOrientationModalOpen,
     batchModalOpen,
     document: activeDoc,
+    highlightedVaultDocId,
   } = useWorkstationStore(
     useShallow((s) => ({
       vaultModalOpen: s.vaultModalOpen,
@@ -87,6 +98,7 @@ export const VaultManagerModal: React.FC = () => {
       isOrientationModalOpen: s.isOrientationModalOpen,
       batchModalOpen: s.batchModalOpen,
       document: s.document,
+      highlightedVaultDocId: s.highlightedVaultDocId,
     }))
   );
 
@@ -130,6 +142,10 @@ export const VaultManagerModal: React.FC = () => {
   const [copiedText, setCopiedText] = useState<string | null>(null);
   const [sortKey, setSortKey] = useState<'filename' | 'pages' | 'pack' | null>(null);
   const [sortDir, setSortDir] = useState<SortDirection>('none');
+  const [collapsedDupGroups, setCollapsedDupGroups] = useState<Record<string, boolean>>({});
+  const toggleDupGroup = useCallback((sha: string) => {
+    setCollapsedDupGroups((prev) => ({ ...prev, [sha]: !prev[sha] }));
+  }, []);
   const [openMenu, setOpenMenu] = useState<{
     docId: string;
     top: number;
@@ -301,6 +317,38 @@ export const VaultManagerModal: React.FC = () => {
     });
   }, [vaultDocuments, searchFilter, activeTab, workpackSheets, sortKey, sortDir]);
 
+  const vaultGrouping = useMemo(
+    () => groupVaultDocumentsBySha(filteredDocuments),
+    [filteredDocuments]
+  );
+
+  const fullCountsBySha = useMemo(
+    () => groupVaultDocumentsBySha(vaultDocuments).countsBySha,
+    [vaultDocuments]
+  );
+
+  const highlightedSha = useMemo(() => {
+    if (!highlightedVaultDocId) return null;
+    const normId = normalizeDocId(highlightedVaultDocId);
+    const targetDoc = vaultDocuments.find((d) => normalizeDocId(d.document_id) === normId);
+    return targetDoc?.sha256 ? normalizeSha256(targetDoc.sha256) : null;
+  }, [highlightedVaultDocId, vaultDocuments]);
+
+  // Scroll highlighted document into view when triggered by "Open existing"
+  useEffect(() => {
+    if (!vaultModalOpen || !highlightedVaultDocId) return;
+    const raf = requestAnimationFrame(() => {
+      const el = tableScrollRef.current?.querySelector<HTMLElement>(
+        `[data-vault-doc-id="${CSS.escape(highlightedVaultDocId)}"]`
+      );
+      el?.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        block: 'nearest',
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [vaultModalOpen, highlightedVaultDocId, vaultDocuments]);
+
   const handleSort = useCallback((key: 'filename' | 'pages' | 'pack') => {
     if (sortKey !== key) {
       setSortKey(key);
@@ -386,14 +434,18 @@ export const VaultManagerModal: React.FC = () => {
 
   const handleDeleteSingle = async (docId: string, filename: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
+    const targetDoc =
+      vaultDocuments.find((d) => normalizeDocId(d.document_id) === normalizeDocId(docId)) ?? {
+        document_id: docId,
+        filename,
+        sha256: '',
+      };
     const sheetsInPack = deriveDocumentSelectionState(workpackSheets, docId).selectedCount;
+    const copy = buildDeleteConfirmCopy(targetDoc, vaultDocuments, sheetsInPack);
     const confirmed = await confirmDialog({
-      title: 'Delete document?',
-      message: `"${filename}" and its search index will be permanently removed from the vault.`,
-      detail:
-        sheetsInPack > 0
-          ? `This also removes ${sheetsInPack} ${sheetsInPack === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
-          : undefined,
+      title: copy.title,
+      message: copy.message,
+      detail: copy.detail,
       confirmLabel: 'Delete',
       variant: 'danger',
     });
@@ -417,14 +469,11 @@ export const VaultManagerModal: React.FC = () => {
   const handleBulkDelete = async () => {
     if (selectedIds.length === 0) return;
     const affectedSheets = globalSelection.selectedSheetCount;
-    const count = selectedIds.length;
+    const copy = buildBulkDeleteConfirmCopy(selectedIds, vaultDocuments, affectedSheets);
     const confirmed = await confirmDialog({
-      title: `Delete ${count} document${count === 1 ? '' : 's'}?`,
-      message: `The selected document${count === 1 ? '' : 's'} will be permanently removed from the vault and disk storage.`,
-      detail:
-        affectedSheets > 0
-          ? `This also removes ${affectedSheets} ${affectedSheets === 1 ? 'sheet' : 'sheets'} from your WorkPack.`
-          : undefined,
+      title: copy.title,
+      message: copy.message,
+      detail: copy.detail,
       confirmLabel: 'Delete all',
       variant: 'danger',
     });
@@ -1194,81 +1243,59 @@ export const VaultManagerModal: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredDocuments.map((doc) => {
-                  const docSelection = deriveDocumentSelectionState(
-                    workpackSheets,
-                    doc.document_id,
-                    doc.total_pages
-                  );
-                  const isSelected = docSelection.state === 'checked';
-                  const isIndeterminate = docSelection.state === 'indeterminate';
-                  const isCurrent =
-                    normalizeDocId(activeDoc?.document_id) === normalizeDocId(doc.document_id);
-                  const packSheetsCount = docSelection.selectedCount;
+                {vaultGrouping.entries.map((entry) => {
+                  const renderRow = (
+                    doc: (typeof filteredDocuments)[number],
+                    options?: { inCluster?: boolean; copyIndex?: number; clusterCount?: number }
+                  ) => {
+                    const docSelection = deriveDocumentSelectionState(
+                      workpackSheets,
+                      doc.document_id,
+                      doc.total_pages
+                    );
+                    const isSelected = docSelection.state === 'checked';
+                    const isIndeterminate = docSelection.state === 'indeterminate';
+                    const isCurrent =
+                      normalizeDocId(activeDoc?.document_id) === normalizeDocId(doc.document_id);
+                    const isHighlighted =
+                      Boolean(highlightedVaultDocId) &&
+                      normalizeDocId(highlightedVaultDocId) === normalizeDocId(doc.document_id);
+                    const packSheetsCount = docSelection.selectedCount;
+                    const shaPreview = doc.sha256 ? `${doc.sha256.slice(0, 10)}...${doc.sha256.slice(-6)}` : null;
+                    const dateLabel = formatVaultDate(doc.created_at);
 
-                  const shaPreview = doc.sha256 ? `${doc.sha256.slice(0, 10)}...${doc.sha256.slice(-6)}` : null;
+                    const shaNorm = normalizeSha256(doc.sha256);
+                    const totalDupCount = Math.max(
+                      doc.duplicate_count ?? 1,
+                      shaNorm ? (fullCountsBySha.get(shaNorm) ?? 1) : 1
+                    );
+                    const showSplitDupBadge = !options?.inCluster && (doc.is_duplicate || totalDupCount > 1);
 
-                  return (
-                    <tr
-                      key={doc.document_id}
-                      className="ui-tr"
-                      data-selected={isSelected ? 'true' : undefined}
-                      data-pack-state={docSelection.state !== 'unchecked' ? docSelection.state : undefined}
-                      data-current={isCurrent ? 'true' : undefined}
-                    >
-                      {/* Checkbox */}
-                      <td style={{ padding: '12px 0', textAlign: 'center' }}>
-                        <div style={{ display: 'flex', justifyContent: 'center' }}>
-                          <Checkbox
-                            checked={isSelected}
-                            indeterminate={isIndeterminate}
-                            disabled={doc.total_pages <= 0 && packSheetsCount === 0}
-                            ariaLabel={`Select ${doc.filename}`}
-                            onChange={() => void handleToggleSelect(doc)}
-                          />
-                        </div>
-                      </td>
+                    return (
+                      <tr
+                        key={doc.document_id}
+                        data-vault-doc-id={doc.document_id}
+                        className={`ui-tr${options?.inCluster ? ' vault-dup-member-row' : ''}${isHighlighted ? ' vault-row--highlighted' : ''}`}
+                        data-selected={isSelected ? 'true' : undefined}
+                        data-pack-state={docSelection.state !== 'unchecked' ? docSelection.state : undefined}
+                        data-current={isCurrent ? 'true' : undefined}
+                        data-duplicate={options?.inCluster || showSplitDupBadge ? 'true' : undefined}
+                      >
+                        {/* Checkbox */}
+                        <td style={{ padding: '12px 0', textAlign: 'center' }}>
+                          <div style={{ display: 'flex', justifyContent: 'center' }}>
+                            <Checkbox
+                              checked={isSelected}
+                              indeterminate={isIndeterminate}
+                              disabled={doc.total_pages <= 0 && packSheetsCount === 0}
+                              ariaLabel={`Select ${doc.filename}`}
+                              onChange={() => void handleToggleSelect(doc)}
+                            />
+                          </div>
+                        </td>
 
-                      {/* Crisp Drawing Thumbnail */}
-                      <td style={{ padding: '10px 8px' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            loadDocumentById(doc.document_id);
-                            setVaultModal(false);
-                          }}
-                          style={{
-                            width: '52px',
-                            height: '38px',
-                            padding: 0,
-                            borderRadius: '4px',
-                            backgroundColor: '#EAEAF0',
-                            border: isCurrent ? '1.5px solid var(--primary)' : '1px solid var(--neutral-1)',
-                            overflow: 'hidden',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer',
-                            position: 'relative',
-                            boxShadow: 'var(--shadow-sm)',
-                          }}
-                          aria-label={`Open ${doc.filename}`}
-                          title="Click to open drawing in CAD workstation"
-                        >
-                          <img
-                            src={getPageThumbnailUrl(doc.document_id, 1)}
-                            alt=""
-                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                            onError={(e) => {
-                              e.currentTarget.style.display = 'none';
-                            }}
-                          />
-                        </button>
-                      </td>
-
-                      {/* Document Details & Hash */}
-                      <td style={{ padding: '12px 16px', overflow: 'hidden' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        {/* Crisp Drawing Thumbnail */}
+                        <td style={{ padding: '10px 8px' }}>
                           <button
                             type="button"
                             onClick={() => {
@@ -1276,140 +1303,266 @@ export const VaultManagerModal: React.FC = () => {
                               setVaultModal(false);
                             }}
                             style={{
-                              border: 'none',
-                              background: 'transparent',
+                              width: '52px',
+                              height: '38px',
                               padding: 0,
-                              textAlign: 'left',
-                              fontFamily: 'var(--font-sans)',
-                              fontSize: '14px',
-                              fontWeight: 500,
-                              color: isCurrent ? 'var(--primary)' : 'var(--ink)',
-                              cursor: 'pointer',
+                              borderRadius: '4px',
+                              backgroundColor: '#EAEAF0',
+                              border: isCurrent ? '1.5px solid var(--primary)' : '1px solid var(--neutral-1)',
                               overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              minWidth: 0,
-                              borderRadius: '2px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              cursor: 'pointer',
+                              position: 'relative',
+                              boxShadow: 'var(--shadow-sm)',
                             }}
-                            title={doc.filename}
+                            aria-label={`Open ${doc.filename}`}
+                            title="Click to open drawing in CAD workstation"
                           >
-                            {doc.filename}
+                            <img
+                              src={getPageThumbnailUrl(doc.document_id, 1)}
+                              alt=""
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
+                            />
                           </button>
+                        </td>
 
-                          {isCurrent && (
-                            <span className="ui-chip ui-chip--sm" data-selected="true">
-                              Open
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Subline: SHA-256, Size, UUID */}
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '10px',
-                            marginTop: '4px',
-                            fontSize: '11px',
-                            color: 'var(--muted)',
-                          }}
-                        >
-                          {doc.file_size_bytes ? (
-                            <span style={{ fontWeight: 600 }}>{formatBytes(doc.file_size_bytes)}</span>
-                          ) : null}
-
-                          {shaPreview && (
+                        {/* Document Details & Hash */}
+                        <td style={{ padding: '12px 16px', overflow: 'hidden' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
                             <button
                               type="button"
-                              onClick={(e) => handleCopyHash(doc.sha256, e)}
+                              onClick={() => {
+                                loadDocumentById(doc.document_id);
+                                setVaultModal(false);
+                              }}
                               style={{
                                 border: 'none',
                                 background: 'transparent',
                                 padding: 0,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                fontFamily: 'var(--font-mono)',
-                                fontSize: '11px',
+                                textAlign: 'left',
+                                fontFamily: 'var(--font-sans)',
+                                fontSize: '14px',
+                                fontWeight: 500,
+                                color: isCurrent ? 'var(--primary)' : 'var(--ink)',
                                 cursor: 'pointer',
-                                color: copiedText === doc.sha256 ? 'var(--success-text)' : 'var(--muted)',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                minWidth: 0,
                                 borderRadius: '2px',
                               }}
-                              aria-label={`Copy SHA-256 checksum for ${doc.filename}`}
-                              title="Click to copy full SHA-256 checksum"
+                              title={doc.filename}
                             >
-                              <span>SHA: {shaPreview}</span>
-                              {copiedText === doc.sha256 ? (
-                                <Check size={16} color="var(--success-text)" aria-hidden="true" />
-                              ) : (
-                                <Copy size={16} aria-hidden="true" />
-                              )}
+                              {doc.filename}
                             </button>
-                          )}
 
-                          <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--faint)' }}>
-                            ID: {doc.document_id.slice(0, 8)}
-                          </span>
-                        </div>
-                      </td>
+                            {isCurrent && (
+                              <span className="ui-chip ui-chip--sm" data-selected="true">
+                                Open
+                              </span>
+                            )}
+                            {options?.inCluster && options.copyIndex !== undefined && options.clusterCount !== undefined && (
+                              <span
+                                className="vault-dup-badge"
+                                title={`Identical content to ${options.clusterCount - 1} other ${options.clusterCount - 1 === 1 ? 'copy' : 'copies'}`}
+                              >
+                                Copy {options.copyIndex + 1} of {options.clusterCount}
+                              </span>
+                            )}
+                            {showSplitDupBadge && (
+                              <span
+                                className="vault-dup-badge"
+                                title={`${totalDupCount} identical copies exist in your vault (some hidden by current filter)`}
+                              >
+                                {totalDupCount} copies
+                              </span>
+                            )}
+                          </div>
 
-                      {/* Total Sheets */}
-                      <td style={{ padding: '12px 14px' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 600, color: 'var(--ink)' }}>
-                          <FileText size={14} color="var(--muted)" />
-                          <span>
-                            <RollingNumber value={doc.total_pages} ariaLive="off" /> sheet{doc.total_pages === 1 ? '' : 's'}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* WorkPack Presence */}
-                      <td style={{ padding: '12px 14px' }}>
-                        {packSheetsCount > 0 ? (
+                          {/* Subline: Size, Date, SHA-256, UUID */}
                           <div
                             style={{
-                              display: 'inline-flex',
+                              display: 'flex',
                               alignItems: 'center',
-                              gap: '5px',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              padding: '3px 8px',
-                              borderRadius: '4px',
-                              backgroundColor: 'rgba(229, 50, 45, 0.08)',
-                              color: 'var(--primary)',
-                              border: '1px solid rgba(229, 50, 45, 0.22)',
+                              flexWrap: 'wrap',
+                              gap: '8px 10px',
+                              marginTop: '4px',
+                              fontSize: '11px',
+                              color: 'var(--muted)',
                             }}
                           >
-                            <Layers size={12} />
-                            <span>
-                              <RollingNumber value={packSheetsCount} ariaLive="polite" /> in Binder
+                            {doc.file_size_bytes ? (
+                              <span style={{ fontWeight: 600 }}>{formatBytes(doc.file_size_bytes)}</span>
+                            ) : null}
+
+                            {dateLabel ? <span>{dateLabel}</span> : null}
+
+                            {shaPreview && (
+                              <button
+                                type="button"
+                                onClick={(e) => handleCopyHash(doc.sha256, e)}
+                                style={{
+                                  border: 'none',
+                                  background: 'transparent',
+                                  padding: 0,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  fontFamily: 'var(--font-mono)',
+                                  fontSize: '11px',
+                                  cursor: 'pointer',
+                                  color: copiedText === doc.sha256 ? 'var(--success-text)' : 'var(--muted)',
+                                  borderRadius: '2px',
+                                }}
+                                aria-label={`Copy SHA-256 checksum for ${doc.filename}`}
+                                title="Click to copy full SHA-256 checksum"
+                              >
+                                <span>SHA: {shaPreview}</span>
+                                {copiedText === doc.sha256 ? (
+                                  <Check size={14} color="var(--success-text)" aria-hidden="true" />
+                                ) : (
+                                  <Copy size={14} aria-hidden="true" />
+                                )}
+                              </button>
+                            )}
+
+                            <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--faint)' }}>
+                              ID: {doc.document_id.slice(0, 8)}
                             </span>
                           </div>
-                        ) : (
-                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>Not in binder</span>
-                        )}
-                      </td>
+                        </td>
 
-                      {/* Management Actions (Overflow Menu) */}
-                      <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                        <button
-                          type="button"
-                          data-vault-menu-trigger="true"
-                          onClick={(e) => handleToggleActionMenu(doc.document_id, e)}
-                          className="vault-action-trigger"
-                          aria-haspopup="menu"
-                          aria-expanded={openMenu?.docId === doc.document_id}
-                          aria-label={`Actions for ${doc.filename}`}
-                          title="Actions"
-                        >
-                          {downloadingDocId === doc.document_id ? (
-                            <SlidingPuzzleLoader size="xs" />
+                        {/* Total Sheets */}
+                        <td style={{ padding: '12px 14px' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 600, color: 'var(--ink)' }}>
+                            <FileText size={14} color="var(--muted)" />
+                            <span>
+                              <RollingNumber value={doc.total_pages} ariaLive="off" /> sheet{doc.total_pages === 1 ? '' : 's'}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* WorkPack Presence */}
+                        <td style={{ padding: '12px 14px' }}>
+                          {packSheetsCount > 0 ? (
+                            <div
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                padding: '3px 8px',
+                                borderRadius: '4px',
+                                backgroundColor: 'rgba(229, 50, 45, 0.08)',
+                                color: 'var(--primary)',
+                                border: '1px solid rgba(229, 50, 45, 0.22)',
+                              }}
+                            >
+                              <Layers size={12} />
+                              <span>
+                                <RollingNumber value={packSheetsCount} ariaLive="polite" /> in Binder
+                              </span>
+                            </div>
                           ) : (
-                            <MoreVertical size={16} />
+                            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--ink)' }}>Not in binder</span>
                           )}
-                        </button>
-                      </td>
-                    </tr>
+                        </td>
+
+                        {/* Management Actions (Overflow Menu) */}
+                        <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            data-vault-menu-trigger="true"
+                            onClick={(e) => handleToggleActionMenu(doc.document_id, e)}
+                            className="vault-action-trigger"
+                            aria-haspopup="menu"
+                            aria-expanded={openMenu?.docId === doc.document_id}
+                            aria-label={`Actions for ${doc.filename}`}
+                            title="Actions"
+                          >
+                            {downloadingDocId === doc.document_id ? (
+                              <SlidingPuzzleLoader size="xs" />
+                            ) : (
+                              <MoreVertical size={16} />
+                            )}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  };
+
+                  if (entry.kind === 'single') {
+                    return renderRow(entry.doc);
+                  }
+
+                  const isCollapsed =
+                    highlightedSha === entry.sha256
+                      ? false
+                      : Boolean(collapsedDupGroups[entry.sha256]);
+                  const clusterSha = shortSha256(entry.sha256);
+                  const firstSize = entry.docs[0]?.file_size_bytes;
+                  const clusterGroupSel = deriveGroupSelectionState(workpackSheets, entry.docs);
+                  const toggleClusterSelect = async () => {
+                    if (clusterGroupSel.state === 'checked') {
+                      removeMultipleDocsFromWorkPack(entry.docs.map((d) => d.document_id));
+                    } else {
+                      const selectableIds = entry.docs
+                        .filter((d) => d.total_pages > 0)
+                        .map((d) => d.document_id);
+                      if (selectableIds.length > 0) {
+                        await addMultipleDocsToWorkPack(selectableIds);
+                      }
+                    }
+                  };
+
+                  return (
+                    <React.Fragment key={`dup-${entry.sha256}`}>
+                      <tr className="vault-dup-cluster-row" data-collapsed={isCollapsed ? 'true' : 'false'}>
+                        <td style={{ padding: '8px 0', textAlign: 'center' }}>
+                          <div style={{ display: 'flex', justifyContent: 'center' }}>
+                            <Checkbox
+                              compact
+                              checked={clusterGroupSel.state === 'checked'}
+                              indeterminate={clusterGroupSel.state === 'indeterminate'}
+                              ariaLabel={`Select all ${entry.count} duplicate copies`}
+                              onChange={() => void toggleClusterSelect()}
+                            />
+                          </div>
+                        </td>
+                        <td colSpan={5} style={{ padding: '8px 16px 8px 8px' }}>
+                          <button
+                            type="button"
+                            className="vault-dup-expand-btn"
+                            aria-expanded={!isCollapsed}
+                            onClick={() => toggleDupGroup(entry.sha256)}
+                          >
+                            <ChevronRight
+                              size={15}
+                              className={`vault-dup-cluster-chevron${isCollapsed ? '' : ' vault-dup-cluster-chevron--open'}`}
+                              aria-hidden="true"
+                            />
+                            <span className="vault-dup-badge vault-dup-badge--strong">
+                              {entry.count} identical copies
+                            </span>
+                            <span className="vault-dup-cluster-meta">
+                              {clusterSha ? `SHA ${clusterSha}` : ''}
+                              {firstSize ? ` · ${formatBytes(firstSize)} shared` : ''}
+                              {` · Delete one copy safely`}
+                            </span>
+                          </button>
+                        </td>
+                      </tr>
+                      {!isCollapsed &&
+                        entry.docs.map((doc, copyIndex) =>
+                          renderRow(doc, { inCluster: true, copyIndex, clusterCount: entry.count })
+                        )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
