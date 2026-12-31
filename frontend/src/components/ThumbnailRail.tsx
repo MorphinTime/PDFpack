@@ -4,13 +4,19 @@ import React, { useRef, useEffect, useState } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getPageThumbnailUrl } from '../lib/api';
+import { PageThumbnail } from './PageThumbnail';
+import {
+  buildDocumentVersion,
+  buildPrefetchPlan,
+  thumbnailCache,
+} from '../lib/thumbnailCache';
 import {
   launchSheetFlight,
   launchSheetReturnFlight,
   subscribeSheetReturned,
 } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
-import { MOTION_EASE, prefersReducedMotion } from '../lib/motion';
+import { prefersReducedMotion } from '../lib/motion';
 import { sameDocId } from '../store/workstationHelpers';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
@@ -24,69 +30,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
-
-interface PageThumbnailImgProps {
-  src: string;
-  pageNumber: number;
-  isSideways: boolean;
-  effectiveRotation: number;
-}
-
-const PageThumbnailImg: React.FC<PageThumbnailImgProps> = ({
-  src,
-  pageNumber,
-  isSideways,
-  effectiveRotation,
-}) => {
-  const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>('loading');
-  const imgRef = useRef<HTMLImageElement>(null);
-
-  useEffect(() => {
-    const img = imgRef.current;
-    if (img && img.complete) {
-      setStatus(img.naturalWidth > 0 ? 'loaded' : 'error');
-    }
-  }, [src]);
-
-  if (status === 'error') {
-    return (
-      <span
-        role="img"
-        aria-label={`Sheet ${pageNumber} preview unavailable`}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: 'var(--faint)',
-          width: '100%',
-          height: '100%',
-        }}
-      >
-        <FileImage size={20} strokeWidth={1.5} aria-hidden="true" />
-      </span>
-    );
-  }
-
-  return (
-    /* eslint-disable-next-line @next/next/no-img-element */
-    <img
-      ref={imgRef}
-      src={src}
-      alt=""
-      loading="lazy"
-      onLoad={() => setStatus('loaded')}
-      onError={() => setStatus('error')}
-      style={{
-        maxWidth: isSideways ? '74px' : '100%',
-        maxHeight: isSideways ? '190px' : '100%',
-        objectFit: 'contain',
-        opacity: status === 'loaded' ? 1 : 0,
-        transform: effectiveRotation !== 0 ? `rotate(${effectiveRotation}deg)` : undefined,
-        transition: `opacity var(--dur-normal) ${MOTION_EASE.standard}, transform var(--dur-normal) ${MOTION_EASE.standard}`,
-      }}
-    />
-  );
-};
 
 export const ThumbnailRail: React.FC = () => {
   const {
@@ -127,6 +70,8 @@ export const ThumbnailRail: React.FC = () => {
   // Zero-dependency window virtualization for large drawing packages (>40 sheets)
   const ROW_STRIDE_PX = 172;
   const allPages = React.useMemo(() => document?.pages ?? [], [document?.pages]);
+  const docVersion = React.useMemo(() => buildDocumentVersion(document), [document]);
+  const docId = document?.document_id ?? '';
   const {
     shouldVirtualize,
     startIdx,
@@ -140,9 +85,49 @@ export const ThumbnailRail: React.FC = () => {
     threshold: 40,
     rowStridePx: ROW_STRIDE_PX,
     overscanRows: 6,
-    resetKey: `${document?.document_id ?? ''}:${isThumbnailRailCollapsed}`,
+    resetKey: `${docId}:${isThumbnailRailCollapsed}`,
   });
   const visiblePages = shouldVirtualize ? allPages.slice(startIdx, endIdx) : allPages;
+
+  // Sync cache version when document metadata changes so stale blobs are invalidated.
+  useEffect(() => {
+    if (!docId) return;
+    thumbnailCache.syncDocumentVersion(docId, docVersion);
+  }, [docId, docVersion]);
+
+  // Prefetch Sheets 2-4 (and adjacent / lookahead sheets) after first paint with bounded
+  // concurrency and AbortController cancellation on document change or unmount.
+  useEffect(() => {
+    if (!docId || allPages.length === 0) return;
+    const plan = buildPrefetchPlan({
+      pageNumbers: allPages.map((p) => p.page_number),
+      activePageNumber,
+      lookaheadEndIndex: shouldVirtualize ? endIdx : undefined,
+      maxPrefetch: 6,
+    });
+    if (plan.length === 0) return;
+
+    const controller = new AbortController();
+    let timerId: number | null = null;
+    const rafId = window.requestAnimationFrame(() => {
+      timerId = window.setTimeout(() => {
+        if (controller.signal.aborted) return;
+        thumbnailCache.prefetch({
+          docId,
+          version: docVersion,
+          pageNumbers: plan,
+          getUrl: getPageThumbnailUrl,
+          signal: controller.signal,
+        });
+      }, 0);
+    });
+
+    return () => {
+      controller.abort();
+      window.cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [docId, docVersion, allPages, activePageNumber, shouldVirtualize, endIdx]);
 
   useEffect(() => {
     const unsubscribe = subscribeSheetReturned((itemId) => {
@@ -549,25 +534,32 @@ export const ThumbnailRail: React.FC = () => {
                 {/* Real Mini Page Preview Image */}
                 <div
                   data-sheet-thumb={`${document.document_id}_p${pg.page_number}`}
-                  style={{
-                    position: 'relative',
-                    width: '100%',
-                    height: '84px',
-                    backgroundColor: 'var(--canvas)',
-                    border: '1px solid var(--neutral-1)',
-                    overflow: 'hidden',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
+                  className="thumb-frame"
                 >
-                  <PageThumbnailImg
-                    key={thumbUrl}
-                    src={thumbUrl}
-                    pageNumber={pg.page_number}
-                    isSideways={isSideways}
-                    effectiveRotation={effectiveRotation}
-                  />
+                  {isThumbnailRailCollapsed ? (
+                    <span
+                      className="ui-skeleton thumb-skeleton"
+                      aria-hidden="true"
+                      data-thumb-skeleton={pg.page_number}
+                    />
+                  ) : (
+                    <PageThumbnail
+                      key={`${document.document_id}::${docVersion}::${pg.page_number}`}
+                      docId={document.document_id}
+                      version={docVersion}
+                      pageNumber={pg.page_number}
+                      src={thumbUrl}
+                      isSideways={isSideways}
+                      effectiveRotation={effectiveRotation}
+                      priority={
+                        pg.page_number === activePageNumber ||
+                        pg.page_number <= 4 ||
+                        Math.abs(pg.page_number - activePageNumber) <= 3
+                          ? 'high'
+                          : 'prefetch'
+                      }
+                    />
+                  )}
                   {effectiveRotation !== 0 && (
                     <span
                       style={{

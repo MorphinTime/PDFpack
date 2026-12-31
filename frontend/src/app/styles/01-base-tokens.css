@@ -1115,6 +1115,15 @@ body {
     transition: none !important;
   }
 
+  .thumb-img--reveal {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+
+  .thumb-img {
+    transition: none !important;
+  }
+
   .block-hop-dot {
     animation: block-hop-fade 900ms var(--ease-standard) infinite !important;
   }

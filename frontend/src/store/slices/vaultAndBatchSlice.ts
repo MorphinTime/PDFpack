@@ -13,6 +13,10 @@ import {
   uploadDocument,
 } from '../../lib/api';
 import {
+  clearAllThumbnails,
+  invalidateDocumentThumbnails,
+} from '../../lib/thumbnailCache';
+import {
   computeBatchMetrics,
   deleteDocumentRotationEntries,
   persistAttachedMarkups,
@@ -133,6 +137,7 @@ export const createVaultAndBatchSlice: StateCreator<
     try {
       abortActivePipeline(docId);
       await apiDeleteDocument(docId);
+      invalidateDocumentThumbnails(docId);
       if (get().document?.document_id === docId) {
         get().resetDocument();
       }
@@ -165,6 +170,7 @@ export const createVaultAndBatchSlice: StateCreator<
     try {
       docIds.forEach((id) => abortActivePipeline(id));
       await apiBulkDeleteVaultDocuments(docIds);
+      docIds.forEach((id) => invalidateDocumentThumbnails(id));
       if (get().document && docIds.includes(get().document!.document_id)) {
         get().resetDocument();
       }
@@ -198,6 +204,7 @@ export const createVaultAndBatchSlice: StateCreator<
       abortActivePipeline();
       get().cancelBatchUpload();
       await apiEmptyVault();
+      clearAllThumbnails();
       get().resetDocument();
       persistWorkpackSheets([]);
       persistAttachedMarkups([]);
@@ -226,6 +233,7 @@ export const createVaultAndBatchSlice: StateCreator<
     clearActiveDocumentPoll();
     get().cancelBatchUpload();
     const result = await apiWipeAllData(confirmationPhrase, options);
+    clearAllThumbnails();
     storeRuntime.activeDocumentLoadRequestId++;
     storeRuntime.activeSearchRequestId++;
     set({
