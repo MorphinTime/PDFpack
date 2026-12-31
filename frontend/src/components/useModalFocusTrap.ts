@@ -29,15 +29,18 @@ export function useModalFocusTrap(
   options?: {
     autoFocus?: boolean;
     initialFocusRef?: React.RefObject<HTMLElement | null>;
+    returnFocusRef?: React.RefObject<HTMLElement | null>;
   }
 ): void {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const autoFocus = options?.autoFocus ?? true;
   const initialFocusRef = options?.initialFocusRef;
+  const returnFocusRef = options?.returnFocusRef;
 
   useEffect(() => {
     if (!isOpen) return;
 
+    const initialExplicitReturn = returnFocusRef?.current ?? null;
     previousFocusRef.current =
       typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
 
@@ -133,10 +136,13 @@ export function useModalFocusTrap(
           inertCounts.set(el, next);
         }
       }
-      const prev = previousFocusRef.current;
+      const prev =
+        initialExplicitReturn && document.contains(initialExplicitReturn)
+          ? initialExplicitReturn
+          : previousFocusRef.current;
       if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
         prev.focus();
       }
     };
-  }, [isOpen, containerRef, autoFocus, initialFocusRef]);
+  }, [isOpen, containerRef, autoFocus, initialFocusRef, returnFocusRef]);
 }

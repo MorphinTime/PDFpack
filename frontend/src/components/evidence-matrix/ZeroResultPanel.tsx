@@ -15,6 +15,7 @@ import {
 import type { DocumentMeta, SearchResponse, SearchScope } from '../../types';
 import { RollingNumber } from '../RollingNumber';
 import { buildZeroResultTips, SEARCH_MODES } from '../searchGuide';
+import { setTutorialOpener } from '../../lib/tutorialStorage';
 import { resolveCheckedSheetsCount } from './matchHelpers';
 
 interface ZeroResultPanelProps {
@@ -306,7 +307,7 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
                 key={tip.id}
                 type="button"
                 className="search-recovery-tip"
-                onClick={() => {
+                onClick={(e) => {
                   if (tip.action.kind === 'query') {
                     setSearchQuery(tip.action.value);
                     runSearch();
@@ -315,6 +316,7 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
                   } else if (tip.action.kind === 'vault') {
                     setSearchScope('ALL_VAULT');
                   } else if (tip.action.kind === 'guide') {
+                    setTutorialOpener(e.currentTarget);
                     setTutorialModal(true, 2);
                   }
                 }}
@@ -353,7 +355,10 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
         <button
           type="button"
           className="search-recovery-guide-link"
-          onClick={() => setTutorialModal(true, 2)}
+          onClick={(e) => {
+            setTutorialOpener(e.currentTarget);
+            setTutorialModal(true, 2);
+          }}
         >
           See all {SEARCH_MODES.length} search modes
         </button>

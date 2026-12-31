@@ -1114,6 +1114,11 @@ body {
     translate: none !important;
   }
 
+  .modal-surface,
+  .modal-surface--exiting {
+    transition-property: opacity !important;
+  }
+
   .pdf-zoom-inner {
     transition: none !important;
   }
