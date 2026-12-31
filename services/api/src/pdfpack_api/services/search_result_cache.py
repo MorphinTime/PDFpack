@@ -31,7 +31,7 @@ logger = structlog.get_logger("pdfpack_api.search_result_cache")
 
 CacheScopeKey = Tuple[Optional[str], Optional[str], str]
 
-DEFAULT_TTL_SECONDS = 180.0
+DEFAULT_TTL_SECONDS = 3600.0
 DEFAULT_MAX_ENTRIES = 64
 DEFAULT_MAX_TOTAL_HITS = 250_000
 DEFAULT_MAX_SINGLE_RUN_HITS = 100_000

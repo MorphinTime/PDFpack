@@ -576,7 +576,7 @@ class SqliteSearchMixin:
                         key = (doc_id, p_num)
                         lru[key] = regs
                         lru.move_to_end(key)
-                    while len(lru) > 4000:
+                    while len(lru) > 500:
                         lru.popitem(last=False)
         except Exception as e:
             logger.error("get_regions_for_pages_failed", document_id=str(doc_id), error=str(e))

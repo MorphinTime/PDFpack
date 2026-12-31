@@ -189,10 +189,10 @@ class SearchExecutorsMixin:
             )
             for region in regions:
                 target_str = region.raw_text or ""
-                target_folded = TagNormalizer.fold_punctuation(target_str)
+                target_folded = target_str if target_str.isascii() else TagNormalizer.fold_punctuation(target_str)
                 raw_norm = region.normalized_text or ""
                 target_norm = (
-                    TagNormalizer.fold_punctuation(raw_norm)
+                    (raw_norm if raw_norm.isascii() else TagNormalizer.fold_punctuation(raw_norm))
                     if (not case_sensitive and raw_norm and raw_norm != target_str)
                     else (target_folded if not case_sensitive and raw_norm == target_str else "")
                 )

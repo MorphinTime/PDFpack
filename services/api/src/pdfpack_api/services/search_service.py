@@ -468,22 +468,25 @@ class SearchService(SearchPruningMixin, SearchExecutorsMixin, SearchRankingMixin
         timed_out_any = False
         docs_scanned = 0
 
+        surviving_docs: List[UUID] = []
         for doc_id in eligible_doc_ids:
-            try:
-                if vault_candidates is not None and doc_id not in vault_candidates:
-                    docs_scanned += 1
-                    unindexed = [
-                        p["page_number"]
-                        for p in repo.get_pages(doc_id)
-                        if p["status"] != PageStatus.INDEXED
-                    ]
-                    if unindexed:
-                        all_unindexed_pages.extend(unindexed)
-                        unindexed_by_doc[str(doc_id)] = unindexed
-                        has_partial_warning = True
-                    continue
+            if vault_candidates is not None and doc_id not in vault_candidates:
+                docs_scanned += 1
+                unindexed = [
+                    p["page_number"]
+                    for p in repo.get_pages(doc_id)
+                    if p["status"] != PageStatus.INDEXED
+                ]
+                if unindexed:
+                    all_unindexed_pages.extend(unindexed)
+                    unindexed_by_doc[str(doc_id)] = unindexed
+                    has_partial_warning = True
+            else:
+                surviving_docs.append(doc_id)
 
-                res = cls.execute_search(
+        def _search_one(doc_id: UUID) -> Optional[SearchResponse]:
+            try:
+                return cls.execute_search(
                     doc_id,
                     request,
                     candidate_pages_override=(
@@ -494,6 +497,22 @@ class SearchService(SearchPruningMixin, SearchExecutorsMixin, SearchRankingMixin
                     _record_metrics=False,
                     _apply_pagination=False,
                 )
+            except Exception as exc:
+                logger.warning("vault_search_doc_failed", doc_id=str(doc_id), error=str(exc))
+                return None
+
+        if len(surviving_docs) >= 4:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=min(4, len(surviving_docs))) as pool:
+                doc_results = list(pool.map(lambda did: (did, _search_one(did)), surviving_docs))
+        else:
+            doc_results = [(did, _search_one(did)) for did in surviving_docs]
+
+        for doc_id, res in doc_results:
+            if res is None:
+                continue
+            try:
                 docs_scanned += 1
                 all_hits.extend(res.hits)
                 total_pages_scanned += res.pages_scanned or 0
