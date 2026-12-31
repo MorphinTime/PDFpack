@@ -332,10 +332,10 @@ export const WorkPackManifest: React.FC = () => {
               <span
                 data-workpack-drop="header-count"
                 className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
-                style={{ fontSize: '14px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap', display: 'inline-block' }}
+                style={{ fontSize: '14px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
               >
-                <RollingNumber value={workpackSheets.length} ariaLive="polite" />{' '}
-                {workpackSheets.length === 1 ? 'sheet' : 'sheets'}
+                <RollingNumber value={workpackSheets.length} ariaLive="polite" />
+                <span>{workpackSheets.length === 1 ? 'sheet' : 'sheets'}</span>
               </span>
               {uniqueDocIds.length > 0 && (
                 <span
@@ -381,12 +381,12 @@ export const WorkPackManifest: React.FC = () => {
                   fontSize: '11px',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '6px',
+                  gap: '4px',
                   whiteSpace: 'nowrap',
                 }}
                 title="Clear all compiled sheets across all documents"
               >
-                <Trash2 size={16} aria-hidden="true"/>
+                <Trash2 size={12} aria-hidden="true"/>
                 <span>Clear</span>
               </button>
             )}
@@ -407,7 +407,7 @@ export const WorkPackManifest: React.FC = () => {
       {workpackSheets.length > 0 && (
         <div
           style={{
-            padding: '8px 12px',
+            padding: '8px 10px',
             backgroundColor: 'var(--canvas)',
             borderBottom: '1px solid var(--neutral-1)',
             display: 'flex',
@@ -446,8 +446,9 @@ export const WorkPackManifest: React.FC = () => {
                   fontWeight: 500,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '6px',
+                  gap: '4px',
                   whiteSpace: 'nowrap',
+                  flexShrink: 0,
                   backgroundColor: 'var(--surface-alt)',
                   border: '1px solid var(--neutral-1)',
                   borderRadius: 'var(--radius-xs)',
@@ -464,7 +465,7 @@ export const WorkPackManifest: React.FC = () => {
                 }}
                 title="Sort sheets naturally by document name and sheet number (1 → 9)"
               >
-                <ArrowDownAZ size={16} aria-hidden="true"/>
+                <ArrowDownAZ size={12} aria-hidden="true"/>
                 <span>Sort 1-9</span>
               </button>
 
@@ -479,7 +480,9 @@ export const WorkPackManifest: React.FC = () => {
                   fontWeight: 500,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '6px',
+                  gap: '4px',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
                   backgroundColor: 'var(--surface-alt)',
                   border: '1px solid var(--neutral-1)',
                   borderRadius: 'var(--radius-xs)',
@@ -496,7 +499,7 @@ export const WorkPackManifest: React.FC = () => {
                 }}
                 title="Reverse sequence order of compiled sheets (9 → 1)"
               >
-                <ArrowUpDown size={16} aria-hidden="true"/>
+                <ArrowUpDown size={12} aria-hidden="true"/>
                 <span>Reverse</span>
               </button>
             </div>
@@ -659,7 +662,7 @@ export const WorkPackManifest: React.FC = () => {
                   style={{
                     position: 'relative',
                     borderRadius: 'var(--radius-sm)',
-                    padding: '8px 10px 8px 8px',
+                    padding: '8px 8px 8px 6px',
                     boxShadow: isCurrentActivePage
                       ? undefined
                       : isCurrentActiveDoc
@@ -707,7 +710,7 @@ export const WorkPackManifest: React.FC = () => {
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '8px',
+                    gap: '6px',
                     minWidth: 0,
                   }}
                 >
@@ -787,11 +790,11 @@ export const WorkPackManifest: React.FC = () => {
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        gap: '6px',
+                        gap: '4px',
                         minWidth: 0,
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
                         <span
                           style={{
                             fontFamily: 'var(--font-mono)',
@@ -801,6 +804,8 @@ export const WorkPackManifest: React.FC = () => {
                             color: isCurrentActivePage ? 'var(--primary)' : 'var(--ink)',
                             whiteSpace: 'nowrap',
                             flexShrink: 0,
+                            display: 'inline-flex',
+                            alignItems: 'center',
                           }}
                           title={`Order #${idx + 1} in WorkPack`}
                         >
@@ -816,9 +821,12 @@ export const WorkPackManifest: React.FC = () => {
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
+                            display: sheet.sliceName ? 'block' : 'inline-flex',
+                            alignItems: sheet.sliceName ? undefined : 'center',
+                            gap: sheet.sliceName ? undefined : '4px',
                           }}
                         >
-                          {sheet.sliceName || <>Sheet <RollingNumber value={sheet.pageNumber} ariaLive="off" /></>}
+                          {sheet.sliceName || <><span>Sheet</span><RollingNumber value={sheet.pageNumber} ariaLive="off" /></>}
                         </span>
                       </div>
 
@@ -828,6 +836,7 @@ export const WorkPackManifest: React.FC = () => {
                           className={`hit-status-chip${
                             isCadChip ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
                           }`}
+                          style={{ padding: '0 5px' }}
                           title={sheetAttachedMarkups.map((m) => m.matchedText).join(', ')}
                         >
                           <span>{chipLabel}</span>

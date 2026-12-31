@@ -140,8 +140,8 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '8px',
-        padding: '0 8px',
+        gap: '6px',
+        padding: '0 6px',
         boxSizing: 'border-box',
         position: 'relative',
         zIndex: 25,
@@ -152,7 +152,7 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
       }}
     >
       {/* Left: Viewport & Navigation Tools Grouped by Use Case */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
         {/* Tool Group 1: Consolidated Zoom Stepper Control */}
         <div className="viewport-zoom-group">
           <Tooltip content="Zoom out" placement="bottom">
@@ -184,7 +184,7 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
               }}
               onAnimationEnd={clearActionFlash('zoomReset')}
               aria-label="Reset zoom to 100%"
-              style={{ width: 'auto', minWidth: '68px', padding: '0 12px', whiteSpace: 'nowrap', overflow: 'visible' }}
+              style={{ width: 'auto', minWidth: '52px', padding: '0 8px', whiteSpace: 'nowrap', overflow: 'visible' }}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>
                 <ZoomReadout ref={zoomReadoutRef} zoom={zoom} />
@@ -228,7 +228,7 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
             onAnimationEnd={clearActionFlash('fitWindow')}
             title="Fit Entire Sheet to Window"
           >
-            <Maximize2 size={16} aria-hidden="true"/>
+            <Maximize2 size={13} aria-hidden="true"/>
             <span>Fit Window</span>
           </button>
 
@@ -239,11 +239,11 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
             onClick={onRotateClockwise}
             style={{
               height: '28px',
-              padding: '0 8px',
+              padding: '0 6px',
               borderRadius: 'var(--radius-sm)',
               fontSize: '12px',
               fontWeight: effectiveRotation !== 0 ? 600 : 500,
-              gap: '6px',
+              gap: '4px',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -270,7 +270,7 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
                 : `Rotate document clockwise. Current rotation ${effectiveRotation} degrees.`
             }
           >
-            <RotateCw key={effectiveRotation} size={16} className="motion-rotate-90" aria-hidden="true"/>
+            <RotateCw key={effectiveRotation} size={13} className="motion-rotate-90" aria-hidden="true"/>
             <span style={{ display: 'inline-flex', alignItems: 'center' }}>
               <RollingNumber value={effectiveRotation} suffix="°" ariaLive="off" />
             </span>
@@ -289,11 +289,11 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
             onClick={() => setResolutionDropdownOpen((v) => !v)}
             style={{
               height: '28px',
-              padding: '0 8px',
+              padding: '0 6px',
               borderRadius: 'var(--radius-sm)',
               fontSize: '12px',
               fontWeight: 500,
-              gap: '6px',
+              gap: '4px',
               display: 'inline-flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -309,13 +309,13 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
             aria-expanded={resolutionDropdownOpen}
             aria-haspopup="listbox"
           >
-            <SlidersHorizontal size={16} color={resolutionDropdownOpen ? 'var(--primary)' : 'var(--muted)'} aria-hidden="true"/>
+            <SlidersHorizontal size={13} color={resolutionDropdownOpen ? 'var(--primary)' : 'var(--muted)'} aria-hidden="true"/>
             <span style={{ fontFamily: 'var(--font-mono)', display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }}>
               <RollingNumber value={previewDpi} ariaLive="off" />
               <span>&nbsp;DPI</span>
             </span>
             <ChevronDown
-              size={16}
+              size={12}
               color="var(--muted)"
               style={{
                 transform: resolutionDropdownOpen ? 'rotate(180deg)' : 'none',
@@ -435,7 +435,7 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
       </div>
 
       {/* Right: Search Highlights & Export Markup */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
         <button
           type="button"
           className="btn-press btn-eye-toggle"
@@ -444,8 +444,8 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
             height: '28px',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '6px',
-            padding: '0 9px',
+            gap: '4px',
+            padding: '0 7px',
             borderRadius: 'var(--radius-sm)',
             fontSize: '12px',
             fontWeight: 600,
@@ -464,9 +464,9 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
           title={showHighlights ? 'Highlight Boxes Visible: Click to hide (Hotkey: H)' : 'Highlight Boxes Hidden: Click to reveal (Hotkey: H)'}
         >
           {showHighlights ? (
-            <Eye key="eye-on" size={16} className="motion-eye-blink" aria-hidden="true"/>
+            <Eye key="eye-on" size={13} className="motion-eye-blink" aria-hidden="true"/>
           ) : (
-            <EyeOff key="eye-off" size={16} className="motion-eye-blink" aria-hidden="true"/>
+            <EyeOff key="eye-off" size={13} className="motion-eye-blink" aria-hidden="true"/>
           )}
           <span>Highlights</span>
           {pageHitsCount > 0 && (
@@ -495,8 +495,8 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
             height: '28px',
             display: 'inline-flex',
             alignItems: 'center',
-            gap: '6px',
-            padding: '0 9px',
+            gap: '4px',
+            padding: '0 7px',
             borderRadius: 'var(--radius-sm)',
             fontSize: '11px',
             fontWeight: 600,
@@ -532,14 +532,14 @@ export const ViewportTopToolbar: React.FC<ViewportTopToolbarProps> = ({
           <span
             key={exportMarkupStyle}
             className="motion-chip-swap"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}
           >
             {exportMarkupStyle === 'CALLOUT_BOX' ? (
-              <Square size={16} strokeWidth={2} aria-hidden="true"/>
+              <Square size={12} strokeWidth={2.2} aria-hidden="true"/>
             ) : exportMarkupStyle === 'HIGHLIGHT' ? (
-              <Highlighter size={16} strokeWidth={2} aria-hidden="true"/>
+              <Highlighter size={12} strokeWidth={2.2} aria-hidden="true"/>
             ) : (
-              <Square size={16} strokeWidth={1.5} color="var(--muted)" aria-hidden="true"/>
+              <Square size={12} strokeWidth={1.5} color="var(--muted)" aria-hidden="true"/>
             )}
             <span>
               Markup:{' '}

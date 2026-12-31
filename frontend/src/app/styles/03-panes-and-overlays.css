@@ -358,7 +358,9 @@ main [style*="overflow"] {
   --btn-rest-color: var(--ink);
   --btn-rest-border: var(--neutral-1);
   padding: 0 8px;
-  min-width: 46px;
+  min-width: 52px;
+  white-space: nowrap;
+  overflow: visible;
   font-size: 11px;
   font-weight: 600;
   font-family: var(--font-mono);
@@ -456,12 +458,12 @@ main [style*="overflow"] {
   --btn-rest-border: var(--btn-border);
   --btn-rest-color: var(--ink);
   height: 28px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: var(--btn-radius);
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
-  gap: var(--btn-gap-sm);
+  gap: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
