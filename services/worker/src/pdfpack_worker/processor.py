@@ -507,9 +507,33 @@ class WorkerPipelineProcessor:
             all_native_regions: List[PageTextRegion] = []
             all_native_statuses: List[Tuple[int, PageStatus, str | None]] = []
             t_lane_a0 = time.perf_counter()
+            lane_a_extract_s = 0.0
+            lane_a_db_s = 0.0
             if native_pages:
                 native_sem = asyncio.Semaphore(native_conc)
                 lane_a_batch = len(native_pages) if use_single_commit else max(batch_size, 50)
+
+                def _flush_native_batch(
+                    regs_buf: List[PageTextRegion],
+                    stat_buf: List[Tuple[int, PageStatus, str | None]],
+                ) -> float:
+                    tb0 = time.perf_counter()
+                    if hasattr(repo, "add_regions_and_statuses_batch"):
+                        repo.add_regions_and_statuses_batch(
+                            document_id,
+                            regs_buf,
+                            stat_buf,
+                            seen_terms=seen_terms,
+                            defer_stats=True,
+                            update_memory_cache=False,
+                            include_lexicon=False,
+                        )
+                    else:
+                        if regs_buf:
+                            repo.add_regions(document_id, regs_buf)
+                        for p_num, st, warn in stat_buf:
+                            repo.update_page_status(document_id, p_num, st, warning=warn)
+                    return time.perf_counter() - tb0
 
                 for start_idx in range(0, len(native_pages), lane_a_batch):
                     if canceller.is_cancelled():
@@ -529,7 +553,9 @@ class WorkerPipelineProcessor:
                         except Exception as ex:
                             return inv, None, str(ex)
 
+                    te0 = time.perf_counter()
                     results = await asyncio.gather(*[_run_native(inv) for inv in chunk])
+                    lane_a_extract_s += (time.perf_counter() - te0)
                     if canceller.is_cancelled():
                         return
 
@@ -568,23 +594,14 @@ class WorkerPipelineProcessor:
                         all_native_regions.extend(batch_regions)
                         all_native_statuses.extend(batch_statuses)
                         deferred_lexicon_regions = all_native_regions
-                    elif hasattr(repo, "add_regions_and_statuses_batch"):
-                        repo.add_regions_and_statuses_batch(
-                            document_id,
-                            batch_regions,
-                            batch_statuses,
-                            seen_terms=seen_terms,
-                            defer_stats=True,
-                            update_memory_cache=False,
-                            include_lexicon=False,
-                        )
                     else:
-                        if batch_regions:
-                            repo.add_regions(document_id, batch_regions)
-                        for p_num, st, warn in batch_statuses:
-                            repo.update_page_status(document_id, p_num, st, warning=warn)
+                        lane_a_db_s += _flush_native_batch(batch_regions, batch_statuses)
 
+            import gc
+            gc.collect()
             lane_a_ms = round((time.perf_counter() - t_lane_a0) * 1000.0, 2)
+            lane_a_extract_ms = round(lane_a_extract_s * 1000.0, 2)
+            lane_a_db_ms = round(lane_a_db_s * 1000.0, 2)
 
             # Lane B: Bounded concurrent OCR / hybrid / large-drawing pages (no batch barriers, batched DB flush)
             t_lane_b0 = time.perf_counter()
@@ -764,6 +781,8 @@ class WorkerPipelineProcessor:
                 warnings_count=len(warnings),
                 inv_ms=inv_ms,
                 lane_a_ms=lane_a_ms,
+                lane_a_extract_ms=lane_a_extract_ms,
+                lane_a_db_ms=lane_a_db_ms,
                 lane_b_ms=lane_b_ms,
                 elapsed_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
             )
