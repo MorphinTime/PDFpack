@@ -1292,6 +1292,29 @@ export const EvidenceMatrix: React.FC = () => {
                     }}
                   >
                     Sheet <RollingNumber value={hit.page_number} ariaLive="off" />
+                    {(() => {
+                      const byPage = searchResponse?.facets?.by_page;
+                      const pageEntry = byPage?.find(
+                        (p) =>
+                          p.page_number === hit.page_number &&
+                          (!hit.document_id || p.document_id.toLowerCase() === hit.document_id.toLowerCase())
+                      );
+                      const count =
+                        pageEntry?.count ??
+                        searchResponse.hits.filter(
+                          (h) =>
+                            h.page_number === hit.page_number &&
+                            (!hit.document_id ||
+                              !h.document_id ||
+                              h.document_id.toLowerCase() === hit.document_id.toLowerCase())
+                        ).length;
+                      if (count <= 1) return null;
+                      return (
+                        <span style={{ color: 'var(--faint)', marginLeft: '5px' }}>
+                          · {count} on sheet
+                        </span>
+                      );
+                    })()}
                   </span>
                 </div>
 

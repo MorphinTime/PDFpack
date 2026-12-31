@@ -2140,6 +2140,13 @@ class SearchService:
             DocumentFacetItem(document_id=d_id, filename=fname, count=cnt)
             for (d_id, fname), cnt in doc_counts.most_common()
         ]
+        by_page = [
+            PageFacetItem(document_id=d_id, page_number=p_num, count=cnt)
+            for (d_id, p_num), cnt in sorted(
+                page_counts.items(),
+                key=lambda item: (str(item[0][0]), item[0][1]),
+            )
+        ]
         top_pages = [
             PageFacetItem(document_id=d_id, page_number=p_num, count=cnt)
             for (d_id, p_num), cnt in page_counts.most_common(20)
@@ -2148,6 +2155,7 @@ class SearchService:
             by_tier=dict(tier_counts),
             by_source_type=dict(src_counts),
             by_document=by_doc,
+            by_page=by_page,
             top_pages=top_pages,
         )
 

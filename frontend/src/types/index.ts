@@ -84,6 +84,7 @@ export interface SearchFacets {
   by_tier: Record<string, number>;
   by_source_type: Record<string, number>;
   by_document: DocumentFacetItem[];
+  by_page?: PageFacetItem[];
   top_pages: PageFacetItem[];
 }
 

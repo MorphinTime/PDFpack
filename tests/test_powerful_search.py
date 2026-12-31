@@ -368,3 +368,81 @@ def test_spatial_containment_and_consensus_deduplication():
     assert survivor.match_tier == MatchTier.EXACT_NATIVE
     assert survivor.confidence == 1.00
 
+
+def test_methanol_per_page_occurrence_counts_and_pagination():
+    """Verify facets.by_page reports exact per-page occurrence counts across all pages even when paginated."""
+    from pdfpack_common.models import PageInventoryRecord, PageRoute, PageStatus, SearchFilters
+
+    doc_id = uuid4()
+    repo.create_document(
+        doc_id=doc_id,
+        filename="methanol_plant.pdf",
+        storage_path="/tmp/methanol_plant.pdf",
+        sha256=f"sha-{doc_id.hex}",
+        file_size=1024,
+        organization_id="org-test",
+        workstation_id="ws-test",
+    )
+
+    inv = [
+        PageInventoryRecord(
+            page_number=p_num,
+            width_points=612.0,
+            height_points=792.0,
+            route=PageRoute.NATIVE_DIGITAL,
+        )
+        for p_num in range(1, 26)
+    ]
+    pid_map = repo.add_pages_bulk(doc_id, inv)
+
+    expected_by_page = {}
+    all_regions = []
+    statuses = []
+    for p_num in range(1, 26):
+        occ_count = 1 + (p_num % 4)  # 1..4 occurrences per page across 25 pages (> top_pages cap of 20)
+        expected_by_page[p_num] = occ_count
+        for idx in range(occ_count):
+            all_regions.append(
+                PageTextRegion(
+                    page_id=pid_map[p_num],
+                    document_id=doc_id,
+                    source_type="NATIVE",
+                    region_kind="WORD",
+                    raw_text="METHANOL",
+                    normalized_text="METHANOL",
+                    bbox=BoundingBox(x=50.0 + idx * 90.0, y=500.0, width=60.0, height=12.0),
+                    confidence=1.0,
+                    reading_order=idx + 1,
+                )
+            )
+        statuses.append((p_num, PageStatus.INDEXED, None))
+
+    repo.add_regions_and_statuses_batch(doc_id, all_regions, statuses)
+
+    res = SearchService.execute_search(
+        doc_id,
+        SearchQueryRequest(query="METHANOL", limit=5, offset=0, include_facets=True),
+    )
+
+    assert res.total_hits == sum(expected_by_page.values())
+    assert len(res.hits) == 5
+    assert res.pagination is not None
+    assert res.pagination.has_more is True
+    assert res.facets is not None
+    assert len(res.facets.by_page) == 25
+    assert {item.page_number: item.count for item in res.facets.by_page} == expected_by_page
+
+    # On-demand single-page highlight-all fetch returns every occurrence on page 25
+    page25_res = SearchService.execute_search(
+        doc_id,
+        SearchQueryRequest(
+            query="METHANOL",
+            include_all=True,
+            include_facets=False,
+            include_context=False,
+            filters=SearchFilters(page_numbers=[25]),
+        ),
+    )
+    assert len(page25_res.hits) == expected_by_page[25]
+    assert all(h.page_number == 25 for h in page25_res.hits)
+

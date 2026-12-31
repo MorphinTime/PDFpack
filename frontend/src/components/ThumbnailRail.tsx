@@ -11,6 +11,7 @@ import {
 } from './SheetFlightOverlay';
 import { RollingNumber } from './RollingNumber';
 import { MOTION_EASE, prefersReducedMotion } from '../lib/motion';
+import { sameDocId } from '../store/workstationHelpers';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import {
   AlertTriangle,
@@ -132,11 +133,25 @@ export const ThumbnailRail: React.FC = () => {
     return () => window.cancelAnimationFrame(rafId);
   }, [activePageNumber, document?.document_id, isThumbnailRailCollapsed, shouldVirtualize, allPages]);
 
-  // Map hits per page (filtered to active document in vault mode)
+  // Map hits per page (prefer full facets.by_page counts across all paginated hits)
   const hitsByPage = React.useMemo(() => {
     const map = new Map<number, { count: number; tier: string }>();
+    const byPage = searchResponse?.facets?.by_page;
+    if (byPage && byPage.length > 0) {
+      byPage.forEach((entry) => {
+        if (document && !sameDocId(entry.document_id, document.document_id)) {
+          return;
+        }
+        const existing = map.get(entry.page_number);
+        map.set(entry.page_number, {
+          count: (existing?.count ?? 0) + entry.count,
+          tier: existing?.tier ?? 'EXACT_NATIVE',
+        });
+      });
+      return map;
+    }
     (searchResponse?.hits || []).forEach((h) => {
-      if (h.document_id && document && h.document_id !== document.document_id) {
+      if (h.document_id && document && !sameDocId(h.document_id, document.document_id)) {
         return;
       }
       const existing = map.get(h.page_number) || { count: 0, tier: h.match_tier };

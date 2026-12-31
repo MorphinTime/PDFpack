@@ -200,6 +200,7 @@ class SearchFacets(BaseModel):
     by_tier: Dict[str, int] = Field(default_factory=dict)
     by_source_type: Dict[str, int] = Field(default_factory=dict)
     by_document: List[DocumentFacetItem] = Field(default_factory=list)
+    by_page: List[PageFacetItem] = Field(default_factory=list)
     top_pages: List[PageFacetItem] = Field(default_factory=list)
 
 
