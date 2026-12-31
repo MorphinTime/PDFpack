@@ -33,7 +33,7 @@ from pdfpack_common.tasks import TaskQueue
 client = TestClient(app)
 
 
-def _auth_headers(ws_id: str, role: str = "engineer", org: str = "org_p1") -> dict[str, str]:
+def _auth_headers(ws_id: str, role: str = "user", org: str = "org_p1") -> dict[str, str]:
     token = create_session_token(
         sub="p1_user",
         role=role,
@@ -95,11 +95,12 @@ def test_p0_1_offload_does_not_wipe_other_chunk_sessions(tmp_path):
 
 
 def test_p0_2_engineer_can_delete_own_doc_and_missing_returns_404(tmp_path):
-    assert has_permission("engineer", "delete") is True
-    assert has_permission("engineer", "override_safety") is False
+    assert has_permission("user", "delete") is True
+    assert has_permission("user", "override_safety") is False
+    assert has_permission("user", "admin") is False
 
     ws = f"ws_p1_del_{uuid4().hex[:6]}"
-    headers = _auth_headers(ws, role="engineer")
+    headers = _auth_headers(ws, role="user")
 
     # Deleting a non-existent document must return 404
     missing_res = client.delete(f"/api/v1/documents/{uuid4()}", headers=headers)
