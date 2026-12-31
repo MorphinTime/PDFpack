@@ -1103,26 +1103,104 @@ class SqliteDocumentsMixin:
             "deleted_records": deleted_records,
         }
 
+    def count_scope_records(
+        self,
+        org_id: Optional[str] = None,
+        workstation_id: Optional[str] = None,
+    ) -> dict:
+        """Returns authoritative remaining document and export counts for a session scope."""
+        scope_clauses: List[str] = []
+        scope_params: List[Any] = []
+        if org_id is not None:
+            scope_clauses.append("organization_id = ?")
+            scope_params.append(org_id)
+        if workstation_id is not None:
+            scope_clauses.append("workstation_id = ?")
+            scope_params.append(workstation_id)
+        scope_where = " AND ".join(scope_clauses) if scope_clauses else "1=1"
+        with self._get_connection() as conn:
+            conn.execute("PRAGMA busy_timeout = 3000;")
+            doc_cnt = int(
+                conn.execute(
+                    f"SELECT COUNT(*) FROM documents WHERE {scope_where}",
+                    tuple(scope_params),
+                ).fetchone()[0]
+            )
+            exp_cnt = int(
+                conn.execute(
+                    f"SELECT COUNT(*) FROM exports WHERE {scope_where}",
+                    tuple(scope_params),
+                ).fetchone()[0]
+            )
+        return {"documents": doc_cnt, "exports": exp_cnt}
+
     def wipe_scope_data(
         self,
         org_id: Optional[str] = None,
         workstation_id: Optional[str] = None,
+        *,
+        cancel_check: Optional[Any] = None,
+        on_progress: Optional[Any] = None,
+        deadline_s: Optional[float] = None,
+        allow_vacuum: bool = True,
     ) -> dict:
         """
         Permanently erases all persisted records for the given (org_id, workstation_id) scope,
         including documents, pages, regions, FTS/lexicon indexes, hit verifications, jobs,
         exports, idempotency keys, and audit logs.
-        Uses PRAGMA secure_delete=ON, WAL truncation, and VACUUM so deleted bytes are not
-        left recoverable in SQLite pages or WAL frames.
+        Uses PRAGMA secure_delete=ON so deleted bytes are zeroed immediately on COMMIT,
+        plus bounded WAL checkpointing. Full VACUUM only runs when the entire database is
+        empty or small (<= 64 MB) so wiping one session on a large shared DB never holds an
+        exclusive lock for minutes. Supports cooperative cancellation and deadlines via
+        SQLite progress handlers.
         """
         doc_ids: List[str] = []
+        committed_doc_ids: List[str] = []
+        committed_export_ids: List[str] = []
         candidate_storage_paths: Set[str] = set()
         export_ids: List[str] = []
         export_file_paths: Set[str] = set()
         unreferenced_storage_paths: List[str] = []
         remaining_documents = 0
         remaining_exports = 0
+        remaining_scope_documents = 0
+        remaining_scope_exports = 0
+        purged_audit_logs = 0
+        purged_idempotency_keys = 0
         any_deleted = False
+        cancelled = False
+        timed_out = False
+        checkpoint_status = "skipped"
+        vacuum_status = "skipped"
+        tx_ms = 0.0
+        checkpoint_ms = 0.0
+        vacuum_ms = 0.0
+
+        max_vacuum_db_bytes = 64 * 1024 * 1024
+        deadline_mono = (time.monotonic() + max(0.2, deadline_s)) if deadline_s is not None else None
+
+        def _should_abort() -> str:
+            if cancel_check is not None:
+                try:
+                    if cancel_check():
+                        return "cancel"
+                except Exception:
+                    pass
+            if deadline_mono is not None and time.monotonic() >= deadline_mono:
+                return "timeout"
+            return ""
+
+        def _progress_handler() -> int:
+            reason = _should_abort()
+            return 1 if reason else 0
+
+        def _emit_progress(stage: str, completed: int, total: int) -> None:
+            if on_progress is None:
+                return
+            try:
+                on_progress(stage, completed, total)
+            except Exception:
+                pass
 
         # Build parameterized WHERE clauses matching list_documents isolation semantics
         scope_clauses: List[str] = []
@@ -1135,51 +1213,79 @@ class SqliteDocumentsMixin:
             scope_params.append(workstation_id)
         scope_where = " AND ".join(scope_clauses) if scope_clauses else "1=1"
 
-        with self._cas_lock:
-            t_tx_start = time.perf_counter()
-            tx_ms = 0.0
-            vacuum_ms = 0.0
-            try:
-                with self._get_connection() as conn:
-                    conn.isolation_level = None
-                    conn.execute("PRAGMA busy_timeout = 5000;")
-                    conn.execute("PRAGMA secure_delete = ON;")
-                    cursor = conn.cursor()
-                    cursor.execute("BEGIN IMMEDIATE")
+        lock_timeout = max(0.2, min(5.0, (deadline_mono - time.monotonic()))) if deadline_mono is not None else 10.0
+        write_acquired = self._write_lock.acquire(timeout=lock_timeout)
+        if not write_acquired:
+            abort_reason = _should_abort()
+            if abort_reason == "cancel":
+                cancelled = True
+            elif abort_reason == "timeout":
+                timed_out = True
+            else:
+                raise sqlite3.OperationalError("database is locked")
+
+        cas_acquired = False
+        try:
+            if write_acquired:
+                rem_lock = max(0.2, min(5.0, (deadline_mono - time.monotonic()))) if deadline_mono is not None else 10.0
+                cas_acquired = self._cas_lock.acquire(timeout=rem_lock)
+                if not cas_acquired:
+                    abort_reason = _should_abort()
+                    if abort_reason == "cancel":
+                        cancelled = True
+                    elif abort_reason == "timeout":
+                        timed_out = True
+                    else:
+                        raise sqlite3.OperationalError("database is locked")
+
+            if write_acquired and cas_acquired:
+                abort_reason = _should_abort()
+                if abort_reason:
+                    cancelled = abort_reason == "cancel"
+                    timed_out = abort_reason == "timeout"
+                else:
+                    t_tx_start = time.perf_counter()
                     try:
-                        # 1. Collect all matching documents (authoritative from SQLite)
-                        cursor.execute(
-                            f"SELECT id, storage_path FROM documents WHERE {scope_where}",
-                            tuple(scope_params),
-                        )
-                        for row in cursor.fetchall():
-                            doc_ids.append(str(row["id"]))
-                            if row["storage_path"]:
-                                candidate_storage_paths.add(str(row["storage_path"]))
+                        with self._get_connection() as conn:
+                            conn.isolation_level = None
+                            busy_ms = 3000
+                            if deadline_mono is not None:
+                                busy_ms = max(200, min(3000, int((deadline_mono - time.monotonic()) * 1000)))
+                            conn.execute(f"PRAGMA busy_timeout = {busy_ms};")
+                            conn.execute("PRAGMA secure_delete = ON;")
+                            conn.set_progress_handler(_progress_handler, 1000)
+                            cursor = conn.cursor()
+                            cursor.execute("BEGIN IMMEDIATE")
+                            try:
+                                # 1. Collect all matching documents (authoritative from SQLite)
+                                cursor.execute(
+                                    f"SELECT id, storage_path FROM documents WHERE {scope_where}",
+                                    tuple(scope_params),
+                                )
+                                for row in cursor.fetchall():
+                                    doc_ids.append(str(row["id"]))
+                                    if row["storage_path"]:
+                                        candidate_storage_paths.add(str(row["storage_path"]))
 
-                        # 2. Collect all matching exports (by scope or linked document_id)
-                        export_clauses = [f"({scope_where})"]
-                        export_params = list(scope_params)
-                        if doc_ids:
-                            placeholders = ",".join("?" for _ in doc_ids)
-                            export_clauses.append(f"document_id IN ({placeholders})")
-                            export_params.extend(doc_ids)
-                        cursor.execute(
-                            f"SELECT export_id, file_path FROM exports WHERE {' OR '.join(export_clauses)}",
-                            tuple(export_params),
-                        )
-                        for row in cursor.fetchall():
-                            export_ids.append(str(row["export_id"]))
-                            if row["file_path"]:
-                                export_file_paths.add(str(row["file_path"]))
+                                # 2. Collect all matching exports (by scope or linked document_id)
+                                export_clauses = [f"({scope_where})"]
+                                export_params = list(scope_params)
+                                if doc_ids:
+                                    for i in range(0, len(doc_ids), 500):
+                                        batch = doc_ids[i : i + 500]
+                                        placeholders = ",".join("?" for _ in batch)
+                                        export_clauses.append(f"document_id IN ({placeholders})")
+                                        export_params.extend(batch)
+                                cursor.execute(
+                                    f"SELECT export_id, file_path FROM exports WHERE {' OR '.join(export_clauses)}",
+                                    tuple(export_params),
+                                )
+                                for row in cursor.fetchall():
+                                    export_ids.append(str(row["export_id"]))
+                                    if row["file_path"]:
+                                        export_file_paths.add(str(row["file_path"]))
 
-                        # 3. Delete all document-linked data across every table
-                        if doc_ids:
-                            for i in range(0, len(doc_ids), 500):
-                                batch = doc_ids[i : i + 500]
-                                ph = ",".join("?" for _ in batch)
-                                t_params = tuple(batch)
-                                for tbl in (
+                                doc_linked_tables = (
                                     "text_regions",
                                     "text_regions_fts",
                                     "search_term_pages",
@@ -1192,164 +1298,344 @@ class SqliteDocumentsMixin:
                                     "pages",
                                     "hit_verifications",
                                     "jobs",
-                                ):
-                                    try:
-                                        cursor.execute(f"DELETE FROM {tbl} WHERE document_id IN ({ph})", t_params)
-                                    except Exception:
-                                        pass
-                                cursor.execute(f"DELETE FROM documents WHERE id IN ({ph})", t_params)
+                                )
+                                total_steps = (len(doc_linked_tables) + 1 if doc_ids else 0) + 3
+                                step_idx = 0
+                                _emit_progress("wiping_db", step_idx, total_steps)
 
-                        # 4. Delete matching exports
-                        if export_ids:
-                            for i in range(0, len(export_ids), 500):
-                                batch = export_ids[i : i + 500]
-                                ph = ",".join("?" for _ in batch)
-                                cursor.execute(f"DELETE FROM exports WHERE export_id IN ({ph})", tuple(batch))
+                                # 3. Delete all document-linked data across every table
+                                if doc_ids:
+                                    for tbl in doc_linked_tables:
+                                        abort_reason = _should_abort()
+                                        if abort_reason:
+                                            raise sqlite3.OperationalError("interrupted")
+                                        for i in range(0, len(doc_ids), 500):
+                                            batch = doc_ids[i : i + 500]
+                                            ph = ",".join("?" for _ in batch)
+                                            t_params = tuple(batch)
+                                            try:
+                                                cursor.execute(
+                                                    f"DELETE FROM {tbl} WHERE document_id IN ({ph})",
+                                                    t_params,
+                                                )
+                                            except sqlite3.OperationalError as tbl_err:
+                                                if "no such table" in str(tbl_err).lower():
+                                                    logger.debug(
+                                                        "wipe_optional_table_missing",
+                                                        table=tbl,
+                                                    )
+                                                    break
+                                                raise
+                                        step_idx += 1
+                                        _emit_progress("wiping_db", step_idx, total_steps)
 
-                        # 5. Purge idempotency keys for this scope (escape SQL LIKE wildcards _ and %)
-                        if org_id is None and workstation_id is None:
-                            cursor.execute("DELETE FROM idempotency_keys")
-                        elif org_id is not None and workstation_id is not None:
-                            pattern = f"{_escape_like_sql(org_id)}:{_escape_like_sql(workstation_id)}:%"
-                            cursor.execute(
-                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
-                                (pattern,),
-                            )
-                        elif org_id is not None:
-                            pattern = f"{_escape_like_sql(org_id)}:%"
-                            cursor.execute(
-                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
-                                (pattern,),
+                                    for i in range(0, len(doc_ids), 500):
+                                        batch = doc_ids[i : i + 500]
+                                        ph = ",".join("?" for _ in batch)
+                                        cursor.execute(
+                                            f"DELETE FROM documents WHERE id IN ({ph})",
+                                            tuple(batch),
+                                        )
+                                    step_idx += 1
+                                    _emit_progress("wiping_db", step_idx, total_steps)
+
+                                # 4. Delete matching exports
+                                if export_ids:
+                                    for i in range(0, len(export_ids), 500):
+                                        batch = export_ids[i : i + 500]
+                                        ph = ",".join("?" for _ in batch)
+                                        cursor.execute(
+                                            f"DELETE FROM exports WHERE export_id IN ({ph})",
+                                            tuple(batch),
+                                        )
+                                step_idx += 1
+                                _emit_progress("wiping_db", step_idx, total_steps)
+
+                                # 5. Purge idempotency keys for this scope (escape SQL LIKE wildcards _ and %)
+                                if org_id is None and workstation_id is None:
+                                    cursor.execute("DELETE FROM idempotency_keys")
+                                elif org_id is not None and workstation_id is not None:
+                                    pattern = f"{_escape_like_sql(org_id)}:{_escape_like_sql(workstation_id)}:%"
+                                    cursor.execute(
+                                        "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
+                                        (pattern,),
+                                    )
+                                elif org_id is not None:
+                                    pattern = f"{_escape_like_sql(org_id)}:%"
+                                    cursor.execute(
+                                        "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
+                                        (pattern,),
+                                    )
+                                else:
+                                    pattern = f"%:{_escape_like_sql(workstation_id)}:%"
+                                    cursor.execute(
+                                        "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
+                                        (pattern,),
+                                    )
+                                purged_idempotency_keys = max(0, int(cursor.rowcount or 0))
+                                step_idx += 1
+                                _emit_progress("wiping_db", step_idx, total_steps)
+
+                                # 6. Purge audit logs for this scope (zero evidence)
+                                cursor.execute(
+                                    f"DELETE FROM audit_logs WHERE {scope_where}",
+                                    tuple(scope_params),
+                                )
+                                purged_audit_logs = max(0, int(cursor.rowcount or 0))
+                                any_deleted = bool(
+                                    doc_ids
+                                    or export_ids
+                                    or purged_idempotency_keys > 0
+                                    or purged_audit_logs > 0
+                                )
+
+                                # 7. Check which storage paths are now completely unreferenced
+                                for sp in candidate_storage_paths:
+                                    cursor.execute(
+                                        "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ?",
+                                        (sp,),
+                                    )
+                                    cnt_row = cursor.fetchone()
+                                    if not cnt_row or cnt_row["cnt"] == 0:
+                                        unreferenced_storage_paths.append(sp)
+
+                                # 8. Capture remaining counts (global + scope)
+                                cursor.execute("SELECT COUNT(*) AS cnt FROM documents")
+                                remaining_documents = int(cursor.fetchone()["cnt"])
+                                cursor.execute("SELECT COUNT(*) AS cnt FROM exports")
+                                remaining_exports = int(cursor.fetchone()["cnt"])
+                                cursor.execute(
+                                    f"SELECT COUNT(*) AS cnt FROM documents WHERE {scope_where}",
+                                    tuple(scope_params),
+                                )
+                                remaining_scope_documents = int(cursor.fetchone()["cnt"])
+                                cursor.execute(
+                                    f"SELECT COUNT(*) AS cnt FROM exports WHERE {scope_where}",
+                                    tuple(scope_params),
+                                )
+                                remaining_scope_exports = int(cursor.fetchone()["cnt"])
+
+                                abort_reason = _should_abort()
+                                if abort_reason:
+                                    raise sqlite3.OperationalError("interrupted")
+
+                                cursor.execute("COMMIT")
+                                committed_doc_ids = list(doc_ids)
+                                committed_export_ids = list(export_ids)
+                                step_idx += 1
+                                _emit_progress("wiping_db", step_idx, total_steps)
+                            except Exception:
+                                try:
+                                    cursor.execute("ROLLBACK")
+                                except Exception:
+                                    pass
+                                raise
+                            finally:
+                                conn.set_progress_handler(None, 0)
+                    except sqlite3.OperationalError as op_err:
+                        if "interrupted" in str(op_err).lower():
+                            abort_reason = _should_abort()
+                            cancelled = abort_reason != "timeout"
+                            timed_out = abort_reason == "timeout"
+                            unreferenced_storage_paths = []
+                            export_file_paths = set()
+                            purged_audit_logs = 0
+                            purged_idempotency_keys = 0
+                            logger.warning(
+                                "wipe_scope_data_interrupted",
+                                cancelled=cancelled,
+                                timed_out=timed_out,
                             )
                         else:
-                            pattern = f"%:{_escape_like_sql(workstation_id)}:%"
-                            cursor.execute(
-                                "DELETE FROM idempotency_keys WHERE scope_key LIKE ? ESCAPE '\\'",
-                                (pattern,),
-                            )
-                        idem_deleted = cursor.rowcount > 0
-
-                        # 6. Purge audit logs for this scope (zero evidence)
-                        cursor.execute(
-                            f"DELETE FROM audit_logs WHERE {scope_where}",
-                            tuple(scope_params),
-                        )
-                        audit_deleted = cursor.rowcount > 0
-                        any_deleted = bool(doc_ids or export_ids or idem_deleted or audit_deleted)
-
-                        # 7. Check which storage paths are now completely unreferenced
-                        for sp in candidate_storage_paths:
-                            cursor.execute(
-                                "SELECT COUNT(*) AS cnt FROM documents WHERE storage_path = ?",
-                                (sp,),
-                            )
-                            cnt_row = cursor.fetchone()
-                            if not cnt_row or cnt_row["cnt"] == 0:
-                                unreferenced_storage_paths.append(sp)
-
-                        # 8. Capture remaining global counts to know if orphaned artifacts can be swept
-                        cursor.execute("SELECT COUNT(*) AS cnt FROM documents")
-                        remaining_documents = int(cursor.fetchone()["cnt"])
-                        cursor.execute("SELECT COUNT(*) AS cnt FROM exports")
-                        remaining_exports = int(cursor.fetchone()["cnt"])
-
-                        cursor.execute("COMMIT")
-                    except Exception:
-                        cursor.execute("ROLLBACK")
+                            logger.error("wipe_scope_data_failed", error=str(op_err))
+                            raise
+                    except Exception as e:
+                        logger.error("wipe_scope_data_failed", error=str(e))
                         raise
-                tx_ms = round((time.perf_counter() - t_tx_start) * 1000.0, 2)
+                    tx_ms = round((time.perf_counter() - t_tx_start) * 1000.0, 2)
 
-                # 9. Physically reclaim & zero freed pages and truncate WAL (must run outside tx)
-                if any_deleted:
-                    t_vac_start = time.perf_counter()
-                    with self._get_connection() as vac_conn:
-                        vac_conn.isolation_level = None
-                        vac_conn.execute("PRAGMA busy_timeout = 3000;")
-                        vac_conn.execute("PRAGMA secure_delete = ON;")
+                    # 9. Zero freed WAL frames via bounded checkpoint; VACUUM only when DB is empty or small
+                    if any_deleted and not cancelled and not timed_out:
+                        t_ckpt_start = time.perf_counter()
                         try:
-                            vac_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-                        except Exception as vac_err:
-                            logger.warning("wipe_wal_checkpoint_skipped", error=str(vac_err))
-                        try:
-                            vac_conn.execute("VACUUM;")
-                        except Exception as vac_err:
-                            logger.warning("wipe_vacuum_skipped", error=str(vac_err))
-                    vacuum_ms = round((time.perf_counter() - t_vac_start) * 1000.0, 2)
-            except Exception as e:
-                logger.error("wipe_scope_data_failed", error=str(e))
-                raise
+                            with self._get_connection() as maint_conn:
+                                maint_conn.isolation_level = None
+                                maint_conn.execute("PRAGMA busy_timeout = 1500;")
+                                maint_conn.execute("PRAGMA secure_delete = ON;")
+                                maint_conn.set_progress_handler(_progress_handler, 1000)
+                                try:
+                                    row = maint_conn.execute("PRAGMA wal_checkpoint(TRUNCATE);").fetchone()
+                                    if row is not None and int(row[0] or 0) != 0:
+                                        maint_conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
+                                        checkpoint_status = "passive_busy"
+                                    else:
+                                        checkpoint_status = "truncated"
+                                except sqlite3.OperationalError as ckpt_err:
+                                    msg = str(ckpt_err).lower()
+                                    if "locked" in msg or "busy" in msg or "interrupted" in msg:
+                                        try:
+                                            maint_conn.execute("PRAGMA wal_checkpoint(PASSIVE);")
+                                        except Exception:
+                                            pass
+                                        checkpoint_status = "passive_busy"
+                                        logger.warning("wipe_wal_checkpoint_busy", error=str(ckpt_err))
+                                    else:
+                                        checkpoint_status = "error"
+                                        logger.warning("wipe_wal_checkpoint_skipped", error=str(ckpt_err))
+                                checkpoint_ms = round((time.perf_counter() - t_ckpt_start) * 1000.0, 2)
 
-            logger.info(
-                "wipe_scope_data_timings",
-                tx_ms=tx_ms,
-                vacuum_ms=vacuum_ms,
-                purged_documents=len(doc_ids),
-                purged_exports=len(export_ids),
-                any_deleted=any_deleted,
-            )
+                                # Decide whether full VACUUM is safe and fast
+                                db_empty = remaining_documents == 0 and remaining_exports == 0
+                                if not allow_vacuum:
+                                    vacuum_status = "disabled"
+                                elif _should_abort():
+                                    vacuum_status = "skipped_abort"
+                                else:
+                                    try:
+                                        page_count = int(maint_conn.execute("PRAGMA page_count;").fetchone()[0] or 0)
+                                        page_size = int(maint_conn.execute("PRAGMA page_size;").fetchone()[0] or 4096)
+                                        freelist = int(maint_conn.execute("PRAGMA freelist_count;").fetchone()[0] or 0)
+                                        db_bytes = page_count * page_size
+                                    except Exception:
+                                        db_bytes = max_vacuum_db_bytes + 1
+                                        freelist = 0
 
-            # 10. Evict wiped records from all in-memory caches and cancel racing workers
-            wiped_doc_set: Set[Any] = set()
-            for did in doc_ids:
-                wiped_doc_set.add(did)
-                try:
-                    u = UUID(did)
-                    wiped_doc_set.add(u)
-                    self.cancelled_documents.add(u)
-                    self.deleted_documents.add(u)
-                    self.deleted_documents.add(did)
-                    self.pages.pop(u, None)
-                    self.regions.pop(u, None)
-                    self.regions_by_page_cache.pop(u, None)
-                    self.doc_word_index.pop(u, None)
-                    self.verifications.pop(u, None)
-                    self._invalidate_page_regions_lru(u)
-                except ValueError:
-                    pass
-                self.documents.pop(did, None)
-                try:
-                    self.documents.pop(UUID(did), None)
-                except ValueError:
-                    pass
+                                    rem_budget = (
+                                        (deadline_mono - time.monotonic())
+                                        if deadline_mono is not None
+                                        else 10.0
+                                    )
+                                    should_vacuum = db_empty or (
+                                        db_bytes <= max_vacuum_db_bytes
+                                        and freelist > 0
+                                        and rem_budget >= 2.0
+                                    )
+                                    if should_vacuum:
+                                        t_vac_start = time.perf_counter()
+                                        try:
+                                            maint_conn.execute("VACUUM;")
+                                            vacuum_status = "completed"
+                                        except sqlite3.OperationalError as vac_err:
+                                            vacuum_status = "skipped_busy"
+                                            logger.warning("wipe_vacuum_skipped", error=str(vac_err))
+                                        vacuum_ms = round((time.perf_counter() - t_vac_start) * 1000.0, 2)
+                                    else:
+                                        vacuum_status = (
+                                            "skipped_large_shared_db"
+                                            if db_bytes > max_vacuum_db_bytes
+                                            else "skipped_no_freelist"
+                                        )
+                                        logger.info(
+                                            "wipe_vacuum_skipped_policy",
+                                            reason=vacuum_status,
+                                            db_bytes=db_bytes,
+                                            freelist_count=freelist,
+                                        )
+                                maint_conn.set_progress_handler(None, 0)
+                        except Exception as maint_err:
+                            checkpoint_status = "error"
+                            logger.warning("wipe_post_commit_maintenance_error", error=str(maint_err))
 
-            # Also evict any stale cached-only docs matching scope
-            for k, doc in list(self.documents.items()):
-                match_org = org_id is None or doc.get("organization_id") == org_id
-                match_ws = workstation_id is None or doc.get("workstation_id") == workstation_id
-                if match_org and match_ws:
-                    self.documents.pop(k, None)
-                    try:
-                        u = UUID(str(k))
-                        self.pages.pop(u, None)
-                        self.regions.pop(u, None)
-                        self.regions_by_page_cache.pop(u, None)
-                        self.doc_word_index.pop(u, None)
-                        self.verifications.pop(u, None)
-                    except ValueError:
-                        pass
+                    logger.info(
+                        "wipe_scope_data_timings",
+                        tx_ms=tx_ms,
+                        checkpoint_ms=checkpoint_ms,
+                        vacuum_ms=vacuum_ms,
+                        checkpoint_status=checkpoint_status,
+                        vacuum_status=vacuum_status,
+                        purged_documents=len(committed_doc_ids),
+                        purged_exports=len(committed_export_ids),
+                        purged_audit_logs=purged_audit_logs,
+                        purged_idempotency_keys=purged_idempotency_keys,
+                        any_deleted=any_deleted,
+                        cancelled=cancelled,
+                        timed_out=timed_out,
+                    )
 
-            for eid in export_ids:
-                self.exports.pop(eid, None)
-                try:
-                    self.exports.pop(UUID(eid), None)
-                except ValueError:
-                    pass
-            for k, exp in list(self.exports.items()):
-                match_org = org_id is None or exp.get("organization_id") == org_id
-                match_ws = workstation_id is None or exp.get("workstation_id") == workstation_id
-                if match_org and match_ws:
-                    self.exports.pop(k, None)
+                    # 10. Evict committed wiped records from in-memory caches and cancel racing workers
+                    if not cancelled and not timed_out:
+                        for did in committed_doc_ids:
+                            try:
+                                u = UUID(did)
+                                self.cancelled_documents.add(u)
+                                self.deleted_documents.add(u)
+                                self.deleted_documents.add(did)
+                                self.pages.pop(u, None)
+                                self.regions.pop(u, None)
+                                self.regions_by_page_cache.pop(u, None)
+                                self.doc_word_index.pop(u, None)
+                                self.verifications.pop(u, None)
+                                self._invalidate_page_regions_lru(u)
+                            except ValueError:
+                                pass
+                            self.documents.pop(did, None)
+                            try:
+                                self.documents.pop(UUID(did), None)
+                            except ValueError:
+                                pass
 
-            self._bound_tombstones()
+                        # Also evict any stale cached-only docs matching scope
+                        for k, doc in list(self.documents.items()):
+                            match_org = org_id is None or doc.get("organization_id") == org_id
+                            match_ws = workstation_id is None or doc.get("workstation_id") == workstation_id
+                            if match_org and match_ws:
+                                self.documents.pop(k, None)
+                                try:
+                                    u = UUID(str(k))
+                                    self.pages.pop(u, None)
+                                    self.regions.pop(u, None)
+                                    self.regions_by_page_cache.pop(u, None)
+                                    self.doc_word_index.pop(u, None)
+                                    self.verifications.pop(u, None)
+                                except ValueError:
+                                    pass
+
+                        for eid in committed_export_ids:
+                            self.exports.pop(eid, None)
+                            try:
+                                self.exports.pop(UUID(eid), None)
+                            except ValueError:
+                                pass
+                        for k, exp in list(self.exports.items()):
+                            match_org = org_id is None or exp.get("organization_id") == org_id
+                            match_ws = workstation_id is None or exp.get("workstation_id") == workstation_id
+                            if match_org and match_ws:
+                                self.exports.pop(k, None)
+
+                        self._bound_tombstones()
+        finally:
+            if cas_acquired:
+                self._cas_lock.release()
+            if write_acquired:
+                self._write_lock.release()
+
+        if cancelled or timed_out:
+            try:
+                counts = self.count_scope_records(org_id, workstation_id)
+                remaining_scope_documents = counts["documents"]
+                remaining_scope_exports = counts["exports"]
+            except Exception:
+                pass
 
         return {
-            "doc_ids": doc_ids,
+            "doc_ids": committed_doc_ids,
             "unreferenced_storage_paths": unreferenced_storage_paths,
             "export_file_paths": list(export_file_paths),
-            "purged_documents": len(doc_ids),
-            "purged_exports": len(export_ids),
+            "purged_documents": len(committed_doc_ids),
+            "purged_exports": len(committed_export_ids),
+            "purged_audit_logs": purged_audit_logs,
+            "purged_idempotency_keys": purged_idempotency_keys,
             "remaining_documents": remaining_documents,
             "remaining_exports": remaining_exports,
+            "remaining_scope_documents": remaining_scope_documents,
+            "remaining_scope_exports": remaining_scope_exports,
+            "checkpoint_status": checkpoint_status,
+            "vacuum_status": vacuum_status,
+            "cancelled": cancelled,
+            "timed_out": timed_out,
+            "tx_ms": tx_ms,
+            "checkpoint_ms": checkpoint_ms,
+            "vacuum_ms": vacuum_ms,
         }
 
 

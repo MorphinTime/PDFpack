@@ -1094,7 +1094,7 @@ body {
   .idx-bar-track--live::after,
   .batch-rail--live::after,
   .batch-row,
-  .wipe-progress-bar,
+  .wipe-progress-bar:not(.wipe-progress-bar--determinate),
   .erm-cascade,
   .erm-btn-progress,
   .erm-tick-halo,

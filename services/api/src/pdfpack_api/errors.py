@@ -94,6 +94,11 @@ class ServiceUnavailableError(AppError):
         super().__init__(code=code, message=message, status_code=status.HTTP_503_SERVICE_UNAVAILABLE, details=details)
 
 
+class GatewayTimeoutError(AppError):
+    def __init__(self, message: str, code: str = "GATEWAY_TIMEOUT", details: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(code=code, message=message, status_code=status.HTTP_504_GATEWAY_TIMEOUT, details=details)
+
+
 _STATUS_TO_CODE = {
     400: "BAD_REQUEST",
     401: "UNAUTHORIZED",
@@ -106,6 +111,7 @@ _STATUS_TO_CODE = {
     429: "RATE_LIMIT_EXCEEDED",
     500: "INTERNAL_ERROR",
     503: "SERVICE_UNAVAILABLE",
+    504: "GATEWAY_TIMEOUT",
 }
 
 

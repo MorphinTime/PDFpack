@@ -414,19 +414,59 @@ export async function emptyVault(): Promise<{ status: string; purged_count: numb
 }
 
 import {
+  cancelWipeOperation,
+  createWipeIntentKeys,
   executeWipeAllData,
+  getActiveWipeOperation,
+  logoutAfterVerifiedWipe,
+  monitorWipeOperation,
+  operationStateToWipeResponse,
+  purgeBrowserEvidence,
+  retryWipeOperation,
+  startWipeOperation,
+  verifyVaultEmpty,
+  WIPE_CANCEL_SETTLE_TIMEOUT_MS,
   WIPE_REQUEST_TIMEOUT_MS,
   WipeAbortedError,
+  WipeOperationError,
   WipeTimeoutError,
 } from './apiWipe';
-import type { WipeDataResponse, WipeOptions, WipeStage } from './apiWipe';
+import type {
+  WipeDataResponse,
+  WipeFailureItem,
+  WipeOperationState,
+  WipeOperationStatus,
+  WipeOptions,
+  WipeProgress,
+  WipeStage,
+} from './apiWipe';
 
 export {
+  cancelWipeOperation,
+  createWipeIntentKeys,
+  getActiveWipeOperation,
+  logoutAfterVerifiedWipe,
+  monitorWipeOperation,
+  operationStateToWipeResponse,
+  purgeBrowserEvidence,
+  retryWipeOperation,
+  startWipeOperation,
+  verifyVaultEmpty,
+  WIPE_CANCEL_SETTLE_TIMEOUT_MS,
   WIPE_REQUEST_TIMEOUT_MS,
   WipeAbortedError,
+  WipeOperationError,
   WipeTimeoutError,
 };
-export type { WipeDataResponse, WipeOptions, WipeStage };
+export type {
+  WipeDataResponse,
+  WipeFailureItem,
+  WipeOperationState,
+  WipeOperationStatus,
+  WipeOptions,
+  WipeProgress,
+  WipeStage,
+};
 
 export async function wipeAllData(
   confirmationPhrase: string,

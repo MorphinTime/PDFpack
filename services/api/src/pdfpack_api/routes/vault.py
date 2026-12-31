@@ -36,6 +36,16 @@ from pdfpack_api.routes.auth import _is_secure_request
 from pdfpack_api.services.document_service import DocumentService
 from pdfpack_api.services.search_result_cache import search_result_cache
 from pdfpack_api.services.search_service import SearchService
+from pdfpack_api.services.wipe_service import (
+    WipeFailureItem,
+    WipeOperationState,
+    cancel_wipe_operation,
+    get_active_wipe_operation,
+    get_wipe_operation,
+    retry_wipe_operation,
+    run_wipe_sync,
+    start_wipe_operation,
+)
 from pdfpack_api.routes.search import parse_source_types_param
 from pdfpack_common.models import (
     SearchQueryRequest,
@@ -64,6 +74,11 @@ class EmptyVaultPayload(BaseModel):
 class WipeDataPayload(BaseModel):
     confirm: bool = False
     confirmation_phrase: str = Field(..., min_length=1, max_length=64)
+    retry_of: Optional[str] = Field(default=None, max_length=64)
+
+
+class ActiveWipeOperationResponse(BaseModel):
+    operation: Optional[WipeOperationState] = None
 
 
 class WipeDataResponse(BaseModel):
@@ -76,10 +91,18 @@ class WipeDataResponse(BaseModel):
     stage_timings_ms: dict[str, float] = Field(default_factory=dict)
     timed_out_stages: List[str] = Field(default_factory=list)
     partial: bool = False
+    operation_id: Optional[str] = None
+    correlation_id: Optional[str] = None
+    failed_items: List[WipeFailureItem] = Field(default_factory=list)
+    remaining_scope_documents: int = 0
+    remaining_scope_exports: int = 0
+    checkpoint_status: str = "skipped"
+    vacuum_status: str = "skipped"
+    verified: bool = False
 
 
 WIPE_LIST_DOCS_TIMEOUT_S = 5.0
-WIPE_DB_TIMEOUT_S = 15.0
+WIPE_DB_TIMEOUT_S = 30.0
 WIPE_PURGE_TASK_TIMEOUT_S = 5.0
 WIPE_ORPHAN_SWEEP_TIMEOUT_S = 5.0
 WIPE_REVOKE_TIMEOUT_S = 3.0
@@ -413,6 +436,122 @@ async def empty_tenant_vault(
         raise
 
 
+@router.post("/wipe/operations", response_model=WipeOperationState, status_code=status.HTTP_202_ACCEPTED)
+async def create_wipe_operation(
+    payload: WipeDataPayload,
+    request: Request,
+    response: Response,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Starts an asynchronous, multi-worker-safe wipe operation (returns 202 immediately).
+    Honors Idempotency-Key and X-Correlation-ID headers; enforces single-flight locking
+    per session scope. Does NOT revoke the user session until verified completion.
+    """
+    _enforce_prod_ws(identity)
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    ws_id = identity.workstation_id
+    is_global_scope = org_id is None and ws_id is None
+
+    state, is_completed_replay = await start_wipe_operation(
+        org_id=org_id,
+        ws_id=ws_id,
+        is_global_scope=is_global_scope,
+        confirm=payload.confirm,
+        confirmation_phrase=payload.confirmation_phrase,
+        idempotency_key=request.headers.get("Idempotency-Key"),
+        correlation_id=request.headers.get("X-Correlation-ID") or request.headers.get("X-Request-ID"),
+        retry_of=payload.retry_of,
+    )
+    response.headers["X-Operation-ID"] = state.operation_id
+    response.headers["X-Correlation-ID"] = state.correlation_id
+    if is_completed_replay:
+        response.status_code = status.HTTP_200_OK
+        response.headers["X-Idempotent-Replay"] = "true"
+    return state
+
+
+@router.get("/wipe/operations/active", response_model=ActiveWipeOperationResponse)
+async def get_active_wipe_status(
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Returns any currently running wipe operation for the authenticated session scope."""
+    _enforce_prod_ws(identity)
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    state = await asyncio.to_thread(
+        get_active_wipe_operation,
+        org_id=org_id,
+        ws_id=identity.workstation_id,
+    )
+    return ActiveWipeOperationResponse(operation=state)
+
+
+@router.get("/wipe/operations/{operation_id}", response_model=WipeOperationState)
+async def get_wipe_operation_status(
+    operation_id: str,
+    response: Response,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Polls status, stage progress, and verified counts for a wipe operation."""
+    _enforce_prod_ws(identity)
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    state = await asyncio.to_thread(
+        get_wipe_operation,
+        operation_id,
+        org_id=org_id,
+        ws_id=identity.workstation_id,
+    )
+    response.headers["X-Operation-ID"] = state.operation_id
+    response.headers["X-Correlation-ID"] = state.correlation_id
+    return state
+
+
+@router.post("/wipe/operations/{operation_id}/cancel", response_model=WipeOperationState)
+async def cancel_wipe_operation_route(
+    operation_id: str,
+    response: Response,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Requests cooperative cancellation of an active wipe operation across workers."""
+    _enforce_prod_ws(identity)
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    state = await asyncio.to_thread(
+        cancel_wipe_operation,
+        operation_id,
+        org_id=org_id,
+        ws_id=identity.workstation_id,
+    )
+    response.headers["X-Operation-ID"] = state.operation_id
+    response.headers["X-Correlation-ID"] = state.correlation_id
+    return state
+
+
+@router.post("/wipe/operations/{operation_id}/retry", response_model=WipeOperationState, status_code=status.HTTP_202_ACCEPTED)
+async def retry_wipe_operation_route(
+    operation_id: str,
+    request: Request,
+    response: Response,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Safely retries a failed, timed-out, cancelled, or partial wipe operation."""
+    _enforce_prod_ws(identity)
+    org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
+    ws_id = identity.workstation_id
+    is_global_scope = org_id is None and ws_id is None
+    state = await retry_wipe_operation(
+        operation_id,
+        org_id=org_id,
+        ws_id=ws_id,
+        is_global_scope=is_global_scope,
+        idempotency_key=request.headers.get("Idempotency-Key"),
+    )
+    response.headers["X-Operation-ID"] = state.operation_id
+    response.headers["X-Correlation-ID"] = state.correlation_id
+    if state.status == "COMPLETED":
+        response.status_code = status.HTTP_200_OK
+    return state
+
+
 @router.post("/wipe", response_model=WipeDataResponse)
 async def wipe_all_data(
     payload: WipeDataPayload,
@@ -424,10 +563,10 @@ async def wipe_all_data(
     Permanently erases all data for the authenticated session scope with zero retained evidence:
     - Cancels active extraction pipelines & deletes queued/DLQ Redis tasks
     - Deletes all DB rows (documents, pages, regions, FTS/lexicon indexes, jobs, exports,
-      hit verifications, idempotency keys, and audit logs) with secure_delete + VACUUM
+      hit verifications, idempotency keys, and audit logs) with secure_delete + bounded checkpoint
     - Clears in-memory caches and SSE replay history
     - Zero-fills and unlinks master PDFs, exported PDFs, preview sessions, and chunk uploads
-    - Revokes the active session token and clears auth/workstation cookies
+    - Revokes the active session token and clears auth/workstation cookies on completion
     Intentionally skips audit logging and idempotency persistence (naturally idempotent).
     """
     _enforce_prod_ws(identity)
@@ -445,188 +584,77 @@ async def wipe_all_data(
     org_id = None if has_permission(identity.role, "cross_org") else identity.organization_id
     ws_id = identity.workstation_id
     is_global_scope = org_id is None and ws_id is None
-    total_t0 = time.perf_counter()
-    timings_ms: dict[str, float] = {}
-    timed_out_stages: List[str] = []
+    corr_id = request.headers.get("X-Correlation-ID") or request.headers.get("X-Request-ID")
 
-    # 1. Cancel any known in-flight pipelines before erasing DB records
-    existing_docs = await _run_wipe_stage(
-        "list_documents",
-        asyncio.to_thread(repo.list_documents, org_id, ws_id),
-        WIPE_LIST_DOCS_TIMEOUT_S,
-        timings_ms,
-        timed_out_stages,
-        required=False,
-        default=[],
+    record = await run_wipe_sync(
+        org_id=org_id,
+        ws_id=ws_id,
+        is_global_scope=is_global_scope,
+        correlation_id=corr_id,
+        db_timeout_s=WIPE_DB_TIMEOUT_S,
+        list_docs_timeout_s=WIPE_LIST_DOCS_TIMEOUT_S,
+        purge_task_timeout_s=WIPE_PURGE_TASK_TIMEOUT_S,
+        orphan_sweep_timeout_s=WIPE_ORPHAN_SWEEP_TIMEOUT_S,
     )
-    t_cancel = time.perf_counter()
-    for doc in existing_docs:
-        doc_id = doc.get("id")
-        if not doc_id:
-            continue
-        try:
-            doc_uuid = UUID(str(doc_id))
-            DocumentService.cancel_pipeline(doc_uuid)
-        except Exception:
-            pass
-    timings_ms["cancel_pipelines"] = round((time.perf_counter() - t_cancel) * 1000.0, 2)
+    response.headers["X-Operation-ID"] = record["operation_id"]
+    response.headers["X-Correlation-ID"] = record["correlation_id"]
 
-    # 2. Atomically delete all DB records (including audit_logs & idempotency_keys) + VACUUM
-    wipe_result = await _run_wipe_stage(
-        "wipe_scope_data",
-        asyncio.to_thread(repo.wipe_scope_data, org_id, ws_id),
-        WIPE_DB_TIMEOUT_S,
-        timings_ms,
-        timed_out_stages,
-        required=True,
-    )
-    wiped_doc_ids = wipe_result["doc_ids"]
-    search_result_cache.invalidate_scope(org_id, ws_id)
+    timings_ms: dict[str, float] = record.get("stage_timings_ms") or {}
+    timed_out_stages: List[str] = record.get("timed_out_stages") or []
 
-    # Cancel any DB-only docs that weren't in RAM cache
-    for did in wiped_doc_ids:
-        try:
-            DocumentService.cancel_pipeline(UUID(did))
-        except Exception:
-            pass
-
-    # 3. Purge Redis stream/DLQ tasks and SSE replay history in parallel
-    # 4 & 5. Zero-fill & unlink master/exported PDFs and purge preview/chunk sessions in parallel
-    files_to_delete = [
-        Path(fpath)
-        for fpath in dict.fromkeys(
-            wipe_result["unreferenced_storage_paths"] + wipe_result["export_file_paths"]
-        )
-    ]
-
-    t_gather = time.perf_counter()
-    _, _, purged_files, purged_previews, purged_chunks = await asyncio.gather(
-        _run_wipe_stage(
-            "purge_redis_tasks",
-            asyncio.to_thread(
-                TaskQueue.purge_document_tasks,
-                wiped_doc_ids,
-                None,
-                WIPE_PURGE_TASK_TIMEOUT_S,
-            ),
-            WIPE_PURGE_TASK_TIMEOUT_S,
-            timings_ms,
-            timed_out_stages,
-            default=0,
-        ),
-        _run_wipe_stage(
-            "purge_event_bus",
-            event_bus.purge_documents(wiped_doc_ids),
-            WIPE_PURGE_TASK_TIMEOUT_S,
-            timings_ms,
-            timed_out_stages,
-            default=None,
-        ),
-        _run_wipe_stage(
-            "purge_files",
-            asyncio.to_thread(storage_vault.secure_unlink_many, files_to_delete),
-            WIPE_PURGE_TASK_TIMEOUT_S,
-            timings_ms,
-            timed_out_stages,
-            default=0,
-        ),
-        _run_wipe_stage(
-            "purge_preview_sessions",
-            asyncio.to_thread(
-                storage_vault.purge_preview_sessions,
-                org_id,
-                ws_id,
-                is_global_scope,
-            ),
-            WIPE_PURGE_TASK_TIMEOUT_S,
-            timings_ms,
-            timed_out_stages,
-            default=0,
-        ),
-        _run_wipe_stage(
-            "purge_chunk_sessions",
-            asyncio.to_thread(
-                storage_vault.purge_chunk_sessions,
-                org_id,
-                ws_id,
-                is_global_scope,
-            ),
-            WIPE_PURGE_TASK_TIMEOUT_S,
-            timings_ms,
-            timed_out_stages,
-            default=0,
-        ),
-    )
-    timings_ms["purge_gather"] = round((time.perf_counter() - t_gather) * 1000.0, 2)
-
-    # 6. Sweep leftover orphaned vault artifacts when the vault DB is completely empty
+    # Revoke active session token and clear cookies only when DB scope is cleared
     if (
-        wipe_result["remaining_documents"] == 0
-        and wipe_result["remaining_exports"] == 0
+        record.get("status") in ("COMPLETED", "PARTIAL")
+        and int(record.get("remaining_documents") or 0) == 0
+        and int(record.get("remaining_exports") or 0) == 0
     ):
-        purged_files += await _run_wipe_stage(
-            "purge_orphaned_artifacts",
-            asyncio.to_thread(
-                storage_vault.purge_orphaned_vault_artifacts, is_global_scope
-            ),
-            WIPE_ORPHAN_SWEEP_TIMEOUT_S,
-            timings_ms,
-            timed_out_stages,
-            default=0,
+        token = request.cookies.get("pdfpack_session")
+        if not token:
+            auth_header = request.headers.get("Authorization")
+            if auth_header and auth_header.startswith("Bearer "):
+                token = auth_header.split(" ", 1)[1].strip()
+        if token:
+            await _run_wipe_stage(
+                "revoke_session",
+                revoke_session_token_async(token),
+                WIPE_REVOKE_TIMEOUT_S,
+                timings_ms,
+                timed_out_stages,
+                default=False,
+            )
+
+        is_secure = _is_secure_request(request)
+        response.delete_cookie(
+            key="pdfpack_session",
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=is_secure,
+        )
+        response.delete_cookie(
+            key="pdfpack_workstation_session",
+            path="/",
+            samesite="lax",
+            secure=is_secure,
         )
 
-    # 7. Revoke current session token and clear auth + workstation cookies
-    token = request.cookies.get("pdfpack_session")
-    if not token:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
-            token = auth_header.split(" ", 1)[1].strip()
-    if token:
-        await _run_wipe_stage(
-            "revoke_session",
-            revoke_session_token_async(token),
-            WIPE_REVOKE_TIMEOUT_S,
-            timings_ms,
-            timed_out_stages,
-            default=False,
-        )
-
-    is_secure = _is_secure_request(request)
-    response.delete_cookie(
-        key="pdfpack_session",
-        path="/",
-        httponly=True,
-        samesite="lax",
-        secure=is_secure,
-    )
-    response.delete_cookie(
-        key="pdfpack_workstation_session",
-        path="/",
-        samesite="lax",
-        secure=is_secure,
-    )
-
-    timings_ms["total"] = round((time.perf_counter() - total_t0) * 1000.0, 2)
-    partial = len(timed_out_stages) > 0
-
-    logger.info(
-        "vault.wipe_completed",
-        purged_documents=wipe_result["purged_documents"],
-        purged_exports=wipe_result["purged_exports"],
-        purged_files=purged_files,
-        stage_timings_ms=timings_ms,
-        timed_out_stages=timed_out_stages,
-        partial=partial,
-    )
-
+    partial = bool(record.get("partial")) or len(timed_out_stages) > 0
     return WipeDataResponse(
         status="DATA_WIPED",
-        purged_documents=wipe_result["purged_documents"],
-        purged_exports=wipe_result["purged_exports"],
-        purged_preview_sessions=purged_previews,
-        purged_chunk_sessions=purged_chunks,
-        purged_files=purged_files,
+        purged_documents=int(record.get("purged_documents") or 0),
+        purged_exports=int(record.get("purged_exports") or 0),
+        purged_preview_sessions=int(record.get("purged_preview_sessions") or 0),
+        purged_chunk_sessions=int(record.get("purged_chunk_sessions") or 0),
+        purged_files=int(record.get("purged_files") or 0),
         stage_timings_ms=timings_ms,
         timed_out_stages=timed_out_stages,
         partial=partial,
+        operation_id=record["operation_id"],
+        correlation_id=record["correlation_id"],
+        failed_items=[WipeFailureItem(**it) for it in (record.get("failed_items") or [])],
+        remaining_scope_documents=int(record.get("remaining_documents") or 0),
+        remaining_scope_exports=int(record.get("remaining_exports") or 0),
+        checkpoint_status=str(record.get("checkpoint_status") or "skipped"),
+        vacuum_status=str(record.get("vacuum_status") or "skipped"),
+        verified=bool(record.get("verified")),
     )

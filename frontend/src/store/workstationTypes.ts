@@ -281,6 +281,7 @@ export interface WorkstationState {
   bulkDeleteVaultDocuments: (docIds: string[]) => Promise<void>;
   emptyEntireVault: () => Promise<void>;
   wipeAllWorkstationData: (confirmationPhrase: string, options?: WipeOptions) => Promise<WipeDataResponse>;
+  resetWorkstationStateAfterWipe: () => void;
   batchUploadFiles: (files: File[]) => Promise<void>;
   cancelBatchItem: (itemId: string) => void;
   cancelBatchUpload: () => void;
