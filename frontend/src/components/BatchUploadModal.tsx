@@ -767,7 +767,7 @@ export const BatchUploadModal: React.FC = () => {
                           aria-label={`Skip ${item.name} and start next file`}
                           title="Cancel this file and move to the next one"
                         >
-                          <SkipForward size={12} aria-hidden="true" />
+                          <SkipForward size={16} aria-hidden="true" />
                           <span>Skip</span>
                         </button>
                       </>
@@ -800,7 +800,7 @@ export const BatchUploadModal: React.FC = () => {
                             className="batch-open-btn"
                             title={`Open ${item.name}`}
                           >
-                            <Eye size={12} aria-hidden="true" />
+                            <Eye size={16} aria-hidden="true" />
                             <span>Open</span>
                           </button>
                         )}
@@ -845,7 +845,7 @@ export const BatchUploadModal: React.FC = () => {
                 fontSize: '12px',
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '5px',
+                gap: '6px',
               }}
               title={
                 batchUploadState.isActive
@@ -853,7 +853,7 @@ export const BatchUploadModal: React.FC = () => {
                   : 'Add more PDFs'
               }
             >
-              <Plus size={14} aria-hidden="true" />
+              <Plus size={16} aria-hidden="true" />
               <span>Add PDFs</span>
             </button>
 
@@ -868,11 +868,11 @@ export const BatchUploadModal: React.FC = () => {
                       height: '34px',
                       padding: '0 13px',
                       fontSize: '12px',
-                      gap: '5px',
+                      gap: '6px',
                     }}
                     title="Stop the current file and remaining queue"
                   >
-                    <StopCircle size={14} aria-hidden="true" />
+                    <StopCircle size={16} aria-hidden="true" />
                     <span>Cancel all</span>
                   </button>
                 ) : (
@@ -887,10 +887,10 @@ export const BatchUploadModal: React.FC = () => {
                         fontSize: '12px',
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: '5px',
+                        gap: '6px',
                       }}
                     >
-                      <StopCircle size={13} aria-hidden="true" />
+                      <StopCircle size={16} aria-hidden="true" />
                       <span>Confirm stop</span>
                     </button>
                     <button
@@ -919,11 +919,11 @@ export const BatchUploadModal: React.FC = () => {
                   fontSize: '13px',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '5px',
+                  gap: '6px',
                 }}
               >
                 <span>Done</span>
-                <ChevronRight size={14} aria-hidden="true" />
+                <ChevronRight size={16} aria-hidden="true" />
               </button>
             )}
           </div>

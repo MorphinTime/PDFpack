@@ -18,18 +18,18 @@
 }
 
 .header-btn {
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
+  height: 34px;
+  padding: var(--btn-pad-sm);
+  border-radius: var(--btn-radius);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--btn-gap-sm);
   background-color: var(--surface-alt);
-  border: 1px solid var(--neutral-1);
+  border: 1px solid var(--btn-border);
   color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
@@ -753,15 +753,17 @@
 .header-search-filter-reset {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  border: 1px solid var(--neutral-1);
+  justify-content: center;
+  gap: var(--btn-gap-sm);
+  min-height: 28px;
+  border: 1px solid var(--btn-border);
   background-color: var(--surface);
-  padding: 0 10px;
-  border-radius: var(--radius-xs);
+  padding: var(--btn-pad-sm);
+  border-radius: var(--btn-radius);
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 600;
+  line-height: 1;
   color: var(--primary);
   cursor: pointer;
   white-space: nowrap;
@@ -2207,18 +2209,20 @@
 }
 
 .header-search-index-btn {
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 5px;
-  border: 1px solid #FCD34D;
+  min-height: 24px;
+  padding: 4px 10px;
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--warning-text);
   background-color: #FEF9E7;
   color: #B45309;
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 600;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: var(--btn-gap-sm);
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
@@ -2469,16 +2473,18 @@
   padding: 0 11px;
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   letter-spacing: 0px;
   font-family: var(--font-sans);
   color: var(--body);
   background-color: transparent;
   border: none;
-  border-radius: var(--radius-xs);
+  border-radius: var(--btn-radius);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: var(--btn-gap-sm);
   white-space: nowrap;
   transition:
     color var(--dur-fast) var(--ease-standard),
@@ -2521,18 +2527,19 @@
 
 /* Primary Core CTA — the visual anchor ("heart") of the header */
 .header-search-btn {
-  height: 34px;
-  padding: 0 15px;
-  border-radius: var(--radius-sm);
+  min-height: 34px;
+  padding: var(--btn-pad-sm);
+  border-radius: var(--btn-radius);
   border: 1px solid transparent;
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   letter-spacing: 0px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--btn-gap-sm);
   flex-shrink: 0;
   white-space: nowrap;
   transition:
@@ -3109,11 +3116,12 @@
 
 /* Compact size modifier layered on shared .btn-primary / .btn-secondary / .btn-ghost */
 .footer-bubble-btn {
-  height: 30px;
-  padding: 0 11px;
+  min-height: 32px;
+  padding: var(--btn-pad-sm);
   font-size: 12px;
-  border-radius: var(--radius-sm);
-  gap: 6px;
+  line-height: 1;
+  border-radius: var(--btn-radius);
+  gap: var(--btn-gap-sm);
   white-space: nowrap;
 }
 
@@ -3231,17 +3239,19 @@
 }
 
 .footer-bubble-queue-open {
-  height: 22px;
-  padding: 0 7px;
+  min-height: 26px;
+  padding: 4px 10px;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1;
   color: var(--success-text);
   background-color: var(--success-surface);
-  border: 1px solid var(--success-border);
-  border-radius: var(--radius-xs);
+  border: 1px solid var(--success-text);
+  border-radius: var(--btn-radius);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: var(--btn-gap-sm);
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
@@ -3546,16 +3556,18 @@
 .header-menu-copy-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--neutral-1);
+  justify-content: center;
+  gap: var(--btn-gap-sm);
+  min-height: 24px;
+  padding: 4px 8px;
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--btn-border);
   background-color: var(--surface-alt);
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-standard),

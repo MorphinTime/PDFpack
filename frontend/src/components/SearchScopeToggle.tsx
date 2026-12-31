@@ -162,8 +162,8 @@ export const SearchScopeToggle: React.FC<SearchScopeToggleProps> = ({
         title="Search only the open PDF"
       >
         <FileText
-          size={13}
-          strokeWidth={isDocActive ? 2.2 : 1.9}
+          size={16}
+          strokeWidth={isDocActive ? 2 : 1.9}
           className={`header-search-scope-icon ${
             isDocActive && hasInteracted ? 'header-search-scope-icon--pop-doc' : ''
           }`}
@@ -187,8 +187,8 @@ export const SearchScopeToggle: React.FC<SearchScopeToggleProps> = ({
         }
       >
         <Database
-          size={13}
-          strokeWidth={isVaultActive ? 2.2 : 1.9}
+          size={16}
+          strokeWidth={isVaultActive ? 2 : 1.9}
           className={`header-search-scope-icon ${
             isVaultActive && hasInteracted ? 'header-search-scope-icon--pop-vault' : ''
           }`}

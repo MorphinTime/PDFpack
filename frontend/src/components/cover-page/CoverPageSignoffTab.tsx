@@ -78,7 +78,7 @@ export const CoverPageSignoffTab: React.FC<CoverPageSignoffTabProps> = ({
                     disabled={!coverPageConfig.show_signoff_grid}
                     onClick={addSignoff}
                   >
-                    <Plus size={13} aria-hidden="true" />
+                    <Plus size={16} aria-hidden="true" />
                     <span>Add box</span>
                   </button>
                 )}
@@ -107,7 +107,7 @@ export const CoverPageSignoffTab: React.FC<CoverPageSignoffTabProps> = ({
                     disabled={!coverPageConfig.show_signoff_grid}
                     onClick={addSignoff}
                   >
-                    <Plus size={14} aria-hidden="true" />
+                    <Plus size={16} aria-hidden="true" />
                     <span>Add box</span>
                   </button>
                 </div>

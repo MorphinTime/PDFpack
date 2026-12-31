@@ -776,7 +776,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                     onClick={handleJumpToNextMixed}
                     title={`Pages differing from page 1 layout: ${mixedPages.join(', ')}`}
                   >
-                    <AlertTriangle size={12} strokeWidth={2} aria-hidden="true" />
+                    <AlertTriangle size={16} strokeWidth={2} aria-hidden="true" />
                     <span>
                       {mixedPages.length} mixed {mixedPages.length === 1 ? 'page' : 'pages'}
                     </span>
@@ -988,7 +988,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   aria-label="Fit page to stage"
                   title="Fit entire page (Z)"
                 >
-                  <Maximize2 size={13} aria-hidden="true" />
+                  <Maximize2 size={16} aria-hidden="true" />
                   <span>Fit</span>
                 </button>
               </div>
@@ -1188,8 +1188,8 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   disabled={rotationScope === 'page' ? !hasCurrentPageOverride && normalizedRotation === 0 : normalizedRotation === 0}
                   title="Reset rotation to 0° (R)"
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                    <CornerUpLeft size={12} strokeWidth={2} />
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <CornerUpLeft size={16} strokeWidth={2} aria-hidden="true"/>
                     {rotationScope === 'page' && hasCurrentPageOverride ? 'Clear page' : 'Reset'}
                   </span>
                 </button>
@@ -1272,7 +1272,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   className="orient-tool-btn orient-tool-btn--ccw"
                   title="Rotate left 90° (← or [)"
                 >
-                  <RotateCcw size={16} strokeWidth={1.75} />
+                  <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true"/>
                   <span>Left 90°</span>
                 </button>
 
@@ -1282,7 +1282,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   className="orient-tool-btn orient-tool-btn--cw"
                   title="Rotate right 90° (→ or ])"
                 >
-                  <RotateCw size={16} strokeWidth={1.75} />
+                  <RotateCw size={16} strokeWidth={1.75} aria-hidden="true"/>
                   <span>Right 90°</span>
                 </button>
 
@@ -1292,7 +1292,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
                   className="orient-tool-btn orient-tool-btn--flip"
                   title="Flip upside down 180° (F)"
                 >
-                  <FlipVertical2 size={16} strokeWidth={1.75} />
+                  <FlipVertical2 size={16} strokeWidth={1.75} aria-hidden="true"/>
                   <span>Flip 180°</span>
                 </button>
               </div>
@@ -1483,7 +1483,7 @@ const OrientationModalContent: React.FC<OrientationModalContentProps> = ({
               className="btn-secondary orient-btn-quick"
               title="Open right away for viewing or markup without running OCR"
             >
-              <Zap size={15} strokeWidth={1.75} />
+              <Zap size={16} strokeWidth={1.75} aria-hidden="true"/>
               <span>Quick open</span>
             </button>
 

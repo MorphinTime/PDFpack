@@ -257,12 +257,13 @@
 }
 
 .cp-hdr-templates-btn {
-  height: 34px;
-  padding: 0 10px 0 11px;
-  border-radius: var(--radius-sm);
+  min-height: 34px;
+  padding: var(--btn-pad-sm);
+  border-radius: var(--btn-radius);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: var(--btn-gap-sm);
   flex-shrink: 0;
   white-space: nowrap;
   font-family: var(--font-sans);
@@ -271,7 +272,7 @@
   line-height: 1;
   color: var(--ink);
   background-color: var(--surface);
-  border: 1px solid var(--neutral-1);
+  border: 1px solid var(--btn-border);
   box-shadow: var(--shadow-btn-rest);
   cursor: pointer;
   transition:
@@ -749,19 +750,20 @@
 
 .cp-tmpl-save-btn {
   flex: 1;
-  height: 30px;
-  padding: 0 9px;
+  min-height: 32px;
+  padding: var(--btn-pad-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: var(--btn-gap-sm);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   white-space: nowrap;
-  border-radius: 4px;
+  border-radius: var(--btn-radius);
   background-color: var(--canvas);
-  border: 1px solid var(--neutral-1);
+  border: 1px solid var(--btn-border);
   color: var(--ink);
   cursor: pointer;
   transition:
@@ -791,12 +793,13 @@
 }
 
 .cp-tmpl-mgr-btn {
-  height: 30px;
-  padding: 0 11px;
+  min-height: 32px;
+  padding: var(--btn-pad-sm);
   font-size: 12px;
   font-weight: 600;
-  border-radius: 4px;
-  gap: 5px;
+  line-height: 1;
+  border-radius: var(--btn-radius);
+  gap: var(--btn-gap-sm);
   white-space: nowrap;
 }
 
@@ -1804,12 +1807,13 @@
 }
 
 .cp-add-btn {
-  height: 30px;
-  padding: 0 12px;
+  min-height: 32px;
+  padding: var(--btn-pad-sm);
   font-size: 12px;
   font-weight: 600;
-  border-radius: var(--radius-sm);
-  gap: 5px;
+  line-height: 1;
+  border-radius: var(--btn-radius);
+  gap: var(--btn-gap-sm);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -2635,14 +2639,16 @@
 }
 
 .cp-tm-save-cta {
-  height: 32px;
-  padding: 0 13px;
+  min-height: 34px;
+  padding: var(--btn-pad-sm);
   font-size: 12px;
   font-weight: 600;
-  border-radius: 6px;
+  line-height: 1;
+  border-radius: var(--btn-radius);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: var(--btn-gap-sm);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -3186,18 +3192,20 @@
 }
 
 .cp-tm-action-btn {
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 6px;
+  min-height: 34px;
+  padding: var(--btn-pad-sm);
+  border-radius: var(--btn-radius);
   background-color: var(--canvas);
-  border: 1px solid var(--neutral-1);
+  border: 1px solid var(--btn-border);
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  gap: var(--btn-gap-sm);
   cursor: pointer;
   white-space: nowrap;
   transition:

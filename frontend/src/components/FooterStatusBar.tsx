@@ -479,11 +479,11 @@ export const FooterStatusBar: React.FC = () => {
               (!showBatchInPill && (health === 'uploading' || health === 'indexing')) ? (
                 <GooeyOrbitLoader size="xs" />
               ) : !showBatchInPill && health === 'bypassed' ? (
-                <Zap size={12} aria-hidden="true" />
+                <Zap size={16} aria-hidden="true" />
               ) : pillTone === 'warning' ? (
-                <AlertTriangle size={12} aria-hidden="true" />
+                <AlertTriangle size={16} aria-hidden="true" />
               ) : (
-                <CheckCircle2 size={12} aria-hidden="true" />
+                <CheckCircle2 size={16} aria-hidden="true" />
               )}
               <span>{pillLabel}</span>
             </button>

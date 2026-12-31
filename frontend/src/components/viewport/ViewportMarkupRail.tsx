@@ -254,7 +254,7 @@ export const ViewportMarkupRail: React.FC<ViewportMarkupRailProps> = ({
             }}
             title="Box Border style"
           >
-            <Square size={13} />
+            <Square size={16} aria-hidden="true"/>
           </button>
           <button
             type="button"

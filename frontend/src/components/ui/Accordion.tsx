@@ -44,7 +44,7 @@ export const Accordion: React.FC<AccordionProps> = ({
           {badge}
         </span>
         <ChevronDown
-          size={15}
+          size={16}
           strokeWidth={1.75}
           aria-hidden="true"
           className="ui-accordion-chevron"

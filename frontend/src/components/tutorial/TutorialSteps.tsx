@@ -57,7 +57,7 @@ export const OverviewStep: React.FC = () => {
           aria-pressed={selectedPaneId === headerPane.id}
         >
           <span className="tut-overview-bar-title">
-            <Search size={13} strokeWidth={1.75} aria-hidden="true" />
+            <Search size={16} strokeWidth={1.75} aria-hidden="true" />
             <span>Header: Active PDF switcher, search bar, scope toggle, and Vault</span>
           </span>
           <kbd className="tut-kbd tut-kbd--sm">V</kbd>
@@ -304,9 +304,9 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
             onClick={() => onCopyQuery(testerQuery.trim())}
           >
             {isTesterCopied ? (
-              <Check size={12} className="motion-pop-check" aria-hidden="true" />
+              <Check size={16} className="motion-pop-check" aria-hidden="true" />
             ) : (
-              <Copy size={12} aria-hidden="true" />
+              <Copy size={16} aria-hidden="true" />
             )}
             <span>{isTesterCopied ? 'Copied' : 'Copy'}</span>
           </button>
@@ -391,12 +391,12 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
                   <span className="tut-cheat-action-pill" data-copied={isCopied ? 'true' : undefined}>
                     {isCopied ? (
                       <>
-                        <Check size={11} className="motion-pop-check" aria-hidden="true" />
+                        <Check size={16} className="motion-pop-check" aria-hidden="true" />
                         <span>Copied</span>
                       </>
                     ) : (
                       <>
-                        <Copy size={11} aria-hidden="true" />
+                        <Copy size={16} aria-hidden="true" />
                         <span>Try</span>
                       </>
                     )}

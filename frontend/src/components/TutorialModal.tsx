@@ -318,7 +318,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                     className="tut-rail-item"
                   >
                     <span className="tut-rail-icon">
-                      {isSeen ? <Check size={12} strokeWidth={2.4} aria-hidden="true" /> : STEP_ICONS[step.id]}
+                      {isSeen ? <Check size={16} strokeWidth={2} aria-hidden="true" /> : STEP_ICONS[step.id]}
                     </span>
                     <span className="tut-rail-text">
                       <span className="tut-rail-title">
@@ -416,7 +416,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
               disabled={isFirst}
               className="btn-ghost tut-footer-btn"
             >
-              <ArrowLeft size={14} aria-hidden="true" />
+              <ArrowLeft size={16} aria-hidden="true" />
               <span>Back</span>
             </button>
 
@@ -426,7 +426,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                 onClick={handleOpenVault}
                 className="btn-primary tut-footer-btn"
               >
-                <Database size={14} aria-hidden="true" />
+                <Database size={16} aria-hidden="true" />
                 <span>Open Vault</span>
               </button>
             ) : (
@@ -436,7 +436,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                 className="btn-primary tut-footer-btn"
               >
                 <span>Next</span>
-                <ArrowRight size={14} aria-hidden="true" />
+                <ArrowRight size={16} aria-hidden="true" />
               </button>
             )}
           </div>

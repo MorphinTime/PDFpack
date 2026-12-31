@@ -219,7 +219,7 @@ export const FailClosedAlertModal: React.FC = () => {
                       }}
                     >
                       <span>Inspect Sheet {pageNum}</span>
-                      <ArrowRight size={12} />
+                      <ArrowRight size={16} aria-hidden="true"/>
                     </button>
                   </div>
                 );

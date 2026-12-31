@@ -349,7 +349,7 @@ export const VaultPane: React.FC = () => {
         aria-label="Expand Vault panel"
       >
         <span className="pane-expand-icon" aria-hidden="true">
-          <PanelLeftOpen size={16} />
+          <PanelLeftOpen size={16} aria-hidden="true"/>
         </span>
         <span
           style={{
@@ -506,7 +506,7 @@ export const VaultPane: React.FC = () => {
                   aria-label="Add selected files to WorkPack"
                   tabIndex={selectedIds.size > 0 ? 0 : -1}
                 >
-                  <FilePlus size={14} aria-hidden="true" />
+                  <FilePlus size={16} aria-hidden="true" />
                   <span>Add</span>
                 </button>
                 <button
@@ -712,7 +712,7 @@ export const VaultPane: React.FC = () => {
                 handleOpenDocument(activeMenuDoc.document_id);
               }}
             >
-              <ExternalLink size={13} />
+              <ExternalLink size={16} aria-hidden="true"/>
               <span>Open in viewer</span>
             </button>
 
@@ -722,7 +722,7 @@ export const VaultPane: React.FC = () => {
               className="vault-action-item"
               onClick={() => handleAddDocToPack(activeMenuDoc)}
             >
-              <FilePlus size={13} />
+              <FilePlus size={16} aria-hidden="true"/>
               <span>Add all sheets to WorkPack</span>
             </button>
 
@@ -735,7 +735,7 @@ export const VaultPane: React.FC = () => {
                 await navigator.clipboard.writeText(activeMenuDoc.document_id);
               }}
             >
-              <Copy size={13} />
+              <Copy size={16} aria-hidden="true"/>
               <span>Copy Document ID</span>
             </button>
 
@@ -752,7 +752,7 @@ export const VaultPane: React.FC = () => {
                 }
               }}
             >
-              <Download size={13} />
+              <Download size={16} aria-hidden="true"/>
               <span>Download original PDF</span>
             </button>
 
@@ -768,7 +768,7 @@ export const VaultPane: React.FC = () => {
                 setConfirmDelete({ ids: [target.document_id], label: target.filename });
               }}
             >
-              <Trash2 size={13} />
+              <Trash2 size={16} aria-hidden="true"/>
               <span>Delete from Vault</span>
             </button>
           </div>,

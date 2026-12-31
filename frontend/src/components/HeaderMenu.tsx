@@ -279,12 +279,12 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
                 >
                   {copied ? (
                     <>
-                      <Check size={11} aria-hidden="true" />
+                      <Check size={16} aria-hidden="true" />
                       <span>Copied</span>
                     </>
                   ) : (
                     <>
-                      <Copy size={11} aria-hidden="true" />
+                      <Copy size={16} aria-hidden="true" />
                       <span>{shortSessionId}</span>
                     </>
                   )}
@@ -320,7 +320,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
               }}
             >
               <span className="header-menu-item-main">
-                <Info size={14} aria-hidden="true" />
+                <Info size={16} aria-hidden="true" />
                 <span>About</span>
               </span>
             </button>
@@ -340,7 +340,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
               }}
             >
               <span className="header-menu-item-main">
-                <Trash2 size={14} aria-hidden="true" />
+                <Trash2 size={16} aria-hidden="true" />
                 <span>Wipe data</span>
               </span>
             </button>
@@ -364,7 +364,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
               }}
             >
               <span className="header-menu-item-main">
-                <Lock size={14} aria-hidden="true" />
+                <Lock size={16} aria-hidden="true" />
                 <span>Lock</span>
               </span>
             </button>

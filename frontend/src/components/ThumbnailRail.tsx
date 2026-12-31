@@ -246,7 +246,7 @@ export const ThumbnailRail: React.FC = () => {
         aria-label="Expand Pages rail"
       >
         <span className="pane-expand-icon" aria-hidden="true">
-          <PanelLeftOpen size={16} />
+          <PanelLeftOpen size={16} aria-hidden="true"/>
         </span>
         <span
           style={{
@@ -370,7 +370,7 @@ export const ThumbnailRail: React.FC = () => {
             className="btn-muted ready-search-cta"
           >
             <span>Open vault</span>
-            <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+            <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
       ) : (

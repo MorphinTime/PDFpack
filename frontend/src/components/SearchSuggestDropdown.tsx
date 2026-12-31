@@ -341,7 +341,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
           </span>
 
           <span className="header-search-suggest-enter-slot" aria-hidden="true">
-            {isActive && <CornerDownLeft size={12} strokeWidth={2.2} />}
+            {isActive && <CornerDownLeft size={16} strokeWidth={2} aria-hidden="true"/>}
           </span>
         </span>
       </button>
@@ -478,7 +478,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
               onClick={onOpenGuide}
               title="Open the search guide"
             >
-              <BookOpen size={12} aria-hidden="true" />
+              <BookOpen size={16} aria-hidden="true" />
               <span>Search tips</span>
             </button>
           )}

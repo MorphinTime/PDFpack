@@ -131,7 +131,7 @@ export default function GlobalError({ error, reset }: ErrorProps) {
               fontSize: '14px',
             }}
           >
-            <RotateCcw size={16} />
+            <RotateCcw size={16} aria-hidden="true"/>
             Try again
           </button>
 
@@ -144,7 +144,7 @@ export default function GlobalError({ error, reset }: ErrorProps) {
               color: 'var(--body)',
             }}
           >
-            <RefreshCw size={16} />
+            <RefreshCw size={16} aria-hidden="true"/>
             Reload page
           </button>
         </div>

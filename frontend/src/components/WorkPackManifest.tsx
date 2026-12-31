@@ -252,7 +252,7 @@ export const WorkPackManifest: React.FC = () => {
         aria-label="Expand WorkPack"
       >
         <span className="pane-expand-icon" aria-hidden="true">
-          <PanelRightOpen size={16} />
+          <PanelRightOpen size={16} aria-hidden="true"/>
         </span>
         <span
           style={{
@@ -381,12 +381,12 @@ export const WorkPackManifest: React.FC = () => {
                   fontSize: '11px',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: '6px',
                   whiteSpace: 'nowrap',
                 }}
                 title="Clear all compiled sheets across all documents"
               >
-                <Trash2 size={12} />
+                <Trash2 size={16} aria-hidden="true"/>
                 <span>Clear</span>
               </button>
             )}
@@ -446,7 +446,7 @@ export const WorkPackManifest: React.FC = () => {
                   fontWeight: 500,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: '6px',
                   whiteSpace: 'nowrap',
                   backgroundColor: 'var(--surface-alt)',
                   border: '1px solid var(--neutral-1)',
@@ -464,7 +464,7 @@ export const WorkPackManifest: React.FC = () => {
                 }}
                 title="Sort sheets naturally by document name and sheet number (1 → 9)"
               >
-                <ArrowDownAZ size={12} />
+                <ArrowDownAZ size={16} aria-hidden="true"/>
                 <span>Sort 1-9</span>
               </button>
 
@@ -479,7 +479,7 @@ export const WorkPackManifest: React.FC = () => {
                   fontWeight: 500,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: '6px',
                   backgroundColor: 'var(--surface-alt)',
                   border: '1px solid var(--neutral-1)',
                   borderRadius: 'var(--radius-xs)',
@@ -496,7 +496,7 @@ export const WorkPackManifest: React.FC = () => {
                 }}
                 title="Reverse sequence order of compiled sheets (9 → 1)"
               >
-                <ArrowUpDown size={12} />
+                <ArrowUpDown size={16} aria-hidden="true"/>
                 <span>Reverse</span>
               </button>
             </div>
@@ -547,7 +547,7 @@ export const WorkPackManifest: React.FC = () => {
                 className="btn-muted ready-search-cta"
               >
                 <span>Open vault</span>
-                <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+                <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -1141,12 +1141,12 @@ export const WorkPackManifest: React.FC = () => {
                             cursor: 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '4px',
+                            gap: '6px',
                             flexShrink: 0,
                           }}
                           title="Remove from WorkPack"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size={16} aria-hidden="true"/>
                           <span>Remove</span>
                         </button>
                       </div>
@@ -1194,7 +1194,7 @@ export const WorkPackManifest: React.FC = () => {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '4px',
+              gap: '6px',
               fontSize: '12px',
               fontWeight: 500,
               cursor: 'pointer',
@@ -1211,10 +1211,10 @@ export const WorkPackManifest: React.FC = () => {
             title="Open Cover Page & Audit Trail Studio with live side-by-side interactive preview"
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1, overflow: 'hidden' }}>
-              <Settings2 size={14} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
+              <Settings2 size={16} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} aria-hidden="true"/>
               <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Cover page</span>
             </div>
-            <Maximize2 size={12} color="var(--muted)" style={{ flexShrink: 0 }} />
+            <Maximize2 size={16} color="var(--muted)" style={{ flexShrink: 0 }} aria-hidden="true"/>
           </button>
 
           {/* Quick Cover Page Toggle Switch (unified ui-switch primitive) */}
@@ -1261,7 +1261,7 @@ export const WorkPackManifest: React.FC = () => {
             <>Exporting WorkPack…</>
           ) : (
             <>
-              <Download size={16} strokeWidth={1.5} style={{ flexShrink: 0 }} />
+              <Download size={16} strokeWidth={1.5} style={{ flexShrink: 0 }} aria-hidden="true"/>
               <span style={{ whiteSpace: 'nowrap' }}>
                 Export WorkPack
               </span>

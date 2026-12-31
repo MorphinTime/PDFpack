@@ -177,7 +177,7 @@ export const DuplicateFileModal: React.FC = () => {
               gap: '6px',
             }}
           >
-            <Copy size={14} aria-hidden="true" />
+            <Copy size={16} aria-hidden="true" />
             Upload as copy
           </button>
           <button

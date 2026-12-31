@@ -534,7 +534,7 @@ export const VaultManagerModal: React.FC = () => {
                 color: 'var(--muted)',
               }}
             >
-              <RefreshCw size={13} className={isRefreshing ? 'spin-slow' : ''} />
+              <RefreshCw size={16} className={isRefreshing ? 'spin-slow' : ''} aria-hidden="true"/>
               <span>Refresh</span>
             </button>
 
@@ -796,7 +796,7 @@ export const VaultManagerModal: React.FC = () => {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <Layers size={14} strokeWidth={1.5} color={activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} />
+                <Layers size={16} strokeWidth={1.5} color={activeTab === 'IN_PACK' ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} aria-hidden="true"/>
                 <span>In WorkPack</span>
                 <span
                   style={{
@@ -837,7 +837,7 @@ export const VaultManagerModal: React.FC = () => {
               }}
               title="Upload one or more PDF files"
             >
-              <Upload size={14} aria-hidden="true" style={{ flexShrink: 0 }} />
+              <Upload size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
               <span>Upload PDF</span>
             </button>
 
@@ -856,7 +856,7 @@ export const VaultManagerModal: React.FC = () => {
               }}
               title="Empty all files from the vault"
             >
-              <Flame size={14} strokeWidth={1.5} aria-hidden="true" style={{ flexShrink: 0 }} />
+              <Flame size={16} strokeWidth={1.5} aria-hidden="true" style={{ flexShrink: 0 }} />
               <span>Empty vault</span>
             </button>
           </div>
@@ -940,7 +940,7 @@ export const VaultManagerModal: React.FC = () => {
                 {isAddingBulkToPack ? (
                   <SlidingPuzzleLoader size="xs" />
                 ) : (
-                  <Layers size={13} aria-hidden="true" />
+                  <Layers size={16} aria-hidden="true" />
                 )}
                 <span>Add Selected Sheets to WorkPack</span>
               </button>
@@ -962,7 +962,7 @@ export const VaultManagerModal: React.FC = () => {
                 {isDeleting ? (
                   <SlidingPuzzleLoader size="xs" />
                 ) : (
-                  <Trash2 size={13} aria-hidden="true" />
+                  <Trash2 size={16} aria-hidden="true" />
                 )}
                 <span>Purge Selected ({selectedIds.length})</span>
               </button>
@@ -1249,9 +1249,9 @@ export const VaultManagerModal: React.FC = () => {
                             >
                               <span>SHA: {shaPreview}</span>
                               {copiedText === doc.sha256 ? (
-                                <Check size={11} color="var(--success-text)" aria-hidden="true" />
+                                <Check size={16} color="var(--success-text)" aria-hidden="true" />
                               ) : (
-                                <Copy size={11} aria-hidden="true" />
+                                <Copy size={16} aria-hidden="true" />
                               )}
                             </button>
                           )}
@@ -1366,7 +1366,7 @@ export const VaultManagerModal: React.FC = () => {
                     setVaultModal(false);
                   }}
                 >
-                  <Eye size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
+                  <Eye size={16} color="var(--primary)" style={{ flexShrink: 0 }} aria-hidden="true"/>
                   <span>Inspect</span>
                 </button>
 
@@ -1380,7 +1380,7 @@ export const VaultManagerModal: React.FC = () => {
                       removeAllSheetsFromWorkPack(targetDoc.document_id);
                     }}
                   >
-                    <Check size={14} color="#059669" style={{ flexShrink: 0 }} />
+                    <Check size={16} color="#059669" style={{ flexShrink: 0 }} aria-hidden="true"/>
                     <span>Remove from WorkPack</span>
                     <span className="vault-action-meta">
                       <RollingNumber value={inPackCount} ariaLive="off" />/
@@ -1397,7 +1397,7 @@ export const VaultManagerModal: React.FC = () => {
                       addAllSheetsToWorkPack(targetDoc.document_id);
                     }}
                   >
-                    <Plus size={14} color="var(--primary)" style={{ flexShrink: 0 }} />
+                    <Plus size={16} color="var(--primary)" style={{ flexShrink: 0 }} aria-hidden="true"/>
                     <span>{partialInPack ? 'Add remaining' : 'Add to WorkPack'}</span>
                     <span className="vault-action-meta">
                       {partialInPack ? (
@@ -1426,7 +1426,7 @@ export const VaultManagerModal: React.FC = () => {
                   {isDownloading ? (
                     <SlidingPuzzleLoader size="xs" style={{ color: 'var(--muted)', flexShrink: 0 }} />
                   ) : (
-                    <Download size={14} color="var(--muted)" style={{ flexShrink: 0 }} />
+                    <Download size={16} color="var(--muted)" style={{ flexShrink: 0 }} aria-hidden="true"/>
                   )}
                   <span>{isDownloading ? 'Downloading...' : 'Download PDF'}</span>
                 </button>
@@ -1443,7 +1443,7 @@ export const VaultManagerModal: React.FC = () => {
                     handleDeleteSingle(targetDoc.document_id, targetDoc.filename, e);
                   }}
                 >
-                  <Trash2 size={14} style={{ flexShrink: 0 }} />
+                  <Trash2 size={16} style={{ flexShrink: 0 }} aria-hidden="true"/>
                   <span>Delete from vault</span>
                 </button>
               </div>,

@@ -342,12 +342,12 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
               onClick={startIndexingForDocument}
               style={{ width: '100%', height: '34px', fontSize: '12px' }}
             >
-              <Zap size={13} aria-hidden="true" />
+              <Zap size={16} aria-hidden="true" />
               <span>Index now</span>
             </button>
           )}
         <button type="button" className="evidence-clear-btn" onClick={clearSearch}>
-          <X size={12} strokeWidth={2} />
+          <X size={16} strokeWidth={2} aria-hidden="true"/>
           Clear search
         </button>
         <button

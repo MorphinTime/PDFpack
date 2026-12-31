@@ -93,12 +93,12 @@ export function DesktopOnlyGate({ children }: DesktopOnlyGateProps) {
           >
             {copied ? (
               <>
-                <Check size={15} aria-hidden="true" />
+                <Check size={16} aria-hidden="true" />
                 <span>Copied</span>
               </>
             ) : (
               <>
-                <Copy size={15} aria-hidden="true" />
+                <Copy size={16} aria-hidden="true" />
                 <span>Copy link</span>
               </>
             )}
@@ -110,7 +110,7 @@ export function DesktopOnlyGate({ children }: DesktopOnlyGateProps) {
             onClick={handleSignOut}
             disabled={signingOut}
           >
-            <LogOut size={15} aria-hidden="true" />
+            <LogOut size={16} aria-hidden="true" />
             <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
           </button>
         </div>

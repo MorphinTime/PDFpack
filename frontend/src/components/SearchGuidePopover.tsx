@@ -606,7 +606,7 @@ export const SearchGuidePopover: React.FC<SearchGuidePopoverProps> = ({
           onClick={resetSearchOptions}
           disabled={!hasCustomOptions}
         >
-          <RotateCcw size={11} aria-hidden="true" />
+          <RotateCcw size={16} aria-hidden="true" />
           <span>Reset</span>
         </button>
       </div>

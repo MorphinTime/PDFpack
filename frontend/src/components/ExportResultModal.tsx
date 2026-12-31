@@ -98,10 +98,10 @@ const CopyMorphButton: React.FC<CopyMorphButtonProps> = ({
     >
       <span className="erm-copy-glyphs" aria-hidden="true">
         <span className="erm-copy-glyph erm-copy-glyph--copy">
-          <Copy size={13} strokeWidth={1.5} />
+          <Copy size={16} strokeWidth={1.5} aria-hidden="true"/>
         </span>
         <span className="erm-copy-glyph erm-copy-glyph--check">
-          <Check size={13} strokeWidth={2} />
+          <Check size={16} strokeWidth={2} aria-hidden="true"/>
         </span>
       </span>
       <span>{copied ? copiedLabel : label}</span>
@@ -573,7 +573,7 @@ export const ExportResultModal: React.FC = () => {
                         {isSavingRename ? (
                           <SoftDialLoader size="xs" />
                         ) : (
-                          <Check size={13} strokeWidth={2} aria-hidden="true" />
+                          <Check size={16} strokeWidth={2} aria-hidden="true" />
                         )}
                         Save
                       </button>
@@ -616,7 +616,7 @@ export const ExportResultModal: React.FC = () => {
                         onClick={startRename}
                         title="Rename file"
                       >
-                        <Pencil size={12} strokeWidth={1.5} aria-hidden="true" />
+                        <Pencil size={16} strokeWidth={1.5} aria-hidden="true" />
                         <span>Rename</span>
                       </button>
 
@@ -788,7 +788,7 @@ export const ExportResultModal: React.FC = () => {
                         : `Show all ${sheetEntries.length} sheets`}
                     </span>
                     <ChevronDown
-                      size={14}
+                      size={16}
                       strokeWidth={1.75}
                       className={`erm-chevron${sheetsExpanded ? ' erm-chevron--open' : ''}`}
                       aria-hidden="true"
@@ -813,7 +813,7 @@ export const ExportResultModal: React.FC = () => {
             >
               <span className="erm-section-title-group">
                 <ShieldCheck
-                  size={15}
+                  size={16}
                   strokeWidth={1.75}
                   style={{
                     color: exportResult.integrity_verified
@@ -832,7 +832,7 @@ export const ExportResultModal: React.FC = () => {
                   {expiry.short === 'Expired' ? 'Expired' : `Expires ${expiry.short}`}
                 </span>
                 <ChevronDown
-                  size={15}
+                  size={16}
                   strokeWidth={1.75}
                   className={`erm-chevron${detailsOpen ? ' erm-chevron--open' : ''}`}
                   aria-hidden="true"
@@ -979,7 +979,7 @@ export const ExportResultModal: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <Eye size={14} strokeWidth={1.6} aria-hidden="true" />
+                  <Eye size={16} strokeWidth={1.6} aria-hidden="true" />
                   <span>Preview</span>
                 </>
               )}

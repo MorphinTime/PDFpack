@@ -176,7 +176,7 @@ export const EvidenceMatrix: React.FC = () => {
         aria-label="Expand Matches panel"
       >
         <span className="pane-expand-icon" aria-hidden="true">
-          <PanelRightOpen size={16} />
+          <PanelRightOpen size={16} aria-hidden="true"/>
         </span>
         <span
           style={{
@@ -367,7 +367,7 @@ export const EvidenceMatrix: React.FC = () => {
                 className="btn-muted ready-search-cta"
               >
                 <span>Search entire vault</span>
-                <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+                <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
           ) : searchError ? (
@@ -465,7 +465,7 @@ export const EvidenceMatrix: React.FC = () => {
                     onClick={startIndexingForDocument}
                     className="btn-primary btn-press ready-search-cta"
                   >
-                    <Zap size={13} aria-hidden="true" />
+                    <Zap size={16} aria-hidden="true" />
                     <span>Index now</span>
                   </button>
                 ) : (
@@ -475,7 +475,7 @@ export const EvidenceMatrix: React.FC = () => {
                     className="btn-muted ready-search-cta"
                   >
                     <span>See search syntax</span>
-                    <ArrowRight size={13} strokeWidth={2.2} aria-hidden="true" />
+                    <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
                   </button>
                 )}
               </div>

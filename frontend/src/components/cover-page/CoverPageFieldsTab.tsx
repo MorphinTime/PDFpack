@@ -53,7 +53,7 @@ export const CoverPageFieldsTab: React.FC<CoverPageFieldsTabProps> = ({
               className="btn-primary cp-add-btn"
               onClick={addField}
             >
-              <Plus size={13} aria-hidden="true" />
+              <Plus size={16} aria-hidden="true" />
               <span>Add field</span>
             </button>
           )}
@@ -78,7 +78,7 @@ export const CoverPageFieldsTab: React.FC<CoverPageFieldsTabProps> = ({
               className="btn-primary cp-empty-cta"
               onClick={addField}
             >
-              <Plus size={14} aria-hidden="true" />
+              <Plus size={16} aria-hidden="true" />
               <span>Add field</span>
             </button>
           </div>

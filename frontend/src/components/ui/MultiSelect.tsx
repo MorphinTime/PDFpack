@@ -163,7 +163,7 @@ export const MultiSelect: React.FC<MultiSelectProps> = ({
                   onClick={() => toggleValue(opt)}
                 >
                   <span>{opt.label}</span>
-                  {selected && <Check size={14} aria-hidden="true" />}
+                  {selected && <Check size={16} aria-hidden="true" />}
                 </button>
               );
             })

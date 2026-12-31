@@ -94,14 +94,14 @@ export const TemplatesDropdown: React.FC<TemplatesDropdownProps> = ({
         }}
         title="Choose a template or manage saved templates"
       >
-        <Layers size={14} className="cp-hdr-templates-icon" aria-hidden="true" />
+        <Layers size={16} className="cp-hdr-templates-icon" aria-hidden="true" />
         <span>Templates</span>
         {templatesList.length > 0 && (
           <span className="cp-hdr-count-badge">
             <RollingNumber value={templatesList.length} ariaLive="off" />
           </span>
         )}
-        <ChevronDown size={13} className="cp-hdr-chevron" aria-hidden="true" />
+        <ChevronDown size={16} className="cp-hdr-chevron" aria-hidden="true" />
       </button>
 
       {presetMenuPresence.shouldRender && (
@@ -287,7 +287,7 @@ export const TemplatesDropdown: React.FC<TemplatesDropdownProps> = ({
                               </svg>
                             </span>
                           ) : (
-                            <ArrowRight size={13} className="cp-tmpl-apply-hint" />
+                            <ArrowRight size={16} className="cp-tmpl-apply-hint" aria-hidden="true"/>
                           )}
                         </span>
                       </button>
@@ -307,7 +307,7 @@ export const TemplatesDropdown: React.FC<TemplatesDropdownProps> = ({
                 onOpenQuickSave();
               }}
             >
-              <Plus size={13} aria-hidden="true" />
+              <Plus size={16} aria-hidden="true" />
               <span>Save current...</span>
             </button>
 
@@ -320,7 +320,7 @@ export const TemplatesDropdown: React.FC<TemplatesDropdownProps> = ({
               }}
             >
               <span>Manage library</span>
-              <ArrowRight size={13} aria-hidden="true" />
+              <ArrowRight size={16} aria-hidden="true" />
             </button>
           </div>
         </div>

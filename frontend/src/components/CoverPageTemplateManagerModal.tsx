@@ -541,7 +541,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
               onClick={openSaveDialog}
               className="btn-primary btn-press-soft cp-tm-save-cta"
             >
-              <Plus size={14} aria-hidden="true" />
+              <Plus size={16} aria-hidden="true" />
               <span>Save current</span>
             </button>
 
@@ -683,7 +683,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                       className="btn-primary btn-press-soft cp-tm-save-cta"
                       onClick={openSaveDialog}
                     >
-                      <Plus size={14} aria-hidden="true" />
+                      <Plus size={16} aria-hidden="true" />
                       <span>Save current</span>
                     </button>
                   ) : null}
@@ -836,7 +836,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                         </>
                       ) : (
                         <>
-                          <Copy size={13} aria-hidden="true" />
+                          <Copy size={16} aria-hidden="true" />
                           <span>Duplicate</span>
                         </>
                       )}
@@ -850,7 +850,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                           title="Update with current studio settings"
                           onClick={() => openOverwriteDialog(selectedTemplate)}
                         >
-                          <RefreshCw size={13} aria-hidden="true" />
+                          <RefreshCw size={16} aria-hidden="true" />
                           <span>Update</span>
                         </button>
 
@@ -859,7 +859,7 @@ export const CoverPageTemplateManagerModal: React.FC<CoverPageTemplateManagerMod
                           className="cp-tm-action-btn"
                           onClick={() => openEditDialog(selectedTemplate)}
                         >
-                          <Pencil size={13} aria-hidden="true" />
+                          <Pencil size={16} aria-hidden="true" />
                           <span>Edit</span>
                         </button>
 

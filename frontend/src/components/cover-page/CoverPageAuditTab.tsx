@@ -147,7 +147,7 @@ export const CoverPageAuditTab: React.FC<CoverPageAuditTabProps> = ({
                         }`}
                         aria-hidden="true"
                       >
-                        <ArrowUp size={14} strokeWidth={2.2} />
+                        <ArrowUp size={16} strokeWidth={2} aria-hidden="true"/>
                       </span>
                       <span id="cp-sort-dir-value">
                         {coverPageConfig.audit_table_sort_order === 'desc' ? 'Descending' : 'Ascending'}
@@ -230,7 +230,7 @@ export const CoverPageAuditTab: React.FC<CoverPageAuditTabProps> = ({
                     disabled={!coverPageConfig.show_audit_table}
                     onClick={addCustomAuditRow}
                   >
-                    <Plus size={13} aria-hidden="true" />
+                    <Plus size={16} aria-hidden="true" />
                     <span>Add row</span>
                   </button>
                 )}
@@ -262,7 +262,7 @@ export const CoverPageAuditTab: React.FC<CoverPageAuditTabProps> = ({
                     disabled={!coverPageConfig.show_audit_table}
                     onClick={addCustomAuditRow}
                   >
-                    <Plus size={14} aria-hidden="true" />
+                    <Plus size={16} aria-hidden="true" />
                     <span>Add custom row</span>
                   </button>
                 </div>

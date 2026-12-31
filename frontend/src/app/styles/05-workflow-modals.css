@@ -1956,18 +1956,20 @@
 
 /* Controls inside rows */
 .batch-skip-btn {
-  height: 26px;
-  padding: 0 9px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--danger-border);
+  min-height: 28px;
+  padding: 6px 10px;
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--danger-border-strong);
   background-color: var(--surface-alt);
   color: var(--danger-text);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: var(--btn-gap-sm);
   cursor: pointer;
   white-space: nowrap;
   transition:
@@ -2044,18 +2046,20 @@
 }
 
 .batch-open-btn {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--neutral-1);
+  min-height: 28px;
+  padding: 6px 10px;
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--btn-border);
   background-color: var(--surface-alt);
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  gap: var(--btn-gap-sm);
   cursor: pointer;
   box-shadow: var(--shadow-btn-rest);
   transition:
@@ -3215,20 +3219,21 @@
 }
 
 .orient-tool-btn {
-  height: 54px;
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--neutral-1);
+  min-height: 54px;
+  padding: var(--btn-pad-sm);
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--btn-border);
   background-color: var(--surface-alt);
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 500;
-  display: flex;
+  line-height: 1;
+  display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--btn-gap-sm);
   cursor: pointer;
   box-shadow: var(--shadow-btn-rest);
   transition:
@@ -3627,16 +3632,18 @@
 }
 
 .orient-btn-quick {
-  height: 38px;
-  padding: 0 16px;
+  min-height: 38px;
+  padding: var(--btn-pad);
   font-size: 13px;
   font-weight: 600;
+  line-height: 1;
   color: var(--ink);
   background-color: var(--canvas);
-  border: 1px solid var(--neutral-1);
+  border: 1px solid var(--btn-border);
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  gap: var(--btn-gap);
   box-shadow: var(--shadow-sm);
   white-space: nowrap;
   flex-shrink: 0;
@@ -4027,17 +4034,19 @@
 }
 
 .erm-icon-action {
-  height: 28px;
-  padding: 0 9px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--neutral-1);
+  min-height: 30px;
+  padding: var(--btn-pad-sm);
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--btn-border);
   background-color: var(--surface-alt);
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  gap: var(--btn-gap-sm);
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
@@ -4184,10 +4193,11 @@
 }
 
 .erm-rename-btn {
-  height: 32px;
-  padding: 0 12px;
+  min-height: 32px;
+  padding: var(--btn-pad-sm);
   font-size: 12px;
-  gap: 5px;
+  line-height: 1;
+  gap: var(--btn-gap-sm);
 }
 
 .erm-rename-hint {
@@ -4621,15 +4631,16 @@
 }
 
 .erm-footer-btn {
-  height: 38px;
-  padding: 0 16px;
+  min-height: 38px;
+  padding: var(--btn-pad);
   font-size: 13px;
   font-weight: 500;
+  line-height: 1;
 }
 
 .erm-close-action {
   color: var(--muted);
-  border-color: var(--neutral-1);
+  border-color: var(--btn-border);
 }
 
 .erm-close-action:hover:not(:disabled) {
@@ -5624,9 +5635,10 @@
 }
 
 .tut-copy-btn {
-  height: 36px;
-  padding: 0 12px;
+  min-height: 36px;
+  padding: var(--btn-pad-sm);
   font-size: var(--text-sm);
+  line-height: 1;
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -6323,9 +6335,10 @@
 }
 
 .tut-footer-btn {
-  height: 36px;
-  padding: 0 16px;
+  min-height: 38px;
+  padding: var(--btn-pad);
   font-size: var(--text-base);
+  line-height: 1;
   white-space: nowrap;
 }
 

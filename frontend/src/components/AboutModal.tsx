@@ -416,9 +416,9 @@ export const AboutModal: React.FC = () => {
               title="Copy system and build diagnostics to clipboard"
             >
               {copied ? (
-                <Check key="check" size={13} color="var(--success-text)" className="motion-pop-check" />
+                <Check key="check" size={16} color="var(--success-text)" className="motion-pop-check" aria-hidden="true"/>
               ) : (
-                <Copy key="copy" size={13} />
+                <Copy key="copy" size={16} aria-hidden="true"/>
               )}
               <span key={copied ? 'copied-lbl' : 'copy-lbl'} className="motion-chip-swap">
                 {copied ? 'Copied Diagnostics' : 'Copy System Info'}

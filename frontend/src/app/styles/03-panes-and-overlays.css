@@ -453,14 +453,15 @@ main [style*="overflow"] {
 
 .btn-fit-window {
   --btn-rest-bg: var(--canvas);
-  --btn-rest-border: var(--neutral-1);
+  --btn-rest-border: var(--btn-border);
   --btn-rest-color: var(--ink);
   height: 28px;
-  padding: 0 9px;
-  border-radius: var(--radius-sm);
+  padding: 0 10px;
+  border-radius: var(--btn-radius);
   font-size: 12px;
   font-weight: 500;
-  gap: 5px;
+  line-height: 1;
+  gap: var(--btn-gap-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -949,11 +950,12 @@ main [style*="overflow"] {
 .workpack-toggle-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--neutral-1);
+  justify-content: center;
+  gap: var(--btn-gap-sm);
+  min-height: 28px;
+  padding: 6px 10px;
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--btn-border);
   background-color: var(--surface);
   color: var(--body);
   font-size: 11px;
@@ -1325,14 +1327,16 @@ main [style*="overflow"] {
 }
 
 .ready-search-cta {
-  height: 30px;
-  padding: 0 12px;
+  min-height: 32px;
+  padding: var(--btn-pad-sm);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   color: var(--primary);
   margin-top: 4px;
   border-radius: var(--radius-full);
   border: 1px solid transparent;
+  gap: var(--btn-gap-sm);
   animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) 150ms both;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
@@ -2289,18 +2293,20 @@ main [style*="overflow"] {
 
 .evidence-clear-btn {
   width: 100%;
-  height: 32px;
-  border-radius: var(--radius-xs);
-  border: 1px solid var(--neutral-1);
+  min-height: 34px;
+  padding: var(--btn-pad-sm);
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--btn-border);
   background-color: var(--surface-alt);
   color: var(--muted);
   font-size: var(--text-sm);
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--btn-gap-sm);
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
@@ -2869,13 +2875,13 @@ main [style*="overflow"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 0 8px;
+  gap: var(--btn-gap-sm);
+  padding: 0 10px;
   font-family: var(--font-sans);
   font-size: var(--text-micro);
   font-weight: 600;
   line-height: 1;
-  border-radius: var(--radius-xs);
+  border-radius: var(--btn-radius);
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;

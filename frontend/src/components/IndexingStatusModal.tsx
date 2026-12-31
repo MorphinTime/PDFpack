@@ -684,7 +684,7 @@ export const IndexingStatusModal: React.FC = () => {
                         }}
                       >
                         <span>Review & export</span>
-                        <ChevronRight size={12} aria-hidden="true" />
+                        <ChevronRight size={16} aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -969,9 +969,9 @@ export const IndexingStatusModal: React.FC = () => {
                                     }
                                   >
                                     {copiedField === 'id' ? (
-                                      <Check size={11} className="motion-pop-check" aria-hidden="true" />
+                                      <Check size={16} className="motion-pop-check" aria-hidden="true" />
                                     ) : (
-                                      <Copy size={11} aria-hidden="true" />
+                                      <Copy size={16} aria-hidden="true" />
                                     )}
                                     <span>{copiedField === 'id' ? 'Copied' : 'Copy'}</span>
                                   </button>
@@ -1001,9 +1001,9 @@ export const IndexingStatusModal: React.FC = () => {
                                     }
                                   >
                                     {copiedField === 'sha256' ? (
-                                      <Check size={11} className="motion-pop-check" aria-hidden="true" />
+                                      <Check size={16} className="motion-pop-check" aria-hidden="true" />
                                     ) : (
-                                      <Copy size={11} aria-hidden="true" />
+                                      <Copy size={16} aria-hidden="true" />
                                     )}
                                     <span>{copiedField === 'sha256' ? 'Copied' : 'Copy'}</span>
                                   </button>
@@ -1350,7 +1350,7 @@ export const IndexingStatusModal: React.FC = () => {
                     }}
                     title="Stop background indexing"
                   >
-                    <StopCircle size={14} aria-hidden="true" />
+                    <StopCircle size={16} aria-hidden="true" />
                     <span>Stop indexing</span>
                   </button>
                 ) : (
@@ -1365,7 +1365,7 @@ export const IndexingStatusModal: React.FC = () => {
                         fontSize: '12px',
                       }}
                     >
-                      <StopCircle size={14} aria-hidden="true" />
+                      <StopCircle size={16} aria-hidden="true" />
                       <span>Confirm stop</span>
                     </button>
                     <button
@@ -1396,7 +1396,7 @@ export const IndexingStatusModal: React.FC = () => {
                   fontSize: '12px',
                 }}
               >
-                <Play size={13} aria-hidden="true" />
+                <Play size={16} aria-hidden="true" />
                 <span>Resume indexing</span>
               </button>
             )}
@@ -1412,7 +1412,7 @@ export const IndexingStatusModal: React.FC = () => {
                   fontSize: '12px',
                 }}
               >
-                <Zap size={13} aria-hidden="true" />
+                <Zap size={16} aria-hidden="true" />
                 <span>Index now</span>
               </button>
             )}
@@ -1431,7 +1431,7 @@ export const IndexingStatusModal: React.FC = () => {
               }}
             >
               <span>{isActive ? 'Back to viewer' : 'Done'}</span>
-              <ChevronRight size={14} aria-hidden="true" />
+              <ChevronRight size={16} aria-hidden="true" />
             </button>
           </div>
         </div>

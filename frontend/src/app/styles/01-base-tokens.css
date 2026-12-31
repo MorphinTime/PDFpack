@@ -93,6 +93,18 @@
   --border-focus: var(--primary);
   --border-active: var(--primary);
 
+  /* Shared Icon+Text Button Tokens */
+  --btn-gap: 8px;
+  --btn-gap-sm: 6px;
+  --btn-pad: 10px 16px;
+  --btn-pad-sm: 8px 14px;
+  --btn-radius: var(--radius-sm);
+  --btn-radius-pill: var(--radius-full);
+  --btn-border: var(--border-control);
+  --btn-border-hover: var(--border-control-hover);
+  --btn-icon-size: 16px;
+  --btn-icon-stroke: 1.75;
+
   /* Semantic Feedback & Surface Tokens (use tokens, avoid hardcoded hexes) */
   --surface-subtle: #FAF9FB;
   --surface-hover-alt: #F5F4F8;
@@ -309,18 +321,18 @@ body {
 .btn-primary {
   background-color: var(--primary);
   color: var(--on-primary);
-  height: 38px;
-  padding: 8px 16px;
+  min-height: 38px;
+  padding: var(--btn-pad);
   font-size: 14px;
   font-weight: 600;
-  line-height: 1.29;
-  border-radius: var(--radius-sm);
+  line-height: 1;
+  border-radius: var(--btn-radius);
   border: none;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--btn-gap);
   box-shadow: var(--shadow-btn-primary);
   transition:
     background-color var(--dur-fast) var(--ease-standard),
@@ -328,6 +340,7 @@ body {
 }
 
 .btn-primary svg {
+  flex-shrink: 0;
   transition: transform var(--dur-fast) var(--ease-standard);
 }
 
@@ -359,22 +372,22 @@ body {
 }
 
 
-/* Secondary Button: White background, primary red text, 8px radius */
+/* Secondary Button: White background, primary red text, 8px radius, >=3:1 border */
 .btn-secondary {
   background-color: var(--surface-alt);
   color: var(--primary);
-  height: 38px;
-  padding: 8px 16px;
+  min-height: 38px;
+  padding: var(--btn-pad);
   font-size: 14px;
   font-weight: 600;
-  line-height: 1.29;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--neutral-1);
+  line-height: 1;
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--btn-border);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--btn-gap);
   box-shadow: var(--shadow-btn-rest);
   transition:
     border-color var(--dur-fast) var(--ease-standard),
@@ -384,6 +397,7 @@ body {
 }
 
 .btn-secondary svg {
+  flex-shrink: 0;
   transition: transform var(--dur-fast) var(--ease-standard);
 }
 
@@ -417,21 +431,22 @@ body {
   box-shadow: none;
 }
 
-/* Ghost / Tertiary Button: Transparent, ink text, 1px border */
+/* Ghost / Tertiary Button: Transparent, ink text, 1px >=3:1 border */
 .btn-ghost {
   background: transparent;
   color: var(--ink);
-  height: 38px;
-  padding: 8px 16px;
+  min-height: 38px;
+  padding: var(--btn-pad);
   font-size: 14px;
   font-weight: 500;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--neutral-1);
+  line-height: 1;
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--btn-border);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--btn-gap);
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
@@ -440,13 +455,14 @@ body {
 }
 
 .btn-ghost svg {
+  flex-shrink: 0;
   transition: transform var(--dur-fast) var(--ease-standard);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .btn-ghost:hover:not(:disabled) {
     background-color: var(--canvas);
-    border-color: var(--border-hover);
+    border-color: var(--btn-border-hover);
     box-shadow: var(--shadow-btn-rest);
   }
 }
@@ -473,17 +489,18 @@ body {
 .btn-muted {
   background: transparent;
   color: var(--muted);
-  height: 34px;
-  padding: 6px 12px;
+  min-height: 34px;
+  padding: var(--btn-pad-sm);
   font-size: 13px;
   font-weight: 500;
-  border-radius: var(--radius-sm);
+  line-height: 1;
+  border-radius: var(--btn-radius);
   border: none;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--btn-gap-sm);
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     color var(--dur-fast) var(--ease-standard),
@@ -491,7 +508,28 @@ body {
 }
 
 .btn-muted svg {
+  flex-shrink: 0;
   transition: transform var(--dur-fast) var(--ease-standard);
+}
+
+/* Shared button size & shape modifiers */
+.btn-sm {
+  min-height: 34px;
+  padding: var(--btn-pad-sm);
+  gap: var(--btn-gap-sm);
+  font-size: 13px;
+}
+
+.btn-pill {
+  border-radius: var(--btn-radius-pill);
+}
+
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 1;
 }
 
 @media (hover: hover) and (pointer: fine) {

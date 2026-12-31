@@ -558,7 +558,7 @@ export const Header: React.FC = () => {
             }}
             title="Upload PDF to Vault"
           >
-            <Upload size={13} strokeWidth={2.2} aria-hidden="true" />
+            <Upload size={16} strokeWidth={2} aria-hidden="true" />
             <span>{isUploading ? 'Uploading…' : 'Upload PDF'}</span>
           </button>
           <button
@@ -568,7 +568,7 @@ export const Header: React.FC = () => {
             style={{ whiteSpace: 'nowrap' }}
             title="Open Batch Upload"
           >
-            <FolderPlus size={13} strokeWidth={1.8} color="var(--muted)" aria-hidden="true" />
+            <FolderPlus size={16} strokeWidth={1.8} color="var(--muted)" aria-hidden="true" />
             <span>Batch Upload</span>
           </button>
         </div>
@@ -688,7 +688,7 @@ export const Header: React.FC = () => {
                 title="Index this PDF to enable search"
                 aria-label="Index this PDF to enable search"
               >
-                <Zap size={11} aria-hidden="true" />
+                <Zap size={16} aria-hidden="true" />
                 <span>Index now</span>
               </button>
             )}
@@ -750,7 +750,7 @@ export const Header: React.FC = () => {
           }
         >
           <span>Search</span>
-          <ArrowRight size={14} strokeWidth={2.3} aria-hidden="true" />
+          <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
         </MagneticButton>
       </form>
 
@@ -764,7 +764,7 @@ export const Header: React.FC = () => {
           title="Help & search guide"
           aria-label="Help & search guide"
         >
-          <HelpCircle size={14} strokeWidth={1.6} color="var(--muted)" />
+          <HelpCircle size={16} strokeWidth={1.6} color="var(--muted)" aria-hidden="true"/>
           <span>Help</span>
         </button>
 

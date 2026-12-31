@@ -93,7 +93,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           Your files and work pack are still safe. Try reloading this section.
         </p>
         <button type="button" className="btn-primary" onClick={this.handleReset}>
-          <RotateCcw size={14} aria-hidden="true" />
+          <RotateCcw size={16} aria-hidden="true" />
           Try again
         </button>
       </div>

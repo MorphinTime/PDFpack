@@ -311,9 +311,9 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
                   }}
                 >
                   {isInWorkPack ? (
-                    <Check size={12} strokeWidth={2.6} aria-hidden="true" />
+                    <Check size={16} strokeWidth={2} aria-hidden="true" />
                   ) : (
-                    <Plus size={12} strokeWidth={2.5} aria-hidden="true" />
+                    <Plus size={16} strokeWidth={2} aria-hidden="true" />
                   )}
                   <span>{isInWorkPack ? 'In WorkPack' : 'Add to WorkPack'}</span>
                 </button>

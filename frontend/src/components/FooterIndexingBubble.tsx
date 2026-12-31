@@ -323,7 +323,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                     onClick={() => onOpenBatchDocument(item.documentId!)}
                     title={`Open ${item.name}`}
                   >
-                    <Eye size={11} aria-hidden="true" />
+                    <Eye size={16} aria-hidden="true" />
                     <span>Open</span>
                   </button>
                 )}
@@ -373,7 +373,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
               className="btn-secondary footer-bubble-btn"
               onClick={() => setConfirmBatchStop(true)}
             >
-              <StopCircle size={13} aria-hidden="true" />
+              <StopCircle size={16} aria-hidden="true" />
               <span>Stop</span>
             </button>
           )}
@@ -385,7 +385,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                 className="btn-primary footer-bubble-btn"
                 onClick={handleConfirmBatchStop}
               >
-                <StopCircle size={13} aria-hidden="true" />
+                <StopCircle size={16} aria-hidden="true" />
                 <span>Confirm stop</span>
               </button>
               <button
@@ -417,9 +417,9 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
             >
               <span>Queue ({batchUploadState.items.length})</span>
               {queueExpanded ? (
-                <ChevronUp size={12} aria-hidden="true" />
+                <ChevronUp size={16} aria-hidden="true" />
               ) : (
-                <ChevronDown size={12} aria-hidden="true" />
+                <ChevronDown size={16} aria-hidden="true" />
               )}
             </button>
           )}
@@ -431,7 +431,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
           onClick={onOpenBatchModal}
         >
           <span>Open modal</span>
-          <ArrowRight size={13} aria-hidden="true" />
+          <ArrowRight size={16} aria-hidden="true" />
         </button>
       </div>
     );
@@ -719,7 +719,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                     className="btn-secondary footer-bubble-btn"
                     onClick={() => setConfirmStop(true)}
                   >
-                    <StopCircle size={13} aria-hidden="true" />
+                    <StopCircle size={16} aria-hidden="true" />
                     <span>Stop</span>
                   </button>
                 )}
@@ -731,7 +731,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                       className="btn-primary footer-bubble-btn"
                       onClick={handleConfirmStop}
                     >
-                      <StopCircle size={13} aria-hidden="true" />
+                      <StopCircle size={16} aria-hidden="true" />
                       <span>Confirm stop</span>
                     </button>
                     <button
@@ -750,7 +750,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                     className="btn-primary footer-bubble-btn"
                     onClick={onStartIndexing}
                   >
-                    <Play size={12} aria-hidden="true" />
+                    <Play size={16} aria-hidden="true" />
                     <span>Resume</span>
                   </button>
                 )}
@@ -761,7 +761,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                     className="btn-primary footer-bubble-btn"
                     onClick={onStartIndexing}
                   >
-                    <Zap size={12} aria-hidden="true" />
+                    <Zap size={16} aria-hidden="true" />
                     <span>Index now</span>
                   </button>
                 )}
@@ -772,7 +772,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                     className="btn-primary footer-bubble-btn"
                     onClick={onOpenWarnings}
                   >
-                    <AlertTriangle size={12} aria-hidden="true" />
+                    <AlertTriangle size={16} aria-hidden="true" />
                     <span>Review pages</span>
                   </button>
                 )}
@@ -785,7 +785,7 @@ export const FooterIndexingBubble: React.FC<FooterIndexingBubbleProps> = ({
                   onClick={onOpenDetails}
                 >
                   <span>View details</span>
-                  <ArrowRight size={13} aria-hidden="true" />
+                  <ArrowRight size={16} aria-hidden="true" />
                 </button>
               )}
             </div>

@@ -1,3 +1,4 @@
+export { Button, type ButtonProps, type ButtonVariant, type ButtonSize } from './Button';
 export { Checkbox, type CheckboxProps } from './Checkbox';
 export { Switch, type SwitchProps } from './Switch';
 export { RadioGroup, type RadioGroupProps, type RadioOption } from './RadioGroup';
