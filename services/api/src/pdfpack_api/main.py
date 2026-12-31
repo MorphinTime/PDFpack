@@ -69,7 +69,15 @@ async def _redis_event_relay():
                         # Only refresh cached doc metadata on lifecycle transitions, not every page_done
                         if evt_name in ("ready_for_view", "complete", "error"):
                             try:
-                                await asyncio.to_thread(repo.refresh_document, UUID(doc_id_str))
+                                doc_uuid = UUID(doc_id_str)
+                                doc_rec = await asyncio.to_thread(repo.refresh_document, doc_uuid)
+                                if evt_name == "complete":
+                                    from pdfpack_api.services.search_result_cache import search_result_cache
+                                    search_result_cache.invalidate_document(doc_uuid)
+                                    if doc_rec and hasattr(repo, "get_regions_for_pages"):
+                                        tp = int(doc_rec.get("total_pages") or 0)
+                                        if 0 < tp <= 200:
+                                            await asyncio.to_thread(repo.get_regions_for_pages, doc_uuid, set(range(1, tp + 1)))
                             except Exception:
                                 pass
                     except Exception as parse_err:
@@ -108,6 +116,44 @@ async def _acquire_sweeper_leader_lock(ttl_seconds: int = 1700) -> bool:
         return bool(won)
     except Exception:
         return not settings.is_production_like
+
+
+async def _prewarm_search_caches() -> None:
+    """Leader-only startup prewarm: warms shared Redis L2 cache for vault queries with zero multi-worker RAM bloat."""
+    env = getattr(settings, "ENVIRONMENT", "development").lower()
+    if env == "test":
+        return
+    try:
+        if not await _acquire_sweeper_leader_lock(ttl_seconds=120):
+            return
+        from pdfpack_api.repository import repo
+        from pdfpack_api.services.search_service import SearchService
+        from pdfpack_common.models import SearchQueryRequest
+
+        def _warm_sync() -> int:
+            docs = repo.list_documents()
+            vault_docs = [
+                d for d in docs
+                if d.get("organization_id") == "pdfpack_engineering_vault"
+                and (d.get("status").value if hasattr(d.get("status"), "value") else str(d.get("status"))) == "READY_FOR_SEARCH"
+            ]
+            if not vault_docs:
+                return 0
+            scope_v = ("pdfpack_engineering_vault", None, "vault")
+            for q in ("VALVE", "PUMP", "JI-2033", "METHANOL"):
+                SearchService.execute_vault_search(
+                    documents=vault_docs,
+                    request=SearchQueryRequest(query=q),
+                    cache_scope_key=scope_v,
+                )
+            return len(vault_docs)
+
+        warmed_docs = await asyncio.to_thread(_warm_sync)
+        logger.info("search_prewarm_completed", warmed_docs=warmed_docs)
+    except asyncio.CancelledError:
+        pass
+    except Exception as exc:
+        logger.warning("search_prewarm_failed", error=str(exc))
 
 
 async def _periodic_session_sweeper(interval_seconds: int = 1800, max_age_hours: int = 2):
@@ -185,6 +231,7 @@ async def lifespan(app: FastAPI):
     settings.preview_dir.mkdir(parents=True, exist_ok=True)
     relay_task = None
     sweeper_task = None
+    prewarm_task = None
     try:
         from pdfpack_api.storage import storage_vault
         purged_sessions = 0
@@ -200,6 +247,7 @@ async def lifespan(app: FastAPI):
         )
         relay_task = asyncio.create_task(_redis_event_relay())
         sweeper_task = asyncio.create_task(_periodic_session_sweeper())
+        prewarm_task = asyncio.create_task(_prewarm_search_caches())
         await _enqueue_stale_reindex_documents()
     except Exception as e:
         logger.warning("storage_startup_cleanup_failed", error=str(e))
@@ -208,6 +256,8 @@ async def lifespan(app: FastAPI):
         relay_task.cancel()
     if sweeper_task:
         sweeper_task.cancel()
+    if prewarm_task:
+        prewarm_task.cancel()
     await close_async_pools()
     reset_sync_pools()
     await dispose_engine()
