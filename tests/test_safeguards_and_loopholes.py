@@ -81,7 +81,7 @@ def test_hard_fail_closed_export_gate(sample_test_pdf):
             "override_reason": "Physical site walk-down completed; valve isolation confirmed in field.",
             "authorized_by": "Junior Operator",
         },
-        headers={"X-User-Role": "engineer"},
+        headers={"X-User-Role": "user"},
     )
     assert res_unauth.status_code == 403
     assert "SAFETY_OVERRIDE_UNAUTHORIZED" in str(res_unauth.json())
@@ -95,7 +95,7 @@ def test_hard_fail_closed_export_gate(sample_test_pdf):
             "override_reason": "ok",
             "authorized_by": "Chief Safety Engineer",
         },
-        headers={"X-User-Role": "safety_officer"},
+        headers={"X-User-Role": "admin"},
     )
     assert res_short.status_code == 422
 
@@ -109,7 +109,7 @@ def test_hard_fail_closed_export_gate(sample_test_pdf):
             "authorized_by": "Chief Safety Engineer",
             "insert_manifest_cover": True,
         },
-        headers={"X-User-Role": "safety_officer"},
+        headers={"X-User-Role": "admin"},
     )
     assert res_allowed.status_code == 201
     data = res_allowed.json()

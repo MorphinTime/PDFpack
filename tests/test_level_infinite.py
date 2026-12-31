@@ -153,7 +153,7 @@ def test_p0_4_multidoc_export_server_attribution_and_override_length(tmp_path):
     )
     try:
         # Short reason returns unified 422 envelope
-        officer = _auth_headers("ws_exp", role="safety_officer")
+        officer = _auth_headers("ws_exp", role="admin")
         short_res = client.post(
             "/api/v1/workpack/export",
             headers=officer,
@@ -200,8 +200,8 @@ def test_p0_5_untrusted_proxy_ignores_spoofed_cf_ip():
 def test_p0_6_default_role_is_least_privilege():
     from pdfpack_api.config import Settings
 
-    assert Settings.model_fields["DEFAULT_USER_ROLE"].default == "engineer"
-    assert Settings(_env_file=None).DEFAULT_USER_ROLE == "engineer"
+    assert Settings.model_fields["DEFAULT_USER_ROLE"].default == "user"
+    assert Settings(_env_file=None).DEFAULT_USER_ROLE == "user"
 
 
 def test_p1_5_atomic_indexing_lock_prevents_duplicates(tmp_path):

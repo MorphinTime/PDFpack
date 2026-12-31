@@ -59,6 +59,7 @@ MAX_TOMBSTONES = 1000
 logger = structlog.get_logger("pdfpack_common.repository")
 
 
+from pdfpack_common.repositories.sqlite_auth import SqliteAuthMixin
 from pdfpack_common.repositories.sqlite_documents import SqliteDocumentsMixin
 from pdfpack_common.repositories.sqlite_exports import SqliteExportsMixin
 from pdfpack_common.repositories.sqlite_regions import SqliteRegionsMixin
@@ -68,6 +69,7 @@ from pdfpack_common.repositories.sqlite_search import SqliteSearchMixin
 
 class DurableRepository(
     SqliteSchemaMixin,
+    SqliteAuthMixin,
     SqliteDocumentsMixin,
     SqliteRegionsMixin,
     SqliteSearchMixin,

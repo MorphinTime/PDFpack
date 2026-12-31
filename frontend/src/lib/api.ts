@@ -814,7 +814,16 @@ export async function logoutWorkstation(): Promise<void> {
   }
 }
 
-export async function checkAuthStatus(): Promise<{ authenticated: boolean; role?: string }> {
+export async function checkAuthStatus(): Promise<{
+  authenticated: boolean;
+  role?: string;
+  userId?: string;
+  name?: string;
+  email?: string;
+  workspaceId?: string;
+  status?: string;
+  needsSetup?: boolean;
+}> {
   try {
     const res = await fetch(`${API_BASE}/auth/status`, {
       method: 'GET',

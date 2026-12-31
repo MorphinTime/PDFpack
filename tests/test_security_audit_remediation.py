@@ -65,7 +65,7 @@ def test_sec_01_safety_officer_override_gate(sample_pdf):
             "override_reason": "Attempted by junior field engineer",
             "authorized_by": "junior_eng",
         },
-        headers={"X-User-Role": "engineer"},
+        headers={"X-User-Role": "user"},
     )
     assert res_eng.status_code == 403
     assert res_eng.json()["detail"]["error_code"] == "SAFETY_OVERRIDE_UNAUTHORIZED"
@@ -79,7 +79,7 @@ def test_sec_01_safety_officer_override_gate(sample_pdf):
             "override_reason": "short",
             "authorized_by": "safety_officer_1",
         },
-        headers={"X-User-Role": "safety_officer"},
+        headers={"X-User-Role": "admin"},
     )
     assert res_short.status_code == 422
 
@@ -92,7 +92,7 @@ def test_sec_01_safety_officer_override_gate(sample_pdf):
             "override_reason": "Certified field inspection complete under OSHA 1910.147 guidelines.",
             "authorized_by": "Spoofed Client String",
         },
-        headers={"X-User-Role": "safety_officer", "X-User-Id": "officer_davis"},
+        headers={"X-User-Role": "admin", "X-User-Id": "officer_davis"},
     )
     assert res_valid.status_code == 201
     assert res_valid.json()["warning_watermark_applied"] is True
@@ -211,12 +211,12 @@ def test_sec_09_verified_server_side_audit_attribution(sample_pdf):
         },
         headers={
             "X-User-Id": "verified_officer_42",
-            "X-User-Role": "safety_officer",
+            "X-User-Role": "admin",
         },
     )
     assert res.status_code == 200
     data = res.json()
-    assert data["reviewer"] == "verified_officer_42 (safety_officer)"
+    assert data["reviewer"] == "verified_officer_42 (admin)"
     assert "Untrusted Client Spoof" not in data["reviewer"]
 
 

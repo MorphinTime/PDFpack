@@ -155,6 +155,68 @@ class SqliteSchemaMixin:
                     created_at TEXT NOT NULL
                 );
                 """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_action_created ON audit_logs(action, created_at DESC);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor_created ON audit_logs(actor_id, created_at DESC);")
+
+                # Auth, 2-role RBAC, workspaces, passkeys, and app settings (strictly additive)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS users (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    email TEXT NOT NULL UNIQUE,
+                    role TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'disabled')),
+                    workspace_id TEXT UNIQUE,
+                    pin_hash TEXT,
+                    failed_pin_attempts INTEGER NOT NULL DEFAULT 0,
+                    locked_until TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    approved_at TEXT,
+                    approved_by TEXT,
+                    last_login_at TEXT,
+                    notified_at TEXT
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at DESC);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);")
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS workspaces (
+                    id TEXT PRIMARY KEY,
+                    owner_user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS webauthn_credentials (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    public_key TEXT NOT NULL,
+                    sign_count INTEGER NOT NULL DEFAULT 0,
+                    transports TEXT NOT NULL DEFAULT '[]',
+                    label TEXT NOT NULL DEFAULT 'Passkey',
+                    created_at TEXT NOT NULL,
+                    last_used_at TEXT
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_webauthn_user ON webauthn_credentials(user_id);")
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_by TEXT,
+                    updated_at TEXT NOT NULL
+                );
+                """)
+                cursor.execute(
+                    """
+                    INSERT OR IGNORE INTO app_settings (key, value, updated_by, updated_at)
+                    VALUES ('require_approval', 'true', 'system', ?)
+                    """,
+                    (datetime.now(timezone.utc).isoformat(),),
+                )
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS jobs (
                     id TEXT PRIMARY KEY,
