@@ -1,3 +1,4 @@
+import type { WipeDataResponse, WipeOptions } from '../lib/api';
 import {
   AttachedMarkupRecord,
   AuditTableRowMode,
@@ -273,7 +274,7 @@ export interface WorkstationState {
   deleteVaultDocument: (docId: string) => Promise<void>;
   bulkDeleteVaultDocuments: (docIds: string[]) => Promise<void>;
   emptyEntireVault: () => Promise<void>;
-  wipeAllWorkstationData: (confirmationPhrase: string) => Promise<void>;
+  wipeAllWorkstationData: (confirmationPhrase: string, options?: WipeOptions) => Promise<WipeDataResponse>;
   batchUploadFiles: (files: File[]) => Promise<void>;
   cancelBatchItem: (itemId: string) => void;
   cancelBatchUpload: () => void;

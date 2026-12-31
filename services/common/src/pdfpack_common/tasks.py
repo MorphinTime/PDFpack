@@ -358,10 +358,12 @@ class TaskQueue:
         cls,
         document_ids: list[str],
         redis_client: Optional[redis.Redis] = None,
+        deadline_seconds: float = 5.0,
     ) -> int:
         """
         Deletes queued/DLQ Redis Stream entries for wiped documents and cleans up
         cancellation keys (using a short 30s TTL only when an active worker fleet is live).
+        Stops scanning once deadline_seconds elapses so large or slow streams cannot hang wipe.
         """
         if not document_ids:
             return 0
@@ -371,11 +373,20 @@ class TaskQueue:
 
         target_ids = {str(did) for did in document_ids}
         removed = 0
+        deadline = time.monotonic() + max(0.1, deadline_seconds)
         try:
             batch_size = 500
             for stream in (STREAM_NAME, DLQ_STREAM_NAME):
                 cursor = "-"
                 while True:
+                    if time.monotonic() >= deadline:
+                        logger.warning(
+                            "redis_purge_document_tasks_deadline_exceeded",
+                            stream=stream,
+                            removed=removed,
+                            deadline_seconds=deadline_seconds,
+                        )
+                        break
                     try:
                         entries = client.xrange(stream, min=cursor, max="+", count=batch_size)
                     except Exception:
@@ -398,16 +409,19 @@ class TaskQueue:
                     last_id = entries[-1][0]
                     cursor = f"({last_id}"
 
-            worker_live = cls.is_worker_fleet_active(client)
-            for did in target_ids:
-                key = f"pdfpack:cancelled:{did}"
-                try:
-                    if worker_live:
-                        client.set(key, "1", ex=30)
-                    else:
-                        client.delete(key)
-                except Exception:
-                    pass
+            if time.monotonic() < deadline:
+                worker_live = cls.is_worker_fleet_active(client)
+                for did in target_ids:
+                    if time.monotonic() >= deadline:
+                        break
+                    key = f"pdfpack:cancelled:{did}"
+                    try:
+                        if worker_live:
+                            client.set(key, "1", ex=30)
+                        else:
+                            client.delete(key)
+                    except Exception:
+                        pass
         except Exception as e:
             logger.debug("redis_purge_document_tasks_failed", error=str(e))
         return removed

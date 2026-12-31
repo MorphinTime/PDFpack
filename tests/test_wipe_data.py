@@ -264,3 +264,106 @@ def test_wipe_zero_evidence_and_isolation(tmp_path):
         json={"confirm": True, "confirmation_phrase": "WIPE"},
         headers=headers_b,
     )
+
+
+def test_wipe_profiles_stages_and_handles_hung_purge(monkeypatch):
+    import time
+    from pdfpack_api.routes import vault as vault_route
+    from pdfpack_common.tasks import TaskQueue
+
+    org = f"org_wipe_to_{uuid4().hex[:8]}"
+    ws = f"ws_to_{uuid4().hex[:8]}"
+    headers = _ws_headers(ws, org=org)
+    token = headers["Authorization"].split(" ", 1)[1]
+
+    def slow_purge_tasks(doc_ids, redis_client=None, deadline_seconds=5.0):
+        time.sleep(0.5)
+        return 0
+
+    monkeypatch.setattr(vault_route, "WIPE_PURGE_TASK_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(TaskQueue, "purge_document_tasks", staticmethod(slow_purge_tasks))
+
+    res = client.post(
+        "/api/v1/vault/wipe",
+        json={"confirm": True, "confirmation_phrase": "WIPE"},
+        headers=headers,
+    )
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "DATA_WIPED"
+    assert body["partial"] is True
+    assert "purge_redis_tasks" in body["timed_out_stages"]
+    assert "wipe_scope_data" in body["stage_timings_ms"]
+    assert "purge_gather" in body["stage_timings_ms"]
+    assert "total" in body["stage_timings_ms"]
+    # Request timed out the slow stage at ~50ms rather than waiting for the 500ms sleep
+    assert body["stage_timings_ms"]["purge_redis_tasks"] < 250
+    assert body["stage_timings_ms"]["total"] < 350
+    # Session token was still revoked despite purge timeout
+    assert verify_session_token(token) is None
+
+
+def test_wipe_db_timeout_returns_504(monkeypatch):
+    import time
+    from pdfpack_api.routes import vault as vault_route
+
+    org = f"org_wipe_dbto_{uuid4().hex[:8]}"
+    ws = f"ws_dbto_{uuid4().hex[:8]}"
+    headers = _ws_headers(ws, org=org)
+
+    def slow_db_wipe(org_id=None, workstation_id=None):
+        time.sleep(0.5)
+        return {
+            "doc_ids": [],
+            "unreferenced_storage_paths": [],
+            "export_file_paths": [],
+            "purged_documents": 0,
+            "purged_exports": 0,
+            "remaining_documents": 0,
+            "remaining_exports": 0,
+        }
+
+    monkeypatch.setattr(vault_route, "WIPE_DB_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(repo, "wipe_scope_data", slow_db_wipe)
+
+    res = client.post(
+        "/api/v1/vault/wipe",
+        json={"confirm": True, "confirmation_phrase": "WIPE"},
+        headers=headers,
+    )
+
+    assert res.status_code == 504
+    assert "timed out" in res.json()["error"]["message"].lower()
+
+
+def test_purge_document_tasks_respects_deadline():
+    import time
+    from pdfpack_common.tasks import TaskQueue
+
+    class FakeSlowRedis:
+        def __init__(self):
+            self.calls = 0
+
+        def xrange(self, stream, min="-", max="+", count=500):
+            self.calls += 1
+            time.sleep(0.08)
+            return [(f"{self.calls}-0", {"payload": '{"document_id": "other"}'})] * count
+
+        def xdel(self, stream, *ids):
+            return len(ids)
+
+        def ping(self):
+            return True
+
+        def keys(self, pattern):
+            return []
+
+    fake = FakeSlowRedis()
+    t0 = time.monotonic()
+    removed = TaskQueue.purge_document_tasks(["doc-1"], redis_client=fake, deadline_seconds=0.1)
+    elapsed = time.monotonic() - t0
+
+    assert removed == 0
+    assert elapsed < 0.4
+    assert fake.calls <= 3
