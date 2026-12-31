@@ -9,10 +9,36 @@
    - Delete Collapse (row glides out before closing the gap)
    ========================================================================== */
 
-/* ── Cover Page Studio Header & Footer ───────────────────────────────────── */
+/* ── Cover Page Studio Shell, Header & Footer ──────────────────────────── */
+.cp-studio-backdrop {
+  z-index: 1050;
+  padding: 10px;
+  font-family: var(--font-sans);
+}
+
+.cp-studio-dialog {
+  width: 100%;
+  max-width: 1800px;
+  height: 100%;
+  max-height: 1060px;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--surface-alt);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--neutral-1);
+  overflow: hidden;
+}
+
+.cp-studio-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
 .cp-hdr {
-  height: var(--header-height);
-  padding: 0 20px;
+  height: 54px;
+  padding: 0 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -952,8 +978,8 @@
 
 /* Studio Modal Footer */
 .cp-ftr {
-  height: 60px;
-  padding: 0 20px;
+  height: 50px;
+  padding: 0 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1092,7 +1118,7 @@
 }
 
 .cp-ftr-done-btn {
-  height: 38px;
+  height: 36px;
   padding: 0 16px;
   font-size: 13px;
   font-weight: 600;
@@ -1100,7 +1126,7 @@
 }
 
 .cp-ftr-export-btn {
-  height: 38px;
+  height: 36px;
   padding: 0 18px;
   font-size: 13px;
   font-weight: 600;
@@ -1117,8 +1143,9 @@
 }
 
 .cp-editor-pane {
-  width: clamp(640px, 46%, 720px);
-  min-width: 600px;
+  width: clamp(640px, 42%, 660px);
+  min-width: 0;
+  min-height: 0;
   border-right: 1px solid var(--neutral-1);
   background-color: var(--canvas);
   display: flex;
@@ -1129,12 +1156,16 @@
 
 /* Tab Bar Rail (outer scroll wrapper prevents pill clipping on narrow panes) */
 .cp-tabs-bar {
-  padding: 10px 8px;
+  padding: 6px 8px;
   background-color: var(--surface);
   border-bottom: 1px solid var(--neutral-1);
   overflow-x: auto;
   flex-shrink: 0;
   scrollbar-width: none;
+  box-sizing: border-box;
+  height: 53px;
+  display: flex;
+  align-items: center;
 }
 
 .cp-tabs-bar::-webkit-scrollbar {
@@ -1365,12 +1396,17 @@
 /* Scrollable Editor Body */
 .cp-editor-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 20px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+}
+
+.cp-editor-body--fill {
+  overflow-y: auto;
 }
 
 /* Directional Tab Slide */
@@ -1404,7 +1440,12 @@
 .cp-tab-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+}
+
+.cp-tab-panel--audit {
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .cp-tab-panel--from-right {
@@ -1432,7 +1473,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 16px;
+  padding: 12px 14px;
+  flex-shrink: 0;
   transition: border-color var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard);
 }
 
@@ -1539,16 +1581,29 @@
     margin-top var(--dur-emphasis) var(--ease-standard);
 }
 
+.cp-accordion--fill {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
 .cp-accordion[data-open='false'] {
   grid-template-rows: 0fr;
-  margin-top: -16px;
+  margin-top: -12px;
 }
 
 .cp-accordion-clip {
   overflow: hidden;
+  min-height: 0;
   /* Static padding keeps card shadows & focus rings intact without layout transition jank */
   padding: 2px;
   margin: -2px;
+}
+
+.cp-accordion--fill > .cp-accordion-clip {
+  display: flex;
+  flex-direction: column;
+  height: calc(100% + 4px);
 }
 
 .cp-accordion[data-open='false'] .cp-accordion-clip {
@@ -1559,7 +1614,7 @@
 .cp-accordion-inner {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   opacity: 1;
   translate: 0 0;
   visibility: visible;
@@ -1567,6 +1622,12 @@
     opacity var(--dur-normal) var(--ease-standard) 60ms,
     translate var(--dur-emphasis) var(--ease-standard) 40ms,
     visibility 0s linear 0ms;
+}
+
+.cp-accordion--fill > .cp-accordion-clip > .cp-accordion-inner {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
 }
 
 .cp-accordion[data-open='false'] .cp-accordion-inner {
@@ -1599,23 +1660,24 @@
   display: flex;
   flex-direction: column;
   overflow: visible;
+  flex-shrink: 0;
 }
 
 .cp-controls-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-  padding: 14px 16px;
+  gap: 14px;
+  padding: 11px 14px;
 }
 
 .cp-controls-divider {
   height: 1px;
   background-color: var(--border-disabled);
-  margin: 0 16px;
+  margin: 0 14px;
 }
 
 .cp-controls-section {
-  padding: 12px 16px 14px;
+  padding: 10px 14px 12px;
 }
 
 .cp-field-label {
@@ -1770,14 +1832,20 @@
   overflow: hidden;
 }
 
+.cp-rows-card--fill {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
 .cp-rows-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--border-disabled);
   background-color: var(--surface);
+  flex-shrink: 0;
 }
 
 .cp-rows-heading {
@@ -1903,26 +1971,203 @@
 }
 
 /* Populated Audit Table */
+.cp-table-scroll-wrap {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cp-table-scroll-wrap::before,
+.cp-table-scroll-wrap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+/* Top fade starts strictly below the sticky header row so labels never fade. */
+.cp-table-scroll-wrap::before {
+  top: var(--cp-head-offset, 31px);
+  height: 22px;
+  background: linear-gradient(to bottom, var(--surface), transparent);
+}
+
+.cp-table-scroll-wrap::after {
+  bottom: 0;
+  height: 30px;
+  background: linear-gradient(to top, var(--surface), transparent);
+}
+
+.cp-table-scroll-wrap[data-can-scroll-up='true']::before {
+  opacity: 1;
+}
+
+.cp-table-scroll-wrap[data-can-scroll-down='true']::after {
+  opacity: 1;
+}
+
+.cp-table-fade-x {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+.cp-table-fade-x--left {
+  left: 0;
+  background: linear-gradient(to right, var(--surface), transparent);
+}
+
+.cp-table-fade-x--right {
+  right: 0;
+  background: linear-gradient(to left, var(--surface), transparent);
+}
+
+.cp-table-scroll-wrap[data-can-scroll-left='true'] .cp-table-fade-x--left {
+  opacity: 1;
+}
+
+.cp-table-scroll-wrap[data-can-scroll-right='true'] .cp-table-fade-x--right {
+  opacity: 1;
+}
+
 .cp-table-scroll {
   overflow-x: auto;
   max-height: 320px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--neutral-2) transparent;
+}
+
+.cp-table-scroll--fill {
+  flex: 0 1 auto;
+  min-height: 96px;
+  max-height: none;
+  scroll-padding-top: calc(var(--cp-head-offset, 31px) + 6px);
+  scroll-padding-bottom: 32px;
+}
+
+.cp-table-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.cp-table-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cp-table-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--neutral-2);
+  border-radius: var(--radius-full);
+}
+
+.cp-table-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--faint);
+}
+
+.cp-table-scroll-cue {
+  height: 34px;
+  padding: 0 12px 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border-disabled);
+  background-color: var(--surface-subtle);
+  opacity: 1;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+@starting-style {
+  .cp-table-scroll-cue {
+    opacity: 0;
+  }
+}
+
+.cp-scroll-cue-hint {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cp-scroll-cue-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cp-scroll-nav-btn {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-control);
+  background-color: var(--surface);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    opacity var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-press);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cp-scroll-nav-btn:hover:not(:disabled) {
+    background-color: var(--canvas);
+    border-color: var(--border-control-hover);
+  }
+}
+
+.cp-scroll-nav-btn:active:not(:disabled) {
+  scale: var(--press-scale-control);
+}
+
+.cp-scroll-nav-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.cp-scroll-nav-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 
 .cp-table-head,
 .cp-table-row {
   display: grid;
-  grid-template-columns: 40px minmax(140px, 165px) minmax(130px, 1fr) 92px 62px;
-  gap: 8px;
+  grid-template-columns: 34px minmax(116px, 156px) minmax(116px, 1fr) 82px 58px;
+  gap: 6px;
   align-items: center;
-  min-width: 520px;
+  min-width: 454px;
 }
 
 .cp-table-head {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 8px 14px;
+  padding: 8px 12px;
   background-color: var(--canvas);
   border-bottom: 1px solid var(--neutral-1);
   font-size: 11px;
@@ -1979,7 +2224,7 @@
 }
 
 .cp-table-row {
-  padding: 8px 14px;
+  padding: 8px 12px;
   transition: opacity var(--dur-fast) var(--ease-standard);
 }
 
@@ -3947,30 +4192,108 @@
 .cp-pv-pane {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   background-color: #17171B;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   position: relative;
+  container-type: inline-size;
+  container-name: cp-pv;
 }
 
 .cp-pv-toolbar {
-  height: 61px;
-  padding: 0 16px;
+  height: 53px;
+  padding: 0 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   background-color: #1F1F25;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .cp-pv-toolbar-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+  flex-shrink: 1;
+}
+
+@container cp-pv (max-width: 520px) {
+  .cp-pv-spec {
+    display: none;
+  }
+}
+
+@container cp-pv (max-width: 380px) {
+  .cp-pv-toolbar {
+    height: auto;
+    min-height: 53px;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+}
+
+@media (max-width: 1199px) {
+  .cp-editor-pane {
+    width: clamp(540px, 57.5%, 640px);
+  }
+
+  .cp-tabs-bar {
+    padding: 6px;
+  }
+
+  .cp-tabs-track {
+    gap: 1px;
+    padding: 2px;
+  }
+
+  .cp-tab-btn {
+    padding: 0 3px;
+    gap: 2px;
+    font-size: 11px;
+  }
+
+  .cp-tab-count {
+    min-width: 14px;
+    height: 15px;
+    padding: 0 3px;
+  }
+}
+
+@media (max-width: 960px) {
+  .cp-studio-backdrop {
+    padding: 8px;
+  }
+
+  .cp-studio-body {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .cp-editor-pane {
+    width: 100%;
+    max-width: none;
+    border-right: none;
+    border-bottom: 1px solid var(--neutral-1);
+    max-height: 54%;
+  }
+
+  .cp-pv-pane {
+    min-height: 440px;
+    flex: 1 0 auto;
+  }
+}
+
+@media (max-height: 760px) {
+  .cp-studio-backdrop {
+    padding: 8px;
+  }
 }
 
 .cp-pv-title {
@@ -4158,8 +4481,9 @@
 /* Drafting Desk Canvas */
 .cp-pv-canvas {
   flex: 1;
+  min-height: 0;
   overflow: auto;
-  padding: 24px 28px 20px;
+  padding: 12px 18px 10px;
   display: flex;
   flex-direction: column;
   background-color: #17171B;
@@ -4190,7 +4514,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   flex-shrink: 0;
 }
 
@@ -4822,6 +5146,10 @@
     animation: none !important;
   }
 
+  .cp-scroll-nav-btn:active:not(:disabled) {
+    scale: none !important;
+  }
+
   .cp-pv-tool-btn,
   .cp-pv-zoom-readout,
   .cp-pv-sizer,
@@ -4889,6 +5217,11 @@
   .cp-seg-btn,
   .cp-sort-dir-btn,
   .cp-sort-dir-icon,
+  .cp-table-scroll-wrap::before,
+  .cp-table-scroll-wrap::after,
+  .cp-table-fade-x,
+  .cp-table-scroll-cue,
+  .cp-scroll-nav-btn,
   .cp-table-row-slot,
   .cp-table-row,
   .cp-list-slot,

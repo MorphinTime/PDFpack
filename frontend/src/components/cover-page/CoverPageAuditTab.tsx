@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef } from 'react';
-import { ArrowUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { ArrowUp, ChevronDown, ChevronUp, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import {
   COMMON_DOCUMENT_TYPES,
   type CoverPageConfig,
@@ -16,6 +16,7 @@ import {
   StudioGlidePill,
   StudioSwitch,
 } from './StudioControls';
+import { useScrollAffordance } from './useScrollAffordance';
 import type { AuditRowItem } from './useCoverPageStudio';
 
 interface CoverPageAuditTabProps {
@@ -45,6 +46,25 @@ export const CoverPageAuditTab: React.FC<CoverPageAuditTabProps> = ({
 }) => {
   const auditGroupRef = useRef<HTMLDivElement | null>(null);
   const auditSortRef = useRef<HTMLDivElement | null>(null);
+  const {
+    scrollRef,
+    contentRef,
+    headRef,
+    headOffsetPx,
+    scrollState,
+    scrollByStep,
+  } = useScrollAffordance({
+    cueBarHeight: 34,
+    contentKey: `${auditRows.length}-${coverPageConfig.audit_table_row_mode || 'by_document'}-${coverPageConfig.show_audit_table ? '1' : '0'}`,
+    active: Boolean(coverPageConfig.show_audit_table) && auditRows.length > 0,
+  });
+
+  const scrollCueLabel =
+    scrollState.canScrollUp && scrollState.canScrollDown
+      ? 'More rows above and below'
+      : scrollState.canScrollDown
+        ? 'More rows below'
+        : 'More rows above';
 
   return (
     <div
@@ -52,7 +72,7 @@ export const CoverPageAuditTab: React.FC<CoverPageAuditTabProps> = ({
       id="cp-panel-audit"
       role="tabpanel"
       aria-labelledby="cp-tab-audit"
-      className={`cp-tab-panel cp-tab-panel--${tabSlideDir}`}
+      className={`cp-tab-panel cp-tab-panel--audit cp-tab-panel--${tabSlideDir}`}
     >
       <div className="cp-card cp-master-card">
         <span id="cp-audit-toggle-label" className="cp-master-title">
@@ -72,7 +92,10 @@ export const CoverPageAuditTab: React.FC<CoverPageAuditTabProps> = ({
         </div>
       )}
 
-      <div className="cp-accordion" data-open={coverPageConfig.show_audit_table ? 'true' : 'false'}>
+      <div
+        className={`cp-accordion${coverPageConfig.show_audit_table ? ' cp-accordion--fill' : ''}`}
+        data-open={coverPageConfig.show_audit_table ? 'true' : 'false'}
+      >
         <div className="cp-accordion-clip">
           <div className="cp-accordion-inner" aria-hidden={!coverPageConfig.show_audit_table}>
             <div className="cp-card cp-controls-card">
@@ -214,7 +237,7 @@ export const CoverPageAuditTab: React.FC<CoverPageAuditTabProps> = ({
               </div>
             </div>
 
-            <div className="cp-card cp-rows-card">
+            <div className="cp-card cp-rows-card cp-rows-card--fill">
               <div className="cp-rows-header">
                 <div className="cp-rows-heading">
                   <span>Summary rows</span>
@@ -267,120 +290,166 @@ export const CoverPageAuditTab: React.FC<CoverPageAuditTabProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="cp-table-scroll overscroll-contain">
-                  <div className="cp-table-head">
-                    <span>#</span>
-                    <span>Type</span>
-                    <span>Document name</span>
-                    <span style={{ textAlign: 'right' }}>Pages / ref</span>
-                    <span style={{ textAlign: 'center' }}>Actions</span>
+                <>
+                  <div
+                    className="cp-table-scroll-wrap"
+                    data-can-scroll={scrollState.canScrollY ? 'true' : 'false'}
+                    data-can-scroll-up={scrollState.canScrollUp ? 'true' : 'false'}
+                    data-can-scroll-down={scrollState.canScrollDown ? 'true' : 'false'}
+                    data-can-scroll-left={scrollState.canScrollLeft ? 'true' : 'false'}
+                    data-can-scroll-right={scrollState.canScrollRight ? 'true' : 'false'}
+                    style={{ ['--cp-head-offset' as string]: `${headOffsetPx}px` } as React.CSSProperties}
+                  >
+                    <div
+                      ref={scrollRef}
+                      className="cp-table-scroll cp-table-scroll--fill overscroll-contain"
+                    >
+                      <div ref={headRef} className="cp-table-head">
+                        <span>#</span>
+                        <span>Type</span>
+                        <span>Document name</span>
+                        <span style={{ textAlign: 'right' }}>Pages / ref</span>
+                        <span style={{ textAlign: 'center' }}>Actions</span>
+                      </div>
+
+                      <div ref={contentRef}>
+                        {auditRows.map((row, rowIdx) => {
+                          const isRemoving = removingRowIds.has(row.id);
+                          return (
+                            <div
+                              key={row.id}
+                              className={[
+                                'cp-table-row-slot',
+                                row.isCustom ? 'cp-table-row-slot--custom' : '',
+                                isRemoving ? 'cp-table-row-slot--removing' : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' ')}
+                              style={{ animationDelay: `${Math.min(rowIdx, 6) * 50}ms` }}
+                            >
+                              <div className={`cp-table-row${!row.visible ? ' cp-table-row--hidden' : ''}`}>
+                                <span className="cp-row-idx">#{row.idx}</span>
+
+                                <div>
+                                  <AuditDocTypeInput
+                                    value={row.docType}
+                                    listId={`doctype-list-${row.id}`}
+                                    ariaLabel={`Document type for row ${row.idx}`}
+                                    onChange={(val) => {
+                                      if (row.isCustom) {
+                                        patchCustomAuditRow(row.id, { doc_type: val });
+                                      } else {
+                                        row.sheets.forEach((sh) =>
+                                          updateWorkpackSheet(sh.id, { documentType: val, sliceName: val })
+                                        );
+                                      }
+                                    }}
+                                  />
+                                  <datalist id={`doctype-list-${row.id}`}>
+                                    {COMMON_DOCUMENT_TYPES.map((dt) => (
+                                      <option key={dt} value={dt} />
+                                    ))}
+                                  </datalist>
+                                </div>
+
+                                {row.isCustom ? (
+                                  <AuditCustomTextInput
+                                    value={row.filename}
+                                    ariaLabel={`Document name for row ${row.idx}`}
+                                    placeholder="Document or standard name"
+                                    onChange={(val) => patchCustomAuditRow(row.id, { document_name: val })}
+                                  />
+                                ) : (
+                                  <div className="cp-row-filename" title={row.filename}>
+                                    {row.filename}
+                                  </div>
+                                )}
+
+                                {row.isCustom ? (
+                                  <AuditCustomTextInput
+                                    value={row.slicesDisplay}
+                                    ariaLabel={`Pages or reference for row ${row.idx}`}
+                                    placeholder="Ref, [1], All"
+                                    textAlign="right"
+                                    mono
+                                    onChange={(val) => patchCustomAuditRow(row.id, { pages: val })}
+                                  />
+                                ) : (
+                                  <div className="cp-row-pages" title={row.slicesDisplay}>
+                                    {row.slicesDisplay}
+                                  </div>
+                                )}
+
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
+                                  {row.isCustom ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        aria-label={row.visible ? `Hide row ${row.idx} on cover page` : `Show row ${row.idx} on cover page`}
+                                        aria-pressed={row.visible}
+                                        className={`cp-row-icon-btn${row.visible ? ' cp-row-icon-btn--active' : ''}`}
+                                        onClick={() => patchCustomAuditRow(row.id, { visible: !row.visible })}
+                                        title={row.visible ? 'Hide on cover page' : 'Show on cover page'}
+                                      >
+                                        {row.visible ? (
+                                          <Eye key="on" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                        ) : (
+                                          <EyeOff key="off" size={14} className="motion-eye-blink" aria-hidden="true" />
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        aria-label={`Delete custom row ${row.idx}`}
+                                        className="cp-row-icon-btn cp-row-icon-btn--danger btn-danger-icon"
+                                        onClick={() => removeCustomAuditRow(row.id)}
+                                        title="Delete custom row"
+                                      >
+                                        <Trash2 size={14} aria-hidden="true" />
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <span className="cp-row-badge">Sheet</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <span className="cp-table-fade-x cp-table-fade-x--left" aria-hidden="true" />
+                    <span className="cp-table-fade-x cp-table-fade-x--right" aria-hidden="true" />
                   </div>
 
-                  <div>
-                    {auditRows.map((row, rowIdx) => {
-                      const isRemoving = removingRowIds.has(row.id);
-                      return (
-                        <div
-                          key={row.id}
-                          className={[
-                            'cp-table-row-slot',
-                            row.isCustom ? 'cp-table-row-slot--custom' : '',
-                            isRemoving ? 'cp-table-row-slot--removing' : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                          style={{ animationDelay: `${Math.min(rowIdx, 6) * 50}ms` }}
+                  {scrollState.canScrollY && (
+                    <div className="cp-table-scroll-cue" data-state={scrollState.canScrollUp && scrollState.canScrollDown ? 'middle' : scrollState.canScrollDown ? 'top' : 'bottom'}>
+                      <span className="cp-scroll-cue-hint">{scrollCueLabel}</span>
+                      <div className="cp-scroll-cue-controls">
+                        <button
+                          type="button"
+                          className="cp-scroll-nav-btn"
+                          disabled={!scrollState.canScrollUp}
+                          aria-label="Scroll summary rows up"
+                          title="Scroll up"
+                          onClick={() => scrollByStep('up')}
                         >
-                          <div className={`cp-table-row${!row.visible ? ' cp-table-row--hidden' : ''}`}>
-                            <span className="cp-row-idx">#{row.idx}</span>
-
-                            <div>
-                              <AuditDocTypeInput
-                                value={row.docType}
-                                listId={`doctype-list-${row.id}`}
-                                ariaLabel={`Document type for row ${row.idx}`}
-                                onChange={(val) => {
-                                  if (row.isCustom) {
-                                    patchCustomAuditRow(row.id, { doc_type: val });
-                                  } else {
-                                    row.sheets.forEach((sh) =>
-                                      updateWorkpackSheet(sh.id, { documentType: val, sliceName: val })
-                                    );
-                                  }
-                                }}
-                              />
-                              <datalist id={`doctype-list-${row.id}`}>
-                                {COMMON_DOCUMENT_TYPES.map((dt) => (
-                                  <option key={dt} value={dt} />
-                                ))}
-                              </datalist>
-                            </div>
-
-                            {row.isCustom ? (
-                              <AuditCustomTextInput
-                                value={row.filename}
-                                ariaLabel={`Document name for row ${row.idx}`}
-                                placeholder="Document or standard name"
-                                onChange={(val) => patchCustomAuditRow(row.id, { document_name: val })}
-                              />
-                            ) : (
-                              <div className="cp-row-filename" title={row.filename}>
-                                {row.filename}
-                              </div>
-                            )}
-
-                            {row.isCustom ? (
-                              <AuditCustomTextInput
-                                value={row.slicesDisplay}
-                                ariaLabel={`Pages or reference for row ${row.idx}`}
-                                placeholder="Ref, [1], All"
-                                textAlign="right"
-                                mono
-                                onChange={(val) => patchCustomAuditRow(row.id, { pages: val })}
-                              />
-                            ) : (
-                              <div className="cp-row-pages" title={row.slicesDisplay}>
-                                {row.slicesDisplay}
-                              </div>
-                            )}
-
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
-                              {row.isCustom ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    aria-label={row.visible ? `Hide row ${row.idx} on cover page` : `Show row ${row.idx} on cover page`}
-                                    aria-pressed={row.visible}
-                                    className={`cp-row-icon-btn${row.visible ? ' cp-row-icon-btn--active' : ''}`}
-                                    onClick={() => patchCustomAuditRow(row.id, { visible: !row.visible })}
-                                    title={row.visible ? 'Hide on cover page' : 'Show on cover page'}
-                                  >
-                                    {row.visible ? (
-                                      <Eye key="on" size={14} className="motion-eye-blink" aria-hidden="true" />
-                                    ) : (
-                                      <EyeOff key="off" size={14} className="motion-eye-blink" aria-hidden="true" />
-                                    )}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Delete custom row ${row.idx}`}
-                                    className="cp-row-icon-btn cp-row-icon-btn--danger btn-danger-icon"
-                                    onClick={() => removeCustomAuditRow(row.id)}
-                                    title="Delete custom row"
-                                  >
-                                    <Trash2 size={14} aria-hidden="true" />
-                                  </button>
-                                </>
-                              ) : (
-                                <span className="cp-row-badge">Sheet</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                          <ChevronUp size={14} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className="cp-scroll-nav-btn"
+                          disabled={!scrollState.canScrollDown}
+                          aria-label="Scroll summary rows down"
+                          title="Scroll down"
+                          onClick={() => scrollByStep('down')}
+                        >
+                          <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
