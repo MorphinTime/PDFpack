@@ -74,7 +74,7 @@ export const RollingNumber: React.FC<RollingNumberProps> = ({
                 <span
                   className="rolling-number-reel"
                   style={{
-                    transform: `translate3d(0, ${-digit * 1.25}em, 0)`,
+                    transform: `translate3d(0, ${-digit * 10}%, 0)`,
                     transitionDelay: `${delayMs}ms`,
                   }}
                 >

@@ -1707,15 +1707,20 @@ main [style*="overflow"] {
 }
 
 .rolling-number-slot {
+  position: relative;
   display: inline-block;
+  flex-shrink: 0;
+  min-width: 1ch;
   height: 1.25em;
   overflow: hidden;
+  clip-path: inset(0);
   line-height: 1.25em;
 }
 
 .rolling-number-reel {
   display: flex;
   flex-direction: column;
+  width: 100%;
   will-change: transform;
   transition: transform var(--dur-emphasis) var(--ease-standard);
 }

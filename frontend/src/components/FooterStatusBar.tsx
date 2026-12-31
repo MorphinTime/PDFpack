@@ -611,9 +611,10 @@ export const FooterStatusBar: React.FC = () => {
             }}
           >
             <span style={{ color: 'var(--neutral-1)' }}>|</span>
-            <span>
-              <RollingNumber value={Math.round(currentPage.width_points)} ariaLive="off" /> ×{' '}
-              <RollingNumber value={Math.round(currentPage.height_points)} suffix=" pt" ariaLive="off" />
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              <RollingNumber key={`w-${docId}`} value={Math.round(currentPage.width_points)} ariaLive="off" />
+              <span aria-hidden="true">×</span>
+              <RollingNumber key={`h-${docId}`} value={Math.round(currentPage.height_points)} suffix=" pt" ariaLive="off" />
             </span>
             <span style={{ color: 'var(--neutral-1)' }}>•</span>
             <span>{formatPageRouteLabel(currentPage.route)}</span>
