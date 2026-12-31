@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, X } from 'lucide-react';
-import { prefersReducedMotion } from '../../lib/motion';
+import { MOTION_DUR, prefersReducedMotion } from '../../lib/motion';
 
 export interface ToastProps {
   open: boolean;
@@ -87,7 +87,7 @@ export const Toast: React.FC<ToastProps> = ({
         setExiting(false);
         exitTimerRef.current = null;
         if (notifyParent) onDismiss();
-      }, 160);
+      }, MOTION_DUR.exit);
     },
     [clearTimers, onDismiss]
   );
@@ -102,7 +102,7 @@ export const Toast: React.FC<ToastProps> = ({
   // Complete exit transition cleanly when `open` flips false from parent
   useEffect(() => {
     if (!exiting || open) return;
-    const wait = prefersReducedMotion() ? 0 : 160;
+    const wait = prefersReducedMotion() ? 0 : MOTION_DUR.exit;
     exitTimerRef.current = window.setTimeout(() => {
       setRendered(false);
       setExiting(false);

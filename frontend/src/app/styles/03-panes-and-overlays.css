@@ -97,11 +97,39 @@
   }
 }
 
-.side-pane:not(.side-pane--collapsed) .pane-card-item:active {
+.side-pane:not(.side-pane--collapsed) .pane-card-item:active:not([data-dragging='true']) {
   translate: 0 1px;
   scale: var(--press-scale);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
+}
+
+.workpack-drag-handle {
+  cursor: grab;
+  color: var(--faint);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  flex-shrink: 0;
+  opacity: 0.5;
+  transition:
+    opacity var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pane-card-item:hover .workpack-drag-handle,
+  .workpack-drag-handle:hover {
+    opacity: 1;
+    color: var(--ink);
+  }
+}
+
+.pane-card-item[data-dragging='true'] .workpack-drag-handle {
+  cursor: grabbing;
+  opacity: 1;
+  color: var(--primary);
 }
 
 @keyframes pane-card-select-pop {
@@ -2262,12 +2290,386 @@ main [style*="overflow"] {
   font-size: var(--text-base);
 }
 
+/* ==========================================================================
+   VAULT PANE CONTROLS, FILTERS, BULK BAR & CARDS
+   ========================================================================== */
+
+.vault-header-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vault-header-btn:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+    border-color: var(--border-hover);
+    color: var(--ink);
+  }
+}
+
+.vault-header-btn:active:not(:disabled) {
+  background-color: var(--bg-surface-active);
+  scale: var(--press-scale-control);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.vault-header-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+.vault-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard);
+}
+
+.vault-search-box:focus-within {
+  background-color: var(--surface);
+  border-color: var(--primary);
+  box-shadow: var(--focus-ring-primary);
+}
+
+.vault-search-box:focus-within .vault-search-icon {
+  color: var(--primary);
+}
+
+.vault-search-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.vault-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.vault-search-input::placeholder {
+  color: var(--faint);
+}
+
+.vault-search-clear {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  animation: header-search-clear-in var(--dur-fast) var(--ease-standard) both;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-press);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vault-search-clear:hover {
+    background-color: var(--bg-surface-hover);
+    color: var(--ink);
+  }
+}
+
+.vault-search-clear:active {
+  scale: var(--press-scale-control);
+}
+
+.vault-search-clear:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 1px;
+}
+
+.vault-tabs-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  min-width: 0;
+}
+
+.vault-tab-btn {
+  position: relative;
+  z-index: 1;
+  padding: 3px 7px;
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  border-radius: var(--radius-xs);
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-standard);
+}
+
+.vault-tab-btn[data-sliding-active='true'] {
+  font-weight: 600;
+  color: var(--primary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vault-tab-btn:hover:not([data-sliding-active='true']) {
+    color: var(--ink);
+  }
+}
+
+.vault-tab-btn:active {
+  scale: var(--press-scale-soft);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.vault-tab-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 1px;
+}
+
+.vault-select-all-btn {
+  border: none;
+  background: transparent;
+  padding: 3px 5px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vault-select-all-btn:hover {
+    background-color: var(--bg-surface-hover);
+    color: var(--ink);
+  }
+}
+
+.vault-select-all-btn:active {
+  scale: var(--press-scale-soft);
+  transition-duration: var(--dur-instant);
+}
+
+.vault-select-all-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 1px;
+}
+
+/* Smooth height/opacity reveal for bulk selection bar (zero list jump) */
+.vault-bulk-bar-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  flex-shrink: 0;
+  transition: grid-template-rows var(--dur-normal) var(--ease-standard);
+}
+
+.vault-bulk-bar-wrap[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+
+.vault-bulk-bar-clip {
+  overflow: hidden;
+  min-height: 0;
+  visibility: hidden;
+  transition: visibility 0ms linear var(--dur-normal);
+}
+
+.vault-bulk-bar-wrap[data-open='true'] .vault-bulk-bar-clip {
+  visibility: visible;
+  transition: visibility 0ms linear 0ms;
+}
+
+.vault-bulk-bar-inner {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--neutral-1);
+  background-color: var(--surface-alt);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  opacity: 0;
+  translate: 0 -4px;
+  transition:
+    opacity var(--dur-fast) var(--ease-standard),
+    translate var(--dur-normal) var(--ease-standard);
+}
+
+.vault-bulk-bar-wrap[data-open='true'] .vault-bulk-bar-inner {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.vault-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-standard);
+}
+
+.vault-bulk-btn--primary {
+  border: 1px solid var(--primary-border);
+  background-color: var(--primary-surface);
+  color: var(--primary);
+}
+
+.vault-bulk-btn--danger {
+  border: 1px solid var(--danger-border);
+  background-color: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.vault-bulk-btn:active:not(:disabled) {
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+}
+
+.vault-bulk-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 1px;
+}
+
+.vault-doc-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+}
+
+.vault-doc-card.pane-card-item--active {
+  border-color: var(--primary-border);
+  border-left: 3px solid var(--primary);
+  background-color: var(--primary-surface);
+}
+
+.vault-doc-checkbox {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-control);
+  background-color: transparent;
+  color: var(--on-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .vault-doc-checkbox:hover:not([aria-pressed='true']) {
+    border-color: var(--border-control-hover);
+    background-color: var(--bg-surface-hover);
+  }
+}
+
+.vault-doc-checkbox[aria-pressed='true'] {
+  border-color: var(--primary);
+  background-color: var(--primary);
+  animation: ui-check-pop var(--dur-emphasis) var(--ease-spring) both;
+}
+
+.vault-doc-checkbox:active {
+  scale: var(--press-scale-control);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
+}
+
+.vault-doc-checkbox:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.vault-doc-open-btn {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 2px 3px;
+  margin: -2px -3px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vault-doc-open-btn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 1px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .export-batch-sheen {
     display: none;
   }
   .export-batch-pill[data-motion='pop'],
-  .export-batch-icon-pop {
+  .export-batch-icon-pop,
+  .vault-doc-checkbox[aria-pressed='true'],
+  .vault-search-clear {
     animation: none !important;
   }
   .rolling-number-reel,
@@ -2281,7 +2683,16 @@ main [style*="overflow"] {
   .export-batch-check-dash,
   .export-batch-check-tick,
   .export-batch-none-icon,
-  .export-batch-progress {
+  .export-batch-progress,
+  .vault-bulk-bar-wrap,
+  .vault-bulk-bar-inner,
+  .vault-header-btn,
+  .vault-search-box,
+  .vault-tab-btn,
+  .vault-select-all-btn,
+  .vault-bulk-btn,
+  .vault-doc-checkbox,
+  .workpack-drag-handle {
     transition-duration: 0.01ms !important;
     transition-delay: 0ms !important;
   }

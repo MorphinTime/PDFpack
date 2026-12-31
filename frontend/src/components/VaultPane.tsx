@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import {
   Check,
@@ -16,16 +17,29 @@ import {
   RefreshCw,
   Search,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { downloadMasterPdfBlob } from '../lib/api';
+import { MOTION_DUR, prefersReducedMotion } from '../lib/motion';
 import { ConfirmModal } from './ConfirmModal';
 import { RollingNumber } from './RollingNumber';
+import { SlidingPill } from './SlidingIndicator';
 import { DocumentMeta } from '../types';
 
 type VaultTab = 'ALL' | 'INDEXED' | 'IN_PACK';
+
+interface MenuState {
+  docId: string;
+  left: number;
+  top?: number;
+  bottom?: number;
+  openUp: boolean;
+  exiting: boolean;
+}
+
+const MENU_WIDTH = 224;
+const MENU_EST_HEIGHT = 248;
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '—';
@@ -43,11 +57,9 @@ export const VaultPane: React.FC = () => {
     toggleVaultPane,
     refreshVaultDocuments,
     loadDocumentById,
-    batchUploadFiles,
     addAllSheetsToWorkPack,
     deleteVaultDocument,
     bulkDeleteVaultDocuments,
-    isUploading,
   } = useWorkstationStore(
     useShallow((s) => ({
       document: s.document,
@@ -57,23 +69,31 @@ export const VaultPane: React.FC = () => {
       toggleVaultPane: s.toggleVaultPane,
       refreshVaultDocuments: s.refreshVaultDocuments,
       loadDocumentById: s.loadDocumentById,
-      batchUploadFiles: s.batchUploadFiles,
       addAllSheetsToWorkPack: s.addAllSheetsToWorkPack,
       deleteVaultDocument: s.deleteVaultDocument,
       bulkDeleteVaultDocuments: s.bulkDeleteVaultDocuments,
-      isUploading: s.isUploading,
     }))
   );
 
   const [filterText, setFilterText] = useState('');
   const [activeTab, setActiveTab] = useState<VaultTab>('ALL');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [lastSelectedCount, setLastSelectedCount] = useState(0);
+  const [menuState, setMenuState] = useState<MenuState | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<{ ids: string[]; label: string } | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const menuContainerRef = useRef<HTMLDivElement>(null);
+  const tabsContainerRef = useRef<HTMLDivElement>(null);
+  const listContainerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const triggerRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const menuExitTimerRef = useRef<number | null>(null);
+  const activeMenuDocIdRef = useRef<string | null>(null);
+  const restoreFocusDocIdRef = useRef<string | null>(null);
+
+  if (selectedIds.size > 0 && selectedIds.size !== lastSelectedCount) {
+    setLastSelectedCount(selectedIds.size);
+  }
 
   useEffect(() => {
     if (!isVaultPaneCollapsed && vaultDocuments.length === 0) {
@@ -81,23 +101,125 @@ export const VaultPane: React.FC = () => {
     }
   }, [isVaultPaneCollapsed, vaultDocuments.length, refreshVaultDocuments]);
 
-  useEffect(() => {
-    if (!openMenuId) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
-        setOpenMenuId(null);
+  const clearMenuTimer = useCallback(() => {
+    if (menuExitTimerRef.current !== null) {
+      window.clearTimeout(menuExitTimerRef.current);
+      menuExitTimerRef.current = null;
+    }
+  }, []);
+
+  const closeMenu = useCallback(
+    (restoreFocus = false) => {
+      clearMenuTimer();
+      const docIdToFocus = restoreFocus ? activeMenuDocIdRef.current : null;
+      activeMenuDocIdRef.current = null;
+      restoreFocusDocIdRef.current = docIdToFocus;
+      setMenuState((prev) => {
+        if (!prev) return null;
+        if (prefersReducedMotion()) {
+          return null;
+        }
+        menuExitTimerRef.current = window.setTimeout(() => {
+          setMenuState(null);
+          menuExitTimerRef.current = null;
+          const id = restoreFocusDocIdRef.current;
+          restoreFocusDocIdRef.current = null;
+          if (id) {
+            requestAnimationFrame(() => triggerRefs.current.get(id)?.focus());
+          }
+        }, MOTION_DUR.exit);
+        return { ...prev, exiting: true };
+      });
+      if (docIdToFocus) {
+        triggerRefs.current.get(docIdToFocus)?.focus();
       }
+    },
+    [clearMenuTimer]
+  );
+
+  const openMenuForDoc = useCallback(
+    (docId: string, triggerEl: HTMLButtonElement) => {
+      clearMenuTimer();
+      restoreFocusDocIdRef.current = null;
+      const isSameOpen = menuState && menuState.docId === docId && !menuState.exiting;
+      if (isSameOpen) {
+        closeMenu(false);
+        return;
+      }
+      activeMenuDocIdRef.current = docId;
+      const rect = triggerEl.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < MENU_EST_HEIGHT && rect.top > MENU_EST_HEIGHT;
+      const left = Math.max(8, Math.min(window.innerWidth - MENU_WIDTH - 8, rect.right - MENU_WIDTH));
+      setMenuState({
+        docId,
+        left,
+        top: openUp ? undefined : rect.bottom + 6,
+        bottom: openUp ? window.innerHeight - rect.top + 6 : undefined,
+        openUp,
+        exiting: false,
+      });
+    },
+    [clearMenuTimer, closeMenu, menuState]
+  );
+
+  useEffect(() => () => clearMenuTimer(), [clearMenuTimer]);
+
+  useEffect(() => {
+    if (!menuState || menuState.exiting) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target)) return;
+      const trigger = triggerRefs.current.get(menuState.docId);
+      if (trigger?.contains(target)) return;
+      closeMenu(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenuId(null);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeMenu(true);
+      }
     };
+    const onScrollOrResize = () => closeMenu(false);
+
     window.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onScrollOrResize);
+    const listEl = listContainerRef.current;
+    listEl?.addEventListener('scroll', onScrollOrResize, { passive: true });
     return () => {
       window.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onScrollOrResize);
+      listEl?.removeEventListener('scroll', onScrollOrResize);
     };
-  }, [openMenuId]);
+  }, [menuState, closeMenu]);
+
+  const handleMenuKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      const items = Array.from(
+        menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []
+      );
+      if (items.length === 0) return;
+      const currentIdx = items.indexOf(window.document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        items[currentIdx >= 0 ? (currentIdx + 1) % items.length : 0]?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[currentIdx >= 0 ? (currentIdx - 1 + items.length) % items.length : items.length - 1]?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        items[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        items[items.length - 1]?.focus();
+      } else if (e.key === 'Tab') {
+        closeMenu(false);
+      }
+    },
+    [closeMenu]
+  );
 
   const packPagesByDoc = useMemo(() => {
     const map = new Map<string, number>();
@@ -116,18 +238,6 @@ export const VaultPane: React.FC = () => {
       return true;
     });
   }, [vaultDocuments, filterText, activeTab, packPagesByDoc]);
-
-  const handleUploadChange = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(e.target.files ?? []).filter((f) =>
-        f.name.toLowerCase().endsWith('.pdf')
-      );
-      e.target.value = '';
-      if (files.length === 0) return;
-      await batchUploadFiles(files);
-    },
-    [batchUploadFiles]
-  );
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -158,11 +268,11 @@ export const VaultPane: React.FC = () => {
 
   const handleAddDocToPack = useCallback(
     async (doc: DocumentMeta) => {
-      setOpenMenuId(null);
+      closeMenu(false);
       if ((doc.total_pages || 0) <= 0) return;
       await addAllSheetsToWorkPack(doc.document_id);
     },
-    [addAllSheetsToWorkPack]
+    [addAllSheetsToWorkPack, closeMenu]
   );
 
   const handleBulkAddToPack = useCallback(async () => {
@@ -191,6 +301,12 @@ export const VaultPane: React.FC = () => {
     });
   }, [confirmDelete, deleteVaultDocument, bulkDeleteVaultDocuments]);
 
+  const activeMenuDoc = menuState
+    ? vaultDocuments.find((d) => d.document_id === menuState.docId) ?? null
+    : null;
+  const activeMenuInPackCount = activeMenuDoc ? packPagesByDoc.get(activeMenuDoc.document_id) ?? 0 : 0;
+  const activeMenuIsActive = Boolean(activeMenuDoc && document?.document_id === activeMenuDoc.document_id);
+
   return (
     <aside
       className={`side-pane side-pane--left${isVaultPaneCollapsed ? ' side-pane--collapsed' : ''}`}
@@ -199,22 +315,13 @@ export const VaultPane: React.FC = () => {
       style={{
         width: isVaultPaneCollapsed ? '44px' : 'var(--side-pane-width)',
         minWidth: isVaultPaneCollapsed ? '44px' : 'var(--side-pane-width)',
-        backgroundColor: 'var(--surface)',
+        backgroundColor: isVaultPaneCollapsed ? 'var(--surface-alt)' : 'var(--surface)',
         borderRight: '1px solid var(--neutral-1)',
         display: 'flex',
         flexDirection: 'column',
         fontFamily: 'var(--font-sans)',
       }}
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".pdf,application/pdf"
-        multiple
-        onChange={handleUploadChange}
-        style={{ display: 'none' }}
-      />
-
       {/* Collapsed Vertical Strip */}
       <button
         type="button"
@@ -301,21 +408,12 @@ export const VaultPane: React.FC = () => {
             <button
               type="button"
               onClick={handleRefresh}
-              className="ui-icon-btn"
+              className="vault-header-btn"
               title="Refresh Vault list"
               aria-label="Refresh Vault list"
-              style={{
-                padding: '5px',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--neutral-1)',
-                backgroundColor: 'var(--surface)',
-                color: 'var(--muted)',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-              }}
+              disabled={isRefreshing}
             >
-              <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
+              <RefreshCw size={13} className={isRefreshing ? 'spin-slow' : ''} />
             </button>
 
             <button
@@ -341,48 +439,22 @@ export const VaultPane: React.FC = () => {
             backgroundColor: 'var(--surface)',
           }}
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '4px 8px',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--neutral-1)',
-              backgroundColor: 'var(--canvas)',
-            }}
-          >
-            <Search size={12} color="var(--muted)" />
+          <div className="vault-search-box">
+            <Search size={12} className="vault-search-icon" aria-hidden="true" />
             <input
               type="text"
+              className="vault-search-input"
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
               placeholder="Filter files"
               aria-label="Filter Vault files"
-              style={{
-                flex: 1,
-                border: 'none',
-                outline: 'none',
-                background: 'transparent',
-                fontSize: '12px',
-                color: 'var(--ink)',
-              }}
             />
             {filterText && (
               <button
                 type="button"
+                className="vault-search-clear"
                 onClick={() => setFilterText('')}
                 aria-label="Clear filter"
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  color: 'var(--muted)',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                  padding: 0,
-                  display: 'flex',
-                }}
               >
                 <X size={12} />
               </button>
@@ -390,7 +462,13 @@ export const VaultPane: React.FC = () => {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
-            <div style={{ display: 'flex', gap: '2px', minWidth: 0 }}>
+            <div ref={tabsContainerRef} className="vault-tabs-track" role="tablist" aria-label="Filter Vault files by status">
+              <SlidingPill
+                containerRef={tabsContainerRef}
+                activeKey={activeTab}
+                variant="fast"
+                borderRadius="var(--radius-xs)"
+              />
               {(
                 [
                   { id: 'ALL', label: 'All' },
@@ -403,18 +481,11 @@ export const VaultPane: React.FC = () => {
                   <button
                     key={tab.id}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-sliding-active={active ? 'true' : undefined}
+                    className="vault-tab-btn"
                     onClick={() => setActiveTab(tab.id)}
-                    style={{
-                      padding: '3px 6px',
-                      fontSize: '11px',
-                      fontWeight: active ? 600 : 500,
-                      borderRadius: 'var(--radius-xs)',
-                      border: active ? '1px solid var(--primary-border)' : '1px solid transparent',
-                      backgroundColor: active ? 'var(--primary-surface)' : 'transparent',
-                      color: active ? 'var(--primary)' : 'var(--muted)',
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                    }}
                   >
                     {tab.label}
                   </button>
@@ -425,17 +496,8 @@ export const VaultPane: React.FC = () => {
             {filteredDocs.length > 0 && (
               <button
                 type="button"
+                className="vault-select-all-btn"
                 onClick={handleSelectAllFiltered}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  fontSize: '11px',
-                  fontWeight: 500,
-                  color: 'var(--muted)',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
               >
                 {filteredDocs.every((d) => selectedIds.has(d.document_id)) ? 'Deselect' : 'Select all'}
               </button>
@@ -443,75 +505,49 @@ export const VaultPane: React.FC = () => {
           </div>
         </div>
 
-        {/* Bulk Action Bar */}
-        {selectedIds.size > 0 && (
-          <div
-            style={{
-              padding: '6px 10px',
-              borderBottom: '1px solid var(--neutral-1)',
-              backgroundColor: 'var(--surface-alt)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '6px',
-            }}
-          >
-            <span style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--ink)' }}>
-              {selectedIds.size} selected
-            </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <button
-                type="button"
-                onClick={handleBulkAddToPack}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  padding: '3px 7px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  borderRadius: 'var(--radius-xs)',
-                  border: '1px solid var(--primary-border)',
-                  backgroundColor: 'var(--primary-surface)',
-                  color: 'var(--primary)',
-                  cursor: 'pointer',
-                }}
-              >
-                <FilePlus size={11} />
-                Add to WorkPack
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setConfirmDelete({
-                    ids: Array.from(selectedIds),
-                    label: `${selectedIds.size} selected files`,
-                  })
-                }
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  padding: '3px 7px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  borderRadius: 'var(--radius-xs)',
-                  border: '1px solid var(--danger-border)',
-                  backgroundColor: 'var(--danger-surface)',
-                  color: 'var(--danger)',
-                  cursor: 'pointer',
-                }}
-              >
-                <Trash2 size={11} />
-                Delete
-              </button>
+        {/* Bulk Action Bar (smooth grid height/opacity reveal) */}
+        <div
+          className="vault-bulk-bar-wrap"
+          data-open={selectedIds.size > 0 ? 'true' : 'false'}
+          aria-hidden={selectedIds.size === 0}
+        >
+          <div className="vault-bulk-bar-clip">
+            <div className="vault-bulk-bar-inner">
+              <span style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--ink)', fontVariantNumeric: 'tabular-nums' }}>
+                {selectedIds.size > 0 ? selectedIds.size : lastSelectedCount} selected
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  className="vault-bulk-btn vault-bulk-btn--primary"
+                  onClick={handleBulkAddToPack}
+                  tabIndex={selectedIds.size > 0 ? 0 : -1}
+                >
+                  <FilePlus size={11} />
+                  Add to WorkPack
+                </button>
+                <button
+                  type="button"
+                  className="vault-bulk-btn vault-bulk-btn--danger"
+                  tabIndex={selectedIds.size > 0 ? 0 : -1}
+                  onClick={() =>
+                    setConfirmDelete({
+                      ids: Array.from(selectedIds),
+                      label: `${selectedIds.size} selected files`,
+                    })
+                  }
+                >
+                  <Trash2 size={11} />
+                  Delete
+                </button>
+              </div>
             </div>
           </div>
-        )}
+        </div>
 
         {/* File List */}
         <div
-          ref={menuContainerRef}
+          ref={listContainerRef}
           style={{
             flex: 1,
             overflowY: 'auto',
@@ -525,6 +561,7 @@ export const VaultPane: React.FC = () => {
         >
           {filteredDocs.length === 0 ? (
             <div
+              className="motion-handoff-in"
               style={{
                 padding: '24px 12px',
                 textAlign: 'center',
@@ -544,323 +581,225 @@ export const VaultPane: React.FC = () => {
               </span>
             </div>
           ) : (
-            filteredDocs.map((doc) => {
+            filteredDocs.map((doc, idx) => {
               const isActive = document?.document_id === doc.document_id;
               const isSelected = selectedIds.has(doc.document_id);
-              const inPackCount = packPagesByDoc.get(doc.document_id) ?? 0;
-              const menuOpen = openMenuId === doc.document_id;
+              const menuOpen = Boolean(menuState && menuState.docId === doc.document_id && !menuState.exiting);
+              const revIdx = Math.max(0, Math.min(8, filteredDocs.length - 1 - idx));
 
               return (
                 <div
                   key={doc.document_id}
-                  style={{
-                    position: 'relative',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '6px 8px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: isActive
-                      ? '1px solid var(--primary-border)'
-                      : '1px solid var(--neutral-1)',
-                    borderLeft: isActive ? '3px solid var(--primary)' : '1px solid var(--neutral-1)',
-                    backgroundColor: isActive ? 'var(--primary-surface)' : 'var(--surface)',
-                  }}
+                  className="pane-card-slot"
+                  style={
+                    {
+                      '--card-i': Math.min(idx, 6),
+                      '--card-rev-i': revIdx,
+                    } as React.CSSProperties
+                  }
                 >
-                  <button
-                    type="button"
-                    onClick={() => toggleSelect(doc.document_id)}
-                    aria-label={`Select ${doc.filename}`}
-                    aria-pressed={isSelected}
-                    style={{
-                      width: '15px',
-                      height: '15px',
-                      flexShrink: 0,
-                      borderRadius: '3px',
-                      border: isSelected
-                        ? '1px solid var(--primary)'
-                        : '1px solid var(--neutral-2)',
-                      backgroundColor: isSelected ? 'var(--primary)' : 'transparent',
-                      color: '#ffffff',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                      padding: 0,
-                    }}
+                  <div
+                    className={`pane-card-item vault-doc-card${isActive ? ' pane-card-item--active' : ''}`}
+                    data-selected={isActive ? 'true' : undefined}
                   >
-                    {isSelected && <Check size={10} strokeWidth={3} />}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => loadDocumentById(doc.document_id)}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      textAlign: 'left',
-                      border: 'none',
-                      background: 'transparent',
-                      padding: 0,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '2px',
-                    }}
-                    title={`Open ${doc.filename}`}
-                  >
-                    <div
-                      style={{
-                        fontSize: '12px',
-                        fontWeight: isActive ? 700 : 600,
-                        color: 'var(--ink)',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
+                    <button
+                      type="button"
+                      className="vault-doc-checkbox"
+                      onClick={() => toggleSelect(doc.document_id)}
+                      aria-label={`Select ${doc.filename}`}
+                      aria-pressed={isSelected}
                     >
-                      {doc.filename}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '10.5px',
-                        color: 'var(--muted)',
-                        fontFamily: 'var(--font-mono)',
-                      }}
-                    >
-                      {doc.total_pages} {doc.total_pages === 1 ? 'sheet' : 'sheets'}
-                    </div>
-                  </button>
+                      {isSelected && <Check size={10} strokeWidth={3} />}
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setOpenMenuId(menuOpen ? null : doc.document_id)}
-                    aria-label={`Actions for ${doc.filename}`}
-                    aria-expanded={menuOpen}
-                    style={{
-                      padding: '4px',
-                      borderRadius: 'var(--radius-xs)',
-                      border: 'none',
-                      backgroundColor: menuOpen ? 'var(--surface-alt)' : 'transparent',
-                      color: 'var(--muted)',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <MoreVertical size={14} />
-                  </button>
-
-                  {menuOpen && (
-                    <div
-                      role="menu"
-                      className="motion-dropdown-tr"
-                      style={{
-                        position: 'absolute',
-                        right: '8px',
-                        top: '34px',
-                        zIndex: 40,
-                        minWidth: '195px',
-                        backgroundColor: 'var(--surface)',
-                        border: '1px solid var(--neutral-1)',
-                        borderRadius: 'var(--radius-md)',
-                        boxShadow: 'var(--shadow-lg)',
-                        padding: '4px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '2px',
-                      }}
+                    <button
+                      type="button"
+                      className="vault-doc-open-btn"
+                      onClick={() => loadDocumentById(doc.document_id)}
+                      title={`Open ${doc.filename}`}
                     >
                       <div
                         style={{
-                          padding: '6px 8px',
+                          fontSize: '12px',
+                          fontWeight: isActive ? 700 : 600,
+                          color: 'var(--ink)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {doc.filename}
+                      </div>
+                      <div
+                        style={{
                           fontSize: '10.5px',
                           color: 'var(--muted)',
-                          borderBottom: '1px solid var(--neutral-1)',
-                          marginBottom: '2px',
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          gap: '4px 6px',
-                          lineHeight: 1.35,
+                          fontFamily: 'var(--font-mono)',
                         }}
                       >
-                        <span>{formatBytes(doc.file_size_bytes)}</span>
-                        <span>•</span>
-                        <span>
-                          {doc.total_pages} {doc.total_pages === 1 ? 'sheet' : 'sheets'}
-                        </span>
-                        {doc.status && (
-                          <>
-                            <span>•</span>
-                            <span>
-                              {doc.status === 'READY_FOR_SEARCH'
-                                ? 'Ready'
-                                : doc.status === 'PARTIAL_WARNING'
-                                  ? 'Partial'
-                                  : doc.status === 'FAILED'
-                                    ? 'Failed'
-                                    : 'Indexing'}
-                            </span>
-                          </>
-                        )}
-                        {isActive && (
-                          <>
-                            <span>•</span>
-                            <span style={{ fontWeight: 600, color: 'var(--primary)' }}>Active</span>
-                          </>
-                        )}
-                        {inPackCount > 0 && (
-                          <>
-                            <span>•</span>
-                            <span style={{ fontWeight: 600, color: 'var(--success, #16a34a)' }}>
-                              {inPackCount} in WorkPack
-                            </span>
-                          </>
-                        )}
+                        {doc.total_pages} {doc.total_pages === 1 ? 'sheet' : 'sheets'}
                       </div>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="ui-menu-item"
-                        onClick={() => {
-                          setOpenMenuId(null);
-                          loadDocumentById(doc.document_id);
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '6px 8px',
-                          fontSize: '12px',
-                          borderRadius: 'var(--radius-xs)',
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--ink)',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <ExternalLink size={13} />
-                        <span>Open in viewer</span>
-                      </button>
+                    </button>
 
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="ui-menu-item"
-                        onClick={() => handleAddDocToPack(doc)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '6px 8px',
-                          fontSize: '12px',
-                          borderRadius: 'var(--radius-xs)',
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--ink)',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <FilePlus size={13} />
-                        <span>Add all sheets to WorkPack</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="ui-menu-item"
-                        onClick={async () => {
-                          setOpenMenuId(null);
-                          await navigator.clipboard.writeText(doc.document_id);
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '6px 8px',
-                          fontSize: '12px',
-                          borderRadius: 'var(--radius-xs)',
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--ink)',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <Copy size={13} />
-                        <span>Copy Document ID</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="ui-menu-item"
-                        onClick={async () => {
-                          setOpenMenuId(null);
-                          try {
-                            await downloadMasterPdfBlob(doc.document_id, doc.filename);
-                          } catch {
-                            // Error toast handled by download helper / browser
-                          }
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '6px 8px',
-                          fontSize: '12px',
-                          borderRadius: 'var(--radius-xs)',
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--ink)',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <Download size={13} />
-                        <span>Download original PDF</span>
-                      </button>
-
-                      <div style={{ height: '1px', backgroundColor: 'var(--neutral-1)', margin: '2px 0' }} />
-
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="ui-menu-item"
-                        onClick={() => {
-                          setOpenMenuId(null);
-                          setConfirmDelete({ ids: [doc.document_id], label: doc.filename });
-                        }}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '6px 8px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          borderRadius: 'var(--radius-xs)',
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--danger)',
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                        }}
-                      >
-                        <Trash2 size={13} />
-                        <span>Delete from Vault</span>
-                      </button>
-                    </div>
-                  )}
+                    <button
+                      ref={(el) => {
+                        if (el) triggerRefs.current.set(doc.document_id, el);
+                        else triggerRefs.current.delete(doc.document_id);
+                      }}
+                      type="button"
+                      className="vault-action-trigger"
+                      onClick={(e) => openMenuForDoc(doc.document_id, e.currentTarget)}
+                      aria-label={`Actions for ${doc.filename}`}
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                    >
+                      <MoreVertical size={14} />
+                    </button>
+                  </div>
                 </div>
               );
             })
           )}
         </div>
       </div>
+
+      {/* Portaled Row Action Menu — never clips inside scrollable list, smooth enter & exit */}
+      {menuState &&
+        activeMenuDoc &&
+        typeof window !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={`Actions for ${activeMenuDoc.filename}`}
+            className={`vault-action-menu${menuState.openUp ? ' vault-action-menu--up' : ''}${menuState.exiting ? ' vault-action-menu--exiting' : ''}`}
+            onKeyDown={handleMenuKeyDown}
+            style={{
+              left: `${menuState.left}px`,
+              top: menuState.top !== undefined ? `${menuState.top}px` : undefined,
+              bottom: menuState.bottom !== undefined ? `${menuState.bottom}px` : undefined,
+            }}
+          >
+            <div
+              style={{
+                padding: '6px 8px',
+                fontSize: '10.5px',
+                color: 'var(--muted)',
+                borderBottom: '1px solid var(--neutral-1)',
+                marginBottom: '4px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '4px 6px',
+                lineHeight: 1.35,
+              }}
+            >
+              <span>{formatBytes(activeMenuDoc.file_size_bytes)}</span>
+              <span>•</span>
+              <span>
+                {activeMenuDoc.total_pages} {activeMenuDoc.total_pages === 1 ? 'sheet' : 'sheets'}
+              </span>
+              {activeMenuDoc.status && (
+                <>
+                  <span>•</span>
+                  <span>
+                    {activeMenuDoc.status === 'READY_FOR_SEARCH'
+                      ? 'Ready'
+                      : activeMenuDoc.status === 'PARTIAL_WARNING'
+                        ? 'Partial'
+                        : activeMenuDoc.status === 'FAILED'
+                          ? 'Failed'
+                          : 'Indexing'}
+                  </span>
+                </>
+              )}
+              {activeMenuIsActive && (
+                <>
+                  <span>•</span>
+                  <span style={{ fontWeight: 600, color: 'var(--primary)' }}>Active</span>
+                </>
+              )}
+              {activeMenuInPackCount > 0 && (
+                <>
+                  <span>•</span>
+                  <span style={{ fontWeight: 600, color: 'var(--success-text)' }}>
+                    {activeMenuInPackCount} in WorkPack
+                  </span>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-action-item"
+              onClick={() => {
+                closeMenu(false);
+                loadDocumentById(activeMenuDoc.document_id);
+              }}
+            >
+              <ExternalLink size={13} />
+              <span>Open in viewer</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-action-item"
+              onClick={() => handleAddDocToPack(activeMenuDoc)}
+            >
+              <FilePlus size={13} />
+              <span>Add all sheets to WorkPack</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-action-item"
+              onClick={async () => {
+                closeMenu(false);
+                await navigator.clipboard.writeText(activeMenuDoc.document_id);
+              }}
+            >
+              <Copy size={13} />
+              <span>Copy Document ID</span>
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-action-item"
+              onClick={async () => {
+                closeMenu(false);
+                try {
+                  await downloadMasterPdfBlob(activeMenuDoc.document_id, activeMenuDoc.filename);
+                } catch {
+                  // Error toast handled by download helper / browser
+                }
+              }}
+            >
+              <Download size={13} />
+              <span>Download original PDF</span>
+            </button>
+
+            <div className="vault-action-divider" />
+
+            <button
+              type="button"
+              role="menuitem"
+              className="vault-action-item vault-action-item--danger"
+              onClick={() => {
+                const target = activeMenuDoc;
+                closeMenu(false);
+                setConfirmDelete({ ids: [target.document_id], label: target.filename });
+              }}
+            >
+              <Trash2 size={13} />
+              <span>Delete from Vault</span>
+            </button>
+          </div>,
+          window.document.body
+        )}
 
       {confirmDelete && (
         <ConfirmModal
