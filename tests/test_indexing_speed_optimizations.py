@@ -352,3 +352,85 @@ def test_sqlite_write_tx_retries_locked_and_fails_loud(monkeypatch):
 
     with pytest.raises(sqlite3.OperationalError, match="database is locked"):
         repo._run_write_tx("test_fail_loud", _always_locked, max_attempts=3)
+
+
+def test_restart_safe_idempotent_batch_replace_zero_duplicates():
+    """Simulates a mid-job worker restart: re-running add_pages_bulk + add_regions_and_statuses_batch yields zero duplicates."""
+    doc_id = uuid4()
+    repo.create_document(
+        doc_id,
+        "restart_idempotent.pdf",
+        "/tmp/restart_idempotent.pdf",
+        f"sha_{uuid4().hex}",
+        512,
+        "org_test",
+        "u1",
+        "ws_test",
+    )
+    inv = [
+        PageInventoryRecord(page_number=1, width_points=612.0, height_points=792.0, route=PageRoute.NATIVE_DIGITAL),
+        PageInventoryRecord(page_number=2, width_points=612.0, height_points=792.0, route=PageRoute.NATIVE_DIGITAL),
+    ]
+
+    def _mk(pid, word: str, idx: int) -> PageTextRegion:
+        return PageTextRegion(
+            page_id=pid,
+            document_id=doc_id,
+            source_type="NATIVE",
+            raw_text=word,
+            normalized_text=word.upper(),
+            bbox=BoundingBox(x=10.0 + idx * 50.0, y=100.0, width=40.0, height=12.0),
+            confidence=1.0,
+            reading_order=idx,
+            region_kind="WORD",
+        )
+
+    try:
+        # Attempt 1: pages 1 and 2 inserted
+        pid_map_1 = repo.add_pages_bulk(doc_id, inv)
+        repo.add_regions_and_statuses_batch(
+            doc_id,
+            [_mk(pid_map_1[1], "PUMP", 0), _mk(pid_map_1[1], "VALVE", 1)],
+            [(1, PageStatus.INDEXED, None)],
+            include_lexicon=False,
+        )
+        repo.add_regions_and_statuses_batch(
+            doc_id,
+            [_mk(pid_map_1[2], "HEADER", 0)],
+            [(2, PageStatus.INDEXED, None)],
+            include_lexicon=False,
+        )
+
+        # Attempt 2 (worker restart): deterministic page_ids + fresh uuid4() region_ids
+        pid_map_2 = repo.add_pages_bulk(doc_id, inv)
+        assert pid_map_2 == pid_map_1
+        repo.add_regions_and_statuses_batch(
+            doc_id,
+            [_mk(pid_map_2[1], "PUMP", 0), _mk(pid_map_2[1], "VALVE", 1)],
+            [(1, PageStatus.INDEXED, None)],
+            include_lexicon=False,
+        )
+        # Page 2 retried with empty regions (e.g. skipped) -> old page 2 region must be removed
+        repo.add_regions_and_statuses_batch(
+            doc_id,
+            [],
+            [(2, PageStatus.SKIPPED, None)],
+            include_lexicon=False,
+        )
+
+        with repo._get_connection() as conn:
+            reg_count = conn.execute(
+                "SELECT COUNT(*) FROM text_regions WHERE document_id = ?", (str(doc_id),)
+            ).fetchone()[0]
+            fts_count = conn.execute(
+                "SELECT COUNT(*) FROM text_regions_fts WHERE document_id = ?", (str(doc_id),)
+            ).fetchone()[0]
+            page_count = conn.execute(
+                "SELECT COUNT(*) FROM pages WHERE document_id = ?", (str(doc_id),)
+            ).fetchone()[0]
+
+        assert reg_count == 2
+        assert fts_count == 2
+        assert page_count == 2
+    finally:
+        repo.offload_document(doc_id, purge_vault=False)

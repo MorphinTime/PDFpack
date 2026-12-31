@@ -349,7 +349,12 @@ class WorkerPipelineProcessor:
             has_ocr_pages = any(inv.route != PageRoute.NATIVE_DIGITAL for inv in inventory)
             use_single_commit = (not has_ocr_pages) and (total_pages <= 50) and hasattr(repo, "commit_document_ready")
             if use_single_commit:
-                page_id_map = {inv.page_number: uuid4() for inv in inventory}
+                page_id_map = {
+                    inv.page_number: repo._deterministic_page_id(document_id, inv.page_number)
+                    if hasattr(repo, "_deterministic_page_id")
+                    else uuid4()
+                    for inv in inventory
+                }
             else:
                 repo.update_document_total_pages(document_id, total_pages)
                 if hasattr(repo, "add_pages_bulk"):

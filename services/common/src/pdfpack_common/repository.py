@@ -881,9 +881,13 @@ class DurableRepository:
 
         self._run_write_tx("update_document_status", _tx)
 
+    @staticmethod
+    def _deterministic_page_id(doc_uuid: UUID, page_number: int) -> UUID:
+        return uuid5(NAMESPACE_OID, f"{doc_uuid}:page:{page_number}")
+
     def add_page(self, doc_id: UUID, page_record: PageInventoryRecord) -> UUID:
         doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
-        page_id = uuid4()
+        page_id = self._deterministic_page_id(doc_uuid, page_record.page_number)
         record = {
             "id": page_id,
             "document_id": doc_uuid,
@@ -896,8 +900,8 @@ class DurableRepository:
             "native_char_count": page_record.native_char_count,
             "warning_details": None,
         }
-        if doc_uuid not in self.pages:
-            self.pages[doc_uuid] = []
+        existing = self.pages.setdefault(doc_uuid, [])
+        self.pages[doc_uuid] = [p for p in existing if p.get("page_number") != page_record.page_number]
         self.pages[doc_uuid].append(record)
 
         route_val = page_record.route.value if hasattr(page_record.route, "value") else str(page_record.route)
@@ -938,7 +942,7 @@ class DurableRepository:
         rows: List[tuple] = []
 
         for page_record in page_records:
-            page_id = uuid4()
+            page_id = self._deterministic_page_id(doc_uuid, page_record.page_number)
             page_id_map[page_record.page_number] = page_id
             new_cached.append({
                 "id": page_id,
@@ -966,7 +970,7 @@ class DurableRepository:
                 None,
             ))
 
-        self.pages.setdefault(doc_uuid, []).extend(new_cached)
+        self.pages[doc_uuid] = new_cached
 
         def _tx(conn: sqlite3.Connection) -> None:
             conn.executemany(
@@ -1106,12 +1110,12 @@ class DurableRepository:
 
         self.pages[doc_uuid] = new_cached_pages
         if regions and update_memory_cache:
-            if doc_uuid not in self.regions:
-                self.regions[doc_uuid] = []
-            self.regions[doc_uuid].extend(regions)
+            self.regions[doc_uuid] = list(regions)
             self._evict_region_cache_if_needed()
-            p_cache = self.regions_by_page_cache.setdefault(doc_uuid, {})
-            w_index = self.doc_word_index.setdefault(doc_uuid, {})
+            p_cache: Dict[int, List[PageTextRegion]] = {}
+            self.regions_by_page_cache[doc_uuid] = p_cache
+            w_index: Dict[str, Set[int]] = {}
+            self.doc_word_index[doc_uuid] = w_index
             for r in regions:
                 p_num = page_meta_map.get(r.page_id, 1)
                 p_cache.setdefault(p_num, []).append(r)
@@ -1146,6 +1150,9 @@ class DurableRepository:
                     page_rows,
                 )
             if regions:
+                cur = conn.execute("DELETE FROM text_regions WHERE document_id = ?", (doc_id_str,))
+                if (cur.rowcount or 0) > 0:
+                    conn.execute("DELETE FROM text_regions_fts WHERE document_id = ?", (doc_id_str,))
                 self._add_regions_with_conn(
                     conn,
                     doc_uuid,
@@ -1626,6 +1633,37 @@ class DurableRepository:
 
         self._run_write_tx("upsert_search_terms", _tx)
 
+    @staticmethod
+    def _delete_page_regions_with_conn(
+        conn: sqlite3.Connection,
+        doc_id_str: str,
+        page_ids: List[str],
+        page_numbers: List[int],
+    ) -> None:
+        """Deletes prior regions (and FTS rows only if prior regions existed) for the given pages."""
+        if not page_ids:
+            return
+        deleted = 0
+        for i in range(0, len(page_ids), 500):
+            chunk = page_ids[i : i + 500]
+            placeholders = ",".join("?" for _ in chunk)
+            cur = conn.execute(
+                f"DELETE FROM text_regions WHERE document_id = ? AND page_id IN ({placeholders})",
+                [doc_id_str, *chunk],
+            )
+            deleted += cur.rowcount or 0
+        if deleted > 0 and page_numbers:
+            for i in range(0, len(page_numbers), 500):
+                chunk = page_numbers[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                try:
+                    conn.execute(
+                        f"DELETE FROM text_regions_fts WHERE document_id = ? AND page_number IN ({placeholders})",
+                        [doc_id_str, *chunk],
+                    )
+                except Exception:
+                    pass
+
     def add_regions_and_statuses_batch(
         self,
         doc_id: UUID,
@@ -1638,22 +1676,35 @@ class DurableRepository:
         include_lexicon: bool = True,
     ) -> None:
         """
-        Commits a batch of pages' text regions, FTS rows, optional lexicon entries, and page statuses
-        in ONE single SQLite transaction.
+        Atomically replaces prior regions for the batch's pages and writes new text regions,
+        FTS rows, optional lexicon entries, and page statuses in ONE single SQLite transaction.
         """
         if not regions and not page_statuses:
             return
         doc_uuid = UUID(str(doc_id)) if not isinstance(doc_id, UUID) else doc_id
-        page_meta_map = {
-            p["id"]: p.get("page_number", 1)
-            for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), [])
-        }
+        doc_pages = self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), [])
+        page_meta_map = {p["id"]: p.get("page_number", 1) for p in doc_pages}
+        page_num_to_id = {p.get("page_number", 1): p["id"] for p in doc_pages}
+
+        batch_page_id_set: Set[UUID] = {r.page_id for r in regions}
+        batch_page_num_set: Set[int] = {page_meta_map[r.page_id] for r in regions if r.page_id in page_meta_map}
+        for p_num, _, _ in page_statuses:
+            batch_page_num_set.add(p_num)
+            pid = page_num_to_id.get(p_num)
+            if pid is not None:
+                batch_page_id_set.add(pid)
+
         if regions and update_memory_cache:
-            if doc_uuid not in self.regions:
+            existing_regs = self.regions.get(doc_uuid)
+            if existing_regs:
+                self.regions[doc_uuid] = [r for r in existing_regs if r.page_id not in batch_page_id_set]
+            else:
                 self.regions[doc_uuid] = []
             self.regions[doc_uuid].extend(regions)
             self._evict_region_cache_if_needed()
             p_cache = self.regions_by_page_cache.setdefault(doc_uuid, {})
+            for p_num in batch_page_num_set:
+                p_cache.pop(p_num, None)
             w_index = self.doc_word_index.setdefault(doc_uuid, {})
             for r in regions:
                 p_num = page_meta_map.get(r.page_id, 1)
@@ -1668,13 +1719,17 @@ class DurableRepository:
 
         if page_statuses:
             update_map = {p_num: (st, warn) for p_num, st, warn in page_statuses}
-            for p in self.pages.get(doc_uuid, []) or self.pages.get(str(doc_uuid), []):
+            for p in doc_pages:
                 hit = update_map.get(p["page_number"])
                 if hit is not None:
                     p["status"] = hit[0]
                     p["warning_details"] = hit[1]
 
+        batch_page_ids = [str(pid) for pid in batch_page_id_set]
+        batch_page_nums = sorted(batch_page_num_set)
+
         def _tx(conn: sqlite3.Connection) -> None:
+            self._delete_page_regions_with_conn(conn, str(doc_uuid), batch_page_ids, batch_page_nums)
             if regions:
                 self._add_regions_with_conn(
                     conn,
