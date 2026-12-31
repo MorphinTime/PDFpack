@@ -675,47 +675,20 @@ async def login(req: LoginRequest, request: Request, response: Response):
             user=public_user,
         )
 
-    # Legacy shared password path — permitted ONLY while zero Admin accounts exist
+    # Legacy shared password path is disabled so orphan sessions without a real user record cannot be minted.
     needs_setup = await asyncio.to_thread(repo.needs_admin_setup)
-    if not needs_setup:
+    if needs_setup:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Please sign in with your email and PIN or passkey.",
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "SETUP_REQUIRED",
+                "message": "Initial admin setup is required before signing in.",
+            },
         )
-
-    if not req.password:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Email and PIN are required.")
-
-    expected_password = getattr(settings, "APP_ACCESS_PASSWORD", "pdfpack2026")
-    is_valid = hmac.compare_digest(req.password.strip().encode("utf-8"), expected_password.encode("utf-8"))
-    if not is_valid:
-        attempt_num = await _record_failed_attempt(request)
-        logger.warning("auth.login.failed", client_ip=client_ip, attempt=attempt_num)
-        if attempt_num > _RATE_LIMIT_MAX_ATTEMPTS:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Too many failed login attempts. Workstation locked temporarily.",
-                headers={"Retry-After": str(_RATE_LIMIT_WINDOW_SECONDS)},
-            )
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid security passkey. Access denied.",
-        )
-
-    await _reset_rate_limit(request)
-    user_role = getattr(settings, "DEFAULT_USER_ROLE", "user")
-    ws_id = _extract_workstation_header(request)
-    _set_session_cookie(
-        response,
-        request,
-        user_id="pdfpack_operator",
-        role=user_role,
-        email="operator@pdfpack.internal",
-        workspace_id=ws_id,
-        remember_me=remember_me,
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Please sign in with your email and PIN or passkey.",
     )
-    logger.info("auth.login.succeeded", client_ip=client_ip, role=user_role, has_ws_binding=bool(ws_id))
-    return LoginResponse(success=True, role=user_role, message="Workstation unlocked successfully.")
 
 
 # ---- Logout & Session Status ----
@@ -773,20 +746,23 @@ async def auth_status(request: Request):
     if token:
         payload = await verify_session_token_async(token)
         if payload:
-            user_id = str(payload.get("sub") or "pdfpack_operator")
-            user = await asyncio.to_thread(repo.get_user_by_id, user_id)
-            if user and user["status"] != "approved":
+            user_id = str(payload.get("sub") or "").strip()
+            iat = float(payload.get("iat") or 0)
+            from pdfpack_api.services.auth_service import is_user_session_revoked_async
+            if not user_id or await is_user_session_revoked_async(user_id, iat):
                 return AuthStatusResponse(authenticated=False, needsSetup=needs_setup)
-            default_role = getattr(settings, "DEFAULT_USER_ROLE", "user")
+            user = await asyncio.to_thread(repo.get_user_by_id, user_id)
+            if not user or user["status"] != "approved":
+                return AuthStatusResponse(authenticated=False, needsSetup=needs_setup)
             return AuthStatusResponse(
                 authenticated=True,
-                role=user["role"] if user else payload.get("role", default_role),
-                user_id=user_id,
-                userId=user_id,
-                name=user["name"] if user else None,
-                email=user["email"] if user else payload.get("email"),
-                workspaceId=user["workspaceId"] if user else payload.get("ws_id"),
-                status=user["status"] if user else "approved",
+                role=user["role"],
+                user_id=user["id"],
+                userId=user["id"],
+                name=user["name"],
+                email=user["email"],
+                workspaceId=user["workspaceId"],
+                status=user["status"],
                 needsSetup=needs_setup,
             )
 

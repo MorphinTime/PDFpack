@@ -23,6 +23,64 @@ function applyNoStore(response: NextResponse): NextResponse {
   return response;
 }
 
+interface LiveAuthStatus {
+  authenticated: boolean;
+  role: string | null;
+  needsSetup: boolean;
+}
+
+const AUTH_STATUS_TIMEOUT_MS = 3000;
+
+function getInternalApiBase(): string {
+  const configured = process.env.INTERNAL_API_URL?.trim();
+  if (configured) {
+    return configured.replace(/\/+$/, '');
+  }
+  return 'http://api:8000';
+}
+
+/**
+ * Verifies the session cookie live against the backend API so stale/orphan JWTs
+ * (deleted user, pending/disabled account, revoked session, pre-migration cookie)
+ * are always rejected and fail closed.
+ */
+async function checkLiveSession(sessionCookie: string): Promise<LiveAuthStatus | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AUTH_STATUS_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${getInternalApiBase()}/api/v1/auth/status`, {
+      method: 'GET',
+      headers: {
+        cookie: `pdfpack_session=${sessionCookie}`,
+        accept: 'application/json',
+      },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return null;
+    }
+    const data = (await res.json()) as Partial<LiveAuthStatus>;
+    if (data.authenticated !== true) {
+      return {
+        authenticated: false,
+        role: null,
+        needsSetup: Boolean(data.needsSetup),
+      };
+    }
+    return {
+      authenticated: true,
+      role: typeof data.role === 'string' ? data.role : null,
+      needsSetup: Boolean(data.needsSetup),
+    };
+  } catch (err) {
+    console.error('[proxy] Live auth status verification failed; failing closed.', err);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
@@ -51,29 +109,51 @@ export async function proxy(request: NextRequest) {
   }
 
   const sessionCookie = request.cookies.get('pdfpack_session')?.value;
-  const isSessionValid = sessionCookie
+  const tokenPayload = sessionCookie
     ? await verifySessionToken(sessionCookie, jwtSecret, jwtPreviousSecret)
     : null;
+  const liveStatus = sessionCookie && tokenPayload
+    ? await checkLiveSession(sessionCookie)
+    : null;
+  const isSessionValid = Boolean(tokenPayload && liveStatus?.authenticated === true);
 
-  // 3. Handling for /login
+  // 3. Handling for /login (serves both first-run setup and sign-in)
   if (pathname === '/login') {
     if (isSessionValid) {
       const safeFrom = sanitizeReturnUrl(request.nextUrl.searchParams.get('from'));
       const redirectUrl = new URL(safeFrom, request.url);
       return applyNoStore(NextResponse.redirect(redirectUrl));
     }
-    return applyNoStore(NextResponse.next());
+    const response = NextResponse.next();
+    if (sessionCookie) {
+      response.cookies.delete('pdfpack_session');
+    }
+    return applyNoStore(response);
   }
 
-  // 4. All other protected pages
+  // 4. Handling for /setup alias -> route to /login (which shows setup when needsSetup=true)
+  if (pathname === '/setup') {
+    if (isSessionValid) {
+      return applyNoStore(NextResponse.redirect(new URL('/', request.url)));
+    }
+    const response = NextResponse.redirect(new URL('/login', request.url));
+    if (sessionCookie) {
+      response.cookies.delete('pdfpack_session');
+    }
+    return applyNoStore(response);
+  }
+
+  // 5. All other protected pages and API routes
   if (!isSessionValid) {
     if (pathname.startsWith('/api/')) {
-      return applyNoStore(
-        NextResponse.json(
-          { detail: 'Authentication required. Please sign in.' },
-          { status: 401 }
-        )
+      const response = NextResponse.json(
+        { detail: 'Authentication required. Please sign in.' },
+        { status: 401 }
       );
+      if (sessionCookie) {
+        response.cookies.delete('pdfpack_session');
+      }
+      return applyNoStore(response);
     }
 
     const loginUrl = new URL('/login', request.url);
@@ -88,8 +168,8 @@ export async function proxy(request: NextRequest) {
     return applyNoStore(response);
   }
 
-  // 5. Server-side admin gate for /admin UI route
-  if (pathname.startsWith('/admin') && String(isSessionValid.role || '').toLowerCase() !== 'admin') {
+  // 6. Server-side admin gate for /admin UI route using live DB role
+  if (pathname.startsWith('/admin') && String(liveStatus?.role || '').toLowerCase() !== 'admin') {
     return applyNoStore(NextResponse.redirect(new URL('/', request.url)));
   }
 

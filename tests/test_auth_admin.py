@@ -38,6 +38,9 @@ def isolated_env(tmp_path, monkeypatch):
     test_db = tmp_path / "test_auth_store.db"
     test_repo = DurableRepository(db_path=test_db)
 
+    import pdfpack_api.repository as repo_mod
+
+    monkeypatch.setattr(repo_mod, "repo", test_repo)
     monkeypatch.setattr(auth_routes, "repo", test_repo)
     monkeypatch.setattr(admin_routes, "repo", test_repo)
     monkeypatch.setattr(settings, "REQUIRE_AUTH", True)
@@ -407,3 +410,85 @@ def test_workspace_isolation_and_header_spoof_blocked(isolated_env, monkeypatch)
     # Owner B can read their own document
     owner_res = client.get(f"/api/v1/documents/{doc_b_id}", cookies={"pdfpack_session": tok_b})
     assert owner_res.status_code == 200
+
+
+def test_orphan_legacy_jwt_fails_closed_when_no_users_exist(isolated_env):
+    """Regression: a valid pre-migration JWT for a nonexistent user must never unlock workspace/APIs."""
+    client, _ = isolated_env
+    orphan_token = create_session_token(
+        sub="pdfpack_operator",
+        role="user",
+        email="operator@pdfpack.internal",
+        org="pdfpack_engineering_vault",
+        workstation_id="ws_legacy_vault40",
+    )
+    headers = {"Authorization": f"Bearer {orphan_token}"}
+
+    # 1. /auth/status must fail closed and report needsSetup=True
+    st = client.get("/api/v1/auth/status", headers=headers)
+    assert st.status_code == 200
+    body = st.json()
+    assert body["authenticated"] is False
+    assert body["needsSetup"] is True
+
+    # 2. Workspace/data APIs must deny access with 401 (no Vault leak)
+    docs = client.get("/api/v1/documents", headers=headers)
+    assert docs.status_code == 401
+
+    # 3. Account endpoint must deny with 401 (never coexist with an accessible workspace)
+    acc = client.get("/api/v1/auth/account", headers=headers)
+    assert acc.status_code == 401
+
+    # 4. Admin API must deny with 401
+    adm = client.get("/api/v1/admin/users", headers=headers)
+    assert adm.status_code == 401
+
+
+def test_legacy_shared_password_login_blocked_during_setup(isolated_env):
+    """Regression: legacy password login must not mint orphan pdfpack_operator sessions before setup."""
+    client, _ = isolated_env
+    res = client.post(
+        "/api/v1/auth/login",
+        json={"password": settings.APP_ACCESS_PASSWORD},
+    )
+    assert res.status_code == 409
+    assert "pdfpack_session" not in res.cookies
+
+
+def test_setup_login_workspace_logout_revocation_flow(isolated_env):
+    """End-to-end: unauthenticated denied -> setup -> workspace ok -> logout revokes -> login works."""
+    client, _ = isolated_env
+
+    # Unauthenticated API denied
+    assert client.get("/api/v1/documents").status_code == 401
+    assert client.get("/api/v1/admin/users").status_code == 401
+
+    # Setup first admin
+    setup = _setup_admin(client, email="owner@pdfpack.test", pin="246810")
+    admin_cookie = setup.cookies.get("pdfpack_session")
+    assert admin_cookie
+
+    # Authenticated status, workspace, and admin access succeed
+    st = client.get("/api/v1/auth/status")
+    assert st.status_code == 200
+    assert st.json()["authenticated"] is True
+    assert st.json()["role"] == "admin"
+    assert st.json()["needsSetup"] is False
+    assert client.get("/api/v1/admin/users").status_code == 200
+
+    # Logout revokes access even if old token is replayed
+    lo = client.post("/api/v1/auth/logout")
+    assert lo.status_code == 200
+    replay_headers = {"Authorization": f"Bearer {admin_cookie}"}
+    assert client.get("/api/v1/auth/status", headers=replay_headers).json()["authenticated"] is False
+    assert client.get("/api/v1/documents", headers=replay_headers).status_code == 401
+    assert client.get("/api/v1/admin/users", headers=replay_headers).status_code == 401
+
+    # Re-login with PIN restores access
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "owner@pdfpack.test", "pin": "246810", "rememberMe": True},
+    )
+    assert login.status_code == 200
+    assert client.get("/api/v1/auth/status").json()["authenticated"] is True
+    assert client.get("/api/v1/admin/users").status_code == 200

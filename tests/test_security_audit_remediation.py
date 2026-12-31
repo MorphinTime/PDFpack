@@ -249,17 +249,8 @@ def test_sec_07_startup_guards_production_validation():
 
 
 def test_default_user_role_login_issuance():
-    """Verify that logging in issues a token with settings.DEFAULT_USER_ROLE."""
-    orig_pwd = settings.APP_ACCESS_PASSWORD
-    orig_role = settings.DEFAULT_USER_ROLE
-    try:
-        settings.APP_ACCESS_PASSWORD = "testpassword123"
-        settings.DEFAULT_USER_ROLE = "admin"
-        res = client.post("/api/v1/auth/login", json={"password": "testpassword123"})
-        assert res.status_code == 200
-        data = res.json()
-        assert data["role"] == "admin"
-    finally:
-        settings.APP_ACCESS_PASSWORD = orig_pwd
-        settings.DEFAULT_USER_ROLE = orig_role
+    """Verify legacy shared-password login fails closed during setup (no orphan sessions)."""
+    res = client.post("/api/v1/auth/login", json={"password": "testpassword123"})
+    assert res.status_code in (401, 409)
+    assert "pdfpack_session" not in res.cookies
 
