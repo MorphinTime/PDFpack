@@ -44,7 +44,7 @@ client = TestClient(app)
 
 def _auth_headers(ws_id: str | None, role: str = "engineer", org: str = "org_li") -> dict[str, str]:
     token = create_session_token(
-        sub="li_tester",
+        sub=f"li_tester_{role}",
         role=role,
         org=org,
         expires_in_seconds=3600,

@@ -6,6 +6,7 @@ explicit role permissions, centralized resource authorization, and Redis-pooled 
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -343,7 +344,12 @@ async def get_current_identity(request: Request) -> UserIdentity:
     if token:
         payload = await verify_session_token_async(token)
         if payload:
-            user_id = str(payload.get("sub") or "pdfpack_user")
+            user_id = str(payload.get("sub") or "").strip()
+            if not user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Session expired or invalid. Please sign in again.",
+                )
             iat = float(payload.get("iat") or 0)
             from pdfpack_api.services.auth_service import is_user_session_revoked_async
             if await is_user_session_revoked_async(user_id, iat):
@@ -351,12 +357,25 @@ async def get_current_identity(request: Request) -> UserIdentity:
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Session revoked. Please sign in again.",
                 )
-            bound_ws = payload.get("ws_id") or header_ws
+            # Fail closed: every session must map to an existing, approved user account.
+            import pdfpack_api.repository as _repo_mod
+            user = await asyncio.to_thread(_repo_mod.repo.get_user_by_id, user_id)
+            if not user:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Account not found. Please sign in again.",
+                )
+            if user.get("status") != "approved":
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Account is not active. Please sign in again.",
+                )
+            bound_ws = payload.get("ws_id") or user.get("workspaceId") or header_ws
             return UserIdentity(
                 user_id=user_id,
                 organization_id=str(payload.get("org") or "org_default"),
-                role=str(payload.get("role") or "user").lower(),
-                email=payload.get("email"),
+                role=str(user.get("role") or "user").lower(),
+                email=user.get("email") or payload.get("email"),
                 is_authenticated=True,
                 workstation_id=str(bound_ws) if bound_ws else None,
             )

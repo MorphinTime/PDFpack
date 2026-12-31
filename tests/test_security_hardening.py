@@ -85,29 +85,36 @@ def test_rate_limit_429_includes_retry_after():
         settings.REDIS_URL = orig_redis_url
 
 
-def test_login_cookie_only_no_token_in_body_and_7_day_remember_me():
-    orig_pwd = settings.APP_ACCESS_PASSWORD
-    orig_env = settings.ENVIRONMENT
-    try:
-        settings.APP_ACCESS_PASSWORD = "testpassword123"
-        settings.ENVIRONMENT = "production"
-        res = client.post(
-            "/api/v1/auth/login",
-            json={"password": "testpassword123", "remember_me": True},
-        )
-        assert res.status_code == 200
-        body = res.json()
-        assert body["success"] is True
-        assert "token" not in body
-        set_cookie = res.headers.get("set-cookie", "")
-        assert "pdfpack_session=" in set_cookie
-        assert "HttpOnly" in set_cookie
-        assert "Secure" in set_cookie
-        assert "Max-Age=604800" in set_cookie
-        assert res.headers.get("cache-control") == "private, no-store"
-    finally:
-        settings.APP_ACCESS_PASSWORD = orig_pwd
-        settings.ENVIRONMENT = orig_env
+def test_login_cookie_only_no_token_in_body_and_7_day_remember_me(tmp_path, monkeypatch):
+    import pdfpack_api.repository as repo_mod
+    from pdfpack_api.routes import auth as auth_routes
+    from pdfpack_common.repository import DurableRepository
+
+    test_repo = DurableRepository(db_path=tmp_path / "hardening_auth.db")
+    monkeypatch.setattr(repo_mod, "repo", test_repo)
+    monkeypatch.setattr(auth_routes, "repo", test_repo)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "REDIS_URL", "")
+
+    setup_res = client.post(
+        "/api/v1/auth/setup",
+        json={"name": "Admin User", "email": "admin@pdfpack.test", "pin": "123456", "rememberMe": True},
+    )
+    assert setup_res.status_code == 201, setup_res.text
+    res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@pdfpack.test", "pin": "123456", "rememberMe": True},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["success"] is True
+    assert "token" not in body
+    set_cookie = res.headers.get("set-cookie", "")
+    assert "pdfpack_session=" in set_cookie
+    assert "HttpOnly" in set_cookie
+    assert "Secure" in set_cookie
+    assert "Max-Age=604800" in set_cookie
+    assert res.headers.get("cache-control") == "private, no-store"
 
 
 def test_logout_revokes_jwt_and_reused_cookie_returns_401():
