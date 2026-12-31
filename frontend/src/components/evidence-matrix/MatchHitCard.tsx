@@ -243,7 +243,7 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
           <div className="hit-card-expand-clip">
             <div className="hit-card-expand-inner">
               <div className="hit-card-meta-grid">
-                <div className="hit-card-meta-cell hit-card-meta-cell--match">
+                <div className="hit-card-meta-cell">
                   <span className="hit-card-meta-label">Match</span>
                   <span
                     className="hit-card-meta-value hit-card-meta-value--match"
@@ -255,10 +255,20 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
                       style={{ backgroundColor: badge.dotColor }}
                       aria-hidden="true"
                     />
-                    <span>{badge.label}</span>
+                    <span className="hit-card-meta-label-text">{badge.label}</span>
                     <span className="hit-card-meta-pct">
                       <RollingNumber value={confidencePct} suffix="%" ariaLive="off" />
                     </span>
+                  </span>
+                </div>
+
+                <div className="hit-card-meta-cell">
+                  <span className="hit-card-meta-label">Found in</span>
+                  <span
+                    className="hit-card-meta-value"
+                    title={formatHitOriginLabel(hit)}
+                  >
+                    {formatHitOriginLabel(hit)}
                   </span>
                 </div>
 
@@ -266,16 +276,6 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
                   <span className="hit-card-meta-label">Source</span>
                   <span className="hit-card-meta-value">
                     {formatHitSourceLabel(hit)}
-                  </span>
-                </div>
-
-                <div className="hit-card-meta-origin">
-                  <span className="hit-card-meta-label">Found in</span>
-                  <span
-                    className="hit-card-meta-value"
-                    title={formatHitOriginLabel(hit)}
-                  >
-                    {formatHitOriginLabel(hit)}
                   </span>
                 </div>
               </div>

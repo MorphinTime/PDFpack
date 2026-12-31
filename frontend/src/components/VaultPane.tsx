@@ -275,21 +275,7 @@ export const VaultPane: React.FC = () => {
     });
   }, []);
 
-  const allFilteredSelected =
-    filteredDocs.length > 0 && filteredDocs.every((d) => selectedIds.has(d.document_id));
-  const someFilteredSelected =
-    !allFilteredSelected && filteredDocs.some((d) => selectedIds.has(d.document_id));
-  const isFiltered = filterText.trim().length > 0 || activeTab !== 'ALL';
   const displayedSelectedCount = selectedIds.size > 0 ? selectedIds.size : lastSelectedCount;
-
-  const handleSelectAllFiltered = useCallback(() => {
-    setSelectedIds((prev) => {
-      if (filteredDocs.length > 0 && filteredDocs.every((d) => prev.has(d.document_id))) {
-        return new Set();
-      }
-      return new Set(filteredDocs.map((d) => d.document_id));
-    });
-  }, [filteredDocs]);
 
   const handleClearSelection = useCallback(() => {
     setSelectedIds(new Set());
@@ -442,7 +428,7 @@ export const VaultPane: React.FC = () => {
         {/* Search Filter + Tabs */}
         <div className="vault-controls">
           <div className="vault-search-box">
-            <Search size={13} className="vault-search-icon" aria-hidden="true" />
+            <Search size={14} className="vault-search-icon" aria-hidden="true" />
             <input
               type="text"
               className="vault-search-input"
@@ -459,7 +445,7 @@ export const VaultPane: React.FC = () => {
                 title="Clear filter"
                 aria-label="Clear filter"
               >
-                <X size={13} />
+                <X size={14} />
               </button>
             )}
           </div>
@@ -498,36 +484,7 @@ export const VaultPane: React.FC = () => {
           </div>
         </div>
 
-        {/* Select-all strip aligned with card checkboxes */}
-        {filteredDocs.length > 0 && (
-          <div className="vault-list-meta-row">
-            <button
-              type="button"
-              className="vault-select-all-btn"
-              onClick={handleSelectAllFiltered}
-              aria-pressed={allFilteredSelected}
-            >
-              <span
-                className={`vault-meta-checkbox${allFilteredSelected ? ' vault-meta-checkbox--checked' : someFilteredSelected ? ' vault-meta-checkbox--partial' : ''}`}
-                aria-hidden="true"
-              >
-                {allFilteredSelected ? (
-                  <Check size={10} strokeWidth={2.75} />
-                ) : someFilteredSelected ? (
-                  <span className="vault-meta-checkbox-dash" />
-                ) : null}
-              </span>
-              <span>{allFilteredSelected ? 'Deselect all' : 'Select all'}</span>
-            </button>
-            {isFiltered && (
-              <span className="vault-list-meta-count">
-                {filteredDocs.length} of {vaultDocuments.length}
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Bulk Action Bar (two-row, smooth height/opacity reveal — zero wrap or squeeze) */}
+        {/* Bulk Action Bar (single row nowrap, shown only when selection > 0) */}
         <div
           className="vault-bulk-bar-wrap"
           data-open={selectedIds.size > 0 ? 'true' : 'false'}
@@ -535,34 +492,26 @@ export const VaultPane: React.FC = () => {
         >
           <div className="vault-bulk-bar-clip">
             <div className="vault-bulk-bar-inner">
-              <div className="vault-bulk-bar-top">
-                <span className="vault-bulk-count">
-                  {displayedSelectedCount} selected
-                </span>
-                <button
-                  type="button"
-                  className="vault-bulk-clear-btn"
-                  onClick={handleClearSelection}
-                  title="Clear selection"
-                  aria-label="Clear selection"
-                  tabIndex={selectedIds.size > 0 ? 0 : -1}
-                >
-                  <X size={14} />
-                </button>
-              </div>
+              <span className="vault-bulk-count">
+                {displayedSelectedCount} selected
+              </span>
               <div className="vault-bulk-bar-actions">
                 <button
                   type="button"
                   className="vault-bulk-btn vault-bulk-btn--primary"
                   onClick={handleBulkAddToPack}
+                  title="Add selected files to WorkPack"
+                  aria-label="Add selected files to WorkPack"
                   tabIndex={selectedIds.size > 0 ? 0 : -1}
                 >
-                  <FilePlus size={13} aria-hidden="true" />
-                  <span>Add to WorkPack</span>
+                  <FilePlus size={14} aria-hidden="true" />
+                  <span>Add</span>
                 </button>
                 <button
                   type="button"
                   className="vault-bulk-btn vault-bulk-btn--danger"
+                  title="Delete selected files"
+                  aria-label="Delete selected files"
                   tabIndex={selectedIds.size > 0 ? 0 : -1}
                   onClick={() =>
                     setConfirmDelete({
@@ -571,8 +520,17 @@ export const VaultPane: React.FC = () => {
                     })
                   }
                 >
-                  <Trash2 size={13} aria-hidden="true" />
-                  <span>Delete</span>
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="vault-bulk-clear-btn"
+                  onClick={handleClearSelection}
+                  title="Clear selection"
+                  aria-label="Clear selection"
+                  tabIndex={selectedIds.size > 0 ? 0 : -1}
+                >
+                  <X size={14} aria-hidden="true" />
                 </button>
               </div>
             </div>
