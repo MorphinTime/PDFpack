@@ -69,6 +69,8 @@ export const Header: React.FC = () => {
     triggerExport,
     isExporting,
     vaultDocuments,
+    isVaultLoading,
+    hasLoadedVault,
     loadDocumentById,
     refreshVaultDocuments,
     startIndexingForDocument,
@@ -105,6 +107,8 @@ export const Header: React.FC = () => {
     triggerExport: s.triggerExport,
     isExporting: s.isExporting,
     vaultDocuments: s.vaultDocuments,
+    isVaultLoading: s.isVaultLoading,
+    hasLoadedVault: s.hasLoadedVault,
     loadDocumentById: s.loadDocumentById,
     refreshVaultDocuments: s.refreshVaultDocuments,
     startIndexingForDocument: s.startIndexingForDocument,
@@ -742,7 +746,9 @@ export const Header: React.FC = () => {
           title={
             isSearchDisabled
               ? searchScope === 'ALL_VAULT'
-                ? 'No PDFs in vault to search'
+                ? !hasLoadedVault || isVaultLoading
+                  ? 'Loading vault PDFs...'
+                  : 'No PDFs in vault to search'
                 : 'Open a PDF to search'
               : !inputVal.trim()
                 ? 'Enter a search term'

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useShallow } from 'zustand/react/shallow';
 import { Header } from '../components/Header';
@@ -79,6 +79,7 @@ function WorkstationContent() {
   const {
     document,
     loadDocumentById,
+    setInitialDocResolved,
     jumpToNextHit,
     jumpToPrevHit,
     togglePageSelection,
@@ -106,6 +107,7 @@ function WorkstationContent() {
     useShallow((s) => ({
       document: s.document,
       loadDocumentById: s.loadDocumentById,
+      setInitialDocResolved: s.setInitialDocResolved,
       jumpToNextHit: s.jumpToNextHit,
       jumpToPrevHit: s.jumpToPrevHit,
       togglePageSelection: s.togglePageSelection,
@@ -152,8 +154,8 @@ function WorkstationContent() {
 
   const didAutoRestoreRef = useRef(false);
 
-  // Auto-restore document from URL (?documentId=...) or localStorage once on initial mount
-  useEffect(() => {
+  // Auto-restore document from URL (?documentId=...) or localStorage once before first paint
+  useLayoutEffect(() => {
     if (didAutoRestoreRef.current) return;
     didAutoRestoreRef.current = true;
     if (typeof window !== 'undefined') {
@@ -164,9 +166,11 @@ function WorkstationContent() {
 
       if (targetDocId && !document) {
         loadDocumentById(targetDocId);
+        return;
       }
     }
-  }, [document, loadDocumentById]);
+    setInitialDocResolved(true);
+  }, [document, loadDocumentById, setInitialDocResolved]);
 
   const isAnyModalOpen =
     warningDrawerOpen ||

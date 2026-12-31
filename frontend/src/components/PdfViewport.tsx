@@ -30,6 +30,8 @@ import { resolveEffectivePageRotation, sameDocId } from '../store/workstationHel
 export const PdfViewport: React.FC = () => {
   const {
     document,
+    isDocumentLoading,
+    isInitialDocResolved,
     activePageNumber,
     previewDpi,
     setPreviewDpi,
@@ -76,6 +78,8 @@ export const PdfViewport: React.FC = () => {
   } = useWorkstationStore(
     useShallow((s) => ({
       document: s.document,
+      isDocumentLoading: s.isDocumentLoading,
+      isInitialDocResolved: s.isInitialDocResolved,
       activePageNumber: s.activePageNumber,
       previewDpi: s.previewDpi,
       setPreviewDpi: s.setPreviewDpi,
@@ -696,6 +700,7 @@ export const PdfViewport: React.FC = () => {
       <ViewportEmptyState
         isDragOver={isDragOver}
         isUploading={isUploading}
+        isLoadingDocument={isDocumentLoading || !isInitialDocResolved}
         uploadError={uploadError}
         vaultDocCount={vaultDocuments.length}
         singleFileInputRef={singleFileInputRef}

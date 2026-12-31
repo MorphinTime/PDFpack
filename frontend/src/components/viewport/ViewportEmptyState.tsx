@@ -16,6 +16,7 @@ import { PixelSnakeLoader } from '../ui/CreativeLoaders';
 interface ViewportEmptyStateProps {
   isDragOver: boolean;
   isUploading: boolean;
+  isLoadingDocument?: boolean;
   uploadError: string | null;
   vaultDocCount: number;
   singleFileInputRef: RefObject<HTMLInputElement | null>;
@@ -31,6 +32,7 @@ interface ViewportEmptyStateProps {
 export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
   isDragOver,
   isUploading,
+  isLoadingDocument = false,
   uploadError,
   vaultDocCount,
   singleFileInputRef,
@@ -84,7 +86,20 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
       state={isUploading ? 'uploading' : isDragOver ? 'drag-over' : uploadError ? 'error' : 'default'}
       className={`viewport-empty-card${isDragOver ? ' viewport-empty-card--drag' : ''}`}
     >
-      {isUploading ? (
+      {isLoadingDocument && !isUploading ? (
+        <div
+          className="viewport-loading-skeleton"
+          role="status"
+          aria-busy="true"
+          aria-label="Loading PDF"
+        >
+          <div className="orient-skeleton-line" style={{ width: '56%' }} />
+          <div className="orient-skeleton-line" style={{ width: '82%' }} />
+          <div className="orient-skeleton-block viewport-loading-skeleton-page" />
+          <div className="orient-skeleton-line" style={{ width: '42%' }} />
+          <span className="orient-skeleton-caption">Loading PDF...</span>
+        </div>
+      ) : isUploading ? (
         <div className="viewport-uploading-state">
           <div className="viewport-uploading-icon">
             <PixelSnakeLoader size="md" style={{ color: 'var(--primary)' }} />

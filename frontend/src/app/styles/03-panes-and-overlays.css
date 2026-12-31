@@ -2416,6 +2416,88 @@ main [style*="overflow"] {
   font-size: var(--text-base);
 }
 
+.viewport-loading-skeleton {
+  width: 100%;
+  max-width: 360px;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 12px 4px;
+  box-sizing: border-box;
+}
+
+.viewport-loading-skeleton-page {
+  min-height: 152px;
+}
+
+.vault-pane-count-skeleton {
+  display: inline-block;
+  width: 24px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  flex-shrink: 0;
+}
+
+.vault-skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vault-skeleton-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px;
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+}
+
+.vault-skeleton-checkbox {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  flex-shrink: 0;
+}
+
+.vault-skeleton-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.vault-skeleton-title {
+  height: 12px;
+  border-radius: var(--radius-xs);
+}
+
+.vault-skeleton-meta {
+  width: 38%;
+  height: 10px;
+  border-radius: var(--radius-xs);
+}
+
+.vault-modal-skeleton-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 12px 24px;
+}
+
+.vault-modal-skeleton-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 8px;
+  border-bottom: 1px solid var(--neutral-1);
+}
+
 /* ==========================================================================
    VAULT PANE CONTROLS, FILTERS, BULK BAR & CARDS
    ========================================================================== */

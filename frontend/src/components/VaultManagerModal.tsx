@@ -38,6 +38,8 @@ export const VaultManagerModal: React.FC = () => {
     vaultModalOpen,
     setVaultModal,
     vaultDocuments,
+    isVaultLoading,
+    hasLoadedVault,
     refreshVaultDocuments,
     refreshVaultStats,
     loadDocumentById,
@@ -57,6 +59,8 @@ export const VaultManagerModal: React.FC = () => {
       vaultModalOpen: s.vaultModalOpen,
       setVaultModal: s.setVaultModal,
       vaultDocuments: s.vaultDocuments,
+      isVaultLoading: s.isVaultLoading,
+      hasLoadedVault: s.hasLoadedVault,
       refreshVaultDocuments: s.refreshVaultDocuments,
       refreshVaultStats: s.refreshVaultStats,
       loadDocumentById: s.loadDocumentById,
@@ -974,7 +978,23 @@ export const VaultManagerModal: React.FC = () => {
             5. MASTER DATA GRID / TABLE (Clean, Spacious & Intuitive)
             ========================================================================== */}
         <div ref={tableScrollRef} style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--canvas)' }}>
-          {filteredDocuments.length === 0 ? (
+          {!hasLoadedVault || (isVaultLoading && vaultDocuments.length === 0) ? (
+            <div
+              className="vault-modal-skeleton-list"
+              role="status"
+              aria-busy="true"
+              aria-label="Loading Vault files"
+            >
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="vault-modal-skeleton-row" aria-hidden="true">
+                  <div className="ui-skeleton vault-skeleton-title" style={{ width: idx % 2 === 0 ? '42%' : '34%' }} />
+                  <div className="ui-skeleton vault-skeleton-meta" style={{ width: '12%' }} />
+                  <div className="ui-skeleton vault-skeleton-meta" style={{ width: '16%' }} />
+                  <div className="ui-skeleton vault-skeleton-meta" style={{ width: '10%' }} />
+                </div>
+              ))}
+            </div>
+          ) : filteredDocuments.length === 0 ? (
             <div
               style={{
                 padding: '80px 24px',
