@@ -1760,25 +1760,6 @@
   color: var(--muted);
 }
 
-.hit-card-context {
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.4;
-  font-family: var(--font-sans);
-  margin-top: 2px;
-  padding-top: 4px;
-  border-top: 1px solid var(--neutral-1);
-  word-break: break-word;
-}
-
-.hit-card-context-mark {
-  background-color: var(--tier-3-glow);
-  color: var(--ink);
-  font-weight: 600;
-  padding: 0 2px;
-  border-radius: 2px;
-}
-
 .search-loaded-pill {
   display: inline-flex;
   align-items: center;
