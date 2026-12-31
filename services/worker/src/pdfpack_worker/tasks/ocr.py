@@ -5,6 +5,7 @@ Strictly implements Docs/Architecture.md Section 3.3.
 
 from __future__ import annotations
 
+import concurrent.futures
 import io
 import os
 import re
@@ -581,30 +582,65 @@ class TiledOCREngine:
             cur_img = cls._rotate_exact(img, primary_angle)
 
             before_idx = len(out_regions)
-            cls._extract_image_words(
-                img=cur_img,
-                angle=primary_angle,
-                transform=transform,
-                tile_offset_x=tile_offset_x,
-                tile_offset_y=tile_offset_y,
-                out_regions=out_regions,
-                enable_line_thinning=False,
-                dpi=dpi,
-                use_osd=use_osd,
-            )
-
-            first_pass = out_regions[before_idx:]
-            w0 = len(first_pass)
-            hi0 = sum(1 for r in first_pass if float(r.get("confidence", 0.0)) >= HIGH_CONF_WORD_SCORE)
-            ratio0 = hi0 / max(1, w0)
-            is_sideways = _looks_sideways_by_bboxes(first_pass, primary_angle)
-
-            # Fast exit for correctly oriented upright pages; force orientation probe if
-            # word boxes are predominantly vertical (sideways landscape-on-portrait drawings).
-            fast_ratio_thresh = 0.65 if use_osd else 0.45
-            if not is_sideways and hi0 >= 25 and ratio0 >= fast_ratio_thresh:
-                _run_auto_complement(cur_img, primary_angle)
-                return primary_angle
+            if not use_osd:
+                auto_regs: List[Dict[str, Any]] = []
+                pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+                fut_auto = pool.submit(
+                    cls._extract_image_words,
+                    cur_img,
+                    primary_angle,
+                    transform,
+                    tile_offset_x,
+                    tile_offset_y,
+                    auto_regs,
+                    False,
+                    dpi,
+                    False,
+                    "auto",
+                )
+                cls._extract_image_words(
+                    img=cur_img,
+                    angle=primary_angle,
+                    transform=transform,
+                    tile_offset_x=tile_offset_x,
+                    tile_offset_y=tile_offset_y,
+                    out_regions=out_regions,
+                    enable_line_thinning=False,
+                    dpi=dpi,
+                    use_osd=use_osd,
+                )
+                first_pass = out_regions[before_idx:]
+                w0 = len(first_pass)
+                hi0 = sum(1 for r in first_pass if float(r.get("confidence", 0.0)) >= HIGH_CONF_WORD_SCORE)
+                ratio0 = hi0 / max(1, w0)
+                is_sideways = _looks_sideways_by_bboxes(first_pass, primary_angle)
+                fast_ratio_thresh = 0.45
+                if not is_sideways and hi0 >= 25 and ratio0 >= fast_ratio_thresh:
+                    fut_auto.result()
+                    pool.shutdown(wait=True)
+                    out_regions.extend(auto_regs)
+                    return primary_angle
+                # Do not block orientation probing/winning pass on a sideways 0-deg AUTO pass
+                pool.shutdown(wait=False)
+            else:
+                cls._extract_image_words(
+                    img=cur_img,
+                    angle=primary_angle,
+                    transform=transform,
+                    tile_offset_x=tile_offset_x,
+                    tile_offset_y=tile_offset_y,
+                    out_regions=out_regions,
+                    enable_line_thinning=False,
+                    dpi=dpi,
+                    use_osd=use_osd,
+                )
+                first_pass = out_regions[before_idx:]
+                w0 = len(first_pass)
+                hi0 = sum(1 for r in first_pass if float(r.get("confidence", 0.0)) >= HIGH_CONF_WORD_SCORE)
+                ratio0 = hi0 / max(1, w0)
+                is_sideways = _looks_sideways_by_bboxes(first_pass, primary_angle)
+                if not is_sideways and hi0 >= 25 and ratio0 >= 0.65:
+                    return primary_angle
 
             # Sideways/inverted scan detected: probe remaining cardinal angles at half resolution
             winner_angle = primary_angle
@@ -659,18 +695,47 @@ class TiledOCREngine:
                 if orientation_hint_store is not None and user_orientation == 0:
                     orientation_hint_store["pil_angle"] = winner_angle
                 win_img = cls._rotate_exact(img, winner_angle)
-                cls._extract_image_words(
-                    img=win_img,
-                    angle=winner_angle,
-                    transform=transform,
-                    tile_offset_x=tile_offset_x,
-                    tile_offset_y=tile_offset_y,
-                    out_regions=out_regions,
-                    enable_line_thinning=True,
-                    dpi=dpi,
-                    use_osd=use_osd,
-                )
-                _run_auto_complement(win_img, winner_angle)
+                if not use_osd:
+                    auto_regs_win: List[Dict[str, Any]] = []
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                        fut_auto_win = pool.submit(
+                            cls._extract_image_words,
+                            win_img,
+                            winner_angle,
+                            transform,
+                            tile_offset_x,
+                            tile_offset_y,
+                            auto_regs_win,
+                            False,
+                            dpi,
+                            False,
+                            "auto",
+                        )
+                        cls._extract_image_words(
+                            img=win_img,
+                            angle=winner_angle,
+                            transform=transform,
+                            tile_offset_x=tile_offset_x,
+                            tile_offset_y=tile_offset_y,
+                            out_regions=out_regions,
+                            enable_line_thinning=True,
+                            dpi=dpi,
+                            use_osd=use_osd,
+                        )
+                        fut_auto_win.result()
+                    out_regions.extend(auto_regs_win)
+                else:
+                    cls._extract_image_words(
+                        img=win_img,
+                        angle=winner_angle,
+                        transform=transform,
+                        tile_offset_x=tile_offset_x,
+                        tile_offset_y=tile_offset_y,
+                        out_regions=out_regions,
+                        enable_line_thinning=True,
+                        dpi=dpi,
+                        use_osd=use_osd,
+                    )
             elif hi0 < LOW_YIELD_HI_CONF_THRESHOLD and get_ocr_fallback_passes():
                 # Truly faint/bordered upright page: run fallback filters at primary_angle
                 cls._extract_image_words(
@@ -686,7 +751,7 @@ class TiledOCREngine:
                 )
                 _run_auto_complement(cur_img, primary_angle)
             else:
-                _run_auto_complement(cur_img, primary_angle)
+                out_regions.extend(auto_regs)
             return winner_angle
 
         # -----------------------------------------------------------------
@@ -694,19 +759,48 @@ class TiledOCREngine:
         # -----------------------------------------------------------------
         before_count = len(out_regions)
         # Pass 1: 0 degrees (horizontal annotations & bubble tags)
-        cls._extract_image_words(
-            img=img,
-            angle=0,
-            transform=transform,
-            tile_offset_x=tile_offset_x,
-            tile_offset_y=tile_offset_y,
-            out_regions=out_regions,
-            enable_line_thinning=True,
-            dpi=dpi,
-            use_osd=False,
-        )
+        # When run_auto_on_zero is True (A3 hybrid sheets), run AUTO in parallel with angle-0 SPARSE
         if run_auto_on_zero:
-            _run_auto_complement(img, 0)
+            auto_regs_z: List[Dict[str, Any]] = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                fut_z = pool.submit(
+                    cls._extract_image_words,
+                    img,
+                    0,
+                    transform,
+                    tile_offset_x,
+                    tile_offset_y,
+                    auto_regs_z,
+                    False,
+                    dpi,
+                    False,
+                    "auto",
+                )
+                cls._extract_image_words(
+                    img=img,
+                    angle=0,
+                    transform=transform,
+                    tile_offset_x=tile_offset_x,
+                    tile_offset_y=tile_offset_y,
+                    out_regions=out_regions,
+                    enable_line_thinning=True,
+                    dpi=dpi,
+                    use_osd=False,
+                )
+                fut_z.result()
+            out_regions.extend(auto_regs_z)
+        else:
+            cls._extract_image_words(
+                img=img,
+                angle=0,
+                transform=transform,
+                tile_offset_x=tile_offset_x,
+                tile_offset_y=tile_offset_y,
+                out_regions=out_regions,
+                enable_line_thinning=True,
+                dpi=dpi,
+                use_osd=False,
+            )
 
         # Pass 2: 90 degrees counter-clockwise (for vertical text)
         rotated_90 = img.rotate(90, expand=True)
@@ -890,6 +984,47 @@ class TiledOCREngine:
                     seen_words_in_tile[w_key] = (conf, len(out_regions))
                     out_regions.append(entry)
 
+                def _emit_subspan(sub_raw: str, start_idx: int, end_idx: int, total_len: float) -> None:
+                    sub_norm = TagNormalizer.normalize_text(sub_raw) or sub_raw.upper()
+                    if not sub_norm.strip():
+                        return
+                    sub_x = x + int(round(w * (start_idx / total_len)))
+                    sub_w = max(1, int(round(w * ((end_idx - start_idx) / total_len))))
+                    sub_key = (sub_norm, sub_x // 5, y // 5, angle)
+                    if sub_key in seen_words_in_tile:
+                        return
+                    if angle == 90:
+                        sx, sy, sw, sh = img_h - (y + h), sub_x, h, sub_w
+                    elif angle == 180:
+                        sx, sy, sw, sh = img_w - (sub_x + sub_w), img_h - (y + h), sub_w, h
+                    elif angle == 270:
+                        sx, sy, sw, sh = y, img_w - (sub_x + sub_w), h, sub_w
+                    else:
+                        sx, sy, sw, sh = sub_x, y, sub_w, h
+                    sub_bbox = transform.bbox_pixel_to_pdf(
+                        x_p=sx,
+                        y_p=sy,
+                        w_p=sw,
+                        h_p=sh,
+                        tile_offset_x=tile_offset_x,
+                        tile_offset_y=tile_offset_y,
+                    )
+                    seen_words_in_tile[sub_key] = (conf, len(out_regions))
+                    out_regions.append({
+                        "raw_text": sub_raw,
+                        "normalized_text": sub_norm,
+                        "bbox": sub_bbox,
+                        "confidence": conf,
+                    })
+
+                # Split table-border pipe artifacts (e.g. '311|MALE', 'TGCIASP|JPY|')
+                if "|" in word:
+                    total_len = float(len(word))
+                    for m in re.finditer(r"[^|]+", word):
+                        seg = m.group(0).strip()
+                        if len(seg) >= 2:
+                            _emit_subspan(seg, m.start(), m.end(), total_len)
+
                 # Emit split sub-tokens when Tesseract glues adjacent words on a CamelCase
                 # boundary (e.g. 'BrookeTinkess' -> 'Brooke', 'Tinkess'; 'SeriesB1J' -> 'Series', 'B1J').
                 if _CAMEL_GLUE_RE.match(word) and len(word) <= 40:
@@ -897,36 +1032,7 @@ class TiledOCREngine:
                     if len(parts) >= 2:
                         total_len = float(len(word))
                         for m in parts:
-                            sub_raw = m.group(0)
-                            sub_norm = TagNormalizer.normalize_text(sub_raw) or sub_raw.upper()
-                            sub_x = x + int(round(w * (m.start() / total_len)))
-                            sub_w = max(1, int(round(w * ((m.end() - m.start()) / total_len))))
-                            sub_key = (sub_norm, sub_x // 5, y // 5, angle)
-                            if sub_key in seen_words_in_tile:
-                                continue
-                            if angle == 90:
-                                sx, sy, sw, sh = img_h - (y + h), sub_x, h, sub_w
-                            elif angle == 180:
-                                sx, sy, sw, sh = img_w - (sub_x + sub_w), img_h - (y + h), sub_w, h
-                            elif angle == 270:
-                                sx, sy, sw, sh = y, img_w - (sub_x + sub_w), h, sub_w
-                            else:
-                                sx, sy, sw, sh = sub_x, y, sub_w, h
-                            sub_bbox = transform.bbox_pixel_to_pdf(
-                                x_p=sx,
-                                y_p=sy,
-                                w_p=sw,
-                                h_p=sh,
-                                tile_offset_x=tile_offset_x,
-                                tile_offset_y=tile_offset_y,
-                            )
-                            seen_words_in_tile[sub_key] = (conf, len(out_regions))
-                            out_regions.append({
-                                "raw_text": sub_raw,
-                                "normalized_text": sub_norm,
-                                "bbox": sub_bbox,
-                                "confidence": conf,
-                            })
+                            _emit_subspan(m.group(0), m.start(), m.end(), total_len)
             return hi_conf_count
 
         def _try_fallback(step_name: str, fn) -> int:
@@ -940,7 +1046,15 @@ class TiledOCREngine:
                 logger.debug("ocr_fallback_step_failed", step=step_name, angle=angle, error=str(exc))
                 return 0
 
-        hi_count = _run_one_pass(gray_img)
+        if psm == "auto" and dpi is not None and dpi > 240:
+            scale = 180.0 / float(dpi)
+            down_w = max(1, int(round(gray_img.width * scale)))
+            down_h = max(1, int(round(gray_img.height * scale)))
+            down_img = gray_img.resize((down_w, down_h), Image.Resampling.BILINEAR)
+            inv_tf = InverseTransform(a=1.0 / scale, d=1.0 / scale)
+            hi_count = _run_one_pass(down_img, inv_transform=inv_tf, pass_dpi=180)
+        else:
+            hi_count = _run_one_pass(gray_img)
 
         if enable_line_thinning and get_ocr_fallback_passes() and hi_count < LOW_YIELD_HI_CONF_THRESHOLD:
             # Fallback 1 (existing): faint / low-contrast strokes via autocontrast

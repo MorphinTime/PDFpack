@@ -313,7 +313,7 @@ def test_run_ocr_passes_runs_auto_complement_for_standard_pages():
             use_osd=False,
         )
 
-    assert seen_psms == [None, "auto"]
+    assert set(seen_psms) == {None, "auto"}
 
 
 def test_extract_image_words_splits_glued_camelcase_tokens():
