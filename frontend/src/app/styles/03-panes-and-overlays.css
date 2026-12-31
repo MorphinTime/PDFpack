@@ -287,9 +287,12 @@ main [style*="overflow"] {
 
 .pdf-zoom-inner {
   transition: transform var(--dur-normal) var(--ease-standard);
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
-.pdf-zoom-inner[data-zooming='true'] {
+.pdf-zoom-inner[data-zooming='true'],
+.pdf-zoom-inner[data-panning='true'] {
   transition: none;
   will-change: transform;
 }

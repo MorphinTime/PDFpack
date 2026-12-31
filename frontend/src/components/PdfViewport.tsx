@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getPagePreviewUrl, getPageThumbnailUrl } from '../lib/api';
@@ -180,6 +180,9 @@ export const PdfViewport: React.FC = () => {
   const [imageLoaded, setImageLoaded] = useState(false);
   const [thumbLoaded, setThumbLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
+  const [displayedPreviewUrl, setDisplayedPreviewUrl] = useState('');
+  const [displayedDocId, setDisplayedDocId] = useState<string | null>(null);
+  const [containerWidthPx, setContainerWidthPx] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [hoveredGlobalHitIdx, setHoveredGlobalHitIdx] = useState<number | null>(null);
   const [drawingBox, setDrawingBox] = useState<DrawingBox | null>(null);
@@ -194,22 +197,50 @@ export const PdfViewport: React.FC = () => {
     status: 'INDEXED',
   };
 
-  const imageStateKey = `${document?.document_id ?? ''}:${activePageNumber}:${previewDpi}`;
+  const docIdKey = document?.document_id ?? '';
+  const imageStateKey = `${docIdKey}:${activePageNumber}:${previewDpi}`;
   const [prevImageStateKey, setPrevImageStateKey] = useState(imageStateKey);
   if (prevImageStateKey !== imageStateKey) {
     setPrevImageStateKey(imageStateKey);
-    setImageLoaded(false);
+    if (displayedDocId !== docIdKey) {
+      setDisplayedPreviewUrl('');
+      setDisplayedDocId(docIdKey || null);
+      setImageLoaded(false);
+    }
     setThumbLoaded(false);
     setImageError(false);
   }
 
-  const pageHits = usePageHits(document, searchResponse, activePageNumber);
-  const activeHit = (searchResponse?.hits || [])[activeHitIndex];
+  // Track viewport width for adaptive fit-width DPI calculation
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = Math.round(el.clientWidth);
+      if (w > 0) setContainerWidthPx((prev) => (Math.abs(prev - w) > 24 ? w : prev));
+    };
+    measure();
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [docIdKey]);
 
-  const pageManualAnnotations = (manualAnnotations || []).filter(
-    (a) =>
-      a.page_number === activePageNumber &&
-      (!document || !a.document_id || sameDocId(a.document_id, document.document_id))
+  const pageHits = usePageHits(document, searchResponse, activePageNumber);
+  const allSearchHits = useMemo(() => searchResponse?.hits || [], [searchResponse?.hits]);
+  const activeHit = allSearchHits[activeHitIndex];
+
+  const pageManualAnnotations = useMemo(
+    () =>
+      (manualAnnotations || []).filter(
+        (a) =>
+          a.page_number === activePageNumber &&
+          (!document || !a.document_id || sameDocId(a.document_id, document.document_id))
+      ),
+    [manualAnnotations, activePageNumber, document]
   );
   const selectedAnnotation = pageManualAnnotations.find((a) => a.id === selectedAnnotationId);
 
@@ -527,14 +558,100 @@ export const PdfViewport: React.FC = () => {
     }
   };
 
-  const previewUrl = document
+  // Adaptive fit-width DPI (bucketed by 18 for cache reuse), then idle upgrade to full previewDpi
+  const adaptiveDpi = useMemo(() => {
+    if (!containerWidthPx || !currentPage.width_points) return previewDpi;
+    const fitDpi = (containerWidthPx / currentPage.width_points) * 72;
+    const bucketed = Math.ceil(fitDpi / 18) * 18;
+    return Math.max(72, Math.min(previewDpi, bucketed));
+  }, [containerWidthPx, currentPage.width_points, previewDpi]);
+
+  const initialPreviewUrl = document
+    ? getPagePreviewUrl(document.document_id, activePageNumber, adaptiveDpi)
+    : '';
+  const hiResPreviewUrl = document
     ? getPagePreviewUrl(document.document_id, activePageNumber, previewDpi)
     : '';
   const thumbnailUrl = document
     ? getPageThumbnailUrl(document.document_id, activePageNumber)
     : '';
 
-  // Idle prefetch of adjacent pages (page - 1, page + 1) at the current DPI
+  // Decode target preview offscreen with decoding='async' + Image.decode(); keep previous page visible until ready
+  useEffect(() => {
+    const docId = document?.document_id;
+    if (!docId || !initialPreviewUrl) return;
+
+    let cancelled = false;
+    let idleTimer: number | null = null;
+    let idleHandle: number | null = null;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    const decodeAndSwap = (url: string, onDone?: () => void, onFail?: () => void) => {
+      const img = new window.Image();
+      img.decoding = 'async';
+      img.src = url;
+      const commit = () => {
+        if (cancelled) return;
+        setDisplayedPreviewUrl(url);
+        setDisplayedDocId(docId);
+        setImageLoaded(true);
+        setImageError(false);
+        onDone?.();
+      };
+      if (typeof img.decode === 'function') {
+        img
+          .decode()
+          .then(commit)
+          .catch(() => {
+            if (cancelled) return;
+            if (img.complete && img.naturalWidth > 0) commit();
+            else onFail?.();
+          });
+      } else {
+        img.onload = commit;
+        img.onerror = () => {
+          if (!cancelled) onFail?.();
+        };
+      }
+    };
+
+    const scheduleHiResUpgrade = () => {
+      if (cancelled || hiResPreviewUrl === initialPreviewUrl) return;
+      const runUpgrade = () => decodeAndSwap(hiResPreviewUrl);
+      if (typeof win.requestIdleCallback === 'function') {
+        idleHandle = win.requestIdleCallback(runUpgrade, { timeout: 1500 });
+      } else {
+        idleTimer = window.setTimeout(runUpgrade, 250);
+      }
+    };
+
+    decodeAndSwap(
+      initialPreviewUrl,
+      scheduleHiResUpgrade,
+      () => {
+        if (hiResPreviewUrl !== initialPreviewUrl) {
+          decodeAndSwap(hiResPreviewUrl, undefined, () => setImageError(true));
+        } else {
+          setImageError(true);
+        }
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle);
+      }
+      if (idleTimer !== null) {
+        window.clearTimeout(idleTimer);
+      }
+    };
+  }, [document?.document_id, initialPreviewUrl, hiResPreviewUrl]);
+
+  // Idle prefetch of adjacent pages (page - 1, page + 1) at adaptive fit-width DPI
   useEffect(() => {
     const docId = document?.document_id;
     const totalPages = document?.total_pages || document?.pages?.length || 0;
@@ -547,7 +664,7 @@ export const PdfViewport: React.FC = () => {
 
     const prefetch = () => {
       for (const p of neighbors) {
-        const url = getPagePreviewUrl(docId, p, previewDpi);
+        const url = getPagePreviewUrl(docId, p, adaptiveDpi);
         if (prefetchedUrlsRef.current.has(url)) continue;
         prefetchedUrlsRef.current.add(url);
         const img = new window.Image();
@@ -572,7 +689,7 @@ export const PdfViewport: React.FC = () => {
 
     const timer = window.setTimeout(prefetch, 150);
     return () => window.clearTimeout(timer);
-  }, [document?.document_id, document?.total_pages, document?.pages?.length, activePageNumber, previewDpi]);
+  }, [document?.document_id, document?.total_pages, document?.pages?.length, activePageNumber, adaptiveDpi]);
 
   if (!document) {
     return (
@@ -707,6 +824,7 @@ export const PdfViewport: React.FC = () => {
               <div
                 ref={canvasInnerRef}
                 className="pdf-zoom-inner"
+                data-panning={isDragging ? 'true' : undefined}
                 style={{
                   width: `${canvasWidth}px`,
                   height: `${canvasHeight}px`,
@@ -722,7 +840,7 @@ export const PdfViewport: React.FC = () => {
                   overflow: 'hidden',
                 }}
               >
-                {!imageLoaded && !thumbLoaded && !imageError && (
+                {!imageLoaded && !displayedPreviewUrl && !thumbLoaded && !imageError && (
                   <div
                     style={{
                       position: 'absolute',
@@ -744,39 +862,30 @@ export const PdfViewport: React.FC = () => {
                   </div>
                 )}
 
-                {thumbnailUrl && !imageLoaded && (
+                {thumbnailUrl && !displayedPreviewUrl && (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
                     src={thumbnailUrl}
                     alt=""
                     aria-hidden="true"
+                    decoding="async"
                     style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 1, height: 1 }}
                     onLoad={() => setThumbLoaded(true)}
                   />
                 )}
 
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={previewUrl}
-                  alt={`Page ${activePageNumber} preview`}
-                  style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 1, height: 1 }}
-                  onLoad={() => setImageLoaded(true)}
-                  onError={() => setImageError(true)}
-                />
-
                 <ViewportSvgOverlay
                   svgRef={svgRef}
-                  previewUrl={previewUrl}
+                  previewUrl={displayedPreviewUrl}
                   thumbnailUrl={thumbnailUrl}
-                  imageLoaded={imageLoaded}
+                  imageLoaded={Boolean(displayedPreviewUrl)}
                   pageWidthPoints={currentPage.width_points}
                   pageHeightPoints={currentPage.height_points}
                   activePageNumber={activePageNumber}
                   documentId={document.document_id}
-                  onImageLoad={() => setImageLoaded(true)}
                   showHighlights={showHighlights}
                   pageHits={pageHits}
-                  allSearchHits={searchResponse?.hits || []}
+                  allSearchHits={allSearchHits}
                   activeHitIndex={activeHitIndex}
                   hoveredGlobalHitIdx={hoveredGlobalHitIdx}
                   setActiveHit={setActiveHit}
