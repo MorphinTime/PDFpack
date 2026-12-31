@@ -462,7 +462,7 @@ export const createSearchSlice: StateCreator<
       if (requestId !== storeRuntime.activeSearchRequestId) return;
 
       const currentDoc = get().document;
-      let targetHitIdx = res.hits.length > 0 ? 0 : -1;
+      let targetHitIdx = -1;
       let nextActivePage = get().activePageNumber;
       const nextExcluded = buildExcludedIndicesFromMarkups(
         res.hits,
@@ -471,8 +471,14 @@ export const createSearchSlice: StateCreator<
         get().attachedMarkups
       );
 
+      const isExactSearch = Boolean(
+        get().exactOnly ||
+          get().searchType === 'EXACT' ||
+          res.search_type_applied?.toUpperCase() === 'EXACT'
+      );
+
       const firstHit = res.hits.length > 0 ? res.hits[0] : undefined;
-      const shouldAutoSelectFirstHit = Boolean(!preserveActiveHit && firstHit);
+      const shouldAutoSelectFirstHit = Boolean(!preserveActiveHit && !isExactSearch && firstHit);
       const shouldSwitchDocForFirstHit = Boolean(
         shouldAutoSelectFirstHit &&
           firstHit?.document_id &&
@@ -483,11 +489,10 @@ export const createSearchSlice: StateCreator<
         const matchedIdx = res.hits.findIndex((h) => isSameSearchHit(h, prevActiveHit));
         if (matchedIdx >= 0) {
           targetHitIdx = matchedIdx;
-        } else if (scope === 'ALL_VAULT') {
-          targetHitIdx = -1;
         }
       } else if (shouldAutoSelectFirstHit && firstHit && !shouldSwitchDocForFirstHit) {
         storeRuntime.activeDocumentLoadRequestId++;
+        targetHitIdx = 0;
         nextActivePage = firstHit.page_number;
       }
 

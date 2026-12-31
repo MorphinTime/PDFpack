@@ -232,7 +232,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
     }
   };
 
-  const scopeLabel = scope === 'ALL_VAULT' ? 'Matches in vault' : 'Matches in this PDF';
+  const scopeLabel = scope === 'ALL_VAULT' ? 'Suggestions in vault' : 'Suggestions in this PDF';
   const showSkeleton = isLoading && suggestions.length === 0;
   const showEmpty = !isLoading && hasFetched && suggestions.length === 0;
   const displayNeedle = effectiveToken || query.trim();
@@ -271,7 +271,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
       kindLabel &&
       (kindLabel !== 'Word' || !detectedMode || detectedMode.label !== 'Word');
     const source = getSourceDescriptor(item.source_types);
-    const hitText = `${item.hit_count.toLocaleString()} ${item.hit_count === 1 ? 'hit' : 'hits'}`;
+    const hitText = `${item.hit_count.toLocaleString()} indexed`;
     const locationText =
       scope === 'ALL_VAULT'
         ? `${item.doc_count} ${item.doc_count === 1 ? 'PDF' : 'PDFs'}`
@@ -335,7 +335,10 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
                 />
               </span>
             )}
-            <span className="header-search-suggest-count">
+            <span
+              className="header-search-suggest-count"
+              title="Raw index count before merging overlapping text, OCR, and bubbles. Press Enter for final match count."
+            >
               {hitText} · {locationText}
             </span>
           </span>
