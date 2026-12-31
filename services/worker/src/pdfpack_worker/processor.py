@@ -327,6 +327,7 @@ class WorkerPipelineProcessor:
                             return
 
                 # Step 2: Fast Page Inventory reusing already-open Document handle
+                t_inv0 = time.perf_counter()
                 repo.update_document_status(document_id, DocStatus.INVENTORYING, persist=False)
                 await cls.emit_event(doc_str, "progress", {"stage": "INVENTORYING", "percent": 8.0}, redis_client)
                 inventory: List[PageInventoryRecord] = PageInventoryEngine.inventory_document(
@@ -334,6 +335,7 @@ class WorkerPipelineProcessor:
                     doc=doc_inspect,
                     detect_rotation=False,
                 )
+                inv_ms = round((time.perf_counter() - t_inv0) * 1000.0, 2)
             finally:
                 doc_inspect.close()
 
@@ -504,6 +506,7 @@ class WorkerPipelineProcessor:
             deferred_lexicon_pages: List[int] = []
             all_native_regions: List[PageTextRegion] = []
             all_native_statuses: List[Tuple[int, PageStatus, str | None]] = []
+            t_lane_a0 = time.perf_counter()
             if native_pages:
                 native_sem = asyncio.Semaphore(native_conc)
                 lane_a_batch = len(native_pages) if use_single_commit else max(batch_size, 50)
@@ -581,10 +584,13 @@ class WorkerPipelineProcessor:
                         for p_num, st, warn in batch_statuses:
                             repo.update_page_status(document_id, p_num, st, warning=warn)
 
-            # Lane B: Bounded concurrent OCR / hybrid / large-drawing pages (batched DB commits)
+            lane_a_ms = round((time.perf_counter() - t_lane_a0) * 1000.0, 2)
+
+            # Lane B: Bounded concurrent OCR / hybrid / large-drawing pages (no batch barriers, batched DB flush)
+            t_lane_b0 = time.perf_counter()
             if ocr_pages:
                 ocr_sem = asyncio.Semaphore(ocr_conc)
-                ocr_batch_size = max(ocr_conc * 3, 10)
+                ocr_flush_size = max(ocr_conc * 3, 12)
 
                 async def _run_ocr(inv: PageInventoryRecord) -> Tuple[PageInventoryRecord, List[PageTextRegion] | None, str | None]:
                     if canceller.is_cancelled():
@@ -600,18 +606,38 @@ class WorkerPipelineProcessor:
                     except Exception as ex:
                         return inv, None, str(ex)
 
-                for start_idx in range(0, len(ocr_pages), ocr_batch_size):
-                    if canceller.is_cancelled():
+                def _flush_ocr_batch(
+                    regs_buf: List[PageTextRegion],
+                    stat_buf: List[Tuple[int, PageStatus, str | None]],
+                ) -> None:
+                    if not regs_buf and not stat_buf:
                         return
-                    chunk = ocr_pages[start_idx : start_idx + ocr_batch_size]
-                    ocr_results = await asyncio.gather(*[_run_ocr(inv) for inv in chunk])
-                    if canceller.is_cancelled():
-                        return
+                    if hasattr(repo, "add_regions_and_statuses_batch"):
+                        repo.add_regions_and_statuses_batch(
+                            document_id,
+                            regs_buf,
+                            stat_buf,
+                            seen_terms=seen_terms,
+                            defer_stats=True,
+                            update_memory_cache=False,
+                            include_lexicon=False,
+                        )
+                    else:
+                        if regs_buf:
+                            repo.add_regions(document_id, regs_buf)
+                        for p_num, st, warn in stat_buf:
+                            repo.update_page_status(document_id, p_num, st, warning=warn)
 
-                    ocr_batch_regions: List[PageTextRegion] = []
-                    ocr_batch_statuses: List[Tuple[int, PageStatus, str | None]] = []
-                    for inv, regs, err in ocr_results:
-                        if err == "__CANCELLED__":
+                ocr_tasks = [asyncio.create_task(_run_ocr(inv)) for inv in ocr_pages]
+                ocr_batch_regions: List[PageTextRegion] = []
+                ocr_batch_statuses: List[Tuple[int, PageStatus, str | None]] = []
+                completed_in_buf = 0
+                try:
+                    for fut in asyncio.as_completed(ocr_tasks):
+                        inv, regs, err = await fut
+                        if err == "__CANCELLED__" or canceller.is_cancelled():
+                            for t in ocr_tasks:
+                                t.cancel()
                             return
                         if err is not None:
                             ocr_batch_statuses.append((inv.page_number, PageStatus.PARTIAL_WARNING, err))
@@ -624,37 +650,27 @@ class WorkerPipelineProcessor:
                         else:
                             ocr_batch_statuses.append((inv.page_number, PageStatus.SKIPPED, None))
 
-                    if hasattr(repo, "add_regions_and_statuses_batch"):
-                        repo.add_regions_and_statuses_batch(
-                            document_id,
-                            ocr_batch_regions,
-                            ocr_batch_statuses,
-                            seen_terms=seen_terms,
-                            defer_stats=True,
-                            update_memory_cache=False,
-                            include_lexicon=False,
-                        )
-                    else:
-                        if ocr_batch_regions:
-                            repo.add_regions(document_id, ocr_batch_regions)
-                        for p_num, st, warn in ocr_batch_statuses:
-                            repo.update_page_status(document_id, p_num, st, warning=warn)
+                        completed_in_buf += 1
+                        if completed_in_buf >= ocr_flush_size:
+                            await asyncio.to_thread(_flush_ocr_batch, ocr_batch_regions, ocr_batch_statuses)
+                            ocr_batch_regions.clear()
+                            ocr_batch_statuses.clear()
+                            completed_in_buf = 0
 
-                    for inv, _regs, err in ocr_results[:-1]:
                         await _report_page_progress(
                             inv.page_number,
                             inv.route.value,
                             "PARTIAL_WARNING" if err else "INDEXED",
                             force=(total_pages <= 50),
                         )
-                    if ocr_results:
-                        last_inv, _last_regs, last_err = ocr_results[-1]
-                        await _report_page_progress(
-                            last_inv.page_number,
-                            last_inv.route.value,
-                            "PARTIAL_WARNING" if last_err else "INDEXED",
-                            force=True,
-                        )
+
+                    if ocr_batch_regions or ocr_batch_statuses:
+                        await asyncio.to_thread(_flush_ocr_batch, ocr_batch_regions, ocr_batch_statuses)
+                finally:
+                    for t in ocr_tasks:
+                        if not t.done():
+                            t.cancel()
+            lane_b_ms = round((time.perf_counter() - t_lane_b0) * 1000.0, 2)
 
             if canceller.is_cancelled(force=True):
                 logger.info("worker_pipeline_aborted_cancelled_before_finalize", document_id=doc_str)
@@ -746,6 +762,9 @@ class WorkerPipelineProcessor:
                 native_pages=len(native_pages),
                 ocr_pages=len(ocr_pages),
                 warnings_count=len(warnings),
+                inv_ms=inv_ms,
+                lane_a_ms=lane_a_ms,
+                lane_b_ms=lane_b_ms,
                 elapsed_ms=round((time.perf_counter() - t_start) * 1000.0, 2),
             )
 
