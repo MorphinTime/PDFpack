@@ -85,6 +85,7 @@ def _get_tesserocr_api() -> Optional[Any]:
         _TESSEROCR_LOCAL.api = api
         _TESSEROCR_LOCAL.ril_word = tesserocr.RIL.WORD
         _TESSEROCR_LOCAL.psm_auto = tesserocr.PSM.AUTO
+        _TESSEROCR_LOCAL.psm_single_line = tesserocr.PSM.SINGLE_LINE
         _TESSEROCR_LOCAL.psm_sparse = tesserocr.PSM.SPARSE_TEXT
         _TESSEROCR_LOCAL.psm_sparse_osd = tesserocr.PSM.SPARSE_TEXT_OSD
         _TESSEROCR_LOCAL.current_psm = tesserocr.PSM.SPARSE_TEXT
@@ -244,6 +245,8 @@ def run_fast_ocr_dict(
         try:
             if psm == "auto":
                 target_psm = _TESSEROCR_LOCAL.psm_auto
+            elif psm == "single_line":
+                target_psm = _TESSEROCR_LOCAL.psm_single_line
             elif psm == "sparse_osd" or (psm is None and use_osd):
                 target_psm = _TESSEROCR_LOCAL.psm_sparse_osd
             else:
@@ -303,6 +306,8 @@ def run_fast_ocr_dict(
 
     if psm == "auto":
         psm_flag = "--psm 3 --oem 1"
+    elif psm == "single_line":
+        psm_flag = "--psm 7 --oem 1"
     elif psm == "sparse_osd" or (psm is None and use_osd):
         psm_flag = "--psm 12 --oem 1"
     else:
@@ -321,6 +326,103 @@ class TiledOCREngine:
     Uses dynamic sub-rect rasterization (never allocating full A0 sheet into RAM),
     multi-angle passes (0° and 90°), and spatial IoU deduplication.
     """
+
+    @classmethod
+    def _split_glued_ocr_blobs(
+        cls,
+        page: pymupdf.Page,
+        page_w: float,
+        page_h: float,
+        deduped: List[Dict[str, Any]],
+        pil_angle: int = 0,
+    ) -> None:
+        """
+        Targeted micro-crop re-OCR for rare glued OCR blobs:
+        1) Mixed/lowercase alpha blobs (>=13 chars, e.g. 'Leveragerepair') -> Tesseract PSM 7.
+        2) Low-conf uppercase/pipe table blobs (>=10 chars, conf<60, no '-', e.g. 'TGCJASPIUJPY')
+           -> RapidOCR on the tiny padded cell crop (avoids reading vertical borders as 'I'/'U').
+        """
+        if pil_angle % 360 != 0:
+            return
+        prose_budget = 6
+        cad_budget = 15
+        extra: List[Dict[str, Any]] = []
+        existing_norms = {r.get("normalized_text", "") for r in deduped}
+
+        for r in list(deduped):
+            raw = (r.get("raw_text") or "").strip()
+            conf = float(r.get("confidence") or 0.0)
+            bb: Optional[BoundingBox] = r.get("bbox")
+            if bb is None or bb.width <= 0 or bb.height <= 0:
+                continue
+
+            is_glued_prose = (
+                prose_budget > 0
+                and len(raw) >= 13
+                and raw.isalpha()
+                and not raw.isupper()
+                and not _CAMEL_GLUE_RE.match(raw)
+            )
+            alpha_pipe = raw.rstrip("}]").replace("|", "")
+            is_glued_cad = (
+                cad_budget > 0
+                and len(raw) >= 10
+                and conf < 75.0
+                and alpha_pipe.isalpha()
+                and alpha_pipe.isupper()
+                and bb.width > bb.height * 2.0
+            )
+            if not is_glued_prose and not is_glued_cad:
+                continue
+
+            x0 = max(0.0, bb.x - 6.0)
+            y0 = max(0.0, page_h - (bb.y + bb.height) - 4.0)
+            x1 = min(page_w, bb.x + bb.width + 6.0)
+            y1 = min(page_h, page_h - bb.y + 4.0)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            clip = pymupdf.Rect(x0, y0, x1, y1)
+
+            if is_glued_prose:
+                prose_budget -= 1
+            else:
+                cad_budget -= 1
+
+            try:
+                pix = page.get_pixmap(dpi=300, clip=clip, colorspace=pymupdf.csGRAY, alpha=False)
+                if is_glued_cad:
+                    import numpy as np
+
+                    arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width).copy()
+                    # Erase solid vertical/horizontal table-grid lines that glue adjacent cell codes
+                    arr[:, (arr < 160).mean(axis=0) >= 0.75] = 255
+                    arr[(arr < 160).mean(axis=1) >= 0.75, :] = 255
+                    cimg = Image.fromarray(arr, mode="L")
+                else:
+                    cimg = Image.frombytes("L", (pix.width, pix.height), pix.samples)
+
+                pdata = run_fast_ocr_dict(cimg, timeout_sec=5, dpi=300, psm="single_line")
+                words = [
+                    (t.strip(), float(c))
+                    for t, c in zip(pdata.get("text", []), pdata.get("conf", []))
+                    if t and t.strip() and float(c) >= 40.0
+                ]
+                if len(words) >= 2:
+                    for wtxt, wconf in words:
+                        wnorm = TagNormalizer.normalize_text(wtxt) or wtxt.upper()
+                        if wnorm and wnorm not in existing_norms:
+                            existing_norms.add(wnorm)
+                            extra.append({
+                                "raw_text": wtxt,
+                                "normalized_text": wnorm,
+                                "bbox": bb,
+                                "confidence": wconf,
+                            })
+            except Exception:
+                pass
+
+        if extra:
+            deduped.extend(extra)
 
     @classmethod
     def _rotate_exact(cls, img: Image.Image, pil_angle: int) -> Image.Image:
@@ -462,6 +564,8 @@ class TiledOCREngine:
 
             # Spatial deduplication across overlapping tiles / multi-angle passes (IoU > 0.70)
             deduped = deduplicate_spatial_regions(raw_regions, iou_threshold=0.70)
+            # Targeted crop re-OCR for rare glued prose/table blobs (e.g. 'Leveragerepair', 'TGCJASPIUJPY')
+            cls._split_glued_ocr_blobs(page=page, page_h=page_h, page_w=page_w, deduped=deduped, pil_angle=winning_pil_angle)
             # Restore upright reading order so phrases, bigrams, and context snippets are ordered properly
             deduped = _sort_regions_reading_order(
                 deduped,
