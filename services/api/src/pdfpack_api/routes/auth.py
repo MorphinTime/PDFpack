@@ -39,9 +39,11 @@ from pdfpack_api.repository import repo
 from pdfpack_api.services.auth_service import (
     enforce_same_origin,
     hash_pin,
+    hash_reset_code,
     needs_rehash_pin,
     normalize_email,
     normalize_name,
+    normalize_reset_code,
     revoke_user_sessions_async,
     validate_pin,
     verify_pin,
@@ -131,6 +133,18 @@ class ChangePinRequest(BaseModel):
     currentPin: str = Field(..., min_length=1, max_length=64)
     newPin: str = Field(..., min_length=6, max_length=64)
     signOutOtherDevices: bool = False
+
+
+class PinResetRequestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(..., min_length=3, max_length=254)
+
+
+class PinResetCompleteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(..., min_length=3, max_length=254)
+    resetCode: str = Field(..., min_length=4, max_length=16)
+    newPin: str = Field(..., min_length=6, max_length=64)
 
 
 # ---- Proxy / Cookie / Rate Limit Helpers ----
@@ -1138,3 +1152,171 @@ async def logout_all_sessions(
         metadata={"clientIp": _get_client_ip(request)},
     )
     return {"success": True, "message": "Signed out from all devices."}
+
+
+# ---- Self-Service PIN Reset Request & One-Time Code Redemption ----
+
+_RESET_RATE_LIMIT_MAX_ATTEMPTS = 5
+_RESET_RATE_LIMIT_WINDOW_SECONDS = 900
+_reset_attempts_fallback: dict[str, tuple[int, float]] = {}
+
+
+async def _enforce_reset_rate_limit(request: Request, bucket: str) -> None:
+    """Enforces a bounded per-IP limit for PIN reset endpoints."""
+    client_ip = _get_client_ip(request)
+    rate_key = f"pdfpack:ratelimit:pin_reset:{bucket}:{client_ip}"
+    try:
+        r, should_close = await _get_redis_client()
+        if r is not None:
+            try:
+                result = await r.eval(_INCR_WITH_TTL_LUA, 1, rate_key, _RESET_RATE_LIMIT_WINDOW_SECONDS)
+                if isinstance(result, (list, tuple)) and len(result) >= 2:
+                    count, ttl = int(result[0]), max(1, int(result[1]))
+                else:
+                    count = int(await r.incr(rate_key))
+                    if count == 1:
+                        await r.expire(rate_key, _RESET_RATE_LIMIT_WINDOW_SECONDS)
+                    ttl = _RESET_RATE_LIMIT_WINDOW_SECONDS
+                if count > _RESET_RATE_LIMIT_MAX_ATTEMPTS:
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Too many reset attempts. Try again in {max(1, ttl // 60)} minute(s).",
+                        headers={"Retry-After": str(ttl)},
+                    )
+                return
+            finally:
+                if should_close:
+                    await r.aclose()
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("redis_reset_rate_limit_fallback", error=str(e))
+
+    now = time.monotonic()
+    fb_key = f"{bucket}:{client_ip}"
+    expired = [k for k, (_, exp) in _reset_attempts_fallback.items() if exp <= now]
+    for k in expired:
+        _reset_attempts_fallback.pop(k, None)
+    entry = _reset_attempts_fallback.get(fb_key)
+    if entry and entry[1] > now:
+        attempts, expires_at = entry[0] + 1, entry[1]
+    else:
+        attempts, expires_at = 1, now + _RESET_RATE_LIMIT_WINDOW_SECONDS
+    _reset_attempts_fallback[fb_key] = (attempts, expires_at)
+    if attempts > _RESET_RATE_LIMIT_MAX_ATTEMPTS:
+        ttl = max(1, int(expires_at - now))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many reset attempts. Try again in {max(1, ttl // 60)} minute(s).",
+            headers={"Retry-After": str(ttl)},
+        )
+
+
+@router.post("/pin-reset-requests", status_code=status.HTTP_202_ACCEPTED)
+async def request_pin_reset(req: PinResetRequestBody, request: Request):
+    """
+    Records a pending PIN reset request for an approved account.
+    Always returns the same generic 202 response to prevent account enumeration.
+    """
+    enforce_same_origin(request)
+    email = normalize_email(req.email)
+
+    raw_idem_key = request.headers.get("Idempotency-Key")
+    idem_scope_key: Optional[str] = None
+    if raw_idem_key:
+        clean_key = raw_idem_key.strip()
+        if not _IDEM_KEY_RE.match(clean_key):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "INVALID_IDEMPOTENCY_KEY",
+                    "message": "Invalid Idempotency-Key header (must be 8-128 URL-safe characters).",
+                },
+            )
+        req_hash = hash_request_payload({"email": email})
+        idem_scope_key = f"public:auth:POST:/api/v1/auth/pin-reset-requests:{clean_key}"
+        idem_state = await _call_repo_idempotency("claim_idempotency_key", idem_scope_key, req_hash)
+        if isinstance(idem_state, tuple) and len(idem_state) == 2:
+            state, cached = idem_state
+            if state == "MISMATCH":
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={
+                        "code": "IDEMPOTENCY_KEY_REUSED",
+                        "message": "This request key was already used with a different email.",
+                    },
+                )
+            if state == "IN_PROGRESS":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "IDEMPOTENCY_CONFLICT",
+                        "message": "Your request is already being submitted. Please wait a moment.",
+                    },
+                )
+            if state == "COMPLETED" and cached is not None:
+                return JSONResponse(
+                    status_code=int(cached.get("status", status.HTTP_202_ACCEPTED)),
+                    content=cached.get("body", {}),
+                    headers={"X-Idempotent-Replay": "true"},
+                )
+
+    try:
+        await _enforce_reset_rate_limit(request, "request")
+        client_ip = _get_client_ip(request)
+        await asyncio.to_thread(repo.create_pin_reset_request, email=email, client_ip=client_ip)
+    except Exception:
+        if idem_scope_key:
+            await _call_repo_idempotency("release_idempotency_key", idem_scope_key)
+        raise
+
+    body = {
+        "accepted": True,
+        "message": "If an approved account matches this email, your request has been sent to an admin.",
+    }
+    if idem_scope_key:
+        await _call_repo_idempotency("complete_idempotency_key", idem_scope_key, status.HTTP_202_ACCEPTED, body)
+    return body
+
+
+@router.post("/pin-reset/complete")
+async def complete_pin_reset(req: PinResetCompleteBody, request: Request):
+    """
+    Redeems a single-use admin-issued reset code, sets the user's new PIN,
+    clears any lockout, and revokes all existing sessions.
+    """
+    enforce_same_origin(request)
+    await _enforce_reset_rate_limit(request, "complete")
+    email = normalize_email(req.email)
+    new_pin = validate_pin(req.newPin)
+    norm_code = normalize_reset_code(req.resetCode)
+    if len(norm_code) != 4:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Enter the 4-digit reset code from your admin.",
+        )
+
+    token_hash = hash_reset_code(norm_code)
+    new_pin_hash = await asyncio.to_thread(hash_pin, new_pin)
+    client_ip = _get_client_ip(request)
+
+    try:
+        result = await asyncio.to_thread(
+            repo.complete_pin_reset,
+            email=email,
+            token_hash=token_hash,
+            new_pin_hash=new_pin_hash,
+            client_ip=client_ip,
+        )
+    except AuthDomainError as exc:
+        http_status = status.HTTP_400_BAD_REQUEST if exc.code in ("INVALID_RESET_CODE", "RESET_CODE_EXPIRED", "RESET_CODE_REVOKED") else status.HTTP_409_CONFLICT
+        raise HTTPException(
+            status_code=http_status,
+            detail={"code": exc.code, "message": exc.message},
+        )
+
+    await revoke_user_sessions_async(result["userId"])
+    return {
+        "success": True,
+        "message": "Your PIN has been reset. Sign in with your new PIN.",
+    }

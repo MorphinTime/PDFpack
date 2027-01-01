@@ -6,20 +6,27 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  KeyRound,
+  LockOpen,
   LogOut,
   RefreshCw,
   Shield,
   Trash2,
+  UserX,
+  X,
 } from 'lucide-react';
 import { BrandMark } from '../login/BrandMark';
 import { Button } from '../../components/ui/Button';
 import { Switch } from '../../components/ui/Switch';
 import { logoutWorkstation } from '../../lib/api';
 import {
+  adminCancelPinReset,
   adminDeleteRequest,
   adminDeleteUser,
   adminDeleteWorkspace,
+  adminIssuePinReset,
   adminSetUserRole,
+  adminUnlockUser,
   adminUserAction,
   fetchAccount,
   fetchAdminAuditLogs,
@@ -34,11 +41,14 @@ import {
   type AuditLogItem,
   type AuthUser,
   type PaginationMeta,
+  type PinResetIssueResponse,
   type UserRole,
   type UserStatusCounts,
   type WorkspaceSummary,
 } from '../../lib/apiAuth';
 import { AdminDeleteModal, type DeleteTarget } from './AdminDeleteModal';
+import { AdminResetPinModal } from './AdminResetPinModal';
+import { UserActionsMenu, type UserMenuAction } from './UserActionsMenu';
 import { AuditLogPanel } from './AuditLogPanel';
 import { isRawTechnicalId, type ActorDirectoryEntry } from '../../lib/auditFormat';
 import styles from './admin.module.css';
@@ -80,6 +90,7 @@ export default function AdminPage() {
 
   // Users
   const [users, setUsers] = useState<AuthUser[]>([]);
+  const [usersLoadedAt, setUsersLoadedAt] = useState<number>(0);
   const [usersMeta, setUsersMeta] = useState<PaginationMeta>({ page: 1, pageSize: 25, totalItems: 0, totalPages: 1 });
   const [statusCounts, setStatusCounts] = useState<UserStatusCounts>({
     waiting: 0,
@@ -103,6 +114,10 @@ export default function AdminPage() {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [resetTarget, setResetTarget] = useState<AuthUser | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetIssued, setResetIssued] = useState<PinResetIssueResponse | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
   const usersReqSeq = useRef(0);
 
   // Workspaces
@@ -190,6 +205,7 @@ export default function AdminPage() {
         });
         if (seq !== usersReqSeq.current) return;
         setUsers(res.data);
+        setUsersLoadedAt(Date.now());
         setUsersMeta(res.pagination);
         if (res.counts) {
           setStatusCounts(res.counts);
@@ -415,6 +431,69 @@ export default function AdminPage() {
     }
   };
 
+  const openResetPinModal = (user: AuthUser) => {
+    setResetError(null);
+    setResetIssued(null);
+    setResetTarget(user);
+  };
+
+  const closeResetPinModal = () => {
+    if (resetBusy) return;
+    const shouldRefresh = Boolean(resetIssued);
+    setResetTarget(null);
+    setResetIssued(null);
+    setResetError(null);
+    if (shouldRefresh) {
+      void loadUsers(usersMeta.page);
+    }
+  };
+
+  const handleIssuePinReset = async (userId: string) => {
+    if (resetBusy) return;
+    setResetBusy(true);
+    setResetError(null);
+    try {
+      const res = await adminIssuePinReset(userId);
+      setResetIssued(res);
+    } catch (err: unknown) {
+      setResetError(err instanceof Error ? err.message : 'Could not generate reset code.');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleCancelPinReset = async (user: AuthUser) => {
+    if (busyUserId) return;
+    setBusyUserId(user.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await adminCancelPinReset(user.id);
+      setNotice(`Cancelled PIN reset for ${user.email}.`);
+      await loadUsers(usersMeta.page);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not cancel reset request.');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleUnlockUser = async (user: AuthUser) => {
+    if (busyUserId) return;
+    setBusyUserId(user.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await adminUnlockUser(user.id);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, ...res.user } : u)));
+      setNotice(`Unlocked ${user.email}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not unlock account.');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
   const handleToggleApproval = async () => {
     if (settingsSaving) return;
     setSettingsSaving(true);
@@ -607,7 +686,7 @@ export default function AdminPage() {
                         <th>Role</th>
                         <th>Status</th>
                         <th>Workspace</th>
-                        <th>Actions</th>
+                        <th className={styles.actionsCol}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -620,6 +699,125 @@ export default function AdminPage() {
                           activeAdminCount <= 1 &&
                           !statusFilter &&
                           !debouncedUserSearch;
+                        const isLocked = Boolean(
+                          u.lockedUntil && new Date(u.lockedUntil).getTime() > usersLoadedAt
+                        );
+                        const menuActions: UserMenuAction[] =
+                          normStatus === 'pending'
+                            ? [
+                                {
+                                  id: 'reject',
+                                  label: 'Reject',
+                                  icon: <UserX size={15} strokeWidth={1.75} />,
+                                  disabled: busyUserId === u.id,
+                                  onSelect: () => void handleUserAction(u.id, 'reject'),
+                                },
+                                {
+                                  id: 'delete-request',
+                                  label: 'Delete request',
+                                  icon: <Trash2 size={15} strokeWidth={1.75} />,
+                                  danger: true,
+                                  dividerBefore: true,
+                                  disabled: busyUserId === u.id,
+                                  onSelect: () => setDeleteTarget({ kind: 'request', user: u }),
+                                },
+                              ]
+                            : normStatus === 'approved'
+                              ? [
+                                  ...(isLocked
+                                    ? [
+                                        {
+                                          id: 'unlock',
+                                          label: 'Unlock account',
+                                          icon: <LockOpen size={15} strokeWidth={1.75} />,
+                                          disabled: busyUserId === u.id,
+                                          onSelect: () => void handleUnlockUser(u),
+                                        },
+                                      ]
+                                    : []),
+                                  ...(!isSelf
+                                    ? [
+                                        {
+                                          id: 'reset-pin',
+                                          label: 'Reset PIN',
+                                          icon: <KeyRound size={15} strokeWidth={1.75} />,
+                                          disabled: busyUserId === u.id,
+                                          onSelect: () => openResetPinModal(u),
+                                        },
+                                      ]
+                                    : []),
+                                  ...(u.hasPendingPinReset || u.hasActiveResetCode
+                                    ? [
+                                        {
+                                          id: 'dismiss-reset',
+                                          label: 'Dismiss reset',
+                                          icon: <X size={15} strokeWidth={1.75} />,
+                                          disabled: busyUserId === u.id,
+                                          onSelect: () => void handleCancelPinReset(u),
+                                        },
+                                      ]
+                                    : []),
+                                  ...(u.role === 'user'
+                                    ? [
+                                        {
+                                          id: 'make-admin',
+                                          label: 'Make admin',
+                                          icon: <Shield size={15} strokeWidth={1.75} />,
+                                          disabled: busyUserId === u.id,
+                                          onSelect: () => void handleRoleChange(u.id, 'admin'),
+                                        },
+                                      ]
+                                    : !isSelf
+                                      ? [
+                                          {
+                                            id: 'remove-admin',
+                                            label: 'Remove admin',
+                                            icon: <Shield size={15} strokeWidth={1.75} />,
+                                            disabled: busyUserId === u.id || isLastAdmin,
+                                            title: isLastAdmin
+                                              ? 'Cannot remove the last active admin'
+                                              : undefined,
+                                            onSelect: () => void handleRoleChange(u.id, 'user'),
+                                          },
+                                        ]
+                                      : []),
+                                  {
+                                    id: 'reject',
+                                    label: 'Reject',
+                                    icon: <UserX size={15} strokeWidth={1.75} />,
+                                    dividerBefore: true,
+                                    disabled: busyUserId === u.id || isSelf || isLastAdmin,
+                                    title: isSelf
+                                      ? 'You cannot reject your own account'
+                                      : isLastAdmin
+                                        ? 'You cannot reject the last active admin'
+                                        : undefined,
+                                    onSelect: () => void handleUserAction(u.id, 'reject'),
+                                  },
+                                  {
+                                    id: 'delete-user',
+                                    label: 'Delete user',
+                                    icon: <Trash2 size={15} strokeWidth={1.75} />,
+                                    danger: true,
+                                    disabled: busyUserId === u.id || isSelf || isLastAdmin,
+                                    title: isSelf
+                                      ? 'You cannot delete your own account'
+                                      : isLastAdmin
+                                        ? 'You cannot delete the last active admin'
+                                        : undefined,
+                                    onSelect: () => openDeleteUserModal(u),
+                                  },
+                                ]
+                              : [
+                                  {
+                                    id: 'delete-request',
+                                    label: 'Delete request',
+                                    icon: <Trash2 size={15} strokeWidth={1.75} />,
+                                    danger: true,
+                                    disabled: busyUserId === u.id,
+                                    onSelect: () => setDeleteTarget({ kind: 'request', user: u }),
+                                  },
+                                ];
                         return (
                           <tr key={u.id}>
                             <td>
@@ -637,120 +835,67 @@ export default function AdminPage() {
                               </span>
                             </td>
                             <td>
-                              <span className={statusClass(normStatus)}>
-                                {formatUserStatusLabel(normStatus)}
-                              </span>
+                              <div className={styles.statusCell}>
+                                <span className={statusClass(normStatus)}>
+                                  {formatUserStatusLabel(normStatus)}
+                                </span>
+                                {u.hasPendingPinReset && (
+                                  <span className={`${styles.statusPill} ${styles.statusPending}`}>
+                                    Reset requested
+                                  </span>
+                                )}
+                                {!u.hasPendingPinReset && u.hasActiveResetCode && (
+                                  <span className={`${styles.statusPill} ${styles.statusNeutral}`}>
+                                    Code active
+                                  </span>
+                                )}
+                                {isLocked && (
+                                  <span className={`${styles.statusPill} ${styles.statusRejected}`}>
+                                    Locked
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td>{formatWorkspaceName(u.workspaceName)}</td>
-                            <td>
+                            <td className={styles.actionsCol}>
                               <div className={styles.actions}>
-                                {normStatus === 'pending' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className={`${styles.actionBtn} ${styles.actionApprove}`}
-                                      disabled={busyUserId === u.id}
-                                      onClick={() => handleUserAction(u.id, 'approve')}
-                                    >
-                                      Approve
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className={styles.actionBtn}
-                                      disabled={busyUserId === u.id}
-                                      onClick={() => handleUserAction(u.id, 'reject')}
-                                    >
-                                      Reject
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className={`${styles.actionBtn} ${styles.actionDanger}`}
-                                      disabled={busyUserId === u.id}
-                                      onClick={() => setDeleteTarget({ kind: 'request', user: u })}
-                                    >
-                                      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                                      <span>Delete request</span>
-                                    </button>
-                                  </>
+                                {(normStatus === 'pending' || normStatus === 'rejected') && (
+                                  <button
+                                    type="button"
+                                    className={`${styles.actionBtn} ${styles.actionApprove}`}
+                                    disabled={busyUserId === u.id}
+                                    onClick={() => handleUserAction(u.id, 'approve')}
+                                  >
+                                    Approve
+                                  </button>
                                 )}
-                                {normStatus === 'approved' && u.role === 'user' && (
+                                {normStatus === 'approved' && isLocked && (
                                   <button
                                     type="button"
                                     className={styles.actionBtn}
                                     disabled={busyUserId === u.id}
-                                    onClick={() => handleRoleChange(u.id, 'admin')}
+                                    onClick={() => void handleUnlockUser(u)}
                                   >
-                                    <Shield size={14} strokeWidth={1.75} aria-hidden="true" />
-                                    <span>Make admin</span>
+                                    <LockOpen size={14} strokeWidth={1.75} aria-hidden="true" />
+                                    <span>Unlock</span>
                                   </button>
                                 )}
-                                {normStatus === 'approved' && u.role === 'admin' && !isSelf && (
+                                {normStatus === 'approved' && !isLocked && !isSelf && u.hasPendingPinReset && (
                                   <button
                                     type="button"
                                     className={styles.actionBtn}
-                                    disabled={busyUserId === u.id || isLastAdmin}
-                                    title={isLastAdmin ? 'Cannot remove the last active admin' : undefined}
-                                    onClick={() => handleRoleChange(u.id, 'user')}
+                                    disabled={busyUserId === u.id}
+                                    onClick={() => openResetPinModal(u)}
                                   >
-                                    Remove admin
+                                    <KeyRound size={14} strokeWidth={1.75} aria-hidden="true" />
+                                    <span>Reset PIN</span>
                                   </button>
                                 )}
-                                {normStatus === 'approved' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className={styles.actionBtn}
-                                      disabled={busyUserId === u.id || isSelf || isLastAdmin}
-                                      title={
-                                        isSelf
-                                          ? 'You cannot reject your own account'
-                                          : isLastAdmin
-                                          ? 'You cannot reject the last active admin'
-                                          : undefined
-                                      }
-                                      onClick={() => handleUserAction(u.id, 'reject')}
-                                    >
-                                      Reject
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className={`${styles.actionBtn} ${styles.actionDanger}`}
-                                      disabled={busyUserId === u.id || isSelf || isLastAdmin}
-                                      title={
-                                        isSelf
-                                          ? 'You cannot delete your own account'
-                                          : isLastAdmin
-                                          ? 'You cannot delete the last active admin'
-                                          : undefined
-                                      }
-                                      onClick={() => openDeleteUserModal(u)}
-                                    >
-                                      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                                      <span>Delete user</span>
-                                    </button>
-                                  </>
-                                )}
-                                {normStatus === 'rejected' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className={`${styles.actionBtn} ${styles.actionApprove}`}
-                                      disabled={busyUserId === u.id}
-                                      onClick={() => handleUserAction(u.id, 'approve')}
-                                    >
-                                      Approve
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className={`${styles.actionBtn} ${styles.actionDanger}`}
-                                      disabled={busyUserId === u.id}
-                                      onClick={() => setDeleteTarget({ kind: 'request', user: u })}
-                                    >
-                                      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                                      <span>Delete request</span>
-                                    </button>
-                                  </>
-                                )}
+                                <UserActionsMenu
+                                  userName={u.name}
+                                  actions={menuActions}
+                                  disabled={busyUserId === u.id}
+                                />
                               </div>
                             </td>
                           </tr>
@@ -927,6 +1072,15 @@ export default function AdminPage() {
           if (!deleteBusy) setDeleteTarget(null);
         }}
         onConfirm={(wsAction) => void handleConfirmDelete(wsAction)}
+      />
+
+      <AdminResetPinModal
+        user={resetTarget}
+        busy={resetBusy}
+        issued={resetIssued}
+        error={resetError}
+        onCancel={closeResetPinModal}
+        onIssue={(userId) => void handleIssuePinReset(userId)}
       />
     </div>
   );

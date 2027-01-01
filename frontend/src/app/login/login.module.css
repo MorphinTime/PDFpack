@@ -970,3 +970,92 @@
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
+.noticeBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-sm);
+  background-color: var(--success-surface);
+  border: 1px solid var(--success-border);
+  color: var(--success-text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  animation: fadeIn var(--dur-fast) var(--ease-standard) both;
+}
+
+.forgotLinkRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.textLinkBtn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: var(--radius-xs);
+  transition: color var(--dur-fast) var(--ease-standard);
+}
+
+.textLinkBtn:hover:not(:disabled) {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.textLinkBtn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  color: var(--ink);
+}
+
+.textLinkBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.helperNote {
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  font-size: var(--text-sm);
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.resetCodeInput {
+  font-family: var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.secondaryStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.pendingActions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .noticeBanner {
+    animation: none;
+  }
+}

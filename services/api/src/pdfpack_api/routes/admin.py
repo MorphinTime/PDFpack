@@ -6,6 +6,7 @@ Every endpoint enforces the 'admin' role server-side via FastAPI Depends(require
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import math
 from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
@@ -16,7 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from pdfpack_api.auth import UserIdentity, require_role
 from pdfpack_api.repository import repo
 from pdfpack_api.services.auth_service import (
+    PIN_RESET_TTL_HOURS,
     enforce_same_origin,
+    generate_reset_code,
+    hash_reset_code,
     revoke_user_sessions_async,
 )
 from pdfpack_common.repositories.sqlite_auth import AuthDomainError
@@ -40,6 +44,24 @@ class UserStatusCounts(BaseModel):
     approved: int
     rejected: int
     total: int
+    resetRequests: int = 0
+
+
+class PinResetIssueResponse(BaseModel):
+    resetCode: str
+    expiresAt: str
+    userId: str
+    email: str
+
+
+class PinResetCancelResponse(BaseModel):
+    cancelled: bool
+    userId: str
+
+
+class UnlockUserResponse(BaseModel):
+    user: Dict[str, Any]
+    unlocked: bool
 
 
 class UserListResponse(BaseModel):
@@ -191,6 +213,84 @@ async def enable_user(
 ):
     # Legacy compatibility alias: maps to approve_user so only 3 statuses exist (Waiting/Approved/Rejected).
     return await approve_user(user_id=user_id, request=request, identity=identity)
+
+
+@router.post("/users/{user_id}/reset-pin", response_model=PinResetIssueResponse, status_code=status.HTTP_201_CREATED)
+async def issue_user_pin_reset(
+    user_id: str,
+    request: Request,
+    identity: UserIdentity = Depends(require_role(["admin"])),
+):
+    """Issues a single-use 24h PIN reset code for an approved user. Plaintext code is returned once."""
+    enforce_same_origin(request)
+    if user_id == identity.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "SELF_RESET_NOT_ALLOWED",
+                "message": "Use Account settings to change your own PIN.",
+            },
+        )
+    reset_code = generate_reset_code()
+    token_hash = hash_reset_code(reset_code)
+    expires_at = (datetime.now(timezone.utc) + timedelta(hours=PIN_RESET_TTL_HOURS)).isoformat()
+    try:
+        meta = await asyncio.to_thread(
+            repo.issue_pin_reset_token,
+            user_id=user_id,
+            token_hash=token_hash,
+            expires_at=expires_at,
+            actor_id=identity.user_id,
+            actor_role=identity.role,
+        )
+        return PinResetIssueResponse(
+            resetCode=reset_code,
+            expiresAt=meta["expiresAt"],
+            userId=meta["userId"],
+            email=meta["email"],
+        )
+    except AuthDomainError as exc:
+        raise _map_domain_error(exc)
+
+
+@router.delete("/users/{user_id}/reset-pin", response_model=PinResetCancelResponse)
+async def cancel_user_pin_reset(
+    user_id: str,
+    request: Request,
+    identity: UserIdentity = Depends(require_role(["admin"])),
+):
+    """Cancels a pending PIN reset request or revokes an active reset code."""
+    enforce_same_origin(request)
+    try:
+        cancelled = await asyncio.to_thread(
+            repo.cancel_pin_reset_request,
+            user_id=user_id,
+            actor_id=identity.user_id,
+            actor_role=identity.role,
+        )
+        return PinResetCancelResponse(cancelled=cancelled, userId=user_id)
+    except AuthDomainError as exc:
+        raise _map_domain_error(exc)
+
+
+@router.post("/users/{user_id}/unlock", response_model=UnlockUserResponse)
+async def unlock_user(
+    user_id: str,
+    request: Request,
+    identity: UserIdentity = Depends(require_role(["admin"])),
+):
+    """Clears failed PIN attempts and lockout timer without changing the user's PIN."""
+    enforce_same_origin(request)
+    try:
+        user = await asyncio.to_thread(
+            repo.unlock_user_account,
+            user_id=user_id,
+            actor_id=identity.user_id,
+            actor_role=identity.role,
+        )
+        return UnlockUserResponse(user=user, unlocked=True)
+    except AuthDomainError as exc:
+        raise _map_domain_error(exc)
 
 
 def _delete_workspace_documents_sync(workspace_id: str) -> int:

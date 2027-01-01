@@ -204,6 +204,24 @@ class SqliteSchemaMixin:
                     created_at TEXT NOT NULL
                 );
                 """)
+                cursor.execute("""
+                CREATE TABLE IF NOT EXISTS pin_reset_tokens (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    source TEXT NOT NULL CHECK (source IN ('user_request', 'admin_issue')),
+                    status TEXT NOT NULL CHECK (status IN ('pending_issue', 'issued', 'used', 'revoked', 'expired')),
+                    requested_at TEXT NOT NULL,
+                    issued_by TEXT,
+                    issued_at TEXT,
+                    expires_at TEXT,
+                    used_at TEXT,
+                    failed_attempts INTEGER NOT NULL DEFAULT 0,
+                    request_ip TEXT
+                );
+                """)
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_pin_reset_user_status ON pin_reset_tokens(user_id, status);")
+                cursor.execute("CREATE INDEX IF NOT EXISTS idx_pin_reset_expires ON pin_reset_tokens(expires_at);")
                 # Remove retired legacy credential table without affecting users, PINs, or workspaces.
                 legacy_cred_indexes = cursor.execute(
                     "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_web%_user';"

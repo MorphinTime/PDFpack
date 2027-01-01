@@ -20,9 +20,24 @@ If you know your current PIN, change it in the UI under Account Settings, or cal
 - Changing your PIN clears `failed_pin_attempts` and `locked_until` for your account.
 - To sign out of all active devices, use Account Settings or call `POST /api/v1/auth/account/logout-all`.
 
-There is currently no self-service "forgot PIN" flow and no admin PIN-reset endpoint in [`services/api/src/pdfpack_api/routes/admin.py`](../services/api/src/pdfpack_api/routes/admin.py).
+There is an in-app **Forgot PIN or email?** flow on `/login`, admin-issued one-time reset codes and account unlocks in **Admin → Users**, and a break-glass CLI command inside the `api` container:
 
-## Recover a Forgotten or Locked-Out PIN (SQLite)
+```bash
+docker compose exec api python -m pdfpack_api.cli reset-pin user@example.com
+```
+
+### Standard Forgotten PIN Flow (No Email Required)
+
+1. On `/login`, click **Forgot PIN or email?**, enter your email, and submit. (PDFpack returns the same confirmation message whether or not the account exists.)
+2. An admin opens **Admin → Users**, finds the account (marked **Reset requested**), clicks **Reset PIN**, and copies the one-time 24-hour code. (The code is shown only once.)
+3. The user opens **Forgot PIN or email?** → **I already have a reset code**, enters their email, the code, and a new PIN. All existing sessions for that user are signed out automatically.
+4. If an account is only temporarily locked after 5 failed attempts, an admin can click **Unlock** in **Admin → Users** to clear the lockout without changing the PIN.
+
+### Forgotten Email (Sign-In ID)
+
+PDFpack uses your email as your sign-in ID. If you forget it, give your full name to an admin so they can check it in **Admin → Users**.
+
+## Recover a Forgotten or Locked-Out PIN (SQLite — Last-Admin Fallback)
 
 > [!CAUTION]
 > **Direct database edits can lock out all users or corrupt the store if done carelessly.**

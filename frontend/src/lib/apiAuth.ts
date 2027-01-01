@@ -26,6 +26,14 @@ export interface UserStatusCounts {
   approved: number;
   rejected: number;
   total: number;
+  resetRequests?: number;
+}
+
+export interface PinResetIssueResponse {
+  resetCode: string;
+  expiresAt: string;
+  userId: string;
+  email: string;
 }
 
 export interface DeleteRecordResponse {
@@ -54,6 +62,9 @@ export interface AuthUser {
   approvedAt: string | null;
   approvedBy: string | null;
   lastLoginAt: string | null;
+  hasPendingPinReset?: boolean;
+  hasActiveResetCode?: boolean;
+  pinResetExpiresAt?: string | null;
 }
 
 export interface AuthBootstrap {
@@ -280,6 +291,39 @@ export async function loginWithPin(input: {
   return res.json();
 }
 
+export async function requestPinReset(
+  email: string,
+  options?: { idempotencyKey?: string }
+): Promise<{ accepted: boolean; message: string }> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (options?.idempotencyKey) {
+    headers['Idempotency-Key'] = options.idempotencyKey;
+  }
+  const res = await fetchWithTimeout(`${API_BASE}/auth/pin-reset-requests`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) throw await parseError(res, 'Could not submit reset request.');
+  return res.json();
+}
+
+export async function completePinReset(input: {
+  email: string;
+  resetCode: string;
+  newPin: string;
+}): Promise<{ success: boolean; message: string }> {
+  const res = await fetchWithTimeout(`${API_BASE}/auth/pin-reset/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseError(res, 'Could not reset PIN.');
+  return res.json();
+}
+
 export async function fetchAccount(): Promise<AccountResponse> {
   const res = await apiFetch(`${API_BASE}/auth/account`, { method: 'GET' });
   if (!res.ok) throw await parseError(res, 'Could not load account details.');
@@ -369,6 +413,34 @@ export async function adminUserAction(
     method: 'POST',
   });
   if (!res.ok) throw await parseError(res, `Could not ${action} user.`);
+  return res.json();
+}
+
+export async function adminIssuePinReset(userId: string): Promise<PinResetIssueResponse> {
+  const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(userId)}/reset-pin`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not generate reset code.');
+  return res.json();
+}
+
+export async function adminCancelPinReset(
+  userId: string
+): Promise<{ cancelled: boolean; userId: string }> {
+  const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(userId)}/reset-pin`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not cancel reset request.');
+  return res.json();
+}
+
+export async function adminUnlockUser(
+  userId: string
+): Promise<{ user: AuthUser; unlocked: boolean }> {
+  const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(userId)}/unlock`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not unlock account.');
   return res.json();
 }
 

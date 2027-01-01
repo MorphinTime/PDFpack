@@ -5,9 +5,11 @@ session revocation watermarks, and input validation helpers.
 
 from __future__ import annotations
 
+import hashlib
 import re
+import secrets
 import time
-from typing import Dict
+from typing import Dict, Optional
 from urllib.parse import urlparse
 
 from argon2 import PasswordHasher
@@ -23,6 +25,7 @@ logger = structlog.get_logger("pdfpack_api.auth_service")
 _ph = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2, hash_len=32, salt_len=16)
 
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
+PIN_RESET_TTL_HOURS = 24
 
 # In-memory fallback for per-user session revocation
 _user_revoked_after_fallback: Dict[str, int] = {}
@@ -76,6 +79,20 @@ def needs_rehash_pin(pin_hash: str) -> bool:
         return bool(_ph.check_needs_rehash(pin_hash))
     except Exception:
         return False
+
+
+def generate_reset_code() -> str:
+    """Generates a single-use 4-digit numeric reset code (0000-9999)."""
+    return f"{secrets.randbelow(10000):04d}"
+
+
+def normalize_reset_code(raw: str) -> str:
+    return re.sub(r"\D+", "", (raw or "")).strip()
+
+
+def hash_reset_code(raw: str) -> str:
+    norm = normalize_reset_code(raw)
+    return hashlib.sha256(f"pdfpack:pin-reset:v1:{norm}".encode("utf-8")).hexdigest()
 
 
 # ---- CSRF Same-Origin Check ----

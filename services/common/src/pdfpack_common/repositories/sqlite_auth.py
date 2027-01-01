@@ -6,6 +6,7 @@ approval/reject/disable state transitions, and workspace creation are atomic and
 
 from __future__ import annotations
 
+import hmac
 import json
 import re
 import sqlite3
@@ -95,7 +96,7 @@ def _sanitize_audit_metadata(meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Drops any sensitive keys before writing audit metadata."""
     if not meta:
         return {}
-    blocked = ("pin", "password", "token", "secret", "ticket", "phone", "credential", "public_key", "hash")
+    blocked = ("pin", "password", "token", "secret", "ticket", "phone", "credential", "public_key", "hash", "code")
     clean: Dict[str, Any] = {}
     for k, v in meta.items():
         kl = str(k).lower()
@@ -119,6 +120,9 @@ _AUDIT_ACTION_LABELS: Dict[str, str] = {
     "auth.logout": "Signed out",
     "auth.sessions.revoked_all": "Signed out everywhere",
     "auth.pin.changed": "PIN updated",
+    "auth.pin.reset.requested": "Reset requested",
+    "auth.pin.reset.completed": "PIN reset",
+    "auth.pin.reset.failed": "Failed PIN reset",
     "auth.profile.updated": "Profile updated",
     "auth.register.approved": "New account",
     "auth.register.pending": "New account",
@@ -128,6 +132,9 @@ _AUDIT_ACTION_LABELS: Dict[str, str] = {
     "admin.user.enabled": "Approved",
     "admin.user.rejected": "Rejected",
     "admin.user.disabled": "Rejected",
+    "admin.user.pin_reset_issued": "Reset code issued",
+    "admin.user.pin_reset_cancelled": "Reset cancelled",
+    "admin.user.unlocked": "Account unlocked",
     "admin.request.deleted": "Request deleted",
     "admin.user.deleted": "User deleted",
     "admin.workspace.deleted": "Workspace deleted",
@@ -289,6 +296,18 @@ def _format_audit_sentence(
         return f"{actor} signed out from all devices"
     if a == "auth.pin.changed":
         return f"{actor} changed their PIN"
+    if a == "auth.pin.reset.requested":
+        return f"{actor} requested a PIN reset"
+    if a == "auth.pin.reset.completed":
+        return f"{actor} reset their PIN"
+    if a == "auth.pin.reset.failed":
+        return "Failed PIN reset attempt" if actor == "Someone (not signed in)" else f"{actor} had a failed PIN reset attempt"
+    if a == "admin.user.pin_reset_issued":
+        return f"{actor} issued a PIN reset code for {target_possessive}"
+    if a == "admin.user.pin_reset_cancelled":
+        return f"{actor} cancelled a PIN reset for {target_possessive}"
+    if a == "admin.user.unlocked":
+        return f"{actor} unlocked {target_possessive}"
     if a == "auth.register.approved":
         return f"{actor} created an account and got access"
     if a == "auth.register.pending":
@@ -913,7 +932,37 @@ class SqliteAuthMixin:
                 """,
                 tuple(params) + (page_size, offset),
             ).fetchall()
-            return [_row_to_user(r) for r in rows], total
+            users = [_row_to_user(r) for r in rows]
+            if users and _table_exists(conn, "pin_reset_tokens"):
+                user_ids = [u["id"] for u in users]
+                placeholders = ",".join("?" for _ in user_ids)
+                now_iso = _utcnow_iso()
+                reset_rows = conn.execute(
+                    f"""
+                    SELECT user_id, status, expires_at
+                    FROM pin_reset_tokens
+                    WHERE user_id IN ({placeholders})
+                      AND status IN ('pending_issue', 'issued')
+                    """,
+                    tuple(user_ids),
+                ).fetchall()
+                pending_set = set()
+                active_map: Dict[str, str] = {}
+                for rr in reset_rows:
+                    uid = str(rr["user_id"])
+                    st = str(rr["status"])
+                    if st == "pending_issue":
+                        pending_set.add(uid)
+                    elif st == "issued":
+                        exp = str(rr["expires_at"] or "")
+                        if exp and exp > now_iso:
+                            active_map[uid] = exp
+                for u in users:
+                    uid = u["id"]
+                    u["hasPendingPinReset"] = uid in pending_set
+                    u["hasActiveResetCode"] = uid in active_map
+                    u["pinResetExpiresAt"] = active_map.get(uid)
+            return users, total
 
     def get_user_status_counts(self, *, search: Optional[str] = None) -> Dict[str, int]:
         """Returns global counts for the 3 canonical states (legacy 'disabled' counted under 'rejected')."""
@@ -942,11 +991,18 @@ class SqliteAuthMixin:
                     approved += cnt
                 else:
                     rejected += cnt
+            reset_requests = 0
+            if _table_exists(conn, "pin_reset_tokens"):
+                rr = conn.execute(
+                    "SELECT COUNT(DISTINCT user_id) AS cnt FROM pin_reset_tokens WHERE status = 'pending_issue'"
+                ).fetchone()
+                reset_requests = int(rr["cnt"] or 0) if rr else 0
             return {
                 "waiting": waiting,
                 "approved": approved,
                 "rejected": rejected,
                 "total": waiting + approved + rejected,
+                "resetRequests": reset_requests,
             }
 
     def _ensure_workspace_with_conn(self, conn: sqlite3.Connection, user_row: sqlite3.Row, now: str) -> str:
@@ -1431,6 +1487,379 @@ class SqliteAuthMixin:
             )
 
         self._run_write_tx("update_user_pin", _op)
+
+    def create_pin_reset_request(
+        self,
+        *,
+        email: str,
+        client_ip: Optional[str] = None,
+    ) -> Optional[str]:
+        """
+        Creates a pending PIN reset request for an approved user.
+        Returns the user_id if a new request was created, or None silently otherwise
+        so callers never leak whether an account exists.
+        """
+        norm_email = email.strip().lower()
+        now = _utcnow_iso()
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                user_row = conn.execute(
+                    "SELECT id, role, status, workspace_id FROM users WHERE email = ?",
+                    (norm_email,),
+                ).fetchone()
+                if user_row is None or _normalize_user_status(user_row["status"]) != "approved":
+                    conn.execute("COMMIT")
+                    return None
+                user_id = str(user_row["id"])
+                existing = conn.execute(
+                    "SELECT id FROM pin_reset_tokens WHERE user_id = ? AND status = 'pending_issue' LIMIT 1",
+                    (user_id,),
+                ).fetchone()
+                if existing is not None:
+                    conn.execute("COMMIT")
+                    return user_id
+                req_id = f"prt_{uuid4().hex}"
+                conn.execute(
+                    """
+                    INSERT INTO pin_reset_tokens (
+                        id, user_id, token_hash, source, status,
+                        requested_at, failed_attempts, request_ip
+                    ) VALUES (?, ?, ?, 'user_request', 'pending_issue', ?, 0, ?)
+                    """,
+                    (req_id, user_id, f"pending:{req_id}", now, client_ip),
+                )
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=user_id,
+                    role=str(user_row["role"]),
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=user_row["workspace_id"],
+                    action="auth.pin.reset.requested",
+                    resource_type="user",
+                    resource_id=user_id,
+                    metadata={"clientIp": client_ip},
+                )
+                conn.execute("COMMIT")
+                return user_id
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
+
+    def issue_pin_reset_token(
+        self,
+        *,
+        user_id: str,
+        token_hash: str,
+        expires_at: str,
+        actor_id: str,
+        actor_role: str,
+    ) -> Dict[str, Any]:
+        """
+        Atomically revokes any prior pending/issued reset tokens for the user
+        and stores a new single-use hashed token.
+        """
+        now = _utcnow_iso()
+        tok_id = f"prt_{uuid4().hex}"
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                user_row = conn.execute(
+                    f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+                if user_row is None:
+                    raise AuthDomainError("USER_NOT_FOUND", "User not found.")
+                if _normalize_user_status(user_row["status"]) != "approved":
+                    raise AuthDomainError(
+                        "USER_NOT_APPROVED",
+                        "Approve this account before issuing a PIN reset code.",
+                    )
+                conn.execute(
+                    """
+                    UPDATE pin_reset_tokens
+                    SET status = 'revoked'
+                    WHERE user_id = ? AND status IN ('pending_issue', 'issued')
+                    """,
+                    (user_id,),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO pin_reset_tokens (
+                        id, user_id, token_hash, source, status,
+                        requested_at, issued_by, issued_at, expires_at, failed_attempts
+                    ) VALUES (?, ?, ?, 'admin_issue', 'issued', ?, ?, ?, ?, 0)
+                    """,
+                    (tok_id, user_id, token_hash, now, actor_id, now, expires_at),
+                )
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=actor_id,
+                    role=actor_role,
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=user_row["workspace_id"],
+                    action="admin.user.pin_reset_issued",
+                    resource_type="user",
+                    resource_id=user_id,
+                    metadata={"email": user_row["email"], "name": user_row["name"], "expiresAt": expires_at},
+                )
+                conn.execute("COMMIT")
+                return {
+                    "userId": user_id,
+                    "email": str(user_row["email"]),
+                    "name": str(user_row["name"]),
+                    "expiresAt": expires_at,
+                }
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
+
+    def cancel_pin_reset_request(
+        self,
+        *,
+        user_id: str,
+        actor_id: str,
+        actor_role: str,
+    ) -> bool:
+        """Revokes any pending reset request or active issued reset code for a user."""
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                user_row = conn.execute(
+                    "SELECT id, name, email, workspace_id FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+                if user_row is None:
+                    raise AuthDomainError("USER_NOT_FOUND", "User not found.")
+                cur = conn.execute(
+                    """
+                    UPDATE pin_reset_tokens
+                    SET status = 'revoked'
+                    WHERE user_id = ? AND status IN ('pending_issue', 'issued')
+                    """,
+                    (user_id,),
+                )
+                changed = cur.rowcount > 0
+                if changed:
+                    self._insert_audit_with_conn(
+                        conn,
+                        actor_id=actor_id,
+                        role=actor_role,
+                        organization_id="pdfpack_engineering_vault",
+                        workstation_id=user_row["workspace_id"],
+                        action="admin.user.pin_reset_cancelled",
+                        resource_type="user",
+                        resource_id=user_id,
+                        metadata={"email": user_row["email"], "name": user_row["name"]},
+                    )
+                conn.execute("COMMIT")
+                return changed
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
+
+    def unlock_user_account(
+        self,
+        *,
+        user_id: str,
+        actor_id: str,
+        actor_role: str,
+    ) -> Dict[str, Any]:
+        """Clears failed PIN attempt counter and lockout timer for a user."""
+        now = _utcnow_iso()
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                user_row = conn.execute(
+                    f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+                if user_row is None:
+                    raise AuthDomainError("USER_NOT_FOUND", "User not found.")
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET failed_pin_attempts = 0, locked_until = NULL, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (now, user_id),
+                )
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=actor_id,
+                    role=actor_role,
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=user_row["workspace_id"],
+                    action="admin.user.unlocked",
+                    resource_type="user",
+                    resource_id=user_id,
+                    metadata={"email": user_row["email"], "name": user_row["name"]},
+                )
+                updated = conn.execute(
+                    f"""
+                    SELECT {AUTH_USER_COLUMNS_JOINED}
+                    FROM users u
+                    LEFT JOIN workspaces w ON w.id = u.workspace_id
+                    WHERE u.id = ?
+                    """,
+                    (user_id,),
+                ).fetchone()
+                conn.execute("COMMIT")
+                return _row_to_user(updated)
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
+
+    def complete_pin_reset(
+        self,
+        *,
+        email: str,
+        token_hash: str,
+        new_pin_hash: str,
+        client_ip: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Atomically verifies a single-use reset code, updates the user's PIN hash,
+        clears any lockout, and marks the token as used.
+        Auto-revokes an active token after 5 failed attempts.
+        """
+        norm_email = email.strip().lower()
+        now = _utcnow_iso()
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                user_row = conn.execute(
+                    "SELECT id, role, status, email, workspace_id FROM users WHERE email = ?",
+                    (norm_email,),
+                ).fetchone()
+                if user_row is None or _normalize_user_status(user_row["status"]) != "approved":
+                    raise AuthDomainError("INVALID_RESET_CODE", "That reset code is invalid or expired.")
+
+                user_id = str(user_row["id"])
+                tok_row = conn.execute(
+                    """
+                    SELECT id, token_hash, expires_at, failed_attempts
+                    FROM pin_reset_tokens
+                    WHERE user_id = ? AND status = 'issued'
+                    ORDER BY issued_at DESC
+                    LIMIT 1
+                    """,
+                    (user_id,),
+                ).fetchone()
+                if tok_row is None:
+                    self._insert_audit_with_conn(
+                        conn,
+                        actor_id=user_id,
+                        role=str(user_row["role"]),
+                        organization_id="pdfpack_engineering_vault",
+                        workstation_id=user_row["workspace_id"],
+                        action="auth.pin.reset.failed",
+                        resource_type="user",
+                        resource_id=user_id,
+                        metadata={"reason": "no_active_token", "clientIp": client_ip},
+                    )
+                    conn.execute("COMMIT")
+                    raise AuthDomainError("INVALID_RESET_CODE", "That reset code is invalid or expired.")
+
+                exp_dt = _parse_iso(tok_row["expires_at"])
+                if exp_dt is None or exp_dt <= datetime.now(timezone.utc):
+                    conn.execute(
+                        "UPDATE pin_reset_tokens SET status = 'expired' WHERE id = ?",
+                        (tok_row["id"],),
+                    )
+                    self._insert_audit_with_conn(
+                        conn,
+                        actor_id=user_id,
+                        role=str(user_row["role"]),
+                        organization_id="pdfpack_engineering_vault",
+                        workstation_id=user_row["workspace_id"],
+                        action="auth.pin.reset.failed",
+                        resource_type="user",
+                        resource_id=user_id,
+                        metadata={"reason": "expired", "clientIp": client_ip},
+                    )
+                    conn.execute("COMMIT")
+                    raise AuthDomainError("RESET_CODE_EXPIRED", "That reset code has expired. Ask an admin for a new one.")
+
+                if not hmac.compare_digest(str(tok_row["token_hash"]), token_hash):
+                    attempts = int(tok_row["failed_attempts"] or 0) + 1
+                    new_status = "revoked" if attempts >= _PIN_LOCKOUT_THRESHOLD else "issued"
+                    conn.execute(
+                        "UPDATE pin_reset_tokens SET failed_attempts = ?, status = ? WHERE id = ?",
+                        (attempts, new_status, tok_row["id"]),
+                    )
+                    self._insert_audit_with_conn(
+                        conn,
+                        actor_id=user_id,
+                        role=str(user_row["role"]),
+                        organization_id="pdfpack_engineering_vault",
+                        workstation_id=user_row["workspace_id"],
+                        action="auth.pin.reset.failed",
+                        resource_type="user",
+                        resource_id=user_id,
+                        metadata={"reason": "mismatch", "attempts": attempts, "clientIp": client_ip},
+                    )
+                    conn.execute("COMMIT")
+                    if new_status == "revoked":
+                        raise AuthDomainError(
+                            "RESET_CODE_REVOKED",
+                            "Too many wrong attempts. That reset code was cancelled. Ask an admin for a new one.",
+                        )
+                    raise AuthDomainError("INVALID_RESET_CODE", "That reset code is invalid or expired.")
+
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET pin_hash = ?, failed_pin_attempts = 0, locked_until = NULL, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (new_pin_hash, now, user_id),
+                )
+                conn.execute(
+                    "UPDATE pin_reset_tokens SET status = 'used', used_at = ? WHERE id = ?",
+                    (now, tok_row["id"]),
+                )
+                # Revoke any other lingering pending requests for this user.
+                conn.execute(
+                    """
+                    UPDATE pin_reset_tokens
+                    SET status = 'revoked'
+                    WHERE user_id = ? AND id != ? AND status IN ('pending_issue', 'issued')
+                    """,
+                    (user_id, tok_row["id"]),
+                )
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=user_id,
+                    role=str(user_row["role"]),
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=user_row["workspace_id"],
+                    action="auth.pin.reset.completed",
+                    resource_type="user",
+                    resource_id=user_id,
+                    metadata={"email": norm_email, "clientIp": client_ip},
+                )
+                conn.execute("COMMIT")
+                return {
+                    "userId": user_id,
+                    "email": norm_email,
+                    "role": str(user_row["role"]),
+                }
+            except AuthDomainError:
+                raise
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
 
     def get_workspace_info(self, workspace_id: Optional[str]) -> Optional[Dict[str, Any]]:
         if not workspace_id:

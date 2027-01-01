@@ -276,7 +276,7 @@
 
 .table {
   width: 100%;
-  min-width: 820px;
+  min-width: 680px;
   border-collapse: collapse;
   font-size: var(--text-base);
 }
@@ -493,6 +493,47 @@
   justify-content: center;
 }
 
+.resetIconWrap {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--radius-full);
+  background-color: var(--primary-surface);
+  border: 1px solid var(--border-control);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.resetCodeBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background-color: var(--surface);
+}
+
+.resetCodeValue {
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+  user-select: all;
+}
+
+.statusCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .confirmTitle {
   margin: 0;
   font-size: var(--text-md);
@@ -613,9 +654,121 @@
 .actions {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   flex-wrap: nowrap;
   white-space: nowrap;
+}
+
+.actionsCol {
+  text-align: right;
+  width: 1%;
+  white-space: nowrap;
+}
+
+.menuTriggerBtn {
+  width: 34px;
+  min-width: 34px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.menuTriggerBtn[aria-expanded='true'] {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--btn-border-hover);
+  color: var(--ink);
+}
+
+.actionMenu {
+  position: fixed;
+  z-index: var(--z-popover, 1100);
+  padding: 5px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-control);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: top right;
+  animation: actionMenuEnter 140ms var(--ease-standard) both;
+}
+
+.actionMenuUp {
+  transform-origin: bottom right;
+}
+
+@keyframes actionMenuEnter {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.actionMenuItem {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  min-height: 34px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .actionMenuItem:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+  }
+}
+
+.actionMenuItem:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -2px;
+  background-color: var(--bg-surface-hover);
+}
+
+.actionMenuItem:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.actionMenuItemDanger {
+  color: var(--danger-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .actionMenuItemDanger:hover:not(:disabled) {
+    background-color: var(--danger-surface);
+  }
+}
+
+.actionMenuIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: currentColor;
+  opacity: 0.85;
+}
+
+.actionMenuDivider {
+  height: 1px;
+  margin: 4px 6px;
+  background-color: var(--neutral-1);
 }
 
 .settingRow {
@@ -772,7 +925,9 @@
   .confirmChoice,
   .card,
   .alert,
-  .notice {
+  .notice,
+  .actionMenu,
+  .actionMenuItem {
     transition: none;
     animation: none;
   }

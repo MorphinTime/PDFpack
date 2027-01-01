@@ -17,9 +17,11 @@ import { PaperPlaneLoader } from '../../components/ui/CreativeLoaders';
 import { ButtonProgressFill } from '../../components/ui/InteractiveEffects';
 import { createIdempotencyKey } from '../../lib/apiClient';
 import {
+  completePinReset,
   fetchAuthBootstrap,
   loginWithPin,
   registerUser,
+  requestPinReset,
   setupInitialAdmin,
   type ApiAuthError,
 } from '../../lib/apiAuth';
@@ -37,7 +39,7 @@ import { WorkstationTheatre } from './WorkstationTheatre';
 import { Checkbox } from '../../components/ui/Checkbox';
 import styles from './login.module.css';
 
-type AuthMode = 'loading' | 'setup' | 'signin' | 'register' | 'pending';
+type AuthMode = 'loading' | 'setup' | 'signin' | 'register' | 'pending' | 'forgot' | 'forgot_sent' | 'reset';
 
 function sanitizeReturnUrl(from: string | null): string {
   if (!from) return '/';
@@ -55,12 +57,14 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
+  const [resetCode, setResetCode] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [capsLockOn, setCapsLockOn] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<AuthErrorKind | null>(null);
   const [errorRetryable, setErrorRetryable] = useState(false);
   const [pendingSummary, setPendingSummary] = useState<{ name: string; email: string } | null>(null);
@@ -71,6 +75,7 @@ export default function LoginPage() {
   const curtainTimerRef = useRef<number | null>(null);
   const submitLockRef = useRef(false);
   const registerIntentKeyRef = useRef<string | null>(null);
+  const resetReqIntentKeyRef = useRef<string | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const visualPaneRef = useRef<HTMLDivElement | null>(null);
   const authPaneRef = useRef<HTMLElement | null>(null);
@@ -215,6 +220,10 @@ export default function LoginPage() {
     registerIntentKeyRef.current = null;
   };
 
+  const resetPinReqIntent = () => {
+    resetReqIntentKeyRef.current = null;
+  };
+
   const clearError = () => {
     setError(null);
     setErrorKind(null);
@@ -227,7 +236,11 @@ export default function LoginPage() {
       setPendingSummary(null);
     }
     resetRegisterIntent();
+    resetPinReqIntent();
     clearError();
+    if (next !== 'signin') {
+      setNotice(null);
+    }
     submitLockRef.current = false;
     setLoading(false);
     setMode(next);
@@ -240,13 +253,95 @@ export default function LoginPage() {
   };
 
   const submitCurrentForm = async () => {
-    if (submitLockRef.current || loading || mode === 'loading' || mode === 'pending') {
+    if (submitLockRef.current || loading || mode === 'loading' || mode === 'pending' || mode === 'forgot_sent') {
       return;
     }
 
     const cleanEmail = email.trim().toLowerCase();
     const cleanPin = pin.trim();
     const cleanName = name.trim();
+
+    if (mode === 'forgot') {
+      if (!cleanEmail) {
+        triggerErrorFeedback('Enter your email address.', {
+          kind: 'validation',
+          retryable: false,
+        });
+        return;
+      }
+      if (!resetReqIntentKeyRef.current) {
+        resetReqIntentKeyRef.current = createIdempotencyKey('prr');
+      }
+      const idempotencyKey = resetReqIntentKeyRef.current;
+      submitLockRef.current = true;
+      setLoading(true);
+      clearError();
+      setNotice(null);
+      setStatusAnnouncement('Sending reset request.');
+      try {
+        await requestPinReset(cleanEmail, { idempotencyKey });
+        resetPinReqIntent();
+        setLoading(false);
+        submitLockRef.current = false;
+        setMode('forgot_sent');
+        setStatusAnnouncement('Reset request sent.');
+      } catch (err: unknown) {
+        const classified = classifyAuthError(err, 'Could not submit reset request.');
+        if (!classified.retryable) resetPinReqIntent();
+        triggerErrorFeedback(classified.message, {
+          kind: classified.kind,
+          retryable: classified.retryable,
+        });
+      }
+      return;
+    }
+
+    if (mode === 'reset') {
+      const cleanCode = resetCode.replace(/\D+/g, '').trim();
+      if (!cleanEmail) {
+        triggerErrorFeedback('Enter your email address.', { kind: 'validation', retryable: false });
+        return;
+      }
+      if (cleanCode.length !== 4) {
+        triggerErrorFeedback('Enter the 4-digit reset code from your admin.', { kind: 'validation', retryable: false });
+        return;
+      }
+      if (cleanPin.length < 6) {
+        triggerErrorFeedback('Choose a new PIN with at least 6 characters.', { kind: 'validation', retryable: false });
+        return;
+      }
+      if (cleanPin !== confirmPin.trim()) {
+        triggerErrorFeedback('PINs do not match.', { kind: 'validation', retryable: false });
+        return;
+      }
+      submitLockRef.current = true;
+      setLoading(true);
+      clearError();
+      setNotice(null);
+      setStatusAnnouncement('Resetting PIN.');
+      try {
+        const res = await completePinReset({
+          email: cleanEmail,
+          resetCode: cleanCode,
+          newPin: cleanPin,
+        });
+        setPin('');
+        setConfirmPin('');
+        setResetCode('');
+        setLoading(false);
+        submitLockRef.current = false;
+        setNotice(res.message || 'Your PIN has been reset. Sign in with your new PIN.');
+        setMode('signin');
+        setStatusAnnouncement('PIN reset. You can sign in now.');
+      } catch (err: unknown) {
+        const classified = classifyAuthError(err, 'Could not reset PIN.');
+        triggerErrorFeedback(classified.message, {
+          kind: classified.kind,
+          retryable: classified.retryable,
+        });
+      }
+      return;
+    }
 
     if (mode === 'setup') {
       if (cleanName.length < 2) {
@@ -417,7 +512,13 @@ export default function LoginPage() {
           : 'Create account'
         : mode === 'pending'
           ? 'Request sent'
-          : 'Sign in';
+          : mode === 'forgot'
+            ? 'Forgot PIN'
+            : mode === 'forgot_sent'
+              ? 'Request sent'
+              : mode === 'reset'
+                ? 'Reset PIN'
+                : 'Sign in';
 
   const headerSubtitle =
     mode === 'setup'
@@ -428,7 +529,13 @@ export default function LoginPage() {
           : 'Create your account to open your own workspace.'
         : mode === 'pending'
           ? 'Your request is saved. Sign in once an admin approves your account.'
-          : 'Sign in with your email and PIN.';
+          : mode === 'forgot'
+            ? 'Ask an admin for a one-time reset code.'
+            : mode === 'forgot_sent'
+              ? 'If an approved account matches this email, an admin can issue a one-time reset code.'
+              : mode === 'reset'
+                ? 'Enter the code from your admin and choose a new PIN.'
+                : 'Sign in with your email and PIN.';
 
   return (
     <div className={styles.shell}>
@@ -560,8 +667,42 @@ export default function LoginPage() {
                     Back to sign in
                   </button>
                 </div>
+              ) : mode === 'forgot_sent' ? (
+                <div className={styles.pendingCard} role="status" aria-live="polite">
+                  <div className={styles.pendingIconRow}>
+                    <CheckCircle2 size={18} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Reset request submitted</span>
+                  </div>
+                  <p className={styles.pendingHint}>
+                    Ask an admin for your one-time code, then enter it here to pick a new PIN.
+                  </p>
+                  <div className={styles.pendingActions}>
+                    <button
+                      type="button"
+                      className={styles.submitBtn}
+                      onClick={() => switchMode('reset')}
+                    >
+                      <span>Enter reset code</span>
+                      <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.secondaryActionBtn}
+                      onClick={() => switchMode('signin')}
+                    >
+                      Back to sign in
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <>
+                  {notice && (
+                    <div role="status" className={styles.noticeBanner}>
+                      <CheckCircle2 size={16} strokeWidth={1.75} style={{ flexShrink: 0, marginTop: '1px' }} aria-hidden="true" />
+                      <span>{notice}</span>
+                    </div>
+                  )}
+
                   {error && (
                     <div
                       ref={errorBannerRef}
@@ -648,13 +789,14 @@ export default function LoginPage() {
                           id="email-input"
                           type="email"
                           autoComplete="email"
-                          autoFocus={mode === 'signin'}
+                          autoFocus={mode === 'signin' || mode === 'forgot'}
                           required
                           value={email}
                           disabled={busy}
                           onChange={(e) => {
                             setEmail(e.target.value);
                             if (mode === 'register') resetRegisterIntent();
+                            if (mode === 'forgot') resetPinReqIntent();
                             if (error) clearError();
                           }}
                           placeholder="you@example.com"
@@ -663,9 +805,46 @@ export default function LoginPage() {
                       </div>
                     </div>
 
+                    {mode === 'forgot' && (
+                      <p className={styles.helperNote}>
+                        Forgot your email too? Give your full name to an admin and they can look it up.
+                      </p>
+                    )}
+
+                    {mode === 'reset' && (
+                      <div className={styles.fieldGroup}>
+                        <label htmlFor="reset-code-input" className={styles.label}>
+                          Reset code
+                        </label>
+                        <div className={styles.inputWrap}>
+                          <div className={styles.inputIcon} aria-hidden="true">
+                            <KeyRound size={16} strokeWidth={1.5} />
+                          </div>
+                          <input
+                            id="reset-code-input"
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            autoComplete="one-time-code"
+                            required
+                            maxLength={4}
+                            value={resetCode}
+                            disabled={busy}
+                            onChange={(e) => {
+                              setResetCode(e.target.value.replace(/\D+/g, '').slice(0, 4));
+                              if (error) clearError();
+                            }}
+                            placeholder="4-digit code"
+                            className={`${styles.input} ${styles.resetCodeInput}`}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {mode !== 'forgot' && (
                     <div className={styles.fieldGroup}>
                       <label htmlFor="pin-input" className={styles.label}>
-                        PIN
+                        {mode === 'reset' ? 'New PIN' : 'PIN'}
                       </label>
                       <div
                         className={[
@@ -726,12 +905,26 @@ export default function LoginPage() {
                           Caps Lock is on
                         </div>
                       )}
-                    </div>
 
-                    {mode === 'setup' && (
+                      {mode === 'signin' && (
+                        <div className={styles.forgotLinkRow}>
+                          <button
+                            type="button"
+                            className={styles.textLinkBtn}
+                            disabled={busy}
+                            onClick={() => switchMode('forgot')}
+                          >
+                            Forgot PIN or email?
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    )}
+
+                    {(mode === 'setup' || mode === 'reset') && (
                       <div className={styles.fieldGroup}>
                         <label htmlFor="confirm-pin-input" className={styles.label}>
-                          Confirm PIN
+                          {mode === 'reset' ? 'Confirm new PIN' : 'Confirm PIN'}
                         </label>
                         <div className={styles.inputWrap}>
                           <div className={styles.inputIcon} aria-hidden="true">
@@ -771,7 +964,15 @@ export default function LoginPage() {
 
                     <button
                       type="submit"
-                      disabled={busy || !email.trim() || !pin.trim()}
+                      disabled={
+                        busy ||
+                        !email.trim() ||
+                        (mode === 'forgot'
+                          ? false
+                          : mode === 'reset'
+                            ? !resetCode.trim() || !pin.trim() || !confirmPin.trim()
+                            : !pin.trim())
+                      }
                       className={styles.submitBtn}
                       style={{ position: 'relative', overflow: 'hidden' }}
                     >
@@ -784,7 +985,11 @@ export default function LoginPage() {
                               ? 'Creating admin'
                               : mode === 'register'
                                 ? 'Submitting request'
-                                : 'Signing in'}
+                                : mode === 'forgot'
+                                  ? 'Sending request'
+                                  : mode === 'reset'
+                                    ? 'Resetting PIN'
+                                    : 'Signing in'}
                           </span>
                         </>
                       ) : (
@@ -796,12 +1001,39 @@ export default function LoginPage() {
                                 ? requireApproval
                                   ? 'Submit request'
                                   : 'Create account'
-                                : 'Sign in'}
+                                : mode === 'forgot'
+                                  ? 'Send reset request'
+                                  : mode === 'reset'
+                                    ? 'Set new PIN'
+                                    : 'Sign in'}
                           </span>
                           <ArrowRight size={16} strokeWidth={1.75} aria-hidden="true" />
                         </>
                       )}
                     </button>
+
+                    {(mode === 'forgot' || mode === 'reset') && (
+                      <div className={styles.secondaryStack}>
+                        {mode === 'forgot' && (
+                          <button
+                            type="button"
+                            className={styles.secondaryActionBtn}
+                            disabled={busy}
+                            onClick={() => switchMode('reset')}
+                          >
+                            I already have a reset code
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={styles.textLinkBtn}
+                          disabled={busy}
+                          onClick={() => switchMode('signin')}
+                        >
+                          Back to sign in
+                        </button>
+                      </div>
+                    )}
                   </form>
                 </>
               )}
