@@ -820,7 +820,7 @@ export default function LoginPage() {
         </div>
 
         <footer className={`${styles.authFooter} ${styles.stagger4}`}>
-          <span>PDFpack local workstation</span>
+          <span>PDFpack self-hosted workstation</span>
           <span className={styles.versionText}>v{packageJson.version}</span>
         </footer>
       </main>

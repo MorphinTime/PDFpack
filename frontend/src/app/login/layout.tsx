@@ -6,9 +6,9 @@ export const metadata: Metadata = {
     follow: false,
   },
   openGraph: {
-    title: "PDFpack | Local PDF search and WorkPack builder",
+    title: "PDFpack | Self-hosted PDF search and WorkPack builder",
     description:
-      "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into WorkPacks.",
+      "Upload and search engineering drawings and scanned PDFs on your PDFpack server, check exact match locations, and export selected pages into WorkPacks.",
     url: "/login",
     siteName: "PDFpack",
     type: "website",
@@ -23,9 +23,9 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "PDFpack | Local PDF search and WorkPack builder",
+    title: "PDFpack | Self-hosted PDF search and WorkPack builder",
     description:
-      "Search text from large engineering drawings and scanned PDFs locally, review exact match coordinates, and export selected pages into WorkPacks.",
+      "Upload and search engineering drawings and scanned PDFs on your PDFpack server, check exact match locations, and export selected pages into WorkPacks.",
     images: ["/og-image.png"],
   },
 };

@@ -829,8 +829,8 @@ export const BatchUploadModal: React.FC = () => {
             <ShieldCheck size={14} color="var(--muted)" aria-hidden="true" />
             <span className="batch-footer-note">
               {batchUploadState.isActive
-                ? 'Local session · close anytime to keep running'
-                : 'Processed in your local session'}
+                ? 'Uploading to server · close anytime to keep running'
+                : 'Stored and processed on the PDFpack server'}
             </span>
           </div>
 

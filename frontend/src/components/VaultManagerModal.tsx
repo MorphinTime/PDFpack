@@ -606,7 +606,7 @@ export const VaultManagerModal: React.FC = () => {
                 Vault
               </h2>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Manage PDFs stored in your local session
+                Manage PDFs stored on the server for your session
               </p>
             </div>
           </div>

@@ -107,16 +107,16 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
 
           <div style={{ textAlign: 'center' }}>
             <h3 style={{ fontSize: '18px', fontWeight: 500, color: 'var(--ink)', margin: '0 0 6px 0' }}>
-              Processing in your session
+              Uploading to server
             </h3>
             <p style={{ fontSize: '13px', color: 'var(--muted)', margin: 0, lineHeight: 1.5, maxWidth: '380px' }}>
-              Your PDF stays in your local session and is not sent to any external server.
+              Your PDF is sent to this PDFpack server for your session. It is not sent to any external cloud service.
             </p>
           </div>
 
           <div className="badge-secondary viewport-uploading-badge">
             <Lock size={12} strokeWidth={1.5} color="var(--success-text)" />
-            <span>Local session only</span>
+            <span>Isolated server session</span>
           </div>
         </div>
       ) : (
@@ -139,10 +139,10 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
             <ShieldCheck size={16} color="var(--muted)" style={{ flexShrink: 0, marginTop: '2px' }} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
               <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)' }}>
-                Processed locally
+                Stored on the PDFpack server
               </span>
               <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)', lineHeight: 1.5 }}>
-                Files stay in your isolated session and are not uploaded to any cloud database or external service.
+                Files are uploaded to and processed on this PDFpack server inside your session. They are not sent to any external cloud service.
               </p>
             </div>
           </div>

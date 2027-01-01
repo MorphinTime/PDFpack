@@ -386,7 +386,7 @@ export const IndexingStatusModal: React.FC = () => {
   const verdictCopy = (() => {
     switch (health) {
       case 'uploading':
-        return 'Uploading to your local vault. You can browse pages as soon as the file loads.';
+        return 'Uploading to the PDFpack server. You can browse pages as soon as the file loads.';
       case 'indexing':
         return 'Indexing runs in the background. Pages that finish are searchable right away.';
       case 'stopped':
@@ -824,7 +824,7 @@ export const IndexingStatusModal: React.FC = () => {
                         <>
                           {uploadedSize && totalUploadSize
                             ? `${uploadedSize} of ${totalUploadSize}`
-                            : 'Sending file to local vault'}
+                            : 'Sending file to server'}
                           {uploadDetails?.isChunked &&
                           uploadDetails.currentChunk &&
                           uploadDetails.totalChunks

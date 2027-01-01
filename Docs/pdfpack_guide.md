@@ -139,7 +139,7 @@ Bounding boxes are evaluated across both standard Intersection-over-Union (IoU) 
 3. **Delimiter Preservation**: Internal delimiters `[\s\-_/.]` are retained; leading/trailing punctuation is stripped for equipment tags.
 4. **Selective Canonicalization**:
    - **Industrial Equipment Tags**: Joined with hyphens (e.g., `"PT 001A"` $\to$ `"PT-001A"`, `"10_FV_102B"` $\to$ `"10-FV-102B"`).
-   - **Words, Phrases, Numbers & Symbols**: Preserved exactly as entered (e.g. `"WATER PUMP"`, `"3/4\""`, `"#101"`, `"VALVE"` are never hyphenated).
+   - **Words, Phrases, Numbers & Symbols**: Preserved exactly as entered (e.g. `"FEEDWATER CONTROL"`, `"10\""`, `"#101"`, `"SUCTION"` are never hyphenated).
 
 ### Permutation Generator
 Generates syntactic lookup variants for equipment tag lookups:
@@ -150,7 +150,7 @@ Handles single words, numbers, and symbol strings with conditional edge lookarou
 - **Alphanumeric Lookbehind**: `(?<![A-Za-z0-9])` prepended only if the query begins with an alphanumeric character.
 - **Alphanumeric Lookahead**: `(?![A-Za-z0-9])` appended only if the query ends with an alphanumeric character.
 - **Symbol / Punctuation Resilience**: Terms like `3/4"`, `#101`, `100%`, `+24V`, `P&ID`, and `A/B` match without boundary choking.
-- **Boundary Leakage Rejection**: Searching `"VALVE"` matches `"VALVE"`, `"VALVE,"`, `"(VALVE)"`, `"VALVE."`, and `"CHECK-VALVE"` but strictly rejects suffix expansions like `"VALVULAR"`.
+- **Boundary Leakage Rejection**: Searching `"SUCTION"` matches `"SUCTION"`, `"SUCTION,"`, `"(SUCTION)"`, `"SUCTION."`, and `"INLET-SUCTION"` while rejecting suffix expansions.
 
 ### Strict Tag Boundary Lookaround Regex (`build_strict_boundary_regex`)
 Prevents compound tag expansion (e.g., query `"PT 001A"` strictly rejects `"PT 001AB"` or `"10PT 001A"`):
@@ -166,8 +166,8 @@ Prevents compound tag expansion (e.g., query `"PT 001A"` strictly rejects `"PT 0
 
 ### Intelligent Query Classifier (`classify_query_type`)
 Automatically inspects query tokens and categorizes search intent without artificial search silos:
-- `WORD`: Alphabetic terms (`VALVE`, `water`, `PUMP`, `Emergency`).
-- `PHRASE`: Multi-word text or quoted expressions (`"WATER PUMP"`, `"3/4\" BALL VALVE"`).
+- `WORD`: Alphabetic terms (`SUCTION`, `BYPASS`, `FLANGED`).
+- `PHRASE`: Multi-word text or quoted expressions (`"FEEDWATER CONTROL"`, `"SUCTION TRANSMITTER"`).
 - `TAG`: Industrial equipment tags (`PT-001A`, `10-FV-102B`, `PT 001A`).
 - `SPEC / SYMBOL`: Dimensional and engineering signs (`3/4"`, `#101`, `100%`, `+24V`, `A/B`).
 - `NUMBER`: Pure numerical values (`102`, `4500`, `3.14`).
@@ -190,7 +190,7 @@ PDFpack implements a unified **Universal Multi-Strategy Search Engine** that tre
 ### Multi-Strategy Concurrent Retrieval
 When a user enters any query (word, tag, phrase, symbol, or alphanumeric string):
 1. **Spatial Multi-Word Phrase Matcher (`PhraseMatcher`)**:
-   Stitches individual adjacent words across whitespace, line breaks, and vertical/rotated drawing callouts into unified bounding box highlights with flexible whitespace (`\s+`) and symbol tolerance (e.g. `"FEEDWATER CONTROL"`, `"3/4\" BALL VALVE"`).
+   Stitches individual adjacent words across whitespace, line breaks, and vertical/rotated drawing callouts into unified bounding box highlights with flexible whitespace (`\s+`) and symbol tolerance (e.g. `"FEEDWATER CONTROL"`, `"SUCTION TRANSMITTER"`).
 2. **Deterministic Tag & Delimiter Normalizer (`TagNormalizer`)**:
    Synthesizes delimiter permutations (`PT-001A`, `PT 001A`, `PT_001A`, `PT001A`) and matches stacked/rotated bubble tags across all 4 cardinal angles ($0^\circ, 90^\circ, 180^\circ, 270^\circ$).
 3. **Symbol & Sign Preserving Word Engine**:
