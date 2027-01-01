@@ -23,7 +23,6 @@ import { clearTutorialOpener, getTutorialOpener } from '../lib/tutorialStorage';
 import { getNextRovingIndex } from './ui/helpers';
 import { RollingNumber } from './RollingNumber';
 import {
-  ADMIN_APPROVAL_COPY,
   TUTORIAL_STEPS,
   type TutorialStepId,
 } from './tutorialContent';
@@ -239,7 +238,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                 How PDFpack works
               </h2>
               <p className="tut-header-subtitle">
-                From uploading a PDF to exporting a verified WorkPack
+                Six short steps from uploading a PDF to downloading your finished packet
               </p>
             </div>
           </div>
@@ -363,19 +362,6 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
             {currentStep.id === 'verify' && <VerifyStep />}
             {currentStep.id === 'workpack' && <WorkPackStep />}
             {currentStep.id === 'export' && <ExportStep />}
-
-            {/* Separate Admin Approval callout — visually distinct, never numbered as a step */}
-            <aside className="tut-admin-note" aria-label="About admin approval">
-              <div className="tut-admin-note-icon" aria-hidden="true">
-                <ShieldCheck size={16} strokeWidth={1.75} />
-              </div>
-              <div className="tut-admin-note-copy">
-                <div className="tut-admin-note-title">{ADMIN_APPROVAL_COPY.heading}</div>
-                <p className="tut-admin-note-body">
-                  {ADMIN_APPROVAL_COPY.body} {ADMIN_APPROVAL_COPY.exportNote}
-                </p>
-              </div>
-            </aside>
           </div>
         </div>
 
