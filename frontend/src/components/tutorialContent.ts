@@ -29,50 +29,50 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   {
     id: 'upload',
     shortTitle: 'Upload PDF',
-    outcome: 'You know it worked when your file appears in the Vault list on the left.',
-    title: 'Upload your PDF',
+    outcome: 'Done when your file appears in the Vault list on the left.',
+    title: 'Upload a PDF',
     summary:
-      'Your Vault is the saved library of PDFs you upload to this PDFpack server. Look on the left side of the top bar and click Upload PDF for one file, or Batch Upload for several files at once.',
+      'Click Upload PDF on the left side of the top bar and pick a file. Uploads are stored on the PDFpack server.',
   },
   {
     id: 'index',
     shortTitle: 'Index',
-    outcome: 'You know it worked when the search box says Search active PDF instead of Not indexed yet.',
-    title: 'Pick Quick open or Confirm & index',
+    outcome: 'Done when the search box says Search active PDF.',
+    title: 'Click Confirm & index',
     summary:
-      'After you pick a PDF, the Check page orientation window opens. Look at the bottom-right corner to choose whether PDFpack reads the text now or opens the file right away.',
+      'In Check page orientation, turn page 1 upright if needed, then click Confirm & index. Indexing runs on the PDFpack server.',
   },
   {
     id: 'search',
     shortTitle: 'Search',
-    outcome: 'You know it worked when the Matches panel opens on the right with hits and sheet numbers.',
+    outcome: 'Done when the Matches panel opens with hits and page numbers.',
     title: 'Search for a tag, word, or phrase',
     summary:
-      'A tag is a short equipment code printed on a drawing, like PT-001A. Click the search box in the center of the top bar, type what you need, and press Enter or click Search.',
+      'Type in the search box at the top and press Enter. Search runs on the PDFpack server.',
   },
   {
     id: 'verify',
     shortTitle: 'Verify',
-    outcome: 'You know it worked when the hit card expands and the viewer jumps to its boxed location.',
-    title: 'Check each hit on the page',
+    outcome: 'Done when the card expands and the page jumps to the boxed text.',
+    title: 'Check a match on the page',
     summary:
-      'Click any card in the Matches panel on the right to jump straight to that spot on the drawing. Always check the highlighted text and its confidence score before you rely on a match.',
+      'Click any card in Matches on the right. Read the boxed text on the drawing before you use it.',
   },
   {
     id: 'workpack',
     shortTitle: 'Select pages',
-    outcome: 'You know it worked when the checkbox fills in and the sheet count in WorkPack goes up.',
-    title: 'Select pages and build a WorkPack',
+    outcome: 'Done when the page checkbox is checked and the WorkPack count goes up.',
+    title: 'Pick pages for your WorkPack',
     summary:
-      'A WorkPack is the single PDF packet you build from the pages you pick. Use the Pages rail on the left to choose which sheets go into it, and add a cover page only if you need one.',
+      'Check pages in the Pages list on the left. Cover page is ON by default; your page list is saved locally in this browser.',
   },
   {
     id: 'export',
     shortTitle: 'Export',
-    outcome: 'You know it worked when WorkPack ready opens, and Download PDF briefly says Downloaded.',
-    title: 'Export your WorkPack PDF',
+    outcome: 'Done when WorkPack ready opens and Download PDF shows Downloaded.',
+    title: 'Export and download',
     summary:
-      'Click Export WorkPack at the bottom of the WorkPack panel on the right. PDFpack copies your selected pages into one PDF without re-encoding them.',
+      'Click Export WorkPack on the right, then click Download PDF. The server builds one PDF from your original pages.',
   },
 ];
 
@@ -96,49 +96,49 @@ export interface SearchRowCopy {
 
 export const SEARCH_MODE_ROWS: Record<SearchModeId, SearchRowCopy> = {
   word: {
-    goal: 'Exact word or symbol',
+    goal: 'Word or symbol',
     finds: 'VALVE, 3/4", +24V',
-    rule: 'Matches whole words and keeps symbols intact.',
+    rule: 'Matches whole words and keeps symbols.',
   },
   tag: {
     goal: 'Equipment tag',
     finds: 'PT-001A, PT 001A, PT_001A',
-    rule: 'Ignores separators and skips sub-tags like PT-001AB.',
+    rule: 'Ignores separator differences and skips sub-tags like PT-001AB.',
   },
   phrase: {
-    goal: 'Words together',
+    goal: 'Exact phrase',
     finds: 'FEEDWATER CONTROL',
-    rule: 'Matches adjacent words and line-break hyphens.',
+    rule: 'Matches words next to each other, including across line-break hyphens.',
   },
   spec_range: {
     goal: 'Pressure, size, or unit',
-    finds: '150 PSI, 10 bar, DN50 ≈ 2"',
+    finds: '150 PSI, 10 bar, DN50',
     rule: 'Converts compatible units before comparing.',
   },
   wildcard: {
-    goal: 'Partial tag or code',
+    goal: 'Partial code',
     finds: 'PT-001A, PT-002B',
-    rule: '* matches many chars; ? matches one. No spaces.',
+    rule: '* matches many characters; ? matches one. No spaces.',
   },
   boolean: {
     goal: 'Combine or exclude',
-    finds: 'Same page matches',
-    rule: 'Evaluates per page; supports ( ) grouping.',
+    finds: 'Matches on the same page',
+    rule: 'Evaluates per page; supports parentheses.',
   },
   proximity: {
-    goal: 'Two nearby words',
+    goal: 'Nearby words',
     finds: 'Within N pt (72 pt = 1 in)',
     rule: 'Works across lines and in either order.',
   },
   fuzzy: {
-    goal: 'Scan typo or swap',
-    finds: 'VAVLE → VALVE',
+    goal: 'Scan typo',
+    finds: 'VAVLE -> VALVE',
     rule: 'Catches missing, extra, or swapped letters.',
   },
   regex: {
-    goal: 'Strict pattern',
+    goal: 'Regex pattern',
     finds: 'PID-101, PID-204',
-    rule: 'Up to 128 chars, 1.5s limit.',
+    rule: 'Up to 128 characters, 1.5s limit.',
   },
 };
 
@@ -150,7 +150,6 @@ export interface TierLegendItem {
   glowVar: string;
   sampleQuery: string;
   sampleHit: string;
-  sampleCoord: string;
   description: string;
 }
 
@@ -163,8 +162,7 @@ export const MATCH_TIERS: TierLegendItem[] = [
     glowVar: 'var(--tier-1-glow)',
     sampleQuery: 'PT-001A',
     sampleHit: 'PT-001A',
-    sampleCoord: 'x 142 · y 388',
-    description: 'Up to 100%. Exact match in digital PDF text. Usually safe to trust after a quick glance.',
+    description: 'Up to 100%. Exact match from digital PDF text.',
   },
   {
     tier: 2,
@@ -174,8 +172,7 @@ export const MATCH_TIERS: TierLegendItem[] = [
     glowVar: 'var(--tier-2-glow)',
     sampleQuery: 'PT-001A',
     sampleHit: 'PT-001A',
-    sampleCoord: 'x 218 · y 164',
-    description: 'Up to 95%. Exact match read from a scan. Usually safe to trust after a quick glance.',
+    description: 'Up to 95%. Exact match read from a scan.',
   },
   {
     tier: 3,
@@ -185,8 +182,7 @@ export const MATCH_TIERS: TierLegendItem[] = [
     glowVar: 'var(--tier-3-glow)',
     sampleQuery: 'PT-001A',
     sampleHit: 'PT 001 A',
-    sampleCoord: 'x 404 · y 292',
-    description: 'Up to 90%. Same characters with different spacing, case, or hyphens. Check carefully.',
+    description: 'Up to 90%. Same characters with different spacing or hyphens. Check closely.',
   },
   {
     tier: 4,
@@ -196,8 +192,7 @@ export const MATCH_TIERS: TierLegendItem[] = [
     glowVar: 'var(--tier-4-glow)',
     sampleQuery: 'PT-001A',
     sampleHit: 'PT-OO1A',
-    sampleCoord: 'x 512 · y 410',
-    description: 'Up to 75%. Similar letters swapped (like O/0 or I/1). Do not rely on it alone.',
+    description: 'Up to 75%. Similar letters swapped, like O and 0. Check before using.',
   },
   {
     tier: 5,
@@ -207,8 +202,7 @@ export const MATCH_TIERS: TierLegendItem[] = [
     glowVar: 'var(--tier-5-glow)',
     sampleQuery: 'VALVE',
     sampleHit: 'VAVLE',
-    sampleCoord: 'x 336 · y 520',
-    description: 'Up to 50%. Near spelling guess from a noisy scan. Do not rely on it alone.',
+    description: 'Up to 50%. Spelling guess from a noisy scan. Check before using.',
   },
 ];
 
@@ -218,11 +212,11 @@ export interface ShortcutItem {
 }
 
 export const SHORTCUT_ITEMS: ShortcutItem[] = [
-  { keys: ['J', 'K'], action: 'Jump to next or previous match' },
-  { keys: ['Space'], action: 'Add or remove the current page in your WorkPack' },
-  { keys: ['H'], action: 'Show or hide match highlight boxes' },
-  { keys: ['E'], action: 'Export the current WorkPack' },
-  { keys: ['V'], action: 'Open or close the Vault panel' },
+  { keys: ['J', 'K'], action: 'Next or previous match' },
+  { keys: ['Space'], action: 'Add or remove current page in WorkPack' },
+  { keys: ['H'], action: 'Show or hide highlight boxes' },
+  { keys: ['E'], action: 'Export WorkPack' },
+  { keys: ['V'], action: 'Open or close Vault' },
   { keys: ['?'], action: 'Open this guide' },
-  { keys: ['Esc'], action: 'Close the open dialog or clear search' },
+  { keys: ['Esc'], action: 'Close dialog or clear search' },
 ];

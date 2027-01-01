@@ -6,7 +6,6 @@ import {
   ArrowRight,
   BookOpen,
   Check,
-  Database,
   Download,
   FileSearch,
   Layers,
@@ -50,14 +49,12 @@ export const TutorialModal: React.FC = () => {
     tutorialInitialStep,
     tutorialOpenSeq,
     setTutorialModal,
-    setVaultModal,
   } = useWorkstationStore(
     useShallow((s) => ({
       tutorialModalOpen: s.tutorialModalOpen,
       tutorialInitialStep: s.tutorialInitialStep,
       tutorialOpenSeq: s.tutorialOpenSeq,
       setTutorialModal: s.setTutorialModal,
-      setVaultModal: s.setVaultModal,
     }))
   );
   const { shouldRender, isExiting } = useModalPresence(tutorialModalOpen);
@@ -71,7 +68,6 @@ export const TutorialModal: React.FC = () => {
       initialStep={tutorialInitialStep}
       isExiting={isExiting}
       setTutorialModal={setTutorialModal}
-      setVaultModal={setVaultModal}
     />
   );
 };
@@ -81,7 +77,6 @@ interface TutorialModalContentProps {
   initialStep: number;
   isExiting: boolean;
   setTutorialModal: (open: boolean, step?: number) => void;
-  setVaultModal: (open: boolean) => void;
 }
 
 const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
@@ -89,7 +84,6 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
   initialStep,
   isExiting,
   setTutorialModal,
-  setVaultModal,
 }) => {
   const [stepIndex, setStepIndex] = useState(() =>
     Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, initialStep))
@@ -161,9 +155,9 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
     setTutorialModal(false);
   }, [setTutorialModal]);
 
-  const handleOpenVault = () => {
+  const handleUploadPdf = () => {
     setTutorialModal(false);
-    setVaultModal(true);
+    window.document.getElementById('header-upload-pdf-input')?.click();
   };
 
   const handleCopyQuery = useCallback((query: string) => {
@@ -238,7 +232,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                 How PDFpack works
               </h2>
               <p className="tut-header-subtitle">
-                Six short steps from uploading a PDF to downloading your finished packet
+                Six short steps from upload to download
               </p>
             </div>
           </div>
@@ -397,11 +391,11 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
             {isLast ? (
               <button
                 type="button"
-                onClick={handleOpenVault}
+                onClick={handleUploadPdf}
                 className="btn-primary tut-footer-btn"
               >
-                <Database size={16} aria-hidden="true" />
-                <span>Open Vault</span>
+                <Upload size={16} aria-hidden="true" />
+                <span>Upload PDF</span>
               </button>
             ) : (
               <button
