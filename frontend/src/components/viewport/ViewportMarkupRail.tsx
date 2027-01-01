@@ -123,7 +123,7 @@ export const ViewportMarkupRail: React.FC<ViewportMarkupRailProps> = ({
               justifyContent: 'center',
               padding: 0,
             }}
-            title="Pointer / Selection tool"
+            title="Pointer / Select text tool"
           >
             <MousePointer size={14} />
           </button>

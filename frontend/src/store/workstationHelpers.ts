@@ -300,7 +300,8 @@ export function toAttachedMarkupRecord(
   docId: string,
   docName: string | undefined,
   style: 'CALLOUT_BOX' | 'HIGHLIGHT',
-  query?: string
+  query?: string,
+  color?: string
 ): AttachedMarkupRecord {
   return {
     id: makeAttachedMarkupId(docId, hit, style),
@@ -319,6 +320,7 @@ export function toAttachedMarkupRecord(
       document_id: docId,
       filename: hit.filename || docName,
       style,
+      color: color || hit.color,
     },
   };
 }

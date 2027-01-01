@@ -1930,6 +1930,68 @@ async def get_page_thumbnail(
         )
 
 
+@router.get("/{document_id}/pages/{page_number}/words")
+async def get_page_words(
+    document_id: UUID,
+    page_number: int,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """
+    Returns indexed text regions (native and OCR words) for a single page in canonical
+    bottom-left PDF point coordinates, sorted in reading order.
+    """
+    doc = await asyncio.to_thread(repo.get_document, document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    check_document_access(doc, identity)
+
+    total_pages = doc.get("total_pages")
+    if page_number < 1 or (total_pages and page_number > int(total_pages)):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Page {page_number} is out of bounds.",
+        )
+
+    def _load_words() -> list[dict[str, Any]]:
+        by_page = repo.get_regions_by_page(document_id)
+        regions = by_page.get(page_number, [])
+        sorted_regions = sorted(
+            regions,
+            key=lambda r: (
+                r.reading_order if r.reading_order is not None else 0,
+                -r.bbox.y,
+                r.bbox.x,
+            ),
+        )
+        words: list[dict[str, Any]] = []
+        for r in sorted_regions:
+            text = (r.raw_text or "").strip()
+            if not text:
+                continue
+            words.append({
+                "id": str(r.id),
+                "text": text,
+                "bbox": {
+                    "x": round(float(r.bbox.x), 2),
+                    "y": round(float(r.bbox.y), 2),
+                    "width": round(float(r.bbox.width), 2),
+                    "height": round(float(r.bbox.height), 2),
+                },
+                "source_type": (
+                    r.source_type.value if hasattr(r.source_type, "value") else str(r.source_type)
+                ),
+                "reading_order": r.reading_order if r.reading_order is not None else 0,
+            })
+        return words
+
+    words = await asyncio.to_thread(_load_words)
+    return {
+        "document_id": str(document_id),
+        "page_number": page_number,
+        "words": words,
+    }
+
+
 @router.post("/{document_id}/offload", status_code=status.HTTP_200_OK)
 async def offload_document_session(
     document_id: UUID,

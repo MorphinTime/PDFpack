@@ -5,6 +5,7 @@ import { sameDocId } from '../../store/workstationHelpers';
 import type {
   AttachedMarkupRecord,
   ManualAnnotation,
+  PageWord,
   SearchHit,
 } from '../../types';
 import {
@@ -13,6 +14,7 @@ import {
   type ExportMarkupStyle,
   type ResizingState,
 } from './hitHelpers';
+import { wordToSvgRect } from './textSelectHelpers';
 
 const RESIZE_HANDLES: Array<{
   handle: 'nw' | 'ne' | 'se' | 'sw';
@@ -57,6 +59,7 @@ interface ViewportSvgOverlayProps {
   drawingBox: DrawingBox | null;
   activeAnnotationColor: string;
   activeAnnotationStyle: 'BOX' | 'HIGHLIGHT';
+  selectedWords?: PageWord[];
 }
 
 const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
@@ -91,6 +94,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
   drawingBox,
   activeAnnotationColor,
   activeAnnotationStyle,
+  selectedWords = [],
 }) => {
   return (
     <svg
@@ -122,6 +126,31 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
           style={{ opacity: imageLoaded ? 1 : 0 }}
           onLoad={onImageLoad}
         />
+      )}
+
+      {/* Pass 0.5: Active Text Selection Highlight (Pointer/Select Tool) */}
+      {selectedWords.length > 0 && (
+        <g pointerEvents="none" data-testid="text-selection-layer">
+          {selectedWords.map((word) => {
+            const r = wordToSvgRect(word, pageHeightPoints);
+            return (
+              <rect
+                key={`sel-word-${word.id}`}
+                x={r.x - 0.5}
+                y={r.y - 0.5}
+                width={r.width + 1}
+                height={r.height + 1}
+                rx="1"
+                fill="var(--primary)"
+                fillOpacity="0.28"
+                stroke="var(--primary)"
+                strokeOpacity="0.45"
+                strokeWidth="0.5"
+                style={{ mixBlendMode: 'multiply' }}
+              />
+            );
+          })}
+        </g>
       )}
 
       {/* Pass 1: Render crisp, high-readability highlight & CAD bounding boxes */}
@@ -167,13 +196,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
                   height={hit.bbox.height + 3}
                   rx="2"
                   fill="none"
-                  stroke={
-                    exportMarkupStyle === 'CALLOUT_BOX'
-                      ? isMarkupActive
-                        ? '#DC2626'
-                        : color
-                      : color
-                  }
+                  stroke={isMarkupActive ? activeAnnotationColor : color}
                   strokeOpacity="0.22"
                   strokeWidth="5"
                   vectorEffect="non-scaling-stroke"
@@ -189,7 +212,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
                   height={hit.bbox.height + 3}
                   rx="1.5"
                   fill="none"
-                  stroke={isMarkupActive ? '#DC2626' : color}
+                  stroke={isMarkupActive ? activeAnnotationColor : color}
                   strokeOpacity={isMarkupActive ? 1 : isTargetHit ? 0.85 : isHovered ? 0.65 : 0.45}
                   strokeWidth={
                     isMarkupActive
@@ -206,7 +229,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
                   className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
                   style={
                     {
-                      '--pulse-color': isMarkupActive ? '#DC2626' : color,
+                      '--pulse-color': isMarkupActive ? activeAnnotationColor : color,
                     } as React.CSSProperties
                   }
                 />
@@ -218,7 +241,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
                   height={hit.bbox.height + 3}
                   rx="1.5"
                   fill="none"
-                  stroke={color}
+                  stroke={isMarkupActive ? activeAnnotationColor : color}
                   strokeOpacity={isMarkupActive ? 1 : isTargetHit ? 0.8 : isHovered ? 0.6 : 0.4}
                   strokeWidth={isTargetHit ? 1.75 : isHovered ? 1.5 : 1.1}
                   strokeDasharray={hit.match_tier === 'OCR_CONFUSION' ? '4,2' : 'none'}
@@ -226,7 +249,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
                   className={isTargetHit ? 'pulsing-box hit-focus-box' : undefined}
                   style={
                     {
-                      '--pulse-color': color,
+                      '--pulse-color': isMarkupActive ? activeAnnotationColor : color,
                     } as React.CSSProperties
                   }
                 />
@@ -237,7 +260,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
                 y="0"
                 width={hit.bbox.width}
                 height={hit.bbox.height}
-                fill={exportMarkupStyle === 'HIGHLIGHT' && isMarkupActive ? '#F59E0B' : color}
+                fill={isMarkupActive ? activeAnnotationColor : color}
                 fillOpacity={
                   isExcluded
                     ? isTargetHit
@@ -283,6 +306,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
             const svgX = m.bbox.x;
             const svgY = pageHeightPoints - (m.bbox.y + m.bbox.height);
             const isCad = m.style === 'CALLOUT_BOX';
+            const attachedColor = m.hit.color || activeAnnotationColor;
             return (
               <g
                 key={`attached-${m.id}`}
@@ -296,7 +320,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
                   height={m.bbox.height + 3}
                   rx="1.5"
                   fill="none"
-                  stroke={isCad ? '#DC2626' : '#D97706'}
+                  stroke={attachedColor}
                   strokeWidth={1.5}
                   vectorEffect="non-scaling-stroke"
                 />
@@ -305,7 +329,7 @@ const ViewportSvgOverlayInner: React.FC<ViewportSvgOverlayProps> = ({
                   y="0"
                   width={m.bbox.width}
                   height={m.bbox.height}
-                  fill={isCad ? '#DC2626' : '#F59E0B'}
+                  fill={attachedColor}
                   fillOpacity={isCad ? '0.16' : '0.24'}
                   rx="1"
                   style={{ mixBlendMode: 'multiply' }}

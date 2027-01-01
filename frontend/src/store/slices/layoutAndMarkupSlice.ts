@@ -4,6 +4,7 @@ import {
   PANE_LAYOUT_STORAGE_KEY,
   buildExcludedIndicesFromMarkups,
   getInitialAttachedMarkups,
+  makeAttachedMarkupId,
   persistAttachedMarkups,
   persistPaneLayout,
   sameDocId,
@@ -155,15 +156,29 @@ export const createLayoutAndMarkupSlice: StateCreator<
   setSelectedAnnotationId: (id) => set({ selectedAnnotationId: id }),
   setActiveAnnotationColor: (color) =>
     set((state) => {
+      const nextAttached = state.attachedMarkups.map((m) => ({
+        ...m,
+        hit: {
+          ...m.hit,
+          color,
+        },
+      }));
+      if (state.attachedMarkups.length > 0) {
+        persistAttachedMarkups(nextAttached);
+      }
       if (state.selectedAnnotationId) {
         return {
           activeAnnotationColor: color,
+          attachedMarkups: nextAttached,
           manualAnnotations: state.manualAnnotations.map((a) =>
             a.id === state.selectedAnnotationId ? { ...a, color } : a
           ),
         };
       }
-      return { activeAnnotationColor: color };
+      return {
+        activeAnnotationColor: color,
+        attachedMarkups: nextAttached,
+      };
     }),
   setActiveAnnotationStyle: (style) =>
     set((state) => {
@@ -384,7 +399,7 @@ export const createLayoutAndMarkupSlice: StateCreator<
 
       const style: 'CALLOUT_BOX' | 'HIGHLIGHT' =
         state.exportMarkupStyle === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX';
-      const id = `${docId}::${hit.page_number}::${style}::${Math.round(hit.bbox.x * 10)}::${Math.round(hit.bbox.y * 10)}::${Math.round(hit.bbox.width * 10)}::${Math.round(hit.bbox.height * 10)}`;
+      const id = makeAttachedMarkupId(docId, hit, style);
       let nextMarkups = state.attachedMarkups;
 
       if (existsInExcluded) {
@@ -401,7 +416,8 @@ export const createLayoutAndMarkupSlice: StateCreator<
               docId,
               docName,
               style,
-              state.lastSearchQuery || state.searchQuery
+              state.lastSearchQuery || state.searchQuery,
+              state.activeAnnotationColor
             ),
           ];
           persistAttachedMarkups(nextMarkups);
@@ -490,7 +506,8 @@ export const createLayoutAndMarkupSlice: StateCreator<
               ? state.document?.filename
               : state.vaultDocuments.find((d) => sameDocId(d.document_id, docId))?.filename),
           style,
-          state.lastSearchQuery || state.searchQuery
+          state.lastSearchQuery || state.searchQuery,
+          state.activeAnnotationColor
         );
         if (!existingIds.has(rec.id)) {
           existingIds.add(rec.id);
