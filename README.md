@@ -1,185 +1,160 @@
 <div align="center">
 
-<img src="docs/banner.png" alt="PDFpack — Air-Gapped Engineering PDF Search & Lossless Work-Pack Slicing" width="100%" />
+<img src="docs/banner.png" alt="PDFpack" width="100%" />
 
-<br />
-
+[![CI](https://github.com/MorphinTime/PDFpack/actions/workflows/ci.yml/badge.svg)](https://github.com/MorphinTime/PDFpack/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white)](https://nextjs.org/)
-[![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
-[![Air-Gapped](https://img.shields.io/badge/Deployment-Air--Gapped-009688)](#security--air-gap-design)
-
-[Quick Start](#quick-start) · [Features](#features) · [Architecture](#architecture) · [Local Development](#local-development) · [Documentation](#documentation)
+[![Version 2.17.5](https://img.shields.io/badge/version-2.17.5-blue.svg)](https://github.com/MorphinTime/PDFpack/releases/tag/v2.17.5)
 
 </div>
 
----
-
-PDFpack is a self-hosted app for searching engineering drawing packages, P&IDs, and technical PDFs. It indexes vector text and local multi-angle OCR with exact PDF coordinates, highlights matches in the browser, and exports lossless work packs without calling external cloud services.
+PDFpack is a self-hosted web app for searching engineering drawings, P&IDs, and technical PDFs. It indexes vector text and local Tesseract OCR with PDF coordinates, shows matches in the browser, and exports lossless WorkPacks without calling external cloud services.
 
 ## Features
 
-- **Search modes:** Match tags (`PT-001A`), phrases, boolean expressions (`AND`/`OR`/`NOT`), proximity (`NEAR/N`), wildcards (`*`, `?`), regex, and stacked ISA-5.1 P&ID instrument balloons.
-- **Five match tiers:** Exact native and OCR hits stay separate from normalized variants, optical lookalikes (`O`/`0`, `I`/`1`/`L`, `S`/`5`), and fuzzy candidates. Guesses are never promoted to exact matches.
-- **Coordinate highlights:** Reversible affine transforms map PDF point coordinates to high-DPI browser canvases at `0°`, `90°`, `180°`, and `270°` rotations.
-- **Server-side OCR:** Isolated Tesseract 5 workers on the PDFpack server process scanned blueprints with tiled large-format handling, morphological line-thinning, and 4-angle passes.
-- **Lossless slicing:** Pages are extracted and reordered directly from master PDF byte streams without re-encoding or rasterizing. Pre- and post-slice SHA-256 checks verify each export.
-- **Export safety gates:** Unindexed pages block export (`HTTP 409`) unless a `safety_officer` or `admin` overrides the check with a logged reason.
-- **Reviewer UI:** A 4-pane Next.js 16 and PDF.js workstation with live SSE progress, 5 MB chunked resumable uploads, a Page 1 orientation preview, and keyboard shortcuts (`J`/`K`, `Space`, `E`, `Esc`).
+- **Auth and PIN accounts:** The first run creates one Admin account and closes setup permanently. Users register with an email and a 6–64 character Argon2id-hashed PIN. Sign-in uses HttpOnly JWT session cookies with logout revocation, same-origin checks, and per-IP/per-account lockout. Users can change their PIN in Account Settings.
+- **Admin console (`/admin`):** Approve, reject, promote, demote, or delete users, toggle whether new sign-ups require approval, manage workspaces, and filter the grouped audit log by category, day, or search text. Roles are `admin` and `user`.
+- **Upload:** Single PDF and Batch Upload support 5 MB chunked resumable uploads, `%PDF-` magic-byte checks, SHA-256 duplicate prechecks (`ENABLE_HASH_PRECHECK`), and optional tus 1.0.0 (`ENABLE_TUS_UPLOAD`).
+- **Indexing:** Vector text extraction runs alongside isolated Tesseract 5 OCR workers (tiled large-format pages, 4-angle passes, fallback passes) with live SSE progress and an `Indexed` status in PDF Vault.
+- **Search:** Exact, tag, phrase, spec range (`>=20 BAR`, `10..30`, `±5%`), Boolean, proximity (`NEAR/N`), wildcard, fuzzy, regex, and stacked ISA-5.1 instrument balloon matching across `Active PDF` or `All vault`, with a 5-tier hierarchy (`EXACT_NATIVE`, `EXACT_OCR`, `NORMALIZED_VAR`, `OCR_CONFUSION`, `FUZZY_CANDIDATE`). Optional semantic related-pages search is behind `ENABLE_SEMANTIC_SEARCH`.
+- **Text selection:** Merged into the viewer pointer tool. Drag across indexed words to copy or jump straight to search from the floating action bar.
+- **Markup colour:** The viewer colour picker styles annotations, highlights, and CAD stamps and carries chosen colours into exported WorkPacks.
+- **WorkPack export:** Tick page thumbnails in the Pages tab to collect sheets in the right-side WorkPack manifest (reopenable), optionally edit the cover page (on by default), and export lossless byte-stream PDFs with SHA-256 verification. Unindexed pages block export (`HTTP 409`) unless an admin overrides with a logged reason.
 
-## Quick Start
+## Architecture and services
+
+```mermaid
+flowchart LR
+    Browser([Browser]) --> Proxy[reverse-proxy / Nginx]
+    Proxy --> Frontend[frontend / Next.js 16]
+    Proxy --> API[api / FastAPI]
+    API --> Redis[(redis / Redis 7)]
+    API --> Vault[(api_vault / /data/vault)]
+    API --> DB[(SQLite WAL default;\npostgres / PostgreSQL 16)]
+    Redis --> Worker[worker / PyMuPDF + Tesseract 5 + QPDF]
+    Worker --> Vault
+    Worker --> DB
+```
+
+Docker Compose defines six default services plus one optional profile service:
+
+| Service | Role |
+| :--- | :--- |
+| `reverse-proxy` | Nginx ingress on `127.0.0.1:${NGINX_PORT:-80}`, `443`, and `3000` |
+| `frontend` | Next.js 16 (React 19, Zustand) reviewer workstation |
+| `api` | FastAPI control plane, SSE relay, and SQLite/PostgreSQL access |
+| `worker` | Air-gapped Redis Streams consumer on `pdfpack_worker_net` (`internal: true`) |
+| `postgres` | PostgreSQL 16 database (enabled when `USE_POSTGRES=true`) |
+| `redis` | Redis 7 Streams queue, pub/sub event bus, revocation, and rate limits |
+| `cloudflared` | Optional remote ingress (disabled unless run with `--profile tunnel`) |
+
+SQLite WAL with FTS5 trigram indexing is the active database by default (`USE_POSTGRES=false`). Files are stored in a local SHA-256 content-addressable vault mounted at `/data/vault`.
+
+## Docker quick start
 
 Requires [Docker](https://docs.docker.com/get-docker/) 24+ and Docker Compose v2.20+.
 
 ```bash
-git clone https://github.com/Rjanak89585/PDFpack.git
+git clone https://github.com/MorphinTime/PDFpack.git
 cd PDFpack
 cp .env.example .env
-
-# Required in production mode (ENVIRONMENT=production): replace default JWT_SECRET
-# e.g. openssl rand -hex 32
+# Replace every CHANGE_ME_* value in .env with strong random values
+# (e.g. openssl rand -hex 32 for JWT_SECRET)
 docker compose up -d --build
 ```
 
-Open the workstation:
+Open `http://localhost` (or `http://localhost:3000`) and complete the one-time Admin setup screen.
 
-| Service | URL |
-| :--- | :--- |
-| **Workstation UI** | http://localhost (or http://localhost:3000) |
-| **API Docs (OpenAPI, dev/test)** | http://localhost:8000/docs |
+In production-like environments (`ENVIRONMENT` other than `development` or `test`), the API refuses to start if `JWT_SECRET` is a known default or shorter than 32 characters, or if `APP_ACCESS_PASSWORD` is a known default or shorter than 8 characters.
 
-> **Secrets & PIN:** `ENVIRONMENT=production` blocks startup if `JWT_SECRET` is still a placeholder or shorter than 32 characters, or if `APP_ACCESS_PASSWORD` is a known default (`pdfpack2026`, `password`, `admin`) or shorter than 8 characters. Update `JWT_SECRET` and `APP_ACCESS_PASSWORD` (and all `CHANGE_ME_*` passwords) in `.env` before starting.
->
-> **Optional remote access (Cloudflare Tunnel):** `cloudflared` is disabled by default for air-gapped deployments. To enable it, set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` and run `docker compose --profile tunnel up -d`.
+To enable the optional Cloudflare Tunnel, set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` and run:
 
-## Search & Match Hierarchy
+```bash
+docker compose --profile tunnel up -d
+```
 
-### Supported Search Modes
+## Environment variables
 
-| Mode | Example | Behavior |
+Copy [`.env.example`](.env.example) to `.env` and update all placeholder values before starting. Key settings:
+
+| Variable | Default | Notes |
 | :--- | :--- | :--- |
-| `EXACT` | `PT-001A` | Literal boundary match with no variants, lookalikes, or fuzzy edits |
-| `TAG` | `PT 001A`, `10-FV-102B` | Boundary-safe alphanumeric match across `-`, `_`, `/`, `.`, and whitespace |
-| `PHRASE` | `"FEEDWATER CONTROL"` | Word-boundary spatial phrase match with OCR/fuzzy tolerance and hyphenated line breaks |
-| `SPEC_RANGE` | `>=20 BAR`, `10..30`, `25 BAR ±5%` | Unit conversion, tolerances (`±5%`), and B-tree range scan |
-| `BOOLEAN` | `(PT-001A OR /FV-\d+/) AND NOT SPARE` | AST-validated per-page Boolean logic with phrases, wildcards, regex, and specs |
-| `PROXIMITY` | `SUCTION NEAR/100 TRANSMITTER` | Center or edge distance between word boxes in PDF points |
-| `WILDCARD` | `PID-*`, `TI-?001` | Prefix, suffix, and infix wildcards with trigram literal pruning |
-| `FUZZY` | `VAVLE`, `COMPRESER` | SymSpell deletion index + Damerau-Levenshtein (1–2 edits, transpositions) |
-| `REGEX` | `/PID-\d+/` | AST ReDoS-validated regex with trigram literal pruning (HTTP `422` on invalid/unsafe patterns) |
-| `ISA-5.1` | Stacked bubbles (`10 / FV / 102B`) | O(N) 2–4 part vertical/rotated instrument balloon reassembly with OCR lookalike tolerance |
-
-### 5-Tier Match Taxonomy
-
-| Tier | Classification | Meaning |
-| :---: | :--- | :--- |
-| 1 | `EXACT_NATIVE` | Exact match in digital vector text |
-| 2 | `EXACT_OCR` | Exact match from Tesseract OCR |
-| 3 | `NORMALIZED_VAR` | Match after case/delimiter/whitespace normalization |
-| 4 | `OCR_CONFUSION` | Optical lookalike (`O`/`0`, `I`/`1`/`L`, `S`/`5`, `B`/`8`, `Z`/`2`) |
-| 5 | `FUZZY_CANDIDATE` | Edit distance ≤ 1 for degraded scans |
-
-## Architecture
-
-```mermaid
-flowchart LR
-    User([Browser]) --> Nginx[Nginx Reverse Proxy]
-    Nginx --> Frontend[Next.js 16 Workstation]
-    Nginx --> API[FastAPI Control Plane]
-    API --> DB[(SQLite WAL active;\nPostgres 16 schema ready)]
-    API --> Redis[(Redis 7 Streams & Pub/Sub)]
-    API --> Vault[(SHA-256 Local Vault)]
-    Redis --> Worker[Redis Streams Workers\nno egress]
-    Worker --> DB
-    Worker --> Vault
-```
-
-- **Frontend:** Next.js 16 (`src/proxy.ts` auth gate), React 19, Zustand, locally bundled Geist fonts, and server-rendered PyMuPDF page images (no external CDNs)
-- **Backend:** FastAPI, Pydantic V2, Redis Streams queue, SSE event streaming, structured JSON logging
-- **Workers:** Custom async Redis Streams consumer (`XREADGROUP` / `XAUTOCLAIM` / DLQ), PyMuPDF, Tesseract 5, QPDF
-- **Storage:** SQLite WAL + FTS5 trigram index (active), local SHA-256 content-addressable vault on `/data/vault`, Redis 7; PostgreSQL 16 parity schema in `services/common/migrations/001_postgres_schema.sql` for future multi-node scale-out
-
-## Local Development
-
-**Prerequisites:** Python 3.12+, Node.js, `tesseract-ocr`, and `qpdf`.
-
-```bash
-# 1. Install system tools (macOS)
-brew install tesseract tesseract-lang qpdf
-# Or Ubuntu/Debian:
-# sudo apt-get install -y tesseract-ocr tesseract-ocr-eng qpdf libgl1
-
-# 2. Start backing services
-docker compose up -d postgres redis minio
-
-# 3. Install Python packages
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e services/common -e services/api -e services/worker pytest pytest-asyncio httpx structlog
-
-# 4. Run API gateway
-export PYTHONPATH="services/common/src:services/api/src:services/worker/src"
-python -m uvicorn pdfpack_api.main:app --host 0.0.0.0 --port 8000 --reload
-
-# 5. Run frontend (separate terminal)
-cd frontend && npm install && npm run dev
-```
-
-### Running Tests
-
-```bash
-.venv/bin/pytest -v
-```
-
-Root `pyproject.toml` configures `pythonpath`, so no manual `PYTHONPATH` prefix is required. Generate the synthetic test corpus first if needed:
-
-```bash
-.venv/bin/python tests/generate_test_corpus.py
-```
-
-## Configuration
-
-Copy `.env.example` to `.env`. Key settings:
-
-| Variable | Default | Description |
-| :--- | :--- | :--- |
+| `ENVIRONMENT` | `production` (`.env.example`) / `development` (`config.py`) | Controls startup secret checks and OpenAPI `/docs` exposure |
 | `AIRGAP_STRICT_MODE` | `true` | Disables outbound network calls |
-| `REQUIRE_AUTH` | `true` | Enables PIN authentication on UI and API |
-| `APP_ACCESS_PASSWORD` | `CHANGE_ME_STRONG_ACCESS_PIN` (`.env.example`) | Workstation access secret (min 8 chars; change before deploying) |
-| `DEFAULT_USER_ROLE` | `engineer` | Role issued on login (`engineer` owns & can delete its own isolated session; `safety_officer`/`admin` can override safety gates) |
-| `JWT_SECRET` | `CHANGE_ME_...` | Secret for signing HS256 session tokens |
-| `JWT_PREVIOUS_SECRET` | unset | Optional prior secret accepted during rotation across API and Next.js `proxy.ts` |
+| `REQUIRE_AUTH` | `true` | Requires authentication for UI and API |
+| `JWT_SECRET` | placeholder in `.env.example` | Required HS256 signing key (min 32 chars in production) |
+| `JWT_PREVIOUS_SECRET` | unset | Optional previous signing key accepted during rotation |
+| `APP_ACCESS_PASSWORD` | placeholder in `.env.example` | Required by `docker-compose.yml` and production startup checks (min 8 chars, non-default) |
+| `DEFAULT_USER_ROLE` | `user` (`config.py` & `docker-compose.yml`) | Default role fallback (`admin` or `user`); set to `user` in `.env` |
+| `POSTGRES_PASSWORD`, `REDIS_PASSWORD` | placeholders in `.env.example` | Required by `docker-compose.yml` |
+| `USE_POSTGRES` | `false` | Set `true` to switch from SQLite WAL to PostgreSQL 16 |
 | `MAX_FILE_SIZE_BYTES` | `524288000` | Max PDF upload size (500 MB) |
-| `MAX_SESSION_STORAGE_BYTES` | `2147483648` | Per-session storage quota (2 GB; returns HTTP `507` when full) |
-| `MIN_FREE_DISK_BYTES` | `1073741824` | Server free-disk safety reserve before accepting uploads (1 GB) |
-| `MAX_PAGE_COUNT` | `500` | Max pages per document |
-| `OCR_DEFAULT_DPI` | `300` | Raster DPI for OCR passes |
-| `OCR_TILE_SIZE` | `2048` | Tile size in px for large-format drawings |
-| `WORKER_OCR_CONCURRENCY` | `3` | Concurrent OCR pages per worker |
-| `WORKER_MAX_CONCURRENT_DOCS` | `2` | Concurrent documents processed per worker process |
-| `LOG_LEVEL` | `INFO` | Structured log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
+| `MAX_PAGE_COUNT` | `2000` | Max pages per document |
+| `OCR_DEFAULT_DPI` | `300` | Raster DPI for OCR passes (capped at 400) |
+| `OCR_PAGE_TIMEOUT_SECONDS` | `45` | Timeout per OCR page |
+| `WORKER_OCR_CONCURRENCY` | `3` (`.env.example` / `settings.py`), `4` (`docker-compose.yml`) | Concurrent OCR pages per worker |
+| `ENABLE_HASH_PRECHECK` | `true` | Client SHA-256 duplicate check before upload |
+| `ENABLE_TUS_UPLOAD` | `false` | Enables tus 1.0.0 resumable upload endpoints |
+| `ENABLE_SEMANTIC_SEARCH` | `false` | Enables opt-in semantic related-pages search |
+| `LOG_LEVEL` | `INFO` | Structured log level |
 
-See [`.env.example`](.env.example) for database, Redis, MinIO, and networking variables.
+See [`.env.example`](.env.example), [`services/api/src/pdfpack_api/config.py`](services/api/src/pdfpack_api/config.py), and [`services/common/src/pdfpack_common/settings.py`](services/common/src/pdfpack_common/settings.py) for the full list.
 
-## Security & Air-Gap Design
+## Development
 
-- **Network segmentation:** `pdfpack_worker_net` is marked `internal: true`, so OCR and processing workers have no outbound internet access.
-- **Hardened containers:** Containers run as non-root with `cap_drop: ALL`, `no-new-privileges`, and read-only filesystems where supported.
-- **Auth and RBAC:** Argon2id PIN hashing with constant-time checks, HMAC-SHA256 sessions, Redis-backed login rate limiting, and server-side audit logs for safety overrides and hit verifications.
-- **Upload validation:** Binary `%PDF-` magic-byte checks on both direct and chunked uploads.
+Requires Python 3.12+, Node.js 22+, `tesseract-ocr`, and `qpdf`.
+
+```bash
+# macOS (or install tesseract-ocr, tesseract-ocr-eng, qpdf via apt on Ubuntu/Debian)
+brew install tesseract tesseract-lang qpdf
+
+# Start backing services
+docker compose up -d postgres redis
+
+# Install Python packages in a venv
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e services/common -e services/worker -e services/api pytest httpx
+
+# Run API (dev mode exposes http://localhost:8000/docs)
+uvicorn pdfpack_api.main:app --host 0.0.0.0 --port 8000 --reload
+
+# Run frontend in another terminal
+cd frontend && npm ci && npm run dev
+```
+
+## Tests
+
+These match the checks in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+
+```bash
+# Backend (root pyproject.toml configures pythonpath)
+pytest -v
+
+# Frontend
+cd frontend
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+CI also runs `npm audit --audit-level=high` and `gitleaks`. Optional Playwright end-to-end tests are available via `npm run test:e2e` inside `frontend/`.
 
 ## Documentation
 
+- [Docs Index](docs/README.md)
 - [Architecture Reference](docs/Architecture.md)
 - [Design Specification](docs/DESIGN.md)
 - [Full Guide](docs/pdfpack_guide.md)
-- [Password Reset Guide](docs/password-reset-guide.md)
-- Interactive API docs (when `ENVIRONMENT=development`): `http://localhost:8000/docs`
+- [Access Secret Reset Guide](docs/password-reset-guide.md)
+- [PostgreSQL Cutover Checklist](docs/postgres-cutover.md)
 
-## Support
+## Security
 
-Open an issue in the [GitHub repository](https://github.com/Rjanak89585/PDFpack/issues) for bugs or feature requests.
+Do not commit `.env`, real PINs, API keys, or tunnel tokens. Keep worker containers on `pdfpack_worker_net` (`internal: true`) so OCR jobs have no internet egress. Containers drop Linux capabilities and run with `no-new-privileges`. Uploads validate `%PDF-` magic bytes, and production startups reject weak or default secrets.
+
+Report bugs or security issues on [GitHub Issues](https://github.com/MorphinTime/PDFpack/issues).
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+[MIT](LICENSE)
