@@ -2,6 +2,10 @@
   width: min(520px, calc(100vw - 24px));
   max-height: calc(100dvh - 36px);
   overflow-y: auto;
+  background-color: var(--surface);
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
 }
 
 .header {

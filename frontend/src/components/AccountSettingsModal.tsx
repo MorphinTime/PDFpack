@@ -202,7 +202,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
 
   return (
     <div
-      className={`modal-backdrop${isExiting ? ' modal-backdrop--closing' : ''}`}
+      className={`modal-backdrop${isExiting ? ' modal-backdrop--exiting' : ''}`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose(true);
       }}
@@ -213,7 +213,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
         role="dialog"
         aria-modal="true"
         aria-labelledby="account-settings-title"
-        className={`modal-content ${styles.dialog}${isExiting ? ' modal-content--closing' : ''}`}
+        className={`modal-surface ${styles.dialog}${isExiting ? ' modal-surface--exiting' : ''}`}
       >
         <div className={styles.header}>
           <h2 id="account-settings-title" className={styles.title}>
