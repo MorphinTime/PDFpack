@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability report (private)
+    url: https://github.com/MorphinTime/PDFpack/security/advisories/new
+    about: Report security issues privately. Do not open a public issue.
+  - name: Documentation and setup guides
+    url: https://github.com/MorphinTime/PDFpack/blob/main/docs/README.md
+    about: Read the README, architecture reference, user guide, and troubleshooting docs before filing an issue.
