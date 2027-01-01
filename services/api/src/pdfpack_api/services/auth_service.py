@@ -170,13 +170,19 @@ def is_user_session_revoked_sync(user_id: str, iat: float) -> bool:
     redis_url = getattr(settings, "REDIS_URL", None)
     if redis_url:
         client = get_sync_redis(redis_url, socket_timeout=1.0)
-        if client is not None:
-            try:
-                raw = client.get(f"pdfpack:user:revoked_after:{user_id}")
-                if raw is not None and iat <= int(raw):
-                    return True
-            except Exception:
-                pass
+        if client is None:
+            if settings.is_production_like:
+                logger.warning("redis_user_revoked_sync_unavailable_fail_closed")
+                return True
+            return False
+        try:
+            raw = client.get(f"pdfpack:user:revoked_after:{user_id}")
+            if raw is not None and iat <= int(raw):
+                return True
+        except Exception as e:
+            logger.warning("redis_user_revoked_sync_check_error", error=str(e))
+            if settings.is_production_like:
+                return True
     return False
 
 
@@ -187,13 +193,19 @@ async def is_user_session_revoked_async(user_id: str, iat: float) -> bool:
     redis_url = getattr(settings, "REDIS_URL", None)
     if redis_url:
         client = get_async_redis(redis_url, socket_timeout=1.0)
-        if client is not None:
-            try:
-                raw = await client.get(f"pdfpack:user:revoked_after:{user_id}")
-                if raw is not None and iat <= int(raw):
-                    return True
-            except Exception:
-                pass
+        if client is None:
+            if settings.is_production_like:
+                logger.warning("redis_user_revoked_async_unavailable_fail_closed")
+                return True
+            return False
+        try:
+            raw = await client.get(f"pdfpack:user:revoked_after:{user_id}")
+            if raw is not None and iat <= int(raw):
+                return True
+        except Exception as e:
+            logger.warning("redis_user_revoked_async_check_error", error=str(e))
+            if settings.is_production_like:
+                return True
     return False
 
 
@@ -390,11 +402,15 @@ def resolve_webauthn_rp(request: Request) -> Tuple[str, str, List[str]]:
         public_base = getattr(settings, "PUBLIC_BASE_URL", None)
         if public_base:
             expected_origins.append(public_base.rstrip("/"))
-        expected_origins.append(derived_origin.rstrip("/"))
-        if origin_header:
-            parsed = urlparse(origin_header)
-            if parsed.hostname and parsed.hostname.lower() == rp_id:
-                expected_origins.append(origin_header.rstrip("/"))
+        # In production-like envs with PUBLIC_BASE_URL set, do NOT dynamically trust
+        # request-supplied Host / X-Forwarded-Host / Origin headers (prevents http:// downgrade
+        # and header-spoofed origins).
+        if not (settings.is_production_like and public_base):
+            expected_origins.append(derived_origin.rstrip("/"))
+            if origin_header:
+                parsed = urlparse(origin_header)
+                if parsed.hostname and parsed.hostname.lower() == rp_id:
+                    expected_origins.append(origin_header.rstrip("/"))
     # Deduplicate preserving order
     deduped = list(dict.fromkeys(expected_origins))
     return rp_id, rp_name, deduped

@@ -381,6 +381,71 @@ async def _reset_rate_limit(request: Request) -> None:
         pass
 
 
+_REGISTER_RATE_LIMIT_MAX_ATTEMPTS = 10
+_REGISTER_RATE_LIMIT_WINDOW_SECONDS = 900
+_register_attempts_fallback: dict[str, tuple[int, float]] = {}
+
+
+def _prune_register_fallback_attempts(now: Optional[float] = None) -> None:
+    ts = now if now is not None else time.monotonic()
+    expired = [ip for ip, (_, exp) in _register_attempts_fallback.items() if exp <= ts]
+    for ip in expired:
+        _register_attempts_fallback.pop(ip, None)
+    if len(_register_attempts_fallback) > _RATE_LIMIT_FALLBACK_MAX_KEYS:
+        excess = len(_register_attempts_fallback) - _RATE_LIMIT_FALLBACK_MAX_KEYS
+        for ip, _ in sorted(_register_attempts_fallback.items(), key=lambda kv: kv[1][1])[:excess]:
+            _register_attempts_fallback.pop(ip, None)
+
+
+async def _enforce_register_rate_limit(request: Request) -> None:
+    """Enforces a bounded per-IP registration limit to prevent Argon2id/DB spam."""
+    client_ip = _get_client_ip(request)
+    rate_key = f"pdfpack:ratelimit:register:{client_ip}"
+    try:
+        r, should_close = await _get_redis_client()
+        if r is not None:
+            try:
+                result = await r.eval(_INCR_WITH_TTL_LUA, 1, rate_key, _REGISTER_RATE_LIMIT_WINDOW_SECONDS)
+                if isinstance(result, (list, tuple)) and len(result) >= 2:
+                    count, ttl = int(result[0]), max(1, int(result[1]))
+                else:
+                    count = int(await r.incr(rate_key))
+                    if count == 1:
+                        await r.expire(rate_key, _REGISTER_RATE_LIMIT_WINDOW_SECONDS)
+                    ttl = _REGISTER_RATE_LIMIT_WINDOW_SECONDS
+                if count > _REGISTER_RATE_LIMIT_MAX_ATTEMPTS:
+                    logger.warning("auth.register.rate_limited", client_ip=client_ip, retry_after=ttl)
+                    raise HTTPException(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        detail=f"Too many registration attempts. Try again in {max(1, ttl // 60)} minute(s).",
+                        headers={"Retry-After": str(ttl)},
+                    )
+                return
+            finally:
+                if should_close:
+                    await r.aclose()
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("redis_register_rate_limit_fallback", error=str(e))
+
+    now = time.monotonic()
+    _prune_register_fallback_attempts(now)
+    entry = _register_attempts_fallback.get(client_ip)
+    if entry and entry[1] > now:
+        attempts, expires_at = entry[0] + 1, entry[1]
+    else:
+        attempts, expires_at = 1, now + _REGISTER_RATE_LIMIT_WINDOW_SECONDS
+    _register_attempts_fallback[client_ip] = (attempts, expires_at)
+    if attempts > _REGISTER_RATE_LIMIT_MAX_ATTEMPTS:
+        ttl = max(1, int(expires_at - now))
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Too many registration attempts. Try again in {max(1, ttl // 60)} minute(s).",
+            headers={"Retry-After": str(ttl)},
+        )
+
+
 # ---- Bootstrap & First-Run Setup ----
 
 @router.get("/bootstrap", response_model=BootstrapResponse)
@@ -403,6 +468,11 @@ async def initial_setup(req: SetupRequest, request: Request, response: Response)
     Atomic, race-safe, and permanently closed once an Admin exists.
     """
     enforce_same_origin(request)
+    if not await asyncio.to_thread(repo.needs_admin_setup):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "SETUP_CLOSED", "message": "Initial setup is already completed."},
+        )
     name = normalize_name(req.name)
     email = normalize_email(req.email)
     pin = validate_pin(req.pin)
@@ -451,6 +521,7 @@ async def register(req: RegisterRequest, request: Request, response: Response):
     When OFF, account is auto-approved with an isolated workspace and signed in immediately.
     """
     enforce_same_origin(request)
+    await _enforce_register_rate_limit(request)
     name = normalize_name(req.name)
     email = normalize_email(req.email)
     pin = validate_pin(req.pin)
@@ -785,16 +856,40 @@ async def get_account(identity: UserIdentity = Depends(get_current_identity)):
 async def change_pin(
     req: ChangePinRequest,
     request: Request,
+    response: Response,
     identity: UserIdentity = Depends(get_current_identity),
 ):
     enforce_same_origin(request)
+    await _check_rate_limit(request)
     new_pin = validate_pin(req.newPin)
     user = await asyncio.to_thread(repo.get_user_by_id, identity.user_id, include_pin_hash=True)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+    lock_remaining = repo.get_user_lock_remaining_seconds(user)
+    if lock_remaining > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Account temporarily locked. Try again in {max(1, lock_remaining // 60)} minute(s).",
+            headers={"Retry-After": str(lock_remaining)},
+        )
     ok = await asyncio.to_thread(verify_pin, user.get("pin_hash"), req.currentPin.strip())
     if not ok:
+        ip_attempt = await _record_failed_attempt(request)
+        fail_info = await asyncio.to_thread(repo.record_pin_failure, identity.user_id)
+        if fail_info["retryAfterSeconds"] > 0:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many failed attempts. Account locked for {max(1, fail_info['retryAfterSeconds'] // 60)} minute(s).",
+                headers={"Retry-After": str(fail_info["retryAfterSeconds"])},
+            )
+        if ip_attempt > _RATE_LIMIT_MAX_ATTEMPTS:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed attempts. Try again shortly.",
+                headers={"Retry-After": str(_RATE_LIMIT_WINDOW_SECONDS)},
+            )
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current PIN is incorrect.")
+    await _reset_rate_limit(request)
     new_hash = await asyncio.to_thread(hash_pin, new_pin)
     await asyncio.to_thread(repo.update_user_pin, identity.user_id, new_hash)
     await asyncio.to_thread(
