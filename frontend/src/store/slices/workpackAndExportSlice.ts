@@ -1,6 +1,5 @@
 import type { StateCreator } from 'zustand';
 import {
-  SearchHit,
   WorkPackSheetItem,
   inferDocumentType,
 } from '../../types';
@@ -17,6 +16,7 @@ import {
   toggleSheetInWorkPack,
 } from '../selectionHelpers';
 import {
+  buildWorkPackExportItems,
   getInitialWorkpackSheets,
   persistWorkpackSheets,
   sameDocId,
@@ -357,56 +357,14 @@ export const createWorkpackAndExportSlice: StateCreator<
     } = get();
     if (workpackSheets.length === 0) return;
 
-    const exportItems = workpackSheets.map((sheet) => {
-      const sheetAttachedHits: SearchHit[] = attachedMarkups
-        .filter((m) => {
-          if (!sameDocId(m.documentId, sheet.documentId)) return false;
-          if (m.pageNumber !== sheet.pageNumber) return false;
-          if (exportMarkupScope === 'VERIFIED_ONLY') {
-            return m.hit.verification_status === 'ACCEPTED' || m.hit.requires_verification === false;
-          }
-          return true;
-        })
-        .map((m) => ({
-          ...m.hit,
-          style: m.style,
-          color: m.hit.color || activeAnnotationColor,
-        }));
-
-      let hits: SearchHit[] | undefined =
-        sheetAttachedHits.length > 0 ? sheetAttachedHits : undefined;
-
-      if (showManualMarkups) {
-        const pageManualHits: SearchHit[] = (manualAnnotations || [])
-          .filter(
-            (a) =>
-              a.page_number === sheet.pageNumber &&
-              (!a.document_id
-                ? document && sameDocId(sheet.documentId, document.document_id)
-                : sameDocId(a.document_id, sheet.documentId))
-          )
-          .map((a) => ({
-            page_number: a.page_number,
-            matched_text: a.label || (a.style === 'HIGHLIGHT' ? 'Manual Highlight' : 'Manual Callout Box'),
-            confidence: 1.0,
-            match_tier: 'EXACT_NATIVE' as const,
-            bbox: a.bbox,
-            context_snippet: a.label || 'Manual User Markup',
-            color: a.color || activeAnnotationColor,
-            style: a.style === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX',
-          }));
-        if (pageManualHits.length > 0) {
-          hits = [...(hits || []), ...pageManualHits];
-        }
-      }
-
-      return {
-        document_id: sheet.documentId,
-        page_number: sheet.pageNumber,
-        slice_name: sheet.sliceName || undefined,
-        document_type: sheet.documentType || undefined,
-        highlight_hits: hits,
-      };
+    const exportItems = buildWorkPackExportItems({
+      workpackSheets,
+      attachedMarkups,
+      manualAnnotations: manualAnnotations || [],
+      showManualMarkups,
+      exportMarkupScope,
+      activeDocumentId: document?.document_id,
+      activeAnnotationColor,
     });
 
     const hasAnyManualHits = exportItems.some((item) => (item.highlight_hits?.length || 0) > 0);

@@ -213,6 +213,7 @@ export const PdfViewport: React.FC = () => {
   const [isSelectingText, setIsSelectingText] = useState(false);
   const textDragAnchorRef = useRef<number | null>(null);
   const textDragStartPtRef = useRef<{ x: number; y: number } | null>(null);
+  const isSelectingTextRef = useRef(false);
   const pageWordsCacheRef = useRef<Map<string, PageWord[]>>(new Map());
   const prefetchedUrlsRef = useRef<Set<string>>(new Set());
 
@@ -273,6 +274,7 @@ export const PdfViewport: React.FC = () => {
   useEffect(() => {
     textDragAnchorRef.current = null;
     textDragStartPtRef.current = null;
+    isSelectingTextRef.current = false;
   }, [textSelectContextKey]);
 
   // Fetch indexed page words (native + OCR) only when Pointer/Select tool is active
@@ -535,7 +537,8 @@ export const PdfViewport: React.FC = () => {
       return;
     }
 
-    if (isSelectingText) {
+    if (isSelectingText || isSelectingTextRef.current) {
+      isSelectingTextRef.current = false;
       setIsSelectingText(false);
       textDragAnchorRef.current = null;
       textDragStartPtRef.current = null;
@@ -598,6 +601,7 @@ export const PdfViewport: React.FC = () => {
             e.preventDefault();
             textDragAnchorRef.current = hitIdx;
             textDragStartPtRef.current = { x: e.clientX, y: e.clientY };
+            isSelectingTextRef.current = true;
             setTextSelectionRange({ anchor: hitIdx, focus: hitIdx });
             setIsSelectingText(true);
             return;
@@ -605,6 +609,7 @@ export const PdfViewport: React.FC = () => {
           // Allow drag-select starting from empty space near words
           textDragAnchorRef.current = -1;
           textDragStartPtRef.current = { x: e.clientX, y: e.clientY };
+          isSelectingTextRef.current = true;
           setTextSelectionRange(null);
           setIsSelectingText(true);
         } else {
@@ -638,7 +643,7 @@ export const PdfViewport: React.FC = () => {
         return true;
       }
 
-      if (isSelectingText && pageWords.length > 0) {
+      if ((isSelectingText || isSelectingTextRef.current) && pageWords.length > 0) {
         const pt = getSvgCoordinates(clientX, clientY);
         if (pt) {
           if (textDragAnchorRef.current === -1 && textDragStartPtRef.current) {

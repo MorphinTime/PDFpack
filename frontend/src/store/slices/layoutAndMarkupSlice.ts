@@ -2,6 +2,7 @@ import type { StateCreator } from 'zustand';
 import { DEFAULT_COVER_PAGE_CONFIG } from '../../types';
 import {
   PANE_LAYOUT_STORAGE_KEY,
+  applyAnnotationColorChange,
   buildExcludedIndicesFromMarkups,
   getInitialAttachedMarkups,
   makeAttachedMarkupId,
@@ -156,29 +157,16 @@ export const createLayoutAndMarkupSlice: StateCreator<
   setSelectedAnnotationId: (id) => set({ selectedAnnotationId: id }),
   setActiveAnnotationColor: (color) =>
     set((state) => {
-      const nextAttached = state.attachedMarkups.map((m) => ({
-        ...m,
-        hit: {
-          ...m.hit,
-          color,
-        },
-      }));
+      const next = applyAnnotationColorChange(
+        color,
+        state.manualAnnotations,
+        state.selectedAnnotationId,
+        state.attachedMarkups
+      );
       if (state.attachedMarkups.length > 0) {
-        persistAttachedMarkups(nextAttached);
+        persistAttachedMarkups(next.attachedMarkups);
       }
-      if (state.selectedAnnotationId) {
-        return {
-          activeAnnotationColor: color,
-          attachedMarkups: nextAttached,
-          manualAnnotations: state.manualAnnotations.map((a) =>
-            a.id === state.selectedAnnotationId ? { ...a, color } : a
-          ),
-        };
-      }
-      return {
-        activeAnnotationColor: color,
-        attachedMarkups: nextAttached,
-      };
+      return next;
     }),
   setActiveAnnotationStyle: (style) =>
     set((state) => {
