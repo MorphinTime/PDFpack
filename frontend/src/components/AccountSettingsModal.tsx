@@ -17,7 +17,16 @@ import {
   logoutAllSessions,
   type AuthUser,
 } from '../lib/apiAuth';
+import { isRawTechnicalId } from '../lib/auditFormat';
 import styles from './AccountSettingsModal.module.css';
+
+function formatAccountWorkspaceName(name: string | null | undefined): string | null {
+  const trimmed = (name || '').trim();
+  if (!trimmed || /^ws_/i.test(trimmed) || isRawTechnicalId(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
 
 interface AccountSettingsModalProps {
   isOpen: boolean;
@@ -197,8 +206,10 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
                   </span>
                 </div>
                 <span className={styles.metaText}>{user.email}</span>
-                {user.workspaceId && (
-                  <span className={styles.metaFaint}>Workspace: {user.workspaceId}</span>
+                {formatAccountWorkspaceName(user.workspaceName) && (
+                  <span className={styles.metaFaint}>
+                    Workspace: {formatAccountWorkspaceName(user.workspaceName)}
+                  </span>
                 )}
                 {user.lastLoginAt && (
                   <span className={styles.metaFaint}>

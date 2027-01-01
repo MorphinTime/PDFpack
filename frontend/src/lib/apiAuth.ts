@@ -64,12 +64,16 @@ export interface AuthBootstrap {
 export interface AuditLogItem {
   id: string;
   actorId: string;
+  actorName?: string | null;
+  actorEmail?: string | null;
   role: string;
   organizationId: string;
   workspaceId: string | null;
+  workspaceName?: string | null;
   action: string;
   resourceType: string;
   resourceId: string | null;
+  targetName?: string | null;
   metadata: Record<string, unknown>;
   createdAt: string;
 }

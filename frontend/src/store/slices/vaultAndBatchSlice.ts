@@ -19,6 +19,7 @@ import {
 import {
   buildWorkpackSyncState,
   normalizeDocId,
+  reconcileWorkpackWithVault,
   removeDocSheetsFromList,
 } from '../selectionHelpers';
 import {
@@ -88,7 +89,21 @@ export const createVaultAndBatchSlice: StateCreator<
     try {
       const docs = await listVaultDocuments();
       if (requestId !== storeRuntime.activeVaultLoadRequestId) return;
-      set({ vaultDocuments: docs, isVaultLoading: false, hasLoadedVault: true });
+      const currentSheets = get().workpackSheets;
+      const reconciledSheets = reconcileWorkpackWithVault(currentSheets, docs);
+      if (reconciledSheets !== currentSheets) {
+        const synced = buildWorkpackSyncState(reconciledSheets, get().document?.document_id);
+        persistWorkpackSheets(synced.workpackSheets);
+        set({
+          vaultDocuments: docs,
+          workpackSheets: synced.workpackSheets,
+          selectedPages: synced.selectedPages,
+          isVaultLoading: false,
+          hasLoadedVault: true,
+        });
+      } else {
+        set({ vaultDocuments: docs, isVaultLoading: false, hasLoadedVault: true });
+      }
     } catch {
       if (requestId !== storeRuntime.activeVaultLoadRequestId) return;
       set({ isVaultLoading: false, hasLoadedVault: true });

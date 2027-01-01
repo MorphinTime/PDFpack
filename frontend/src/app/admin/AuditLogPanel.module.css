@@ -71,6 +71,84 @@
   color: var(--faint);
 }
 
+.searchInputWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.searchIconSlot {
+  position: absolute;
+  left: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.searchControl {
+  padding-left: 34px;
+}
+
+.searchSpinner {
+  animation: auditSpin 0.8s linear infinite;
+  color: var(--primary);
+}
+
+@keyframes auditSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.updatingHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-micro);
+  font-weight: 500;
+  color: var(--primary);
+}
+
+.progressTrack {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  background-color: transparent;
+  overflow: hidden;
+}
+
+.progressBar {
+  height: 100%;
+  width: 35%;
+  background-color: var(--primary);
+  opacity: 0;
+  transform: translateX(-100%);
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
+.progressBarActive {
+  opacity: 1;
+  animation: auditIndeterminate 1.1s ease-in-out infinite;
+}
+
+@keyframes auditIndeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.resultsStale {
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+
 .control:focus-visible,
 .select:focus-visible {
   outline: 2px solid var(--primary);
@@ -786,7 +864,11 @@
   .row,
   .expandBtn,
   .chevron,
-  .copyBtn {
+  .copyBtn,
+  .searchSpinner,
+  .progressBar,
+  .progressBarActive,
+  .resultsStale {
     animation: none;
     transition: none;
   }

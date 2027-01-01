@@ -439,3 +439,37 @@ def test_delete_workspace_confirmation_guards_and_audit(isolated_admin_env):
     assert "name" not in meta
 
 
+def test_audit_logs_resolve_names_and_search_by_name(isolated_admin_env):
+    client, test_repo, _ = isolated_admin_env
+    admin, admin_cookie = _setup_admin(client, email="boss@pdfpack.test")
+    member = _register_user(client, "Priya Nair", "priya@pdfpack.test")
+    approved = client.post(
+        f"/api/v1/admin/users/{member['id']}/approve",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert approved.status_code == 200
+    expected_ws_name = "Priya Nair's workspace"
+
+    res = client.get(
+        "/api/v1/admin/audit-logs?action=admin.user.approved&search=Priya",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res.status_code == 200
+    rows = res.json()["data"]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["actorName"] == "Main Admin"
+    assert row["actorEmail"] == "boss@pdfpack.test"
+    assert row["targetName"] == "Priya Nair"
+    assert row["workspaceName"] == expected_ws_name
+
+    # Searching by workspace name matches the same audit entry
+    by_ws = client.get(
+        f"/api/v1/admin/audit-logs?search={expected_ws_name}",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert by_ws.status_code == 200
+    assert any(r["id"] == row["id"] for r in by_ws.json()["data"])
+
+
+

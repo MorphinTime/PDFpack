@@ -37,6 +37,7 @@ export interface FormattedAuditEntry {
   category: AuditCategory;
   note: string | null;
   time: FormattedAuditTime;
+  detailFields: AuditDetailField[];
   technicalDetails: AuditDetailField[];
   rawMetadataJson: string | null;
 }
@@ -52,6 +53,7 @@ export const AUDIT_ACTION_FILTER_OPTIONS: ReadonlyArray<AuditActionFilterOption>
   { value: 'auth.pin', label: 'PIN changes' },
   { value: 'auth.sessions', label: 'Device sign-outs' },
   { value: 'auth.register', label: 'New registrations' },
+  { value: 'auth.notify_admin', label: 'Review requests' },
   { value: 'admin.user', label: 'User & role changes' },
   { value: 'admin.settings', label: 'App settings' },
   { value: 'document.', label: 'Document changes' },
@@ -107,10 +109,19 @@ export function resolveActorName(
   if (actorId.toLowerCase() === 'anonymous') return 'Someone (not signed in)';
   if (actorId.toLowerCase() === 'system') return 'System';
 
+  if (entry.actorName?.trim() && !isRawTechnicalId(entry.actorName)) {
+    return entry.actorName.trim();
+  }
+
   const mapped = actorMap?.get(actorId);
   if (mapped?.name?.trim()) return mapped.name.trim();
 
-  const metaEmail = typeof entry.metadata?.email === 'string' ? entry.metadata.email.trim() : '';
+  const metaEmail =
+    typeof entry.actorEmail === 'string' && entry.actorEmail.trim()
+      ? entry.actorEmail.trim()
+      : typeof entry.metadata?.email === 'string'
+      ? entry.metadata.email.trim()
+      : '';
   if (metaEmail && metaEmail.includes('@')) return titleFromEmail(metaEmail);
 
   if (actorId && !isRawTechnicalId(actorId)) {
@@ -120,18 +131,42 @@ export function resolveActorName(
   return roleFallbackLabel(entry.role);
 }
 
+function cleanWorkspaceName(value: string | null | undefined): string | null {
+  const trimmed = (value || '').trim();
+  if (!trimmed || /^ws_/i.test(trimmed) || isRawTechnicalId(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
 function resolveTargetName(
-  targetId: string | null | undefined,
+  entry: AuditLogItem,
   meta: Record<string, unknown>,
   actorMap?: ReadonlyMap<string, ActorDirectoryEntry>
 ): string | null {
+  if (entry.targetName?.trim() && !isRawTechnicalId(entry.targetName)) {
+    return entry.targetName.trim();
+  }
+  const targetId = entry.resourceId;
   if (targetId) {
     const mapped = actorMap?.get(targetId);
     if (mapped?.name?.trim()) return mapped.name.trim();
   }
+  const metaName = typeof meta.name === 'string' ? meta.name.trim() : '';
+  if (metaName && !isRawTechnicalId(metaName)) return metaName;
   const metaEmail = typeof meta.email === 'string' ? meta.email.trim() : '';
   if (metaEmail && metaEmail.includes('@')) return titleFromEmail(metaEmail);
   return null;
+}
+
+function resolveWorkspaceName(
+  entry: AuditLogItem,
+  meta: Record<string, unknown>
+): string | null {
+  return (
+    cleanWorkspaceName(entry.workspaceName) ||
+    cleanWorkspaceName(typeof meta.workspaceName === 'string' ? meta.workspaceName : null)
+  );
 }
 
 function friendlyResourceNoun(resourceType: string | null | undefined): string {
@@ -301,6 +336,8 @@ export function formatAuditActionLabel(action: string): string {
     case 'auth.register.approved':
     case 'auth.register.pending':
       return 'New account';
+    case 'auth.notify_admin':
+      return 'Review requested';
     case 'auth.setup.completed':
       return 'Setup finished';
     case 'admin.user.approved':
@@ -347,9 +384,14 @@ function formatSummaryAndNote(
 ): { summary: string; note: string | null } {
   const meta = entry.metadata || {};
   const action = (entry.action || '').toLowerCase();
-  const target = resolveTargetName(entry.resourceId, meta, actorMap);
+  const target = resolveTargetName(entry, meta, actorMap);
+  const workspaceName = resolveWorkspaceName(entry, meta);
   const targetPossessive = target ? `${target}’s account` : 'a user';
   const targetPerson = target || 'a user';
+  const docFilename =
+    typeof meta.filename === 'string' && meta.filename.trim() && !isRawTechnicalId(meta.filename)
+      ? meta.filename.trim()
+      : null;
 
   switch (action) {
     case 'auth.login.pin.succeeded':
@@ -371,6 +413,11 @@ function formatSummaryAndNote(
       return { summary: `${actor} created an account and got access`, note: null };
     case 'auth.register.pending':
       return { summary: `${actor} requested a new account`, note: 'Waiting for admin approval' };
+    case 'auth.notify_admin':
+      return {
+        summary: `${actor} asked admins to review their account request`,
+        note: 'Waiting for admin approval',
+      };
     case 'auth.setup.completed':
       return { summary: `${actor} finished setting up the admin account`, note: null };
     case 'admin.user.approved':
@@ -379,13 +426,18 @@ function formatSummaryAndNote(
       return { summary: `${actor} rejected ${targetPossessive}`, note: null };
     case 'admin.user.disabled':
       // Legacy historical audit events: displayed as Rejected to match the 3-status model.
-      return { summary: `${actor} rejected ${targetPossessive}`, note: 'Previous status change' };
+      return { summary: `${actor} rejected ${targetPossessive}`, note: 'Recorded under the old Disabled status' };
     case 'admin.user.enabled':
-      return { summary: `${actor} approved ${targetPossessive}`, note: 'Previous status change' };
+      return { summary: `${actor} approved ${targetPossessive}`, note: 'Recorded under the old Enabled status' };
     case 'admin.request.deleted': {
       const prev = typeof meta.previousStatus === 'string' ? meta.previousStatus.toLowerCase() : '';
       const statusWord = prev === 'rejected' || prev === 'disabled' ? 'rejected' : 'waiting';
-      return { summary: `${actor} deleted a ${statusWord} request`, note: null };
+      return {
+        summary: target
+          ? `${actor} deleted ${target}’s ${statusWord} request`
+          : `${actor} deleted a ${statusWord} request`,
+        note: null,
+      };
     }
     case 'admin.user.deleted': {
       const wsAction = typeof meta.workspaceAction === 'string' ? meta.workspaceAction : 'none';
@@ -402,13 +454,21 @@ function formatSummaryAndNote(
             ? `Workspace files kept (${pluralize(docCount, 'file', 'files')})`
             : 'Workspace files kept';
       }
-      return { summary: `${actor} deleted a user account`, note };
+      return {
+        summary: target ? `${actor} deleted user ${target}` : `${actor} deleted a user account`,
+        note,
+      };
     }
     case 'admin.workspace.deleted': {
       const docCount = typeof meta.documentCount === 'number' ? meta.documentCount : 0;
       const note =
         docCount > 0 ? `Deleted ${pluralize(docCount, 'file', 'files')} inside` : 'No files inside';
-      return { summary: `${actor} deleted a workspace`, note };
+      return {
+        summary: workspaceName
+          ? `${actor} deleted workspace ${workspaceName}`
+          : `${actor} deleted a workspace`,
+        note,
+      };
     }
     case 'admin.user.role_changed': {
       const newRole = typeof meta.newRole === 'string' ? meta.newRole : typeof meta.role === 'string' ? meta.role : '';
@@ -436,12 +496,18 @@ function formatSummaryAndNote(
       return { summary: `${actor} changed the new user approval setting`, note: null };
     }
     case 'document.copied_from_hash':
-      return { summary: `${actor} copied a document`, note: null };
+      return {
+        summary: docFilename ? `${actor} copied ${docFilename}` : `${actor} copied a document`,
+        note: null,
+      };
     case 'document.cloned_from_hash':
-      return { summary: `${actor} duplicated a document`, note: null };
+      return {
+        summary: docFilename ? `${actor} duplicated ${docFilename}` : `${actor} duplicated a document`,
+        note: null,
+      };
     case 'document.deleted':
       return {
-        summary: `${actor} deleted a document`,
+        summary: docFilename ? `${actor} deleted ${docFilename}` : `${actor} deleted a document`,
         note: meta.purged_file === true ? 'Removed permanently' : null,
       };
     case 'search.hit_verified': {
@@ -471,19 +537,35 @@ function formatSummaryAndNote(
     }
     case 'vault.empty': {
       const purged = typeof meta.purged_count === 'number' ? meta.purged_count : null;
+      const wsPhrase = workspaceName ? `workspace ${workspaceName}` : 'a workspace';
       return {
         summary:
           purged !== null
-            ? `${actor} emptied a workspace (${pluralize(purged, 'item', 'items')} removed)`
-            : `${actor} emptied a workspace`,
+            ? `${actor} emptied ${wsPhrase} (${pluralize(purged, 'item', 'items')} removed)`
+            : `${actor} emptied ${wsPhrase}`,
         note: null,
       };
     }
     default: {
       const resource = friendlyResourceNoun(entry.resourceType).toLowerCase();
-      const phrase = humanizeCodePhrase(entry.action);
+      if (target) {
+        return {
+          summary: `${actor} updated ${target}’s ${resource === 'account' ? 'account' : resource}`,
+          note: null,
+        };
+      }
+      if (workspaceName && (resource === 'workspace' || resource === 'document')) {
+        return {
+          summary: `${actor} updated ${resource} in ${workspaceName}`,
+          note: null,
+        };
+      }
+      if (resource === 'system') {
+        return { summary: `${actor} updated the system`, note: null };
+      }
+      const article = /^[aeiou]/i.test(resource) ? 'an' : 'a';
       return {
-        summary: `${actor} recorded ${phrase} on ${resource}`,
+        summary: `${actor} updated ${article} ${resource}`,
         note: null,
       };
     }
@@ -496,6 +578,119 @@ export function formatAuditDetails(meta: Record<string, unknown>): string {
   return entries
     .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
     .join(', ');
+}
+
+function formatFriendlyMetaValue(key: string, rawValue: unknown): string | null {
+  if (rawValue === undefined || rawValue === null || rawValue === '') return null;
+  if (typeof rawValue === 'boolean') return rawValue ? 'Yes' : 'No';
+  if (typeof rawValue === 'number') return String(rawValue);
+  if (typeof rawValue === 'object') return null;
+
+  const str = String(rawValue).trim();
+  if (!str || isRawTechnicalId(str)) return null;
+
+  const k = key.toLowerCase();
+  if (k === 'reason') {
+    return formatFailureReason(str) || str.replace(/[_-]+/g, ' ');
+  }
+  if (k === 'status' || k === 'previousstatus' || k === 'ownerstatus') {
+    const s = str.toLowerCase();
+    if (s === 'pending' || s === 'waiting') return 'Waiting';
+    if (s === 'approved' || s === 'enabled') return 'Approved';
+    if (s === 'rejected' || s === 'disabled') return 'Rejected';
+  }
+  if (k === 'role' || k === 'newrole' || k === 'previousrole' || k === 'ownerrole') {
+    return formatRoleLabel(str);
+  }
+  if (k === 'workspaceaction') {
+    const s = str.toLowerCase();
+    if (s === 'deleted') return 'Deleted with user';
+    if (s === 'kept') return 'Kept on server';
+    if (s === 'none') return 'None';
+  }
+  if (k === 'decision') {
+    return str.replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  }
+  return str;
+}
+
+function buildHumanDetailFields(
+  entry: AuditLogItem,
+  actorDisplay: string,
+  actionLabel: string,
+  areaLabel: string,
+  actorMap?: ReadonlyMap<string, ActorDirectoryEntry>
+): AuditDetailField[] {
+  const meta = entry.metadata || {};
+  const target = resolveTargetName(entry, meta, actorMap);
+  const workspaceName = resolveWorkspaceName(entry, meta);
+  const actorEmail =
+    (entry.actorEmail && !isRawTechnicalId(entry.actorEmail) ? entry.actorEmail : null) ||
+    (actorMap?.get(entry.actorId)?.email ?? null);
+
+  const fields: AuditDetailField[] = [
+    { key: 'event', label: 'Event', value: actionLabel, mono: false, copyable: false },
+    { key: 'area', label: 'Area', value: areaLabel, mono: false, copyable: false },
+    { key: 'actor', label: 'Who', value: actorDisplay, mono: false, copyable: false },
+    { key: 'role', label: 'Role', value: formatRoleLabel(entry.role), mono: false, copyable: false },
+  ];
+
+  if (actorEmail) {
+    fields.push({ key: 'actor_email', label: 'Email', value: actorEmail, mono: false, copyable: true });
+  }
+  if (target && target !== actorDisplay) {
+    fields.push({ key: 'target', label: 'Affected', value: target, mono: false, copyable: false });
+  }
+  if (workspaceName) {
+    fields.push({ key: 'workspace', label: 'Workspace', value: workspaceName, mono: false, copyable: false });
+  }
+
+  const labelMap: Record<string, string> = {
+    clientIp: 'IP address',
+    userAgent: 'Browser / device',
+    user_agent: 'Browser / device',
+    email: 'Account email',
+    reason: 'Reason',
+    attempt: 'Attempt',
+    accountAttempts: 'Account attempts',
+    page_number: 'Page number',
+    decision: 'Decision',
+    purged_file: 'Removed permanently',
+    deleted_count: 'Documents deleted',
+    failed_count: 'Could not delete',
+    purged_count: 'Items removed',
+    documentCount: 'Files in workspace',
+    workspaceAction: 'Workspace files',
+    previousStatus: 'Previous status',
+    newRole: 'New role',
+    previousRole: 'Previous role',
+    ownerRole: 'Owner role',
+    ownerStatus: 'Owner status',
+    autoApproved: 'Approved automatically',
+    requireApproval: 'Approval required',
+    previous: 'Previous setting',
+    filename: 'File name',
+  };
+
+  for (const [key, rawValue] of Object.entries(meta)) {
+    const kl = key.toLowerCase();
+    // Skip raw ID keys, duplicate email already shown, or technical internals.
+    if (kl === 'id' || kl.endsWith('_id') || kl.endsWith('id') || kl === 'workspacename') continue;
+    if (kl === 'email' && actorEmail && String(rawValue).trim().toLowerCase() === actorEmail.toLowerCase()) continue;
+
+    const formatted = formatFriendlyMetaValue(key, rawValue);
+    if (!formatted) continue;
+
+    fields.push({
+      key: `meta_${key}`,
+      label: labelMap[key] || humanizeCodePhrase(key).replace(/^./, (c) => c.toUpperCase()),
+      value: formatted,
+      mono: key === 'clientIp',
+      copyable: key === 'clientIp' || key === 'email' || key === 'filename',
+    });
+  }
+
+  return fields;
 }
 
 function buildTechnicalDetails(entry: AuditLogItem): AuditDetailField[] {
@@ -558,20 +753,23 @@ export function formatAuditEntry(
 ): FormattedAuditEntry {
   const actorDisplay = resolveActorName(entry, actorMap);
   const { summary, note } = formatSummaryAndNote(entry, actorDisplay, actorMap);
+  const actionLabel = formatAuditActionLabel(entry.action);
+  const areaLabel = formatAuditAreaLabel(entry.action, entry.resourceType);
   const meta = entry.metadata || {};
   const hasMeta = Object.keys(meta).length > 0;
 
   return {
     id: entry.id,
     summary,
-    actionLabel: formatAuditActionLabel(entry.action),
-    areaLabel: formatAuditAreaLabel(entry.action, entry.resourceType),
+    actionLabel,
+    areaLabel,
     actorDisplay,
     actorRoleLabel: formatRoleLabel(entry.role),
     resourceLabel: friendlyResourceNoun(entry.resourceType),
     category: getAuditCategory(entry.action),
     note,
     time: formatAuditTime(entry.createdAt, now),
+    detailFields: buildHumanDetailFields(entry, actorDisplay, actionLabel, areaLabel, actorMap),
     technicalDetails: buildTechnicalDetails(entry),
     rawMetadataJson: hasMeta ? JSON.stringify(meta, null, 2) : null,
   };

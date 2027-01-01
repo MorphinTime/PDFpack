@@ -96,6 +96,24 @@ describe('audit log plain-language formatting', () => {
     );
     assert.equal(legacyDisabled.actionLabel, 'Rejected');
     assert.equal(legacyDisabled.summary, 'Janak Rathod rejected Alex Rivera’s account');
+    assert.equal(legacyDisabled.note, 'Recorded under the old Disabled status');
+
+    const notifyAdmin = formatAuditEntry(
+      makeEntry({
+        action: 'auth.notify_admin',
+        actorId: 'usr_2222333344445555',
+        role: 'user',
+        resourceType: 'user',
+        resourceId: 'usr_2222333344445555',
+        metadata: { email: 'alex@example.com' },
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(notifyAdmin.actionLabel, 'Review requested');
+    assert.equal(notifyAdmin.summary, 'Alex Rivera asked admins to review their account request');
+    assert.equal(notifyAdmin.note, 'Waiting for admin approval');
+    assert.equal(notifyAdmin.summary.toLowerCase().includes('notify'), false);
 
     const deletedReq = formatAuditEntry(
       makeEntry({
@@ -108,7 +126,7 @@ describe('audit log plain-language formatting', () => {
       now
     );
     assert.equal(deletedReq.actionLabel, 'Request deleted');
-    assert.equal(deletedReq.summary, 'Janak Rathod deleted a waiting request');
+    assert.equal(deletedReq.summary, 'Janak Rathod deleted Alex Rivera’s waiting request');
 
     const deletedUser = formatAuditEntry(
       makeEntry({
@@ -121,7 +139,7 @@ describe('audit log plain-language formatting', () => {
       now
     );
     assert.equal(deletedUser.actionLabel, 'User deleted');
-    assert.equal(deletedUser.summary, 'Janak Rathod deleted a user account');
+    assert.equal(deletedUser.summary, 'Janak Rathod deleted user Alex Rivera');
     assert.equal(deletedUser.note, 'Workspace files deleted (2 files)');
 
     const deletedWs = formatAuditEntry(
@@ -175,11 +193,44 @@ describe('audit log plain-language formatting', () => {
       }),
       actorMap
     );
-    assert.equal(unknown.summary, 'Janak Rathod recorded billing invoice sent on invoice');
+    assert.equal(unknown.summary, 'Janak Rathod updated an invoice');
     assert.equal(unknown.summary.includes('.'), false);
     assert.equal(unknown.summary.includes('_'), false);
+    assert.equal(unknown.summary.includes('recorded'), false);
     assert.equal(unknown.summary.includes('9f8e7d6c'), false);
     assert.equal(formatAuditActionLabel('billing.invoice_sent'), 'Billing invoice sent');
+  });
+
+  it('uses server-resolved actor, target, and workspace names and keeps raw IDs/JSON out of detailFields', () => {
+    const entry = formatAuditEntry(
+      makeEntry({
+        actorId: 'usr_server_resolved_1',
+        actorName: 'Priya Nair',
+        actorEmail: 'priya@example.com',
+        targetName: 'Sam Lee',
+        workspaceId: 'ws_9999888877776666',
+        workspaceName: "Priya's workspace",
+        resourceId: 'usr_target_99998888',
+        action: 'admin.user.approved',
+        metadata: {
+          workspaceId: 'ws_9999888877776666',
+          clientIp: '192.168.1.42',
+          previousStatus: 'pending',
+        },
+      }),
+      new Map()
+    );
+    assert.equal(entry.summary, 'Priya Nair approved Sam Lee’s account');
+    assert.equal(entry.summary.includes('usr_'), false);
+    assert.equal(entry.summary.includes('ws_'), false);
+    assert.ok(entry.detailFields.some((f) => f.label === 'Workspace' && f.value === "Priya's workspace"));
+    assert.ok(entry.detailFields.some((f) => f.label === 'Affected' && f.value === 'Sam Lee'));
+    assert.ok(entry.detailFields.some((f) => f.label === 'Previous status' && f.value === 'Waiting'));
+    assert.ok(entry.detailFields.some((f) => f.label === 'IP address' && f.value === '192.168.1.42'));
+    for (const field of entry.detailFields) {
+      assert.equal(isRawTechnicalId(field.value), false, `Raw ID leaked into detailFields: ${field.label}=${field.value}`);
+      assert.equal(field.value.startsWith('{'), false, `Raw JSON leaked into detailFields: ${field.label}`);
+    }
   });
 
   it('preserves raw IDs, codes, hashes, and IP inside technical details only', () => {
@@ -262,7 +313,30 @@ describe('audit log plain-language formatting', () => {
     assert.equal((tsx.match(/Role:\s*\{formatted\.actorRoleLabel\}/g) || []).length, 2);
     // Exactly one PaginationControls usage (bottom footer only)
     assert.equal((tsx.match(/<PaginationControls\b/g) || []).length, 1);
-    // Expanded drawer does not repeat entry.summary title
+    // Expanded drawer does not repeat entry.summary title, raw IDs, or raw JSON
     assert.equal(tsx.includes('entry.summary'), false, 'TechnicalDetailsDrawer must not repeat row summary');
+    assert.match(tsx, /entry\.detailFields\.map/);
+    assert.equal(tsx.includes('entry.rawMetadataJson'), false, 'Raw JSON must not be rendered by default');
+    assert.equal(tsx.includes('entry.technicalDetails'), false, 'Raw technical IDs must not be rendered by default');
+    // Search indicator and stale-result state exist without layout jump
+    assert.match(tsx, /Searching events…/);
+    assert.match(tsx, /resultsStale/);
+    assert.match(css, /\.resultsStale/);
+    assert.match(css, /\.searchSpinner/);
+  });
+
+  it('hides raw workspace ID on Account page and uses consistent delete naming in Admin', () => {
+    const accountModal = fs.readFileSync(path.join(SRC_ROOT, 'src/components/AccountSettingsModal.tsx'), 'utf8');
+    const adminPage = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/page.tsx'), 'utf8');
+    const deleteModal = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AdminDeleteModal.tsx'), 'utf8');
+
+    assert.equal(accountModal.includes('user.workspaceId'), false, 'Account modal must not render raw workspaceId');
+    assert.match(accountModal, /user\.workspaceName/);
+    assert.match(adminPage, /Delete workspace/);
+    assert.match(adminPage, /Delete user/);
+    assert.match(adminPage, /Delete request/);
+    assert.match(deleteModal, /Delete workspace \$\{workspaceLabel\}\?/);
+    assert.match(deleteModal, /Delete user \$\{user\.name\}\?/);
+    assert.match(deleteModal, /Delete request for \$\{user\.name\}\?/);
   });
 });

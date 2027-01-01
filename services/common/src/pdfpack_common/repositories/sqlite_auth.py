@@ -1190,44 +1190,125 @@ class SqliteAuthMixin:
             escaped = _escape_like_sql(search.strip().lower())
             like_val = f"%{escaped}%"
             clauses.append(
-                "(LOWER(action) LIKE ? ESCAPE '\\' OR LOWER(actor_id) LIKE ? ESCAPE '\\' OR LOWER(metadata) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(resource_id, '')) LIKE ? ESCAPE '\\')"
+                "("
+                "LOWER(a.action) LIKE ? ESCAPE '\\' "
+                "OR LOWER(a.actor_id) LIKE ? ESCAPE '\\' "
+                "OR LOWER(a.metadata) LIKE ? ESCAPE '\\' "
+                "OR LOWER(COALESCE(a.resource_id, '')) LIKE ? ESCAPE '\\' "
+                "OR EXISTS (SELECT 1 FROM users u WHERE (u.id = a.actor_id OR u.id = a.resource_id) "
+                "AND (LOWER(u.name) LIKE ? ESCAPE '\\' OR LOWER(u.email) LIKE ? ESCAPE '\\')) "
+                "OR EXISTS (SELECT 1 FROM workspaces w WHERE (w.id = a.workstation_id OR w.id = a.resource_id) "
+                "AND LOWER(w.name) LIKE ? ESCAPE '\\')"
+                ")"
             )
-            params.extend([like_val, like_val, like_val, like_val])
+            params.extend([like_val, like_val, like_val, like_val, like_val, like_val, like_val])
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        # Prefix bare columns when action/actor_id clauses exist
+        where_sql = (
+            where_sql.replace("LOWER(action)", "LOWER(a.action)").replace("actor_id =", "a.actor_id =")
+            if where_sql
+            else ""
+        )
         offset = (page - 1) * page_size
 
         with self._get_connection() as conn:
             total = int(
-                conn.execute(f"SELECT COUNT(*) AS cnt FROM audit_logs {where_sql}", tuple(params)).fetchone()["cnt"] or 0
+                conn.execute(f"SELECT COUNT(*) AS cnt FROM audit_logs a {where_sql}", tuple(params)).fetchone()["cnt"]
+                or 0
             )
             rows = conn.execute(
                 f"""
-                SELECT id, actor_id, role, organization_id, workstation_id,
-                       action, resource_type, resource_id, metadata, created_at
-                FROM audit_logs
+                SELECT a.id, a.actor_id, a.role, a.organization_id, a.workstation_id,
+                       a.action, a.resource_type, a.resource_id, a.metadata, a.created_at
+                FROM audit_logs a
                 {where_sql}
-                ORDER BY created_at DESC
+                ORDER BY a.created_at DESC
                 LIMIT ? OFFSET ?
                 """,
                 tuple(params) + (page_size, offset),
             ).fetchall()
+
+            # Batch-resolve user and workspace display names without N+1 queries.
+            user_ids = {
+                str(uid)
+                for r in rows
+                for uid in (r["actor_id"], r["resource_id"])
+                if uid and str(uid) not in ("anonymous", "system")
+            }
+            ws_ids = {
+                str(wid)
+                for r in rows
+                for wid in (r["workstation_id"], r["resource_id"])
+                if wid and str(wid).startswith("ws_")
+            }
+
+            user_lookup: Dict[str, Dict[str, str]] = {}
+            if user_ids:
+                placeholders = ",".join("?" for _ in user_ids)
+                for urow in conn.execute(
+                    f"SELECT id, name, email FROM users WHERE id IN ({placeholders})",
+                    tuple(user_ids),
+                ).fetchall():
+                    user_lookup[str(urow["id"])] = {
+                        "name": str(urow["name"]),
+                        "email": str(urow["email"]),
+                    }
+
+            ws_lookup: Dict[str, str] = {}
+            if ws_ids:
+                placeholders = ",".join("?" for _ in ws_ids)
+                for wrow in conn.execute(
+                    f"SELECT id, name FROM workspaces WHERE id IN ({placeholders})",
+                    tuple(ws_ids),
+                ).fetchall():
+                    ws_lookup[str(wrow["id"])] = str(wrow["name"])
+
             out: List[Dict[str, Any]] = []
             for r in rows:
                 try:
                     meta = json.loads(r["metadata"]) if r["metadata"] else {}
                 except Exception:
                     meta = {}
+                safe_meta = _sanitize_audit_metadata(meta)
+
+                actor_id_str = str(r["actor_id"] or "")
+                res_id_str = str(r["resource_id"]) if r["resource_id"] else None
+                ws_id_str = str(r["workstation_id"]) if r["workstation_id"] else None
+                res_type_str = str(r["resource_type"] or "").lower()
+
+                actor_info = user_lookup.get(actor_id_str)
+                actor_name: Optional[str] = actor_info["name"] if actor_info else None
+                actor_email: Optional[str] = actor_info["email"] if actor_info else None
+
+                target_name: Optional[str] = None
+                if res_id_str and res_id_str != actor_id_str:
+                    if res_type_str in ("workspace", "vault"):
+                        target_name = ws_lookup.get(res_id_str)
+                    else:
+                        target_info = user_lookup.get(res_id_str)
+                        target_name = target_info["name"] if target_info else ws_lookup.get(res_id_str)
+
+                workspace_name: Optional[str] = None
+                if ws_id_str and ws_id_str in ws_lookup:
+                    workspace_name = ws_lookup[ws_id_str]
+                elif res_id_str and res_id_str in ws_lookup:
+                    workspace_name = ws_lookup[res_id_str]
+
                 out.append(
                     {
                         "id": r["id"],
                         "actorId": r["actor_id"],
+                        "actorName": actor_name,
+                        "actorEmail": actor_email,
                         "role": r["role"],
                         "organizationId": r["organization_id"],
                         "workspaceId": r["workstation_id"],
+                        "workspaceName": workspace_name,
                         "action": r["action"],
                         "resourceType": r["resource_type"],
                         "resourceId": r["resource_id"],
-                        "metadata": _sanitize_audit_metadata(meta),
+                        "targetName": target_name,
+                        "metadata": safe_meta,
                         "createdAt": r["created_at"],
                     }
                 )

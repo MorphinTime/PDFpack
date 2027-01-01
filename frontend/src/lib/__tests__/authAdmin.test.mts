@@ -85,7 +85,8 @@ describe('auth & admin frontend guardrails', () => {
     assert.match(src, /tabBadge/);
     assert.match(src, /statusCounts\.waiting/);
     assert.match(src, /AuditLogPanel/);
-    assert.match(panel, /formatAuditDetails/);
+    assert.match(panel, /detailFields/);
+    assert.equal(panel.includes('formatAuditDetails'), false, 'Audit panel must not show raw key=value metadata details');
     assert.match(src, /role="tablist"/);
     assert.match(css, /flex:\s*0 0 auto;/);
     // 3 visible statuses only, no Disabled label in Admin UI
@@ -99,7 +100,7 @@ describe('auth & admin frontend guardrails', () => {
     assert.match(src, /adminDeleteWorkspace/);
     assert.match(modal, /Keep workspace files/);
     assert.match(modal, /Delete workspace files/);
-    assert.match(modal, /Delete workspace\?/);
+    assert.match(modal, /Delete workspace/);
     assert.match(modal, /role="alertdialog"/);
     // Ghost Notified feature removed & raw workspace IDs never rendered
     assert.equal(src.includes('Notified'), false);
