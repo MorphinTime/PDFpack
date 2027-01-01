@@ -282,8 +282,9 @@
   font-family: var(--font-mono);
   font-size: var(--text-micro);
   color: var(--muted);
-  max-width: 260px;
+  max-width: 240px;
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .selfHint {
@@ -528,7 +529,9 @@
   .telInput {
     min-width: 0;
     width: 100%;
+    height: 44px;
     min-height: 44px;
+    flex: 0 0 auto;
   }
   .settingRow {
     flex-direction: column;

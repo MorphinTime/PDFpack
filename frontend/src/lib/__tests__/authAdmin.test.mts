@@ -77,10 +77,14 @@ describe('auth & admin frontend guardrails', () => {
     assert.match(src, /logoutWorkstation/);
     assert.match(src, /e\.key === 'Escape'/);
     assert.match(src, /useModalFocusTrap/);
+    assert.match(src, /modal-surface/);
+    assert.match(src, /modal-backdrop--exiting/);
+    assert.equal(src.includes('modal-content'), false, 'Use .modal-surface instead of nonexistent .modal-content');
   });
 
   it('keeps Admin panel equipped with masked WhatsApp settings, role controls, and audit details', () => {
     const src = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/page.tsx'), 'utf8');
+    const css = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/admin.module.css'), 'utf8');
     assert.match(src, /whatsappNotifyMasked/);
     assert.match(src, /adminTestNotify/);
     assert.match(src, /clearWhatsappNotifyNumber/);
@@ -89,5 +93,6 @@ describe('auth & admin frontend guardrails', () => {
     assert.match(src, /Remove admin/);
     assert.match(src, /formatAuditDetails/);
     assert.match(src, /role="tablist"/);
+    assert.match(css, /flex:\s*0 0 auto;/);
   });
 });
