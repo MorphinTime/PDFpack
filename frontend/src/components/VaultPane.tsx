@@ -35,6 +35,12 @@ import {
   normalizeSha256,
   shortSha256,
 } from '../lib/vaultDuplicates';
+import {
+  countMatchedDocs,
+  getDocHitCount,
+  resolveVaultSearchHitCounts,
+  sumDocHitCounts,
+} from '../lib/vaultSearchHits';
 import { downloadMasterPdfBlob } from '../lib/api';
 import { MOTION_DUR, prefersReducedMotion } from '../lib/motion';
 import { ConfirmModal } from './ConfirmModal';
@@ -84,6 +90,10 @@ export const VaultPane: React.FC = () => {
     deleteVaultDocument,
     bulkDeleteVaultDocuments,
     highlightedVaultDocId,
+    searchScope,
+    lastSearchQuery,
+    isSearching,
+    searchResponse,
   } = useWorkstationStore(
     useShallow((s) => ({
       document: s.document,
@@ -104,6 +114,10 @@ export const VaultPane: React.FC = () => {
       deleteVaultDocument: s.deleteVaultDocument,
       bulkDeleteVaultDocuments: s.bulkDeleteVaultDocuments,
       highlightedVaultDocId: s.highlightedVaultDocId,
+      searchScope: s.searchScope,
+      lastSearchQuery: s.lastSearchQuery,
+      isSearching: s.isSearching,
+      searchResponse: s.searchResponse,
     }))
   );
 
@@ -314,6 +328,25 @@ export const VaultPane: React.FC = () => {
   const fullCountsBySha = useMemo(
     () => groupVaultDocumentsBySha(vaultDocuments).countsBySha,
     [vaultDocuments]
+  );
+
+  const vaultHitSummary = useMemo(
+    () =>
+      resolveVaultSearchHitCounts({
+        searchScope,
+        lastSearchQuery,
+        isSearching,
+        searchResponse,
+      }),
+    [searchScope, lastSearchQuery, isSearching, searchResponse]
+  );
+
+  const matchedDocsInList = useMemo(
+    () =>
+      vaultHitSummary.isActive
+        ? countMatchedDocs(filteredDocs, vaultHitSummary.countsByDocId)
+        : 0,
+    [vaultHitSummary, filteredDocs]
   );
 
   const highlightedSha = useMemo(() => {
@@ -660,8 +693,24 @@ export const VaultPane: React.FC = () => {
               onChange={handleToggleSelectAllVisible}
               label="Select all"
             />
-            <span className="vault-list-meta-count">
-              {filteredSelection.selectedSheetCount > 0 ? (
+            <span
+              className={`vault-list-meta-count${vaultHitSummary.isActive && matchedDocsInList > 0 ? ' vault-list-meta-matched' : ''}`}
+              title={
+                vaultHitSummary.isActive
+                  ? `${matchedDocsInList} of ${filteredDocs.length} ${filteredDocs.length === 1 ? 'file' : 'files'} have matches`
+                  : undefined
+              }
+              aria-label={
+                vaultHitSummary.isActive
+                  ? `${matchedDocsInList} of ${filteredDocs.length} files matched`
+                  : undefined
+              }
+            >
+              {vaultHitSummary.isActive ? (
+                <>
+                  {matchedDocsInList}/{filteredDocs.length} matched
+                </>
+              ) : filteredSelection.selectedSheetCount > 0 ? (
                 <>
                   {filteredSelection.selectedSheetCount}/{filteredSelection.totalSheetCount}p
                 </>
@@ -825,6 +874,9 @@ export const VaultPane: React.FC = () => {
                   shaNorm ? (fullCountsBySha.get(shaNorm) ?? 1) : 1
                 );
                 const showSplitDupBadge = !options?.inCluster && (doc.is_duplicate || totalDupCount > 1);
+                const docHitCount = vaultHitSummary.isActive
+                  ? getDocHitCount(vaultHitSummary.countsByDocId, doc.document_id)
+                  : 0;
 
                 return (
                   <div
@@ -881,6 +933,15 @@ export const VaultPane: React.FC = () => {
                               ×{totalDupCount}
                             </span>
                           )}
+                          {docHitCount > 0 && (
+                            <span
+                              className="vault-hit-badge"
+                              title={`${docHitCount} ${docHitCount === 1 ? 'match' : 'matches'} in this file`}
+                              aria-label={`${docHitCount} ${docHitCount === 1 ? 'match' : 'matches'}`}
+                            >
+                              {docHitCount}
+                            </span>
+                          )}
                         </div>
                         <div
                           className={`vault-doc-meta${docSelection.selectedCount > 0 ? ' vault-doc-meta-selected' : ''}`}
@@ -920,6 +981,9 @@ export const VaultPane: React.FC = () => {
                   ? false
                   : Boolean(collapsedDupGroups[entry.sha256]);
               const clusterSha = shortSha256(entry.sha256);
+              const clusterHitTotal = vaultHitSummary.isActive
+                ? sumDocHitCounts(entry.docs, vaultHitSummary.countsByDocId)
+                : 0;
               return (
                 <div
                   key={`pane-dup-${entry.sha256}`}
@@ -943,6 +1007,15 @@ export const VaultPane: React.FC = () => {
                     <span className="vault-dup-cluster-meta">
                       {clusterSha ?? 'Identical content'}
                     </span>
+                    {isCollapsed && clusterHitTotal > 0 && (
+                      <span
+                        className="vault-hit-badge"
+                        title={`${clusterHitTotal} total ${clusterHitTotal === 1 ? 'match' : 'matches'} across ${entry.count} copies`}
+                        aria-label={`${clusterHitTotal} total ${clusterHitTotal === 1 ? 'match' : 'matches'}`}
+                      >
+                        {clusterHitTotal}
+                      </span>
+                    )}
                   </button>
                   <div className="vault-dup-cluster-body" data-collapsed={isCollapsed ? 'true' : 'false'}>
                     <div className="vault-dup-cluster-body-inner">

@@ -3011,6 +3011,11 @@ main [style*="overflow"] {
   white-space: nowrap;
 }
 
+.vault-list-meta-matched {
+  color: var(--primary);
+  font-weight: 600;
+}
+
 /* Smooth height/opacity reveal for two-row bulk selection bar (zero list jump, zero wrap/squeeze) */
 .vault-bulk-bar-wrap {
   display: grid;
@@ -3421,6 +3426,26 @@ main [style*="overflow"] {
 
 .vault-dup-badge--strong {
   font-weight: 600;
+}
+
+.vault-hit-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  background-color: var(--primary-surface);
+  color: var(--primary);
+  border: 1px solid var(--primary-border);
+  white-space: nowrap;
 }
 
 .vault-dup-cluster {
