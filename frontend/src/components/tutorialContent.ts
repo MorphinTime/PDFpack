@@ -22,5 +22,5 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   { id: 'search', text: 'Click the PDF, type in the top search box, then click Search.' },
   { id: 'match', text: 'Open the Matches strip on the right.' },
   { id: 'pages', text: 'Open the Pages strip on the left; tick pages to add them to the WorkPack.' },
-  { id: 'export', text: 'Click Export WorkPack on the right, keep Cover page on in the popup, then click Download PDF.' },
+  { id: 'export', text: 'Click Export WorkPack on the right, keep Cover page on, then click Download PDF in the popup.' },
 ];
