@@ -273,6 +273,27 @@ async def cancel_user_pin_reset(
         raise _map_domain_error(exc)
 
 
+@router.post("/users/{user_id}/lock", response_model=UserActionResponse)
+async def lock_user(
+    user_id: str,
+    request: Request,
+    identity: UserIdentity = Depends(require_role(["admin"])),
+):
+    """Locks an approved user account until an admin unlocks it and revokes active sessions."""
+    enforce_same_origin(request)
+    try:
+        user, idempotent = await asyncio.to_thread(
+            repo.lock_user_account,
+            user_id=user_id,
+            actor_id=identity.user_id,
+            actor_role=identity.role,
+        )
+        await revoke_user_sessions_async(user_id)
+        return UserActionResponse(user=user, idempotent=idempotent)
+    except AuthDomainError as exc:
+        raise _map_domain_error(exc)
+
+
 @router.post("/users/{user_id}/unlock", response_model=UnlockUserResponse)
 async def unlock_user(
     user_id: str,

@@ -731,6 +731,14 @@ async def login(req: LoginRequest, request: Request, response: Response):
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail={"code": "ACCOUNT_DISABLED", "message": "Your account has been disabled."},
             )
+        if user.get("adminLocked"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "ACCOUNT_LOCKED",
+                    "message": "Your account is locked. Contact an admin to unlock it.",
+                },
+            )
 
         if user.get("pin_hash") and needs_rehash_pin(user["pin_hash"]):
             new_hash = await asyncio.to_thread(hash_pin, pin)

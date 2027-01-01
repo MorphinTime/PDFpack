@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   KeyRound,
+  Lock,
   LockOpen,
   LogOut,
   RefreshCw,
@@ -25,6 +26,7 @@ import {
   adminDeleteUser,
   adminDeleteWorkspace,
   adminIssuePinReset,
+  adminLockUser,
   adminSetUserRole,
   adminUnlockUser,
   adminUserAction,
@@ -478,6 +480,22 @@ export default function AdminPage() {
     }
   };
 
+  const handleLockUser = async (user: AuthUser) => {
+    if (busyUserId) return;
+    setBusyUserId(user.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await adminLockUser(user.id);
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, ...res.user } : u)));
+      setNotice(`Locked ${user.email}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not lock account.');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
   const handleUnlockUser = async (user: AuthUser) => {
     if (busyUserId) return;
     setBusyUserId(user.id);
@@ -518,7 +536,9 @@ export default function AdminPage() {
     return `${styles.statusPill} ${styles.statusRejected}`;
   };
 
-  const activeAdminCount = users.filter((u) => u.role === 'admin' && normalizeUserStatus(u.status) === 'approved').length;
+  const activeAdminCount = users.filter(
+    (u) => u.role === 'admin' && normalizeUserStatus(u.status) === 'approved' && !u.adminLocked
+  ).length;
 
   const handleSignOut = useCallback(async () => {
     if (signingOut) return;
@@ -700,7 +720,8 @@ export default function AdminPage() {
                           !statusFilter &&
                           !debouncedUserSearch;
                         const isLocked = Boolean(
-                          u.lockedUntil && new Date(u.lockedUntil).getTime() > usersLoadedAt
+                          u.adminLocked ||
+                            (u.lockedUntil && new Date(u.lockedUntil).getTime() > usersLoadedAt)
                         );
                         const menuActions: UserMenuAction[] =
                           normStatus === 'pending'
@@ -781,23 +802,28 @@ export default function AdminPage() {
                                           },
                                         ]
                                       : []),
-                                  {
-                                    id: 'reject',
-                                    label: 'Reject',
-                                    icon: <UserX size={15} strokeWidth={1.75} />,
-                                    dividerBefore: true,
-                                    disabled: busyUserId === u.id || isSelf || isLastAdmin,
-                                    title: isSelf
-                                      ? 'You cannot reject your own account'
-                                      : isLastAdmin
-                                        ? 'You cannot reject the last active admin'
-                                        : undefined,
-                                    onSelect: () => void handleUserAction(u.id, 'reject'),
-                                  },
+                                  ...(!isLocked
+                                    ? [
+                                        {
+                                          id: 'lock',
+                                          label: 'Lock account',
+                                          icon: <Lock size={15} strokeWidth={1.75} />,
+                                          dividerBefore: true,
+                                          disabled: busyUserId === u.id || isSelf || isLastAdmin,
+                                          title: isSelf
+                                            ? 'You cannot lock your own account'
+                                            : isLastAdmin
+                                              ? 'You cannot lock the last active admin'
+                                              : undefined,
+                                          onSelect: () => void handleLockUser(u),
+                                        },
+                                      ]
+                                    : []),
                                   {
                                     id: 'delete-user',
                                     label: 'Delete user',
                                     icon: <Trash2 size={15} strokeWidth={1.75} />,
+                                    dividerBefore: isLocked,
                                     danger: true,
                                     disabled: busyUserId === u.id || isSelf || isLastAdmin,
                                     title: isSelf

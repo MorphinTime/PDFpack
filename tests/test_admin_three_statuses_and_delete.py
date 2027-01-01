@@ -889,6 +889,106 @@ def test_audit_search_precision_excludes_hidden_metadata_and_ranks_phrases(isola
     assert _search("approved rejected")["pagination"]["totalItems"] == 0
 
 
+def test_admin_lock_and_unlock_user_flow_and_guards(isolated_admin_env):
+    client, test_repo, _ = isolated_admin_env
+    admin1, admin1_cookie = _setup_admin(client)
+
+    # Waiting user cannot be locked (only approved users can)
+    waiting = _register_user(client, "Waiting User", "waiting-lock@pdfpack.test")
+    lock_waiting = client.post(
+        f"/api/v1/admin/users/{waiting['id']}/lock",
+        cookies={"pdfpack_session": admin1_cookie},
+    )
+    assert lock_waiting.status_code == 409
+    assert lock_waiting.json()["error"]["code"] == "INVALID_TRANSITION"
+
+    # Approve a regular user and sign them in
+    member = _register_user(client, "Lock Target", "lock-target@pdfpack.test", pin="246810")
+    assert client.post(
+        f"/api/v1/admin/users/{member['id']}/approve",
+        cookies={"pdfpack_session": admin1_cookie},
+    ).status_code == 200
+    member_login = client.post("/api/v1/auth/login", json={"email": "lock-target@pdfpack.test", "pin": "246810"})
+    assert member_login.status_code == 200
+    member_cookie = member_login.cookies.get("pdfpack_session")
+
+    # Non-admin cannot lock
+    assert client.post(
+        f"/api/v1/admin/users/{admin1['id']}/lock",
+        cookies={"pdfpack_session": member_cookie},
+    ).status_code == 403
+
+    # Admin cannot lock self
+    self_lock = client.post(
+        f"/api/v1/admin/users/{admin1['id']}/lock",
+        cookies={"pdfpack_session": admin1_cookie},
+    )
+    assert self_lock.status_code == 409
+    assert self_lock.json()["error"]["code"] == "CANNOT_LOCK_SELF"
+
+    # Last active admin guard
+    from pdfpack_common.repositories.sqlite_auth import AuthDomainError
+
+    with pytest.raises(AuthDomainError) as last_lock_err:
+        test_repo.lock_user_account(
+            user_id=admin1["id"],
+            actor_id="usr_external_admin",
+            actor_role="admin",
+        )
+    assert last_lock_err.value.code == "LAST_ADMIN"
+
+    # Lock regular user succeeds and keeps status 'approved' with adminLocked=True
+    locked = client.post(
+        f"/api/v1/admin/users/{member['id']}/lock",
+        cookies={"pdfpack_session": admin1_cookie},
+    )
+    assert locked.status_code == 200
+    assert locked.json()["idempotent"] is False
+    assert locked.json()["user"]["status"] == "approved"
+    assert locked.json()["user"]["adminLocked"] is True
+
+    # Locking again is idempotent
+    locked_again = client.post(
+        f"/api/v1/admin/users/{member['id']}/lock",
+        cookies={"pdfpack_session": admin1_cookie},
+    )
+    assert locked_again.status_code == 200
+    assert locked_again.json()["idempotent"] is True
+    assert locked_again.json()["user"]["adminLocked"] is True
+
+    # Existing session is immediately invalidated
+    assert client.get("/api/v1/auth/account", cookies={"pdfpack_session": member_cookie}).status_code == 401
+
+    # Login returns 403 ACCOUNT_LOCKED with a clear message after PIN check
+    blocked_login = client.post("/api/v1/auth/login", json={"email": "lock-target@pdfpack.test", "pin": "246810"})
+    assert blocked_login.status_code == 403
+    assert blocked_login.json()["error"]["code"] == "ACCOUNT_LOCKED"
+    assert "locked" in blocked_login.json()["error"]["message"].lower()
+
+    # Wrong PIN still returns 401 (does not leak lock state before PIN check)
+    wrong_pin_login = client.post("/api/v1/auth/login", json={"email": "lock-target@pdfpack.test", "pin": "999999"})
+    assert wrong_pin_login.status_code == 401
+
+    # Unlock clears adminLocked and allows login again
+    unlocked = client.post(
+        f"/api/v1/admin/users/{member['id']}/unlock",
+        cookies={"pdfpack_session": admin1_cookie},
+    )
+    assert unlocked.status_code == 200
+    assert unlocked.json()["unlocked"] is True
+    assert unlocked.json()["user"]["adminLocked"] is False
+
+    ok_login = client.post("/api/v1/auth/login", json={"email": "lock-target@pdfpack.test", "pin": "246810"})
+    assert ok_login.status_code == 200
+
+    # Audit log includes both locked and unlocked events
+    lock_logs, _ = test_repo.list_audit_logs(action="admin.user.locked")
+    unlock_logs, _ = test_repo.list_audit_logs(action="admin.user.unlocked")
+    assert len(lock_logs) == 1
+    assert len(unlock_logs) == 1
+
+
+
 
 
 

@@ -18,6 +18,7 @@ export type AuthErrorKind =
   | 'server'
   | 'validation'
   | 'pending'
+  | 'locked'
   | 'unknown';
 
 export interface ClassifiedAuthError {
@@ -134,6 +135,9 @@ export function classifyAuthError(err: unknown, fallback: string): ClassifiedAut
   }
   if (e.code === 'ACCOUNT_PENDING') {
     return { kind: 'pending', message: rawMessage, retryable: false };
+  }
+  if (e.code === 'ACCOUNT_LOCKED') {
+    return { kind: 'locked', message: rawMessage, retryable: false };
   }
   if (e.code === 'AUTH_EXPIRED' || e.status === 401) {
     return {

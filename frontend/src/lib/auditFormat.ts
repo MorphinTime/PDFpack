@@ -381,7 +381,8 @@ export function getAuditCategory(action: string): AuditCategory {
     a.includes('rejected') ||
     a.includes('disabled') ||
     a.includes('deleted') ||
-    a.includes('override')
+    a.includes('override') ||
+    a === 'admin.user.locked'
   ) {
     return 'warning';
   }
@@ -446,6 +447,10 @@ export function formatAuditActionLabel(action: string): string {
     case 'admin.user.rejected':
     case 'admin.user.disabled':
       return 'Rejected';
+    case 'admin.user.locked':
+      return 'Locked';
+    case 'admin.user.unlocked':
+      return 'Account unlocked';
     case 'admin.request.deleted':
       return 'Request deleted';
     case 'admin.user.deleted':
@@ -524,6 +529,10 @@ function formatSummaryAndNote(
       return { summary: `${actor} approved ${targetPossessive}`, note: null };
     case 'admin.user.rejected':
       return { summary: `${actor} rejected ${targetPossessive}`, note: null };
+    case 'admin.user.locked':
+      return { summary: `${actor} locked ${targetPossessive}`, note: null };
+    case 'admin.user.unlocked':
+      return { summary: `${actor} unlocked ${targetPossessive}`, note: null };
     case 'admin.user.disabled':
       // Legacy historical audit events: displayed as Rejected to match the 3-status model.
       return { summary: `${actor} rejected ${targetPossessive}`, note: 'Recorded under the old Disabled status' };

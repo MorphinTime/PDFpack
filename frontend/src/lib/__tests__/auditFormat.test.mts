@@ -87,6 +87,33 @@ describe('audit log plain-language formatting', () => {
     assert.equal(approved.summary, 'Janak Rathod approved Alex Rivera’s account');
     assert.equal(approved.actionLabel, 'Approved');
 
+    const locked = formatAuditEntry(
+      makeEntry({
+        action: 'admin.user.locked',
+        resourceType: 'user',
+        resourceId: 'usr_2222333344445555',
+        metadata: {},
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(locked.actionLabel, 'Locked');
+    assert.equal(locked.summary, 'Janak Rathod locked Alex Rivera’s account');
+    assert.equal(locked.category, 'warning');
+
+    const unlocked = formatAuditEntry(
+      makeEntry({
+        action: 'admin.user.unlocked',
+        resourceType: 'user',
+        resourceId: 'usr_2222333344445555',
+        metadata: {},
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(unlocked.actionLabel, 'Account unlocked');
+    assert.equal(unlocked.summary, 'Janak Rathod unlocked Alex Rivera’s account');
+
     const legacyDisabled = formatAuditEntry(
       makeEntry({
         action: 'admin.user.disabled',

@@ -371,6 +371,11 @@ async def get_current_identity(request: Request) -> UserIdentity:
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail="Account is not active. Please sign in again.",
                 )
+            if user.get("adminLocked"):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Your account is locked. Contact an admin to unlock it.",
+                )
             bound_ws = payload.get("ws_id") or user.get("workspaceId") or header_ws
             return UserIdentity(
                 user_id=user_id,

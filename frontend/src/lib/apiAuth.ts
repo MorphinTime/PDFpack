@@ -57,6 +57,7 @@ export interface AuthUser {
   workspaceName?: string | null;
   failedPinAttempts: number;
   lockedUntil: string | null;
+  adminLocked?: boolean;
   createdAt: string;
   updatedAt: string;
   approvedAt: string | null;
@@ -431,6 +432,16 @@ export async function adminCancelPinReset(
     method: 'DELETE',
   });
   if (!res.ok) throw await parseError(res, 'Could not cancel reset request.');
+  return res.json();
+}
+
+export async function adminLockUser(
+  userId: string
+): Promise<{ user: AuthUser; idempotent: boolean }> {
+  const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(userId)}/lock`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not lock account.');
   return res.json();
 }
 

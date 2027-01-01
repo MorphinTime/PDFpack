@@ -18,12 +18,12 @@ from pdfpack_common.repositories.sqlite_common import _escape_like_sql, logger
 
 AUTH_USER_COLUMNS = (
     "id, name, email, role, status, workspace_id, failed_pin_attempts, "
-    "locked_until, created_at, updated_at, approved_at, approved_by, last_login_at"
+    "locked_until, admin_locked, created_at, updated_at, approved_at, approved_by, last_login_at"
 )
 
 AUTH_USER_COLUMNS_JOINED = (
     "u.id, u.name, u.email, u.role, u.status, u.workspace_id, u.failed_pin_attempts, "
-    "u.locked_until, u.created_at, u.updated_at, u.approved_at, u.approved_by, u.last_login_at, "
+    "u.locked_until, u.admin_locked, u.created_at, u.updated_at, u.approved_at, u.approved_by, u.last_login_at, "
     "w.name AS workspace_name"
 )
 
@@ -81,6 +81,7 @@ def _row_to_user(row: sqlite3.Row, *, include_pin_hash: bool = False) -> Dict[st
         "workspaceName": row["workspace_name"] if "workspace_name" in row.keys() else None,
         "failedPinAttempts": int(row["failed_pin_attempts"] or 0),
         "lockedUntil": row["locked_until"],
+        "adminLocked": bool(row["admin_locked"]) if "admin_locked" in row.keys() else False,
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "approvedAt": row["approved_at"],
@@ -134,6 +135,7 @@ _AUDIT_ACTION_LABELS: Dict[str, str] = {
     "admin.user.disabled": "Rejected",
     "admin.user.pin_reset_issued": "Reset code issued",
     "admin.user.pin_reset_cancelled": "Reset cancelled",
+    "admin.user.locked": "Locked",
     "admin.user.unlocked": "Account unlocked",
     "admin.request.deleted": "Request deleted",
     "admin.user.deleted": "User deleted",
@@ -306,6 +308,8 @@ def _format_audit_sentence(
         return f"{actor} issued a PIN reset code for {target_possessive}"
     if a == "admin.user.pin_reset_cancelled":
         return f"{actor} cancelled a PIN reset for {target_possessive}"
+    if a == "admin.user.locked":
+        return f"{actor} locked {target_possessive}"
     if a == "admin.user.unlocked":
         return f"{actor} unlocked {target_possessive}"
     if a == "auth.register.approved":
@@ -1069,6 +1073,7 @@ class SqliteAuthMixin:
                         approved_by = ?,
                         failed_pin_attempts = 0,
                         locked_until = NULL,
+                        admin_locked = 0,
                         updated_at = ?
                     WHERE id = ?
                     """,
@@ -1664,6 +1669,103 @@ class SqliteAuthMixin:
             finally:
                 conn.close()
 
+    def lock_user_account(
+        self,
+        *,
+        user_id: str,
+        actor_id: str,
+        actor_role: str,
+    ) -> Tuple[Dict[str, Any], bool]:
+        """
+        Atomically and idempotently locks an approved user until an admin unlocks them.
+        Protects against self-lockout and locking the last active unlocked admin.
+        Returns (user_dict, idempotent_replay).
+        """
+        now = _utcnow_iso()
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                user_row = conn.execute(
+                    f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+                if user_row is None:
+                    raise AuthDomainError("USER_NOT_FOUND", "User not found.")
+
+                cur_status = _normalize_user_status(user_row["status"])
+                if cur_status != "approved":
+                    raise AuthDomainError(
+                        "INVALID_TRANSITION",
+                        "Only approved users can be locked.",
+                    )
+
+                if bool(user_row["admin_locked"]):
+                    existing = conn.execute(
+                        f"""
+                        SELECT {AUTH_USER_COLUMNS_JOINED}
+                        FROM users u
+                        LEFT JOIN workspaces w ON w.id = u.workspace_id
+                        WHERE u.id = ?
+                        """,
+                        (user_id,),
+                    ).fetchone()
+                    conn.execute("COMMIT")
+                    return _row_to_user(existing), True
+
+                if user_id == actor_id:
+                    raise AuthDomainError("CANNOT_LOCK_SELF", "You cannot lock your own account.")
+
+                if user_row["role"] == "admin":
+                    active_admins = int(
+                        conn.execute(
+                            """
+                            SELECT COUNT(*) AS cnt FROM users
+                            WHERE role = 'admin'
+                              AND status = 'approved'
+                              AND COALESCE(admin_locked, 0) = 0
+                            """
+                        ).fetchone()["cnt"]
+                        or 0
+                    )
+                    if active_admins <= 1:
+                        raise AuthDomainError("LAST_ADMIN", "You cannot lock the last active admin.")
+
+                conn.execute(
+                    """
+                    UPDATE users
+                    SET admin_locked = 1, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (now, user_id),
+                )
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=actor_id,
+                    role=actor_role,
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=user_row["workspace_id"],
+                    action="admin.user.locked",
+                    resource_type="user",
+                    resource_id=user_id,
+                    metadata={"email": user_row["email"], "name": user_row["name"]},
+                )
+                updated = conn.execute(
+                    f"""
+                    SELECT {AUTH_USER_COLUMNS_JOINED}
+                    FROM users u
+                    LEFT JOIN workspaces w ON w.id = u.workspace_id
+                    WHERE u.id = ?
+                    """,
+                    (user_id,),
+                ).fetchone()
+                conn.execute("COMMIT")
+                return _row_to_user(updated), False
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
+
     def unlock_user_account(
         self,
         *,
@@ -1671,7 +1773,7 @@ class SqliteAuthMixin:
         actor_id: str,
         actor_role: str,
     ) -> Dict[str, Any]:
-        """Clears failed PIN attempt counter and lockout timer for a user."""
+        """Clears admin lock, failed PIN attempt counter, and lockout timer for a user."""
         now = _utcnow_iso()
         with self._write_lock:
             conn = self._begin_immediate_tx()
@@ -1685,7 +1787,7 @@ class SqliteAuthMixin:
                 conn.execute(
                     """
                     UPDATE users
-                    SET failed_pin_attempts = 0, locked_until = NULL, updated_at = ?
+                    SET admin_locked = 0, failed_pin_attempts = 0, locked_until = NULL, updated_at = ?
                     WHERE id = ?
                     """,
                     (now, user_id),

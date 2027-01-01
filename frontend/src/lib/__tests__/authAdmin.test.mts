@@ -80,6 +80,9 @@ describe('auth & admin frontend guardrails', () => {
     const panel = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AuditLogPanel.tsx'), 'utf8');
     const css = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/admin.module.css'), 'utf8');
     assert.match(src, /adminSetUserRole/);
+    assert.match(src, /adminLockUser/);
+    assert.match(src, /Lock account/);
+    assert.match(src, /Unlock account/);
     assert.match(src, /Make admin/);
     assert.match(src, /Remove admin/);
     assert.match(src, /tabBadge/);

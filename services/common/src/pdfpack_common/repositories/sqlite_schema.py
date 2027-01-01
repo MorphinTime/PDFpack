@@ -171,6 +171,7 @@ class SqliteSchemaMixin:
                     pin_hash TEXT,
                     failed_pin_attempts INTEGER NOT NULL DEFAULT 0,
                     locked_until TEXT,
+                    admin_locked INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     approved_at TEXT,
@@ -189,6 +190,12 @@ class SqliteSchemaMixin:
                         cursor.execute("ALTER TABLE users DROP COLUMN notified_at;")
                     except sqlite3.OperationalError as exc:
                         if "no such column" not in str(exc).lower():
+                            raise
+                if "admin_locked" not in user_cols:
+                    try:
+                        cursor.execute("ALTER TABLE users ADD COLUMN admin_locked INTEGER NOT NULL DEFAULT 0;")
+                    except sqlite3.OperationalError as exc:
+                        if "duplicate column name" not in str(exc).lower():
                             raise
                 # Safe migration: collapse legacy 'disabled' rows into 'rejected' (3 visible states: Waiting/Approved/Rejected).
                 # The CHECK constraint still allows 'disabled' so rolling upgrades remain non-breaking for old readers/writers.
