@@ -1,0 +1,257 @@
+/* ==========================================================================
+   Admin Notification Live Banner Stack & First-Visit Permission Card
+   Uses semantic design tokens exclusively from 01-base-tokens.css.
+   ========================================================================== */
+
+.recentIconUser {
+  background-color: var(--warning-surface);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+}
+
+.recentIconPin {
+  background-color: var(--primary-surface);
+  border: 1px solid var(--primary-border);
+  color: var(--primary);
+}
+
+.permissionStripActions {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Floating one-time permission prompt in workspace (bottom-right) */
+.permissionFloating {
+  position: fixed;
+  right: 20px;
+  bottom: 48px;
+  width: 348px;
+  max-width: calc(100vw - 24px);
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink);
+  animation: bannerSlideIn var(--dur-normal) var(--ease-standard) both;
+}
+
+.permissionFloatingIcon {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--primary-border);
+  background-color: var(--primary-surface);
+  color: var(--primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.permissionFloatingBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.permissionFloatingTitle {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.permissionFloatingDesc {
+  margin: 0;
+  font-size: var(--text-base);
+  color: var(--body);
+  line-height: 1.4;
+}
+
+/* Floating In-App Banner Stack (top-right below topbar) */
+.bannerStack {
+  position: fixed;
+  top: 72px;
+  right: 20px;
+  width: 368px;
+  max-width: calc(100vw - 24px);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.bannerCard {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--neutral-1);
+  border-left-width: 4px;
+  background-color: var(--surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink);
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity var(--dur-normal) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard);
+  animation: bannerSlideIn var(--dur-normal) var(--ease-standard) both;
+}
+
+.bannerCardUser {
+  border-left-color: var(--warning-text);
+}
+
+.bannerCardPin {
+  border-left-color: var(--primary);
+}
+
+@keyframes bannerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.bannerCardExiting {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+  transition:
+    opacity var(--dur-exit) var(--ease-exit),
+    transform var(--dur-exit) var(--ease-exit);
+}
+
+.bannerIcon {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bannerContent {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bannerHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bannerTitle {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.bannerTime {
+  font-size: var(--text-micro);
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.bannerBody {
+  margin: 0;
+  font-size: var(--text-base);
+  color: var(--body);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.bannerActions {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bannerClose {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  width: 28px;
+  height: 28px;
+  margin: -4px -4px 0 0;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bannerClose:hover {
+    background-color: var(--bg-surface-hover);
+    color: var(--ink);
+  }
+}
+
+.bannerClose:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .bannerStack {
+    top: 68px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-width: none;
+  }
+
+  .permissionFloating {
+    right: 12px;
+    left: 12px;
+    bottom: 16px;
+    width: auto;
+    max-width: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bannerCard,
+  .permissionFloating {
+    animation: none;
+  }
+
+  .bannerCard,
+  .bannerCardExiting,
+  .bannerClose {
+    transition: none;
+  }
+}

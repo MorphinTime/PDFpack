@@ -41,6 +41,7 @@ async def _redis_event_relay():
     import json
     from uuid import UUID
     import redis.asyncio as aioredis
+    from pdfpack_api.admin_events import ADMIN_EVENTS_CHANNEL, admin_event_bus
     from pdfpack_api.events import event_bus
     from pdfpack_api.repository import repo
 
@@ -55,9 +56,26 @@ async def _redis_event_relay():
             r = aioredis.from_url(redis_url, decode_responses=True)
             pubsub = r.pubsub()
             await pubsub.psubscribe("pdfpack:events:*")
-            logger.info("redis_event_relay_active", pattern="pdfpack:events:*")
+            await pubsub.subscribe(ADMIN_EVENTS_CHANNEL)
+            logger.info(
+                "redis_event_relay_active",
+                pattern="pdfpack:events:*",
+                admin_channel=ADMIN_EVENTS_CHANNEL,
+            )
             async for message in pubsub.listen():
-                if message.get("type") == "pmessage":
+                msg_type = message.get("type")
+                if msg_type == "message" and message.get("channel") == ADMIN_EVENTS_CHANNEL:
+                    data_str = message.get("data", "{}")
+                    try:
+                        payload = json.loads(data_str)
+                        evt_name = str(payload.get("event") or "")
+                        evt_data = payload.get("data")
+                        if evt_name and isinstance(evt_data, dict):
+                            await admin_event_bus.publish_local(evt_name, evt_data)
+                    except Exception as parse_err:
+                        logger.debug("redis_admin_relay_parse_err", error=str(parse_err))
+                    continue
+                if msg_type == "pmessage":
                     channel = message.get("channel", "")
                     doc_id_str = channel.replace("pdfpack:events:", "")
                     data_str = message.get("data", "{}")

@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 import structlog
 
+from pdfpack_api.admin_events import publish_admin_event
 from pdfpack_api.auth import (
     UserIdentity,
     _extract_workstation_header,
@@ -614,6 +615,25 @@ async def register(req: RegisterRequest, request: Request, response: Response):
         msg = "Account created and ready to use."
     else:
         msg = "Request sent. An admin needs to approve your account before you can sign in."
+        try:
+            raw_counts = await asyncio.to_thread(repo.get_user_status_counts)
+            waiting = int(raw_counts.get("waiting") or 0)
+            reset_requests = int(raw_counts.get("resetRequests") or 0)
+            await publish_admin_event(
+                "user_request",
+                {
+                    "userId": str(user.get("id") or ""),
+                    "name": str(user.get("name") or ""),
+                    "email": str(user.get("email") or ""),
+                    "counts": {
+                        "waiting": waiting,
+                        "resetRequests": reset_requests,
+                        "totalPending": waiting + reset_requests,
+                    },
+                },
+            )
+        except Exception as notify_exc:
+            logger.debug("admin_user_request_notify_failed", error=str(notify_exc))
 
     result = RegisterResponse(
         status=user["status"],
@@ -1272,11 +1292,34 @@ async def request_pin_reset(req: PinResetRequestBody, request: Request):
     try:
         await _enforce_reset_rate_limit(request, "request")
         client_ip = _get_client_ip(request)
-        await asyncio.to_thread(repo.create_pin_reset_request, email=email, client_ip=client_ip)
+        reset_user_id = await asyncio.to_thread(repo.create_pin_reset_request, email=email, client_ip=client_ip)
     except Exception:
         if idem_scope_key:
             await _call_repo_idempotency("release_idempotency_key", idem_scope_key)
         raise
+
+    if reset_user_id:
+        try:
+            target_user = await asyncio.to_thread(repo.get_user_by_id, reset_user_id)
+            raw_counts = await asyncio.to_thread(repo.get_user_status_counts)
+            waiting = int(raw_counts.get("waiting") or 0)
+            reset_requests = int(raw_counts.get("resetRequests") or 0)
+            if target_user:
+                await publish_admin_event(
+                    "pin_reset_request",
+                    {
+                        "userId": str(reset_user_id),
+                        "name": str(target_user.get("name") or ""),
+                        "email": str(target_user.get("email") or email),
+                        "counts": {
+                            "waiting": waiting,
+                            "resetRequests": reset_requests,
+                            "totalPending": waiting + reset_requests,
+                        },
+                    },
+                )
+        except Exception as notify_exc:
+            logger.debug("admin_pin_reset_notify_failed", error=str(notify_exc))
 
     body = {
         "accepted": True,

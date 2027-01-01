@@ -49,9 +49,12 @@ import {
   type WorkspaceSummary,
 } from '../../lib/apiAuth';
 import { AdminDeleteModal, type DeleteTarget } from './AdminDeleteModal';
+import { AdminNotificationBannerStack } from './AdminNotificationBanner';
 import { AdminResetPinModal } from './AdminResetPinModal';
 import { UserActionsMenu, type UserMenuAction } from './UserActionsMenu';
 import { AuditLogPanel } from './AuditLogPanel';
+import { useAdminNotifications } from '../../hooks/useAdminNotifications';
+import type { NotificationCopy } from '../../lib/adminNotifications';
 import { isRawTechnicalId, type ActorDirectoryEntry } from '../../lib/auditFormat';
 import styles from './admin.module.css';
 
@@ -550,6 +553,37 @@ export default function AdminPage() {
     }
   }, [signingOut]);
 
+  const handleReviewNotification = useCallback(
+    (copy: NotificationCopy) => {
+      setError(null);
+      setNotice(null);
+      setTab('users');
+      setStatusFilter(copy.targetStatus);
+      void loadUsers(1);
+    },
+    [loadUsers]
+  );
+
+  const notifications = useAdminNotifications({
+    enabled: Boolean(currentUserId),
+    onIncomingEvent: () => {
+      if (tab === 'users') {
+        void loadUsers(usersMeta.page);
+      }
+    },
+    onCountsUpdated: (next) => {
+      setStatusCounts((prev) => ({
+        ...prev,
+        waiting: next.waiting,
+        resetRequests: next.resetRequests,
+      }));
+      setStatusCountsLoaded(true);
+    },
+    onReviewTarget: handleReviewNotification,
+  });
+
+  const pendingBadgeCount = statusCounts.waiting + (statusCounts.resetRequests ?? 0);
+
   return (
     <div className={`${styles.page} ${tab === 'audit' ? styles.pageAudit : ''}`}>
       <header className={styles.topbar}>
@@ -595,9 +629,12 @@ export default function AdminPage() {
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
             >
               {item.label}
-              {item.id === 'users' && statusCounts.waiting > 0 && (
-                <span className={styles.tabBadge} aria-label={`${statusCounts.waiting} waiting`}>
-                  {statusCounts.waiting}
+              {item.id === 'users' && pendingBadgeCount > 0 && (
+                <span
+                  className={styles.tabBadge}
+                  aria-label={`${statusCounts.waiting} waiting, ${statusCounts.resetRequests ?? 0} reset requested`}
+                >
+                  {pendingBadgeCount}
                 </span>
               )}
             </button>
@@ -1107,6 +1144,12 @@ export default function AdminPage() {
         error={resetError}
         onCancel={closeResetPinModal}
         onIssue={(userId) => void handleIssuePinReset(userId)}
+      />
+
+      <AdminNotificationBannerStack
+        banners={notifications.banners}
+        onReview={handleReviewNotification}
+        onDismiss={notifications.dismissBanner}
       />
     </div>
   );

@@ -558,3 +558,13 @@ export async function fetchAdminWorkspaces(): Promise<{ data: WorkspaceSummary[]
   if (!res.ok) throw await parseError(res, 'Could not load workspaces.');
   return res.json();
 }
+
+export async function fetchAdminNotificationSummary(): Promise<{
+  waiting: number;
+  resetRequests: number;
+  totalPending: number;
+}> {
+  const res = await apiFetch(`${API_BASE}/admin/notifications/summary`, { method: 'GET' });
+  if (!res.ok) throw await parseError(res, 'Could not load notification counts.');
+  return res.json();
+}

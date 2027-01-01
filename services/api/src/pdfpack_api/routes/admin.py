@@ -12,8 +12,10 @@ from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from pdfpack_api.admin_events import admin_event_bus, publish_admin_event
 from pdfpack_api.auth import UserIdentity, require_role
 from pdfpack_api.repository import repo
 from pdfpack_api.services.auth_service import (
@@ -116,8 +118,33 @@ class AuditLogListResponse(BaseModel):
     dayCounts: Dict[str, int] = Field(default_factory=dict)
 
 
+class AdminNotificationSummaryResponse(BaseModel):
+    waiting: int
+    resetRequests: int
+    totalPending: int
+
+
 class WorkspacesResponse(BaseModel):
     data: List[Dict[str, Any]]
+
+
+async def _load_notification_summary() -> Dict[str, Any]:
+    counts = await asyncio.to_thread(repo.get_user_status_counts)
+    waiting = int(counts.get("waiting") or 0)
+    reset_requests = int(counts.get("resetRequests") or 0)
+    return {
+        "waiting": waiting,
+        "resetRequests": reset_requests,
+        "totalPending": waiting + reset_requests,
+    }
+
+
+async def _broadcast_counts_updated() -> None:
+    try:
+        summary = await _load_notification_summary()
+        await publish_admin_event("counts_updated", {"counts": summary})
+    except Exception:
+        pass
 
 
 def _map_domain_error(exc: AuthDomainError) -> HTTPException:
@@ -126,6 +153,27 @@ def _map_domain_error(exc: AuthDomainError) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail={"code": exc.code, "message": exc.message},
+    )
+
+
+@router.get("/notifications/summary", response_model=AdminNotificationSummaryResponse)
+async def get_notification_summary():
+    """Returns current pending access request and PIN reset request counts."""
+    summary = await _load_notification_summary()
+    return AdminNotificationSummaryResponse(**summary)
+
+
+@router.get("/notifications/events")
+async def stream_admin_notifications():
+    """Server-Sent Events stream delivering real-time admin alerts."""
+    return StreamingResponse(
+        admin_event_bus.event_generator(_load_notification_summary),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
@@ -170,6 +218,8 @@ async def approve_user(
             actor_id=identity.user_id,
             actor_role=identity.role,
         )
+        if not idempotent:
+            await _broadcast_counts_updated()
         return UserActionResponse(user=user, idempotent=idempotent)
     except AuthDomainError as exc:
         raise _map_domain_error(exc)
@@ -190,6 +240,8 @@ async def reject_user(
             actor_role=identity.role,
         )
         await revoke_user_sessions_async(user_id)
+        if not idempotent:
+            await _broadcast_counts_updated()
         return UserActionResponse(user=user, idempotent=idempotent)
     except AuthDomainError as exc:
         raise _map_domain_error(exc)
@@ -243,6 +295,7 @@ async def issue_user_pin_reset(
             actor_id=identity.user_id,
             actor_role=identity.role,
         )
+        await _broadcast_counts_updated()
         return PinResetIssueResponse(
             resetCode=reset_code,
             expiresAt=meta["expiresAt"],
@@ -268,6 +321,8 @@ async def cancel_user_pin_reset(
             actor_id=identity.user_id,
             actor_role=identity.role,
         )
+        if cancelled:
+            await _broadcast_counts_updated()
         return PinResetCancelResponse(cancelled=cancelled, userId=user_id)
     except AuthDomainError as exc:
         raise _map_domain_error(exc)
@@ -359,6 +414,7 @@ async def delete_request(
             actor_role=identity.role,
         )
         await revoke_user_sessions_async(request_id)
+        await _broadcast_counts_updated()
         return DeleteRecordResponse(**result)
     except AuthDomainError as exc:
         raise _map_domain_error(exc)
@@ -403,6 +459,7 @@ async def delete_user(
             workspace_action=workspaceAction,
             deleted_documents=deleted_docs,
         )
+        await _broadcast_counts_updated()
         return DeleteRecordResponse(**result)
     except AuthDomainError as exc:
         raise _map_domain_error(exc)

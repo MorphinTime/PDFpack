@@ -15,6 +15,7 @@ import { setTutorialOpener, shouldAutoOpenTutorial } from '../lib/tutorialStorag
 import { GlobalConfirmModal, isConfirmDialogOpen } from '../components/ConfirmModal';
 import { DuplicateFileModal } from '../components/DuplicateFileModal';
 import { DesktopOnlyGate } from '../components/DesktopOnlyGate';
+import { AdminWorkspaceNotifications } from '../components/AdminWorkspaceNotifications';
 import {
   SheetFlightOverlay,
   launchSheetFlight,
@@ -425,6 +426,7 @@ function WorkstationContent() {
       )}
       <DuplicateFileModal />
       <GlobalConfirmModal />
+      <AdminWorkspaceNotifications />
       <SheetFlightOverlay />
       <CadStampOverlay />
     </div>
