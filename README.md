@@ -23,7 +23,7 @@ PDFpack is a self-hosted app for searching engineering drawing packages, P&IDs, 
 - **Search modes:** Match tags (`PT-001A`), phrases, boolean expressions (`AND`/`OR`/`NOT`), proximity (`NEAR/N`), wildcards (`*`, `?`), regex, and stacked ISA-5.1 P&ID instrument balloons.
 - **Five match tiers:** Exact native and OCR hits stay separate from normalized variants, optical lookalikes (`O`/`0`, `I`/`1`/`L`, `S`/`5`), and fuzzy candidates. Guesses are never promoted to exact matches.
 - **Coordinate highlights:** Reversible affine transforms map PDF point coordinates to high-DPI browser canvases at `0°`, `90°`, `180°`, and `270°` rotations.
-- **Local OCR:** Isolated Tesseract 5 workers process scanned blueprints with tiled large-format handling, morphological line-thinning, and 4-angle passes.
+- **Server-side OCR:** Isolated Tesseract 5 workers on the PDFpack server process scanned blueprints with tiled large-format handling, morphological line-thinning, and 4-angle passes.
 - **Lossless slicing:** Pages are extracted and reordered directly from master PDF byte streams without re-encoding or rasterizing. Pre- and post-slice SHA-256 checks verify each export.
 - **Export safety gates:** Unindexed pages block export (`HTTP 409`) unless a `safety_officer` or `admin` overrides the check with a logged reason.
 - **Reviewer UI:** A 4-pane Next.js 16 and PDF.js workstation with live SSE progress, 5 MB chunked resumable uploads, a Page 1 orientation preview, and keyboard shortcuts (`J`/`K`, `Space`, `E`, `Esc`).
@@ -62,7 +62,7 @@ Open the workstation:
 | `EXACT` | `PT-001A` | Literal boundary match with no variants, lookalikes, or fuzzy edits |
 | `TAG` | `PT 001A`, `10-FV-102B` | Boundary-safe alphanumeric match across `-`, `_`, `/`, `.`, and whitespace |
 | `PHRASE` | `"FEEDWATER CONTROL"` | Word-boundary spatial phrase match with OCR/fuzzy tolerance and hyphenated line breaks |
-| `SPEC_RANGE` | `>=150 PSI`, `100..500`, `DN50` | Canonical unit conversion (bar/psi, mm/in, DN↔inches), tolerances (`±5%`), and B-tree range scan |
+| `SPEC_RANGE` | `>=20 BAR`, `10..30`, `25 BAR ±5%` | Unit conversion, tolerances (`±5%`), and B-tree range scan |
 | `BOOLEAN` | `(PT-001A OR /FV-\d+/) AND NOT SPARE` | AST-validated per-page Boolean logic with phrases, wildcards, regex, and specs |
 | `PROXIMITY` | `SUCTION NEAR/100 TRANSMITTER` | Center or edge distance between word boxes in PDF points |
 | `WILDCARD` | `PID-*`, `TI-?001` | Prefix, suffix, and infix wildcards with trigram literal pruning |

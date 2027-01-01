@@ -130,7 +130,7 @@ export const BUILTIN_PRESET_TEMPLATES: CoverPageTemplate[] = [
     isBuiltIn: true,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
-    description: 'Standard local export cover sheet with source index and three sign-off lines.',
+    description: 'Standard export cover sheet with source index and three sign-off lines.',
     config: {
       ...DEFAULT_COVER_PAGE_CONFIG,
       header: {
@@ -227,7 +227,7 @@ export const BUILTIN_PRESET_TEMPLATES: CoverPageTemplate[] = [
       ...DEFAULT_COVER_PAGE_CONFIG,
       header: {
         title: 'Document Transmittal Slip',
-        subtitle: 'Local page extraction log',
+        subtitle: 'Page extraction log',
         title_font_size: 12.0,
         subtitle_font_size: 8.5,
       },

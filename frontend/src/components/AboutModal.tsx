@@ -43,7 +43,7 @@ export const AboutModal: React.FC = () => {
       'PDFpack Workstation',
       `Version: ${packageJson.version}`,
       'Author: Janak Rathod',
-      'Storage: Local only (no external cloud calls)',
+      'Storage: PDFpack server (self-hosted, no external cloud calls)',
       'Standards: OSHA 1910.119 PSM | ISA-5.1 | ISO 19005-1 | FIPS 180-4',
       'Integrity: SHA-256 checksum verification',
     ].join('\n');
@@ -111,7 +111,7 @@ export const AboutModal: React.FC = () => {
                 PDFpack
               </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Local PDF search and WorkPack builder
+                Self-hosted PDF search and WorkPack builder
               </p>
             </div>
           </div>
@@ -172,7 +172,7 @@ export const AboutModal: React.FC = () => {
             </div>
 
             <p style={{ fontSize: '13px', color: 'var(--body)', lineHeight: '1.5', margin: 0 }}>
-              Built for searching large technical drawings and scanned PDFs locally, checking exact match locations, and exporting selected pages as clean WorkPacks.
+              Built for searching large technical drawings and scanned PDFs on your PDFpack server, checking exact match locations, and exporting selected pages as clean WorkPacks.
             </p>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px' }}>
@@ -218,7 +218,7 @@ export const AboutModal: React.FC = () => {
                 Data storage
               </span>
               <span style={{ fontSize: '13px', color: 'var(--ink)', fontWeight: 500 }}>
-                Local session only
+                PDFpack server
               </span>
             </div>
 
