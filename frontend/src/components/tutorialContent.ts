@@ -18,9 +18,9 @@ export interface TutorialStepMeta {
 
 export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   { id: 'upload', text: 'Use Upload PDF for one file, or Batch Upload for many.' },
-  { id: 'index', text: 'Wait for Indexed — that means ready. Find the PDF in the Vault on the left.' },
-  { id: 'search', text: 'Click the PDF, type in the top search box, then click Search.' },
-  { id: 'match', text: 'Open the Matches strip on the right.' },
-  { id: 'pages', text: 'Open the Pages strip on the left; tick pages to add them to the WorkPack.' },
-  { id: 'export', text: 'Open the WorkPack strip on the right if collapsed, keep Cover page on, click Export WorkPack, then click Download PDF in the popup.' },
+  { id: 'index', text: 'Wait for Indexed in Vault on the left. That means the PDF is ready.' },
+  { id: 'search', text: 'Search with Active PDF (that one PDF only) or All vault (all PDFs in the vault), then click Search.' },
+  { id: 'match', text: 'Open Matches on the right, next to WorkPack, and click a match.' },
+  { id: 'pages', text: 'Open Pages on the left, next to Vault, and tick pages to add them to WorkPack.' },
+  { id: 'export', text: 'Open WorkPack on the right, turn on Edit cover page if you want a cover page, click Export WorkPack, then click Download PDF.' },
 ];

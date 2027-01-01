@@ -360,7 +360,7 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
             setTutorialModal(true, 2);
           }}
         >
-          Open search guide
+          Open Help &amp; user guide
         </button>
       </div>
     </div>

@@ -1238,70 +1238,85 @@ export const WorkPackManifest: React.FC = () => {
         }}
       >
         {/* Dedicated Cover Page Studio Button & Direct Toggle Switch directly above Export WorkPack */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
-          <button
-            type="button"
-            id="open-cover-page-studio-btn"
-            className="btn-press btn-expand-icon"
-            onClick={() => setCoverPageModal(true)}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              height: '36px',
-              padding: '0 8px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: 'var(--canvas)',
-              border: '1px solid var(--neutral-1)',
-              color: coverPageConfig.enabled ? 'var(--ink)' : 'var(--muted)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '6px',
-              fontSize: '12px',
-              fontWeight: 500,
-              cursor: 'pointer',
-              overflow: 'hidden',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
-              e.currentTarget.style.borderColor = 'var(--primary)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'var(--canvas)';
-              e.currentTarget.style.borderColor = 'var(--neutral-1)';
-            }}
-            title="Open Cover Page & Audit Trail Studio with live side-by-side interactive preview"
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1, overflow: 'hidden' }}>
-              <Settings2 size={16} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} aria-hidden="true"/>
-              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Cover page</span>
-            </div>
-            <Maximize2 size={16} color="var(--muted)" style={{ flexShrink: 0 }} aria-hidden="true"/>
-          </button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', width: '100%' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%' }}>
+            <button
+              type="button"
+              id="open-cover-page-studio-btn"
+              className="btn-press btn-expand-icon"
+              onClick={() => setCoverPageModal(true)}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                height: '36px',
+                padding: '0 8px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--canvas)',
+                border: '1px solid var(--neutral-1)',
+                color: coverPageConfig.enabled ? 'var(--ink)' : 'var(--muted)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '6px',
+                fontSize: '12px',
+                fontWeight: 500,
+                cursor: 'pointer',
+                overflow: 'hidden',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = 'var(--surface-alt)';
+                e.currentTarget.style.borderColor = 'var(--primary)';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = 'var(--canvas)';
+                e.currentTarget.style.borderColor = 'var(--neutral-1)';
+              }}
+              title="Open Cover Page Studio to edit your cover page"
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                <Settings2 size={16} color={coverPageConfig.enabled ? 'var(--primary)' : 'var(--muted)'} style={{ flexShrink: 0 }} aria-hidden="true"/>
+                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Edit cover page</span>
+              </div>
+              <Maximize2 size={16} color="var(--muted)" style={{ flexShrink: 0 }} aria-hidden="true"/>
+            </button>
 
-          {/* Quick Cover Page Toggle Switch (unified ui-switch primitive) */}
-          <div
+            {/* Quick Cover Page Toggle Switch (unified ui-switch primitive) */}
+            <div
+              style={{
+                height: '36px',
+                width: '48px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--canvas)',
+                border: `1px solid ${coverPageConfig.enabled ? 'var(--success-border)' : 'var(--neutral-1)'}`,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Switch
+                id="toggle-cover-page-btn"
+                size="sm"
+                checked={coverPageConfig.enabled}
+                ariaLabel={coverPageConfig.enabled ? 'Turn off cover page' : 'Turn on cover page'}
+                title={coverPageConfig.enabled ? 'Cover page is ON. Click to turn off.' : 'Cover page is OFF. Click to turn on.'}
+                onToggle={() => setCoverPageConfig({ ...coverPageConfig, enabled: !coverPageConfig.enabled })}
+              />
+            </div>
+          </div>
+          <p
+            aria-live="polite"
             style={{
-              height: '36px',
-              width: '48px',
-              borderRadius: 'var(--radius-sm)',
-              backgroundColor: 'var(--canvas)',
-              border: `1px solid ${coverPageConfig.enabled ? 'var(--success-border)' : 'var(--neutral-1)'}`,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
+              margin: 0,
+              fontSize: '11.5px',
+              lineHeight: 1.35,
+              color: coverPageConfig.enabled ? 'var(--success-text)' : 'var(--muted)',
             }}
           >
-            <Switch
-              id="toggle-cover-page-btn"
-              size="sm"
-              checked={coverPageConfig.enabled}
-              ariaLabel={coverPageConfig.enabled ? 'Disable Cover Page' : 'Enable Cover Page'}
-              title={coverPageConfig.enabled ? 'Cover Page: ON (Click to turn off)' : 'Cover Page: OFF (Click to turn on)'}
-              onToggle={() => setCoverPageConfig({ ...coverPageConfig, enabled: !coverPageConfig.enabled })}
-            />
-          </div>
+            {coverPageConfig.enabled
+              ? 'Cover page ON: editing is enabled and it will be included in export.'
+              : 'Cover page OFF: skipped when you export.'}
+          </p>
         </div>
 
         {/* Primary Export CTA Button: Red per DESIGN.md */}

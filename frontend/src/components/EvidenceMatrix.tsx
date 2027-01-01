@@ -378,6 +378,28 @@ export const EvidenceMatrix: React.FC = () => {
                 flex: 1,
               }}
             >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  width: '100%',
+                  lineHeight: 1.2,
+                }}
+              >
+                <Search size={13} color="var(--primary)" style={{ flexShrink: 0 }} aria-hidden="true" />
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 500,
+                    lineHeight: 1.2,
+                    color: 'var(--muted)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  Matches
+                </span>
+              </div>
               <span
                 title={countSummaryTitle}
                 style={{
@@ -502,14 +524,14 @@ export const EvidenceMatrix: React.FC = () => {
               <span className="ready-search-title">No Document Active</span>
               <span className="ready-search-divider" aria-hidden="true" />
               <span className="ready-search-subtitle">
-                Upload an engineering drawing book or switch search mode to &quot;All Vault PDFs&quot; to search across all drawings.
+                Upload a PDF or switch to &quot;All vault&quot; to search all PDFs in the vault.
               </span>
               <button
                 type="button"
                 onClick={() => setSearchScope('ALL_VAULT')}
                 className="btn-muted ready-search-cta"
               >
-                <span>Search entire vault</span>
+                <span>Switch to All vault</span>
                 <ArrowRight size={16} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
@@ -529,7 +551,7 @@ export const EvidenceMatrix: React.FC = () => {
                     setTutorialModal(true, 2);
                   }}
                 >
-                  Open search guide
+                  Open Help &amp; user guide
                 </button>
                 <button
                   type="button"

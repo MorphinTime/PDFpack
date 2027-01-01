@@ -756,7 +756,7 @@ export const Header: React.FC = () => {
                 : 'Open a PDF to search'
               : !inputVal.trim()
                 ? 'Enter a search term'
-                : `Search ${searchScope === 'ALL_VAULT' ? 'all vault PDFs' : 'active PDF'} (Enter)`
+                : `Search ${searchScope === 'ALL_VAULT' ? 'all PDFs in the vault' : 'the active PDF only'} (Enter)`
           }
         >
           <span>Search</span>
@@ -774,8 +774,8 @@ export const Header: React.FC = () => {
             setTutorialModal(true, 0);
           }}
           className="header-btn"
-          title="Help & search guide"
-          aria-label="Help & search guide"
+          title="Help & user guide"
+          aria-label="Help & user guide"
         >
           <HelpCircle size={16} strokeWidth={1.6} color="var(--muted)" aria-hidden="true"/>
           <span>Help</span>

@@ -43,7 +43,7 @@ test.describe('PDFpack authenticated workstation workflow', () => {
       await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
 
       // Dismiss the first-run PDFpack Guide dialog if it appears.
-      const closeGuideBtn = page.getByRole('button', { name: /close guide/i });
+      const closeGuideBtn = page.getByRole('button', { name: /close (help & user )?guide/i });
       if (await closeGuideBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
         await closeGuideBtn.click();
       }
@@ -146,7 +146,7 @@ test.describe('PDFpack authenticated workstation workflow', () => {
       await page.getByRole('button', { name: /open pdfpack/i }).click();
       await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
 
-      const closeGuideBtn = page.getByRole('button', { name: /close guide/i });
+      const closeGuideBtn = page.getByRole('button', { name: /close (help & user )?guide/i });
       if (await closeGuideBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
         await closeGuideBtn.click();
       }
@@ -295,7 +295,7 @@ test.describe('PDFpack authenticated workstation workflow', () => {
       await page.getByRole('button', { name: /open pdfpack/i }).click();
       await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
 
-      const closeGuideBtn = page.getByRole('button', { name: /close guide/i });
+      const closeGuideBtn = page.getByRole('button', { name: /close (help & user )?guide/i });
       if (await closeGuideBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
         await closeGuideBtn.click();
       }
@@ -500,7 +500,7 @@ test.describe('PDFpack authenticated workstation workflow', () => {
       await page.getByRole('button', { name: /open pdfpack/i }).click();
       await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
 
-      const closeGuideBtn = page.getByRole('button', { name: /close guide/i });
+      const closeGuideBtn = page.getByRole('button', { name: /close (help & user )?guide/i });
       if (await closeGuideBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
         await closeGuideBtn.click();
       }

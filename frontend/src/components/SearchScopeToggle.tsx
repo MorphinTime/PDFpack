@@ -159,7 +159,7 @@ export const SearchScopeToggle: React.FC<SearchScopeToggleProps> = ({
           isDocActive ? 'header-search-scope-btn--active' : 'header-search-scope-btn--inactive'
         }`}
         onClick={() => handleSelect('ACTIVE_DOC')}
-        title="Search only the open PDF"
+        title="Search only the active PDF"
       >
         <FileText
           size={16}
