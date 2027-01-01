@@ -4782,7 +4782,7 @@
 }
 
 .tut-dialog--compact {
-  width: min(460px, calc(100vw - 32px));
+  width: min(640px, calc(100vw - 32px));
   height: auto;
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 32px);
@@ -6690,6 +6690,13 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .tut-dialog--compact .tut-header-title {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.35;
   }
 
   .tut-simple-tier-list {

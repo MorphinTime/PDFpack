@@ -7,7 +7,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import { clearTutorialOpener, getTutorialOpener } from '../lib/tutorialStorage';
-import { TUTORIAL_STEPS } from './tutorialContent';
+import { TUTORIAL_STEPS, TUTORIAL_TITLE } from './tutorialContent';
 
 export const TutorialModal: React.FC = () => {
   const {
@@ -108,7 +108,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
               <BookOpen size={17} strokeWidth={1.8} />
             </div>
             <h2 id="tutorial-modal-title" className="tut-header-title">
-              How PDFpack works
+              {TUTORIAL_TITLE}
             </h2>
           </div>
 
