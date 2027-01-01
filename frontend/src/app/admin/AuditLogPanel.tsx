@@ -1,0 +1,553 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Copy,
+  RefreshCw,
+} from 'lucide-react';
+import { Button } from '../../components/ui/Button';
+import type { AuditLogItem, PaginationMeta } from '../../lib/apiAuth';
+import {
+  AUDIT_ACTION_FILTER_OPTIONS,
+  AUDIT_PAGE_SIZE_OPTIONS,
+  formatAuditDetails,
+  formatAuditEntry,
+  type ActorDirectoryEntry,
+  type AuditCategory,
+  type FormattedAuditEntry,
+} from '../../lib/auditFormat';
+import styles from './AuditLogPanel.module.css';
+
+export interface AuditLogPanelProps {
+  logs: AuditLogItem[];
+  pagination: PaginationMeta;
+  loading: boolean;
+  actionFilter: string;
+  searchQuery: string;
+  pageSize: number;
+  actorMap: ReadonlyMap<string, ActorDirectoryEntry>;
+  onActionFilterChange: (value: string) => void;
+  onSearchQueryChange: (value: string) => void;
+  onPageSizeChange: (size: number) => void;
+  onPageChange: (page: number) => void;
+  onClearFilters: () => void;
+  onRefresh: () => void;
+}
+
+function pillClassName(category: AuditCategory): string {
+  switch (category) {
+    case 'auth':
+      return `${styles.pill} ${styles.pillAuth}`;
+    case 'admin':
+      return `${styles.pill} ${styles.pillAdmin}`;
+    case 'document':
+      return `${styles.pill} ${styles.pillDocument}`;
+    case 'settings':
+      return `${styles.pill} ${styles.pillSettings}`;
+    case 'warning':
+      return `${styles.pill} ${styles.pillWarning}`;
+    default:
+      return `${styles.pill} ${styles.pillNeutral}`;
+  }
+}
+
+function formatRangeText(meta: PaginationMeta, visibleCount: number): string {
+  if (meta.totalItems === 0 || visibleCount === 0) return '0 events';
+  const start = (meta.page - 1) * meta.pageSize + 1;
+  const end = Math.min(meta.totalItems, start + visibleCount - 1);
+  if (meta.totalItems === 1) return 'Showing 1 of 1 event';
+  return `Showing ${start}–${end} of ${meta.totalItems} events`;
+}
+
+function CopyButton({
+  value,
+  label,
+  copiedKey,
+  itemKey,
+  onCopy,
+}: {
+  value: string;
+  label: string;
+  copiedKey: string | null;
+  itemKey: string;
+  onCopy: (key: string, value: string) => void;
+}) {
+  const isCopied = copiedKey === itemKey;
+  return (
+    <button
+      type="button"
+      className={`${styles.copyBtn} ${isCopied ? styles.copyBtnDone : ''}`}
+      aria-label={isCopied ? `${label} copied` : `Copy ${label}`}
+      onClick={() => onCopy(itemKey, value)}
+    >
+      {isCopied ? (
+        <Check size={12} strokeWidth={2} aria-hidden="true" />
+      ) : (
+        <Copy size={12} strokeWidth={1.75} aria-hidden="true" />
+      )}
+      <span>{isCopied ? 'Copied' : 'Copy'}</span>
+    </button>
+  );
+}
+
+function TechnicalDetailsDrawer({
+  entry,
+  rawMeta,
+  copiedKey,
+  onCopy,
+}: {
+  entry: FormattedAuditEntry;
+  rawMeta: Record<string, unknown>;
+  copiedKey: string | null;
+  onCopy: (key: string, value: string) => void;
+}) {
+  const detailSummary = formatAuditDetails(rawMeta);
+
+  return (
+    <div className={styles.detailDrawer}>
+      <div className={styles.detailHeader}>
+        <h3 className={styles.detailTitle}>{entry.summary}</h3>
+        <span className={styles.detailTimestamp}>{entry.time.exactLabel}</span>
+      </div>
+
+      <p className={styles.detailSectionLabel}>Technical details</p>
+
+      <dl className={styles.detailGrid}>
+        {entry.technicalDetails.map((field) => {
+          const itemKey = `${entry.id}:${field.key}`;
+          return (
+            <div key={field.key} className={styles.detailItem}>
+              <div className={styles.detailKeyRow}>
+                <dt className={styles.detailKey}>{field.label}</dt>
+                {field.copyable && (
+                  <CopyButton
+                    value={field.value}
+                    label={field.label}
+                    copiedKey={copiedKey}
+                    itemKey={itemKey}
+                    onCopy={onCopy}
+                  />
+                )}
+              </div>
+              <dd className={`${styles.detailValue} ${field.mono ? styles.detailValueMono : ''}`}>
+                {field.value}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+
+      {entry.rawMetadataJson && (
+        <div className={styles.rawBlock}>
+          <div className={styles.rawHeader}>
+            <span className={styles.detailSectionLabel}>Raw event data</span>
+            <CopyButton
+              value={entry.rawMetadataJson}
+              label="raw event data"
+              copiedKey={copiedKey}
+              itemKey={`${entry.id}:raw_json`}
+              onCopy={onCopy}
+            />
+          </div>
+          <pre className={styles.rawPre} title={detailSummary}>
+            {entry.rawMetadataJson}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PaginationControls({
+  pagination,
+  loading,
+  onPageChange,
+  compact = false,
+}: {
+  pagination: PaginationMeta;
+  loading: boolean;
+  onPageChange: (page: number) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div className={styles.paginationControls}>
+      <span className={styles.pageIndicator}>
+        Page {pagination.page} of {pagination.totalPages}
+      </span>
+      <Button
+        size="sm"
+        variant="secondary"
+        leadingIcon={<ChevronLeft size={14} />}
+        disabled={loading || pagination.page <= 1}
+        aria-label={compact ? 'Previous page' : undefined}
+        onClick={() => onPageChange(pagination.page - 1)}
+      >
+        Previous
+      </Button>
+      <Button
+        size="sm"
+        variant="secondary"
+        trailingIcon={<ChevronRight size={14} />}
+        disabled={loading || pagination.page >= pagination.totalPages}
+        aria-label={compact ? 'Next page' : undefined}
+        onClick={() => onPageChange(pagination.page + 1)}
+      >
+        Next
+      </Button>
+    </div>
+  );
+}
+
+export function AuditLogPanel({
+  logs,
+  pagination,
+  loading,
+  actionFilter,
+  searchQuery,
+  pageSize,
+  actorMap,
+  onActionFilterChange,
+  onSearchQueryChange,
+  onPageSizeChange,
+  onPageChange,
+  onClearFilters,
+  onRefresh,
+}: AuditLogPanelProps) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const hasFilters = Boolean(actionFilter.trim() || searchQuery.trim());
+
+  const formattedRows = useMemo(() => {
+    const now = new Date();
+    return logs.map((raw) => ({
+      raw,
+      formatted: formatAuditEntry(raw, actorMap, now),
+    }));
+  }, [logs, actorMap]);
+
+  const handleCopy = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1600);
+    } catch {
+      // Fallback copy for older clipboard contexts
+      const textarea = document.createElement('textarea');
+      textarea.value = value;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      setCopiedKey(key);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1600);
+    }
+  };
+
+  const toggleRow = (id: string) => {
+    setExpandedId((prev) => (prev === id ? null : id));
+  };
+
+  const rangeText = formatRangeText(pagination, logs.length);
+
+  return (
+    <section
+      id="admin-panel-audit"
+      role="tabpanel"
+      aria-labelledby="admin-tab-audit"
+      className={styles.panel}
+    >
+      <div className={styles.filterBar}>
+        <div className={styles.filterGrid}>
+          <div className={styles.field}>
+            <label htmlFor="audit-action-filter" className={styles.label}>
+              Event type
+            </label>
+            <select
+              id="audit-action-filter"
+              className={styles.select}
+              value={actionFilter}
+              onChange={(e) => onActionFilterChange(e.target.value)}
+            >
+              {AUDIT_ACTION_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value || 'all'} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className={styles.field}>
+            <label htmlFor="audit-search-input" className={styles.label}>
+              Search activity
+            </label>
+            <input
+              id="audit-search-input"
+              type="search"
+              className={styles.control}
+              placeholder="Name, email, event, or details"
+              value={searchQuery}
+              onChange={(e) => onSearchQueryChange(e.target.value)}
+            />
+          </div>
+
+          <div className={styles.field}>
+            <label htmlFor="audit-page-size" className={styles.label}>
+              Per page
+            </label>
+            <select
+              id="audit-page-size"
+              className={styles.select}
+              value={String(pageSize)}
+              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            >
+              {AUDIT_PAGE_SIZE_OPTIONS.map((size) => (
+                <option key={size} value={String(size)}>
+                  {size} rows
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className={styles.clearSlot}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className={!hasFilters ? styles.clearBtnHidden : undefined}
+              tabIndex={hasFilters ? 0 : -1}
+              aria-hidden={!hasFilters}
+              onClick={onClearFilters}
+            >
+              Clear filters
+            </Button>
+          </div>
+        </div>
+
+        <div className={styles.summaryBar}>
+          <div className={styles.summaryLeft}>
+            <span className={styles.resultCount} aria-live="polite">
+              {loading ? 'Loading events…' : rangeText}
+            </span>
+            <Button
+              size="sm"
+              variant="muted"
+              leadingIcon={<RefreshCw size={14} />}
+              disabled={loading}
+              onClick={onRefresh}
+            >
+              Refresh
+            </Button>
+          </div>
+          <PaginationControls
+            pagination={pagination}
+            loading={loading}
+            onPageChange={onPageChange}
+            compact
+          />
+        </div>
+      </div>
+
+      {loading ? (
+        <div className={styles.skeletonWrap} aria-live="polite" aria-label="Loading audit log">
+          <div className={`ui-skeleton ${styles.skeletonRow}`} />
+          <div className={`ui-skeleton ${styles.skeletonRow}`} />
+          <div className={`ui-skeleton ${styles.skeletonRow}`} />
+          <div className={`ui-skeleton ${styles.skeletonRow}`} />
+          <div className={`ui-skeleton ${styles.skeletonRow}`} />
+        </div>
+      ) : formattedRows.length === 0 ? (
+        <div className={styles.emptyState} role="status">
+          <div className={styles.emptyIconWrap}>
+            <ClipboardList size={20} strokeWidth={1.75} aria-hidden="true" />
+          </div>
+          <h2 className={styles.emptyTitle}>
+            {hasFilters ? 'No matching events' : 'No activity yet'}
+          </h2>
+          <p className={styles.emptyDesc}>
+            {hasFilters
+              ? 'Try a different event type or clear your search to see all activity.'
+              : 'Sign-ins, account changes, and workspace updates will show up here.'}
+          </p>
+          {hasFilters && (
+            <Button size="sm" variant="secondary" onClick={onClearFilters}>
+              Clear filters
+            </Button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className={styles.tableScroll}>
+            <table className={styles.table}>
+              <colgroup>
+                <col className={styles.colTime} />
+                <col className={styles.colSummary} />
+                <col className={styles.colActor} />
+                <col className={styles.colArea} />
+                <col className={styles.colDetails} />
+              </colgroup>
+              <thead className={styles.thead}>
+                <tr>
+                  <th scope="col">When</th>
+                  <th scope="col">What happened</th>
+                  <th scope="col">Who</th>
+                  <th scope="col">Area</th>
+                  <th scope="col" className={styles.thRight}>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {formattedRows.map(({ raw, formatted }) => {
+                  const isOpen = expandedId === formatted.id;
+                  const detailId = `audit-detail-${formatted.id}`;
+                  return (
+                    <React.Fragment key={formatted.id}>
+                      <tr className={`${styles.row} ${isOpen ? styles.rowExpanded : ''}`}>
+                        <td className={styles.timeCell}>
+                          <time
+                            dateTime={formatted.time.iso || undefined}
+                            title={formatted.time.exactLabel}
+                            className={styles.timeText}
+                          >
+                            {formatted.time.shortLabel}
+                          </time>
+                        </td>
+                        <td className={styles.summaryCell}>
+                          <div className={styles.summaryLine}>{formatted.summary}</div>
+                          {formatted.note && <div className={styles.summaryNote}>{formatted.note}</div>}
+                        </td>
+                        <td className={styles.actorCell}>
+                          <div className={styles.actorStack}>
+                            <span className={styles.actorName} title={formatted.actorDisplay}>
+                              {formatted.actorDisplay}
+                            </span>
+                            <span className={styles.actorRole}>{formatted.actorRoleLabel}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={pillClassName(formatted.category)}>
+                            {formatted.actionLabel}
+                          </span>
+                        </td>
+                        <td className={styles.detailsActionCell}>
+                          <button
+                            type="button"
+                            className={`${styles.expandBtn} ${isOpen ? styles.expandBtnOpen : ''}`}
+                            aria-expanded={isOpen}
+                            aria-controls={detailId}
+                            onClick={() => toggleRow(formatted.id)}
+                          >
+                            <span>{isOpen ? 'Hide' : 'Details'}</span>
+                            <ChevronDown
+                              size={14}
+                              strokeWidth={1.75}
+                              aria-hidden="true"
+                              className={`${styles.chevron} ${isOpen ? styles.chevronOpen : ''}`}
+                            />
+                          </button>
+                        </td>
+                      </tr>
+                      {isOpen && (
+                        <tr id={detailId} className={styles.detailRow}>
+                          <td colSpan={5}>
+                            <TechnicalDetailsDrawer
+                              entry={formatted}
+                              rawMeta={raw.metadata || {}}
+                              copiedKey={copiedKey}
+                              onCopy={handleCopy}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className={styles.cardList} aria-label="Audit events">
+            {formattedRows.map(({ raw, formatted }) => {
+              const isOpen = expandedId === formatted.id;
+              const detailId = `audit-card-detail-${formatted.id}`;
+              return (
+                <article key={formatted.id} className={styles.mobileCard}>
+                  <div className={styles.mobileCardTop}>
+                    <span className={pillClassName(formatted.category)}>
+                      {formatted.actionLabel}
+                    </span>
+                    <time
+                      dateTime={formatted.time.iso || undefined}
+                      title={formatted.time.exactLabel}
+                      className={styles.timeCell}
+                    >
+                      {formatted.time.shortLabel}
+                    </time>
+                  </div>
+
+                  <div>
+                    <div className={styles.summaryLine}>{formatted.summary}</div>
+                    {formatted.note && <div className={styles.summaryNote}>{formatted.note}</div>}
+                  </div>
+
+                  <div className={styles.mobileMetaRow}>
+                    <span className={styles.mobileActor}>
+                      {formatted.actorDisplay} ({formatted.actorRoleLabel})
+                    </span>
+                    <span className={styles.actorRole}>{formatted.resourceLabel}</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`${styles.expandBtn} ${styles.mobileExpandBtn} ${isOpen ? styles.expandBtnOpen : ''}`}
+                    aria-expanded={isOpen}
+                    aria-controls={detailId}
+                    onClick={() => toggleRow(formatted.id)}
+                  >
+                    <span>{isOpen ? 'Hide technical details' : 'View technical details'}</span>
+                    <ChevronDown
+                      size={14}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                      className={`${styles.chevron} ${isOpen ? styles.chevronOpen : ''}`}
+                    />
+                  </button>
+
+                  {isOpen && (
+                    <div id={detailId}>
+                      <TechnicalDetailsDrawer
+                        entry={formatted}
+                        rawMeta={raw.metadata || {}}
+                        copiedKey={copiedKey}
+                        onCopy={handleCopy}
+                      />
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+
+          <div className={styles.footerBar}>
+            <span className={styles.resultCount}>{rangeText}</span>
+            <PaginationControls
+              pagination={pagination}
+              loading={loading}
+              onPageChange={onPageChange}
+            />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

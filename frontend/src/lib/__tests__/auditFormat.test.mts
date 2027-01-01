@@ -1,0 +1,187 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AuditLogItem } from '../apiAuth.ts';
+import {
+  formatAuditActionLabel,
+  formatAuditEntry,
+  formatAuditTime,
+  isRawTechnicalId,
+  resolveActorName,
+  type ActorDirectoryEntry,
+} from '../auditFormat.ts';
+
+const SRC_ROOT = path.resolve(import.meta.dirname, '../../..');
+
+function makeEntry(overrides: Partial<AuditLogItem> = {}): AuditLogItem {
+  return {
+    id: 'evt_abc1234567890abcdef',
+    actorId: 'usr_9f8e7d6c5b4a3210',
+    role: 'admin',
+    organizationId: 'org_pdfpack_main',
+    workspaceId: 'ws_1234567890abcdef',
+    action: 'auth.login.pin.succeeded',
+    resourceType: 'user',
+    resourceId: 'usr_9f8e7d6c5b4a3210',
+    metadata: {
+      email: 'janak@example.com',
+      clientIp: '127.0.0.1',
+    },
+    createdAt: '2027-01-01T08:20:05.000Z',
+    ...overrides,
+  };
+}
+
+const actorMap = new Map<string, ActorDirectoryEntry>([
+  ['usr_9f8e7d6c5b4a3210', { name: 'Janak Rathod', email: 'janak@example.com' }],
+  ['usr_2222333344445555', { name: 'Alex Rivera', email: 'alex@example.com' }],
+]);
+
+describe('audit log plain-language formatting', () => {
+  it('detects raw technical IDs and hashes so they stay out of the main view', () => {
+    assert.equal(isRawTechnicalId('usr_9f8e7d6c5b4a3210'), true);
+    assert.equal(isRawTechnicalId('550e8400-e29b-41d4-a716-446655440000'), true);
+    assert.equal(isRawTechnicalId('a1b2c3d4e5f60718293a4b5c'), true);
+    assert.equal(isRawTechnicalId('Janak Rathod'), false);
+    assert.equal(isRawTechnicalId('Settings'), false);
+  });
+
+  it('resolves human actor names with safe fallbacks and never exposes usr_ IDs', () => {
+    assert.equal(resolveActorName(makeEntry(), actorMap), 'Janak Rathod');
+
+    const emailFallback = makeEntry({ actorId: 'usr_unknown_999999', metadata: { email: 'maya.patel@example.com' } });
+    assert.equal(resolveActorName(emailFallback, actorMap), 'Maya Patel');
+
+    const unknownAdmin = makeEntry({ actorId: 'usr_unknown_888888', role: 'admin', metadata: {} });
+    const label = resolveActorName(unknownAdmin, actorMap);
+    assert.equal(label, 'An admin');
+    assert.equal(label.includes('usr_'), false);
+
+    const anon = makeEntry({ actorId: 'anonymous', role: 'anonymous', metadata: {} });
+    assert.equal(resolveActorName(anon, actorMap), 'Someone (not signed in)');
+  });
+
+  it('formats common actions as plain sentences without raw IDs or hashes', () => {
+    const now = new Date('2027-01-01T10:00:00.000Z');
+
+    const login = formatAuditEntry(makeEntry(), actorMap, now);
+    assert.equal(login.summary, 'Janak Rathod signed in with a PIN');
+    assert.equal(login.summary.includes('usr_'), false);
+    assert.equal(login.actionLabel, 'Signed in');
+
+    const approved = formatAuditEntry(
+      makeEntry({
+        action: 'admin.user.approved',
+        resourceType: 'user',
+        resourceId: 'usr_2222333344445555',
+        metadata: {},
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(approved.summary, 'Janak Rathod approved Alex Rivera’s account');
+    assert.equal(approved.actionLabel, 'User approved');
+
+    const failed = formatAuditEntry(
+      makeEntry({
+        actorId: 'anonymous',
+        role: 'anonymous',
+        action: 'auth.login.pin.failed',
+        metadata: { reason: 'invalid_pin', clientIp: '10.0.0.2' },
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(failed.summary, 'Failed PIN sign-in attempt');
+    assert.equal(failed.note, 'Wrong PIN');
+    assert.equal(failed.category, 'warning');
+
+    const passkey = formatAuditEntry(
+      makeEntry({
+        action: 'auth.passkey.added',
+        resourceType: 'webauthn_credential',
+        resourceId: 'abcdef0123456789abcdef0123456789',
+        metadata: { label: 'MacBook Touch ID' },
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(passkey.summary, 'Janak Rathod added passkey "MacBook Touch ID"');
+    assert.equal(passkey.summary.includes('abcdef0123'), false);
+
+    const bulk = formatAuditEntry(
+      makeEntry({
+        action: 'vault.bulk_delete',
+        resourceType: 'document',
+        resourceId: null,
+        metadata: { deleted_count: 1, failed_count: 0 },
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(bulk.summary, 'Janak Rathod deleted 1 document');
+  });
+
+  it('produces a safe fallback sentence for unknown future action codes', () => {
+    const unknown = formatAuditEntry(
+      makeEntry({
+        action: 'billing.invoice_sent',
+        resourceType: 'invoice',
+        resourceId: '9f8e7d6c5b4a32109f8e7d6c5b4a3210',
+        metadata: {},
+      }),
+      actorMap
+    );
+    assert.equal(unknown.summary, 'Janak Rathod recorded billing invoice sent on invoice');
+    assert.equal(unknown.summary.includes('.'), false);
+    assert.equal(unknown.summary.includes('_'), false);
+    assert.equal(unknown.summary.includes('9f8e7d6c'), false);
+    assert.equal(formatAuditActionLabel('billing.invoice_sent'), 'Billing invoice sent');
+  });
+
+  it('preserves raw IDs, codes, hashes, and IP inside technical details only', () => {
+    const entry = formatAuditEntry(
+      makeEntry({
+        resourceId: '550e8400-e29b-41d4-a716-446655440000',
+        metadata: { clientIp: '192.168.1.42', userAgent: 'Mozilla/5.0' },
+      }),
+      actorMap
+    );
+    assert.equal(entry.summary.includes('192.168.1.42'), false);
+    assert.equal(entry.summary.includes('550e8400'), false);
+    assert.ok(entry.technicalDetails.some((f) => f.key === 'action_code' && f.value === 'auth.login.pin.succeeded'));
+    assert.ok(entry.technicalDetails.some((f) => f.key === 'actor_id' && f.value === 'usr_9f8e7d6c5b4a3210'));
+    assert.ok(entry.technicalDetails.some((f) => f.key === 'resource_id' && f.value === '550e8400-e29b-41d4-a716-446655440000'));
+    assert.ok(entry.technicalDetails.some((f) => f.label === 'IP address' && f.value === '192.168.1.42'));
+    assert.ok(entry.technicalDetails.some((f) => f.label === 'User agent' && f.value === 'Mozilla/5.0'));
+  });
+
+  it('formats human time labels safely for today, yesterday, older dates, and invalid values', () => {
+    const now = new Date('2027-01-01T14:00:00');
+    const today = formatAuditTime('2027-01-01T12:20:00', now);
+    assert.match(today.shortLabel, /^Today at /);
+
+    const yesterday = formatAuditTime('2026-12-31T16:05:00', now);
+    assert.match(yesterday.shortLabel, /^Yesterday at /);
+
+    const invalid = formatAuditTime('not-a-date', now);
+    assert.equal(invalid.shortLabel, 'Unknown time');
+  });
+
+  it('uses design tokens, fixed table layout, labeled filters, and reduced-motion guard in AuditLogPanel', () => {
+    const css = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AuditLogPanel.module.css'), 'utf8');
+    const tsx = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AuditLogPanel.tsx'), 'utf8');
+
+    assert.equal(/#[0-9A-Fa-f]{3,8}\b/.test(css), false, 'Found raw hex color in AuditLogPanel.module.css');
+    assert.match(css, /table-layout:\s*fixed;/);
+    assert.match(css, /position:\s*sticky;/);
+    assert.match(css, /prefers-reduced-motion:\s*reduce/);
+    assert.match(css, /@media \(hover:\s*hover\) and \(pointer:\s*fine\)/);
+    assert.match(tsx, /htmlFor="audit-action-filter"/);
+    assert.match(tsx, /htmlFor="audit-search-input"/);
+    assert.match(tsx, /htmlFor="audit-page-size"/);
+    assert.match(tsx, /Clear filters/);
+    assert.match(tsx, /aria-expanded=\{isOpen\}/);
+  });
+});
