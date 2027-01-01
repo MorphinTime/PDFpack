@@ -7,8 +7,8 @@ export type TutorialStepId =
   | 'upload'
   | 'index'
   | 'search'
-  | 'match'
   | 'pages'
+  | 'strip'
   | 'export';
 
 export interface TutorialStepMeta {
@@ -18,9 +18,9 @@ export interface TutorialStepMeta {
 
 export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   { id: 'upload', text: 'Use Upload PDF for one file, or Batch Upload for many.' },
-  { id: 'index', text: 'Wait for Indexed — that means ready. Find the PDF in the Vault on the left.' },
-  { id: 'search', text: 'Click the PDF, type in the top search box, then click Search.' },
-  { id: 'match', text: 'Open the Matches strip on the right.' },
-  { id: 'pages', text: 'Open the Pages strip on the left; tick pages to add them to the WorkPack.' },
-  { id: 'export', text: 'Click Export WorkPack on the right, keep Cover page on, then click Download PDF in the popup.' },
+  { id: 'index', text: 'Open the Vault on the left and check each file status: Indexed means ready to search.' },
+  { id: 'search', text: 'Click a PDF, type in the search box at the top, and select Search.' },
+  { id: 'pages', text: 'Open Pages on the left or Matches on the right to add pages to your WorkPack.' },
+  { id: 'strip', text: 'Before Export WorkPack, click the PDF scope strip to reopen it and pick Active PDF or All vault.' },
+  { id: 'export', text: 'Check the indexed status beside each file, keep Cover page on if needed, then click Export WorkPack and Download PDF.' },
 ];

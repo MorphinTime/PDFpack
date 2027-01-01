@@ -12,6 +12,7 @@ import { sameDocId } from '../store/workstationHelpers';
 import { normalizeDocId } from '../store/selectionHelpers';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import { Switch } from './ui/Switch';
+import { WorkPackVaultStrip } from './WorkPackVaultStrip';
 import {
   Download,
   Trash2,
@@ -1303,6 +1304,9 @@ export const WorkPackManifest: React.FC = () => {
             />
           </div>
         </div>
+
+        {/* Reopenable WorkPack PDF scope strip immediately before Export */}
+        <WorkPackVaultStrip />
 
         {/* Primary Export CTA Button: Red per DESIGN.md */}
         <button
