@@ -107,6 +107,32 @@ export interface AdminSettingsPatch {
   requireApproval?: boolean;
 }
 
+export interface AccountWorkspaceInfo {
+  name: string;
+  documentCount: number;
+  createdAt: string | null;
+}
+
+export interface AccountSessionMeta {
+  signedInAt: string;
+  expiresAt: string;
+}
+
+export interface AccountResponse {
+  user: AuthUser;
+  workspace?: AccountWorkspaceInfo | null;
+  session?: AccountSessionMeta | null;
+}
+
+export interface AccountActivityItem {
+  id: string;
+  action: string;
+  label: string;
+  area: 'security' | 'workspace' | 'account';
+  createdAt: string;
+  clientIp: string | null;
+}
+
 export interface PaginationMeta {
   page: number;
   pageSize: number;
@@ -254,19 +280,51 @@ export async function loginWithPin(input: {
   return res.json();
 }
 
-export async function fetchAccount(): Promise<{ user: AuthUser }> {
+export async function fetchAccount(): Promise<AccountResponse> {
   const res = await apiFetch(`${API_BASE}/auth/account`, { method: 'GET' });
   if (!res.ok) throw await parseError(res, 'Could not load account details.');
   return res.json();
 }
 
-export async function changePin(input: { currentPin: string; newPin: string }): Promise<void> {
+export async function updateAccountProfile(input: {
+  name?: string;
+  workspaceName?: string;
+}): Promise<AccountResponse> {
+  const res = await apiFetch(`${API_BASE}/auth/account/profile`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw await parseError(res, 'Could not save account changes.');
+  return res.json();
+}
+
+export async function changePin(input: {
+  currentPin: string;
+  newPin: string;
+  signOutOtherDevices?: boolean;
+}): Promise<{ success: boolean; message: string; signedOutOtherDevices?: boolean }> {
   const res = await apiFetch(`${API_BASE}/auth/account/pin`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
   if (!res.ok) throw await parseError(res, 'Could not update PIN.');
+  return res.json();
+}
+
+export async function fetchAccountActivity(params?: {
+  page?: number;
+  pageSize?: number;
+}): Promise<{ data: AccountActivityItem[]; pagination: PaginationMeta }> {
+  const qs = new URLSearchParams();
+  qs.set('page', String(params?.page ?? 1));
+  qs.set('pageSize', String(params?.pageSize ?? 10));
+  const res = await apiFetch(`${API_BASE}/auth/account/activity?${qs.toString()}`, {
+    method: 'GET',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not load account activity.');
+  return res.json();
 }
 
 export async function logoutAllSessions(): Promise<void> {

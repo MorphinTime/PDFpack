@@ -11,6 +11,7 @@ Supports:
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import inspect
@@ -115,12 +116,21 @@ class AuthStatusResponse(BaseModel):
 
 class AccountResponse(BaseModel):
     user: Dict[str, Any]
+    workspace: Optional[Dict[str, Any]] = None
+    session: Optional[Dict[str, Any]] = None
+
+
+class UpdateProfileRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    workspaceName: Optional[str] = Field(default=None, min_length=1, max_length=100)
 
 
 class ChangePinRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     currentPin: str = Field(..., min_length=1, max_length=64)
     newPin: str = Field(..., min_length=6, max_length=64)
+    signOutOtherDevices: bool = False
 
 
 # ---- Proxy / Cookie / Rate Limit Helpers ----
@@ -183,6 +193,7 @@ def _set_session_cookie(
     email: Optional[str],
     workspace_id: Optional[str],
     remember_me: bool,
+    iat_override: Optional[int] = None,
 ) -> None:
     expires_in_seconds = 86400 * 7 if remember_me else 86400
     token = create_session_token(
@@ -192,6 +203,7 @@ def _set_session_cookie(
         org="pdfpack_engineering_vault",
         expires_in_seconds=expires_in_seconds,
         workstation_id=workspace_id,
+        iat_override=iat_override,
     )
     response.set_cookie(
         key="pdfpack_session",
@@ -838,14 +850,184 @@ async def auth_status(request: Request):
     return AuthStatusResponse(authenticated=False, needsSetup=needs_setup)
 
 
-# ---- Account Settings (PIN & Sessions) ----
+# ---- Account Settings (Profile, PIN, Activity & Sessions) ----
+
+def _normalize_workspace_name(raw: str) -> str:
+    cleaned = " ".join((raw or "").strip().split())
+    if len(cleaned) < 2 or len(cleaned) > 80:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Workspace name must be between 2 and 80 characters.",
+        )
+    if re.match(r"^ws_[a-zA-Z0-9_-]+$", cleaned, re.IGNORECASE):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose a friendly workspace name.",
+        )
+    return cleaned
+
+
+def _extract_session_meta(request: Request) -> Optional[Dict[str, Any]]:
+    token = request.cookies.get("pdfpack_session")
+    if not token:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.split(" ", 1)[1].strip()
+    if not token:
+        return None
+    from pdfpack_api.auth import verify_session_token
+    payload = verify_session_token(token, check_revoked=False)
+    if not payload:
+        return None
+    iat = payload.get("iat")
+    exp = payload.get("exp")
+    if not iat or not exp:
+        return None
+    return {
+        "signedInAt": datetime.fromtimestamp(float(iat), tz=timezone.utc).isoformat(),
+        "expiresAt": datetime.fromtimestamp(float(exp), tz=timezone.utc).isoformat(),
+    }
+
+
+def _activity_label(action: str) -> str:
+    mapping = {
+        "auth.login.pin.succeeded": "Signed in",
+        "auth.login.pin.failed": "Failed sign-in attempt",
+        "auth.logout": "Signed out",
+        "auth.sessions.revoked_all": "Signed out all devices",
+        "auth.pin.changed": "PIN updated",
+        "auth.profile.updated": "Profile updated",
+        "auth.setup.completed": "Admin setup finished",
+        "auth.register.approved": "Account created",
+        "auth.register.pending": "Account requested",
+        "document.deleted": "Document deleted",
+        "document.copied_from_hash": "Document copied",
+        "document.cloned_from_hash": "Document cloned",
+        "vault.bulk_delete": "Deleted multiple documents",
+        "vault.empty": "Emptied workspace",
+    }
+    key = (action or "").strip().lower()
+    if key in mapping:
+        return mapping[key]
+    cleaned = re.sub(r"[._-]+", " ", action or "").strip()
+    return cleaned[:1].upper() + cleaned[1:] if cleaned else "Account activity"
+
+
+def _activity_area(action: str) -> str:
+    key = (action or "").strip().lower()
+    if key.startswith("auth."):
+        return "security"
+    if key.startswith("document.") or key.startswith("vault.") or key.startswith("export."):
+        return "workspace"
+    return "account"
+
 
 @router.get("/account", response_model=AccountResponse)
-async def get_account(identity: UserIdentity = Depends(get_current_identity)):
+async def get_account(
+    request: Request,
+    identity: UserIdentity = Depends(get_current_identity),
+):
     user = await asyncio.to_thread(repo.get_user_by_id, identity.user_id)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
-    return AccountResponse(user=user)
+    workspace = await asyncio.to_thread(repo.get_workspace_info, user.get("workspaceId"))
+    return AccountResponse(
+        user=user,
+        workspace=workspace,
+        session=_extract_session_meta(request),
+    )
+
+
+@router.patch("/account/profile", response_model=AccountResponse)
+async def update_account_profile(
+    req: UpdateProfileRequest,
+    request: Request,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    enforce_same_origin(request)
+    if req.name is None and req.workspaceName is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Provide a display name or workspace name to update.",
+        )
+
+    clean_name = normalize_name(req.name) if req.name is not None else None
+    clean_ws_name = _normalize_workspace_name(req.workspaceName) if req.workspaceName is not None else None
+
+    try:
+        updated_user = await asyncio.to_thread(
+            repo.update_account_profile,
+            identity.user_id,
+            name=clean_name,
+            workspace_name=clean_ws_name,
+        )
+    except AuthDomainError as exc:
+        code = status.HTTP_404_NOT_FOUND if "NOT_FOUND" in exc.code else status.HTTP_409_CONFLICT
+        raise HTTPException(status_code=code, detail={"code": exc.code, "message": exc.message})
+
+    changed_fields = []
+    if clean_name is not None:
+        changed_fields.append("name")
+    if clean_ws_name is not None:
+        changed_fields.append("workspaceName")
+
+    await asyncio.to_thread(
+        repo.record_audit_event,
+        actor_id=identity.user_id,
+        role=identity.role,
+        workstation_id=identity.workstation_id,
+        action="auth.profile.updated",
+        resource_type="user",
+        resource_id=identity.user_id,
+        metadata={"fields": changed_fields, "clientIp": _get_client_ip(request)},
+    )
+    workspace = await asyncio.to_thread(repo.get_workspace_info, updated_user.get("workspaceId"))
+    return AccountResponse(
+        user=updated_user,
+        workspace=workspace,
+        session=_extract_session_meta(request),
+    )
+
+
+@router.get("/account/activity")
+async def get_account_activity(
+    page: int = 1,
+    pageSize: int = 10,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    safe_page = max(1, page)
+    safe_size = max(1, min(25, pageSize))
+    res = await asyncio.to_thread(
+        repo.list_audit_logs_page,
+        actor_id=identity.user_id,
+        page=safe_page,
+        page_size=safe_size,
+    )
+    items = []
+    for entry in res.get("data", []):
+        meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+        action = str(entry.get("action") or "")
+        items.append(
+            {
+                "id": str(entry.get("id") or ""),
+                "action": action,
+                "label": _activity_label(action),
+                "area": _activity_area(action),
+                "createdAt": entry.get("createdAt"),
+                "clientIp": meta.get("clientIp") if isinstance(meta.get("clientIp"), str) else None,
+            }
+        )
+    total = int(res.get("total") or 0)
+    total_pages = max(1, (total + safe_size - 1) // safe_size)
+    return {
+        "data": items,
+        "pagination": {
+            "page": safe_page,
+            "pageSize": safe_size,
+            "totalItems": total,
+            "totalPages": total_pages,
+        },
+    }
 
 
 @router.patch("/account/pin")
@@ -857,7 +1039,13 @@ async def change_pin(
 ):
     enforce_same_origin(request)
     await _check_rate_limit(request)
+    cur_pin = req.currentPin.strip()
     new_pin = validate_pin(req.newPin)
+    if new_pin == cur_pin:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="New PIN must be different from your current PIN.",
+        )
     user = await asyncio.to_thread(repo.get_user_by_id, identity.user_id, include_pin_hash=True)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
@@ -868,7 +1056,7 @@ async def change_pin(
             detail=f"Account temporarily locked. Try again in {max(1, lock_remaining // 60)} minute(s).",
             headers={"Retry-After": str(lock_remaining)},
         )
-    ok = await asyncio.to_thread(verify_pin, user.get("pin_hash"), req.currentPin.strip())
+    ok = await asyncio.to_thread(verify_pin, user.get("pin_hash"), cur_pin)
     if not ok:
         ip_attempt = await _record_failed_attempt(request)
         fail_info = await asyncio.to_thread(repo.record_pin_failure, identity.user_id)
@@ -888,6 +1076,20 @@ async def change_pin(
     await _reset_rate_limit(request)
     new_hash = await asyncio.to_thread(hash_pin, new_pin)
     await asyncio.to_thread(repo.update_user_pin, identity.user_id, new_hash)
+    revoked_others = False
+    if req.signOutOtherDevices:
+        await revoke_user_sessions_async(identity.user_id)
+        _set_session_cookie(
+            response,
+            request,
+            user_id=identity.user_id,
+            role=identity.role,
+            email=user.get("email"),
+            workspace_id=user.get("workspaceId"),
+            remember_me=True,
+            iat_override=int(time.time()) + 1,
+        )
+        revoked_others = True
     await asyncio.to_thread(
         repo.record_audit_event,
         actor_id=identity.user_id,
@@ -896,9 +1098,10 @@ async def change_pin(
         action="auth.pin.changed",
         resource_type="user",
         resource_id=identity.user_id,
-        metadata={"clientIp": _get_client_ip(request)},
+        metadata={"clientIp": _get_client_ip(request), "signedOutOtherDevices": revoked_others},
     )
-    return {"success": True, "message": "PIN updated."}
+    msg = "PIN updated and other devices signed out." if revoked_others else "PIN updated."
+    return {"success": True, "message": msg, "signedOutOtherDevices": revoked_others}
 
 
 @router.post("/account/logout-all")

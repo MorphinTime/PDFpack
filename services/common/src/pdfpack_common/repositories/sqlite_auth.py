@@ -119,6 +119,7 @@ _AUDIT_ACTION_LABELS: Dict[str, str] = {
     "auth.logout": "Signed out",
     "auth.sessions.revoked_all": "Signed out everywhere",
     "auth.pin.changed": "PIN updated",
+    "auth.profile.updated": "Profile updated",
     "auth.register.approved": "New account",
     "auth.register.pending": "New account",
     "auth.notify_admin": "Review requested",
@@ -1430,6 +1431,85 @@ class SqliteAuthMixin:
             )
 
         self._run_write_tx("update_user_pin", _op)
+
+    def get_workspace_info(self, workspace_id: Optional[str]) -> Optional[Dict[str, Any]]:
+        if not workspace_id:
+            return None
+        with self._get_connection() as conn:
+            has_docs = _table_exists(conn, "documents")
+            if has_docs:
+                row = conn.execute(
+                    """
+                    SELECT w.name, w.created_at, COUNT(d.id) AS document_count
+                    FROM workspaces w
+                    LEFT JOIN documents d ON d.workstation_id = w.id
+                    WHERE w.id = ?
+                    GROUP BY w.id
+                    """,
+                    (workspace_id,),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT w.name, w.created_at, 0 AS document_count FROM workspaces w WHERE w.id = ?",
+                    (workspace_id,),
+                ).fetchone()
+            if row is None:
+                return None
+            return {
+                "name": str(row["name"]),
+                "documentCount": int(row["document_count"] or 0),
+                "createdAt": row["created_at"],
+            }
+
+    def update_account_profile(
+        self,
+        user_id: str,
+        *,
+        name: Optional[str] = None,
+        workspace_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Atomically updates the authenticated user's display name and/or owned workspace name."""
+        now = _utcnow_iso()
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                user_row = conn.execute(
+                    "SELECT id, workspace_id FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+                if user_row is None:
+                    conn.rollback()
+                    raise AuthDomainError("USER_NOT_FOUND", "Account not found.")
+
+                if name is not None:
+                    conn.execute(
+                        "UPDATE users SET name = ?, updated_at = ? WHERE id = ?",
+                        (name, now, user_id),
+                    )
+                if workspace_name is not None:
+                    ws_id = user_row["workspace_id"]
+                    if not ws_id:
+                        conn.rollback()
+                        raise AuthDomainError("WORKSPACE_NOT_FOUND", "No workspace is linked to this account.")
+                    cur = conn.execute(
+                        "UPDATE workspaces SET name = ? WHERE id = ? AND owner_user_id = ?",
+                        (workspace_name, ws_id, user_id),
+                    )
+                    if cur.rowcount == 0:
+                        conn.rollback()
+                        raise AuthDomainError("WORKSPACE_NOT_FOUND", "Workspace not found for this account.")
+                conn.commit()
+            except Exception:
+                if conn.in_transaction:
+                    conn.rollback()
+                raise
+            finally:
+                conn.close()
+
+        updated = self.get_user_by_id(user_id)
+        if not updated:
+            raise AuthDomainError("USER_NOT_FOUND", "Account not found.")
+        return updated
 
     # ---- Admin Workspaces & Audit Logs ----
 

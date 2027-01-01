@@ -423,6 +423,14 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
             triggerRef.current?.focus();
           }
         }}
+        onUserUpdated={(updated) => {
+          setAuthUser((prev) => ({
+            ...prev,
+            name: updated.name,
+            email: updated.email,
+            role: updated.role,
+          }));
+        }}
       />
     </div>
   );

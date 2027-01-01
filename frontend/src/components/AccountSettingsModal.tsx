@@ -1,24 +1,46 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Clock,
+  Copy,
+  Eye,
+  EyeOff,
+  FileText,
   KeyRound,
+  Loader2,
   LogOut,
+  RefreshCw,
+  ShieldCheck,
+  UserRound,
   X,
 } from 'lucide-react';
 import { Button } from './ui/Button';
+import { Switch } from './ui/Switch';
+import { SlidingPill } from './SlidingIndicator';
+import { HoldToConfirmButton } from './HoldToConfirmButton';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import {
   changePin,
   fetchAccount,
+  fetchAccountActivity,
   logoutAllSessions,
+  updateAccountProfile,
+  type AccountActivityItem,
+  type AccountSessionMeta,
+  type AccountWorkspaceInfo,
   type AuthUser,
 } from '../lib/apiAuth';
 import { isRawTechnicalId } from '../lib/auditFormat';
 import styles from './AccountSettingsModal.module.css';
+
+type AccountTab = 'profile' | 'security' | 'activity';
+
+const TAB_ORDER: AccountTab[] = ['profile', 'security', 'activity'];
 
 function formatAccountWorkspaceName(name: string | null | undefined): string | null {
   const trimmed = (name || '').trim();
@@ -28,59 +50,189 @@ function formatAccountWorkspaceName(name: string | null | undefined): string | n
   return trimmed;
 }
 
+function getInitials(name?: string, email?: string): string {
+  const source = (name || email || '').trim();
+  if (!source) return '';
+  if (name && name.trim()) {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return (source.split('@')[0] || source).slice(0, 2).toUpperCase();
+}
+
+function formatShortDate(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function evaluatePinStrength(pin: string): { score: number; label: string; tone: 'weak' | 'fair' | 'strong' } {
+  const len = pin.length;
+  if (len === 0) return { score: 0, label: '', tone: 'weak' };
+  let score = 0;
+  if (len >= 6) score += 1;
+  if (len >= 8) score += 1;
+  if (/[A-Za-z]/.test(pin) && /\d/.test(pin)) score += 1;
+  if (/[^A-Za-z0-9]/.test(pin) || len >= 12) score += 1;
+  if (score <= 1) return { score: Math.max(0.25, len / 6 * 0.25), label: 'Weak', tone: 'weak' };
+  if (score <= 2) return { score: 0.55, label: 'Fair', tone: 'fair' };
+  if (score === 3) return { score: 0.8, label: 'Good', tone: 'strong' };
+  return { score: 1, label: 'Strong', tone: 'strong' };
+}
+
 interface AccountSettingsModalProps {
   isOpen: boolean;
   onClose: (restoreFocus?: boolean) => void;
+  onUserUpdated?: (user: { name: string; email: string; role: string }) => void;
 }
 
-export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOpen, onClose }) => {
+export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
+  isOpen,
+  onClose,
+  onUserUpdated,
+}) => {
   const { shouldRender, isExiting } = useModalPresence(isOpen);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
   useModalFocusTrap(isOpen, dialogRef);
 
+  const [activeTab, setActiveTab] = useState<AccountTab>('profile');
+  const [tabDirection, setTabDirection] = useState<1 | -1>(1);
+
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [workspace, setWorkspace] = useState<AccountWorkspaceInfo | null>(null);
+  const [sessionMeta, setSessionMeta] = useState<AccountSessionMeta | null>(null);
+
   const [error, setError] = useState<string | null>(null);
+  const [errorKey, setErrorKey] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Profile state
+  const [displayName, setDisplayName] = useState('');
+  const [workspaceNameInput, setWorkspaceNameInput] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
+  const [emailCopied, setEmailCopied] = useState(false);
+
+  // Security / PIN state
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
+  const [showCurrentPin, setShowCurrentPin] = useState(false);
+  const [showNewPin, setShowNewPin] = useState(false);
+  const [showConfirmPin, setShowConfirmPin] = useState(false);
+  const [signOutOthers, setSignOutOthers] = useState(true);
   const [pinSaving, setPinSaving] = useState(false);
-
+  const [pinSaved, setPinSaved] = useState(false);
+  const [pinSubmitted, setPinSubmitted] = useState(false);
   const [sessionBusy, setSessionBusy] = useState(false);
-  const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
+
+  // Activity state
+  const [activityItems, setActivityItems] = useState<AccountActivityItem[]>([]);
+  const [activityPage, setActivityPage] = useState(1);
+  const [activityTotalPages, setActivityTotalPages] = useState(1);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const [activityLoadedOnce, setActivityLoadedOnce] = useState(false);
+
+  const loadAccount = useCallback(() => {
+    setLoadError(null);
+    setLoading(true);
+    fetchAccount()
+      .then((res) => {
+        setUser(res.user);
+        setWorkspace(res.workspace ?? null);
+        setSessionMeta(res.session ?? null);
+        setDisplayName(res.user.name || '');
+        setWorkspaceNameInput(formatAccountWorkspaceName(res.workspace?.name || res.user.workspaceName) || '');
+      })
+      .catch((err: unknown) => {
+        setLoadError(err instanceof Error ? err.message : 'Could not load account details.');
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  }, []);
+
+  const loadActivity = useCallback((page: number) => {
+    setActivityError(null);
+    setActivityLoading(true);
+    fetchAccountActivity({ page, pageSize: 8 })
+      .then((res) => {
+        setActivityItems(res.data);
+        setActivityPage(res.pagination.page);
+        setActivityTotalPages(Math.max(1, res.pagination.totalPages));
+        setActivityLoadedOnce(true);
+      })
+      .catch((err: unknown) => {
+        setActivityError(err instanceof Error ? err.message : 'Could not load activity.');
+      })
+      .finally(() => {
+        setActivityLoading(false);
+      });
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
-    let active = true;
     const timer = window.setTimeout(() => {
-      if (!active) return;
+      setActiveTab('profile');
+      setTabDirection(1);
       setError(null);
       setNotice(null);
+      setProfileSaved(false);
+      setPinSaved(false);
+      setPinSubmitted(false);
+      setEmailCopied(false);
       setCurrentPin('');
       setNewPin('');
       setConfirmPin('');
-      setConfirmLogoutAll(false);
-      setLoading(true);
-      fetchAccount()
-        .then((res) => {
-          if (!active) return;
-          setUser(res.user);
-        })
-        .catch((err: unknown) => {
-          if (!active) return;
-          setError(err instanceof Error ? err.message : 'Could not load account details.');
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
+      setShowCurrentPin(false);
+      setShowNewPin(false);
+      setShowConfirmPin(false);
+      setActivityLoadedOnce(false);
+      setActivityItems([]);
+      setActivityPage(1);
+      loadAccount();
     }, 0);
     return () => {
-      active = false;
       window.clearTimeout(timer);
     };
-  }, [isOpen]);
+  }, [isOpen, loadAccount]);
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'activity' || activityLoadedOnce || activityLoading) return;
+    const timer = window.setTimeout(() => {
+      loadActivity(1);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, activeTab, activityLoadedOnce, activityLoading, loadActivity]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -94,40 +246,155 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
+  const initials = useMemo(
+    () => getInitials(user?.name, user?.email),
+    [user?.name, user?.email]
+  );
+
+  const originalWsName = formatAccountWorkspaceName(workspace?.name || user?.workspaceName) || '';
+  const profileDirty =
+    Boolean(user) &&
+    (displayName.trim() !== (user?.name || '').trim() ||
+      (Boolean(originalWsName) && workspaceNameInput.trim() !== originalWsName));
+
+  const pinStrength = useMemo(() => evaluatePinStrength(newPin.trim()), [newPin]);
+  const pinLenMet = newPin.trim().length >= 6;
+  const pinDiffMet = newPin.trim().length > 0 && newPin.trim() !== currentPin.trim();
+  const pinMatchMet = newPin.trim().length > 0 && newPin.trim() === confirmPin.trim();
+
   if (!shouldRender) return null;
+
+  const showError = (msg: string) => {
+    setNotice(null);
+    setError(msg);
+    setErrorKey((k) => k + 1);
+  };
+
+  const handleSelectTab = (next: AccountTab) => {
+    if (next === activeTab) return;
+    const prevIdx = TAB_ORDER.indexOf(activeTab);
+    const nextIdx = TAB_ORDER.indexOf(next);
+    setTabDirection(nextIdx >= prevIdx ? 1 : -1);
+    setError(null);
+    setNotice(null);
+    setActiveTab(next);
+  };
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const idx = TAB_ORDER.indexOf(activeTab);
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      handleSelectTab(TAB_ORDER[(idx + 1) % TAB_ORDER.length]);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      handleSelectTab(TAB_ORDER[(idx - 1 + TAB_ORDER.length) % TAB_ORDER.length]);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      handleSelectTab(TAB_ORDER[0]);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      handleSelectTab(TAB_ORDER[TAB_ORDER.length - 1]);
+    }
+  };
+
+  const handleCopyEmail = async () => {
+    if (!user?.email) return;
+    try {
+      await navigator.clipboard.writeText(user.email);
+      setEmailCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setEmailCopied(false), 1800);
+    } catch {
+      showError('Could not copy email address.');
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setError(null);
+    setNotice(null);
+
+    const nextName = displayName.trim();
+    const nextWsName = workspaceNameInput.trim();
+    if (nextName.length < 2) {
+      showError('Display name must be at least 2 characters.');
+      return;
+    }
+    if (originalWsName && nextWsName.length < 2) {
+      showError('Workspace name must be at least 2 characters.');
+      return;
+    }
+
+    const payload: { name?: string; workspaceName?: string } = {};
+    if (nextName !== user.name.trim()) payload.name = nextName;
+    if (originalWsName && nextWsName !== originalWsName) payload.workspaceName = nextWsName;
+    if (Object.keys(payload).length === 0) return;
+
+    setProfileSaving(true);
+    try {
+      const res = await updateAccountProfile(payload);
+      setUser(res.user);
+      setWorkspace(res.workspace ?? workspace);
+      setDisplayName(res.user.name || '');
+      setWorkspaceNameInput(formatAccountWorkspaceName(res.workspace?.name || res.user.workspaceName) || '');
+      onUserUpdated?.({ name: res.user.name, email: res.user.email, role: res.user.role });
+      setProfileSaved(true);
+      setNotice('Profile saved.');
+      setActivityLoadedOnce(false);
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = window.setTimeout(() => setProfileSaved(false), 2000);
+    } catch (err: unknown) {
+      showError(err instanceof Error ? err.message : 'Could not save profile changes.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const handleChangePin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPinSubmitted(true);
     setError(null);
     setNotice(null);
+
     const cur = currentPin.trim();
     const nxt = newPin.trim();
     const cfm = confirmPin.trim();
     if (!cur) {
-      setError('Enter your current PIN.');
+      showError('Enter your current PIN.');
       return;
     }
     if (nxt.length < 6) {
-      setError('New PIN must be at least 6 characters.');
+      showError('New PIN must be at least 6 characters.');
       return;
     }
     if (nxt === cur) {
-      setError('New PIN must be different from your current PIN.');
+      showError('New PIN must be different from your current PIN.');
       return;
     }
     if (nxt !== cfm) {
-      setError('New PIN and confirmation do not match.');
+      showError('New PIN and confirmation do not match.');
       return;
     }
+
     setPinSaving(true);
     try {
-      await changePin({ currentPin: cur, newPin: nxt });
+      const res = await changePin({
+        currentPin: cur,
+        newPin: nxt,
+        signOutOtherDevices: signOutOthers,
+      });
       setCurrentPin('');
       setNewPin('');
       setConfirmPin('');
-      setNotice('PIN updated.');
+      setPinSubmitted(false);
+      setPinSaved(true);
+      setNotice(res.message || 'PIN updated.');
+      setActivityLoadedOnce(false);
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = window.setTimeout(() => setPinSaved(false), 2200);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not update PIN.');
+      showError(err instanceof Error ? err.message : 'Could not update PIN.');
     } finally {
       setPinSaving(false);
     }
@@ -140,9 +407,11 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
       await logoutAllSessions();
     } catch (err: unknown) {
       setSessionBusy(false);
-      setError(err instanceof Error ? err.message : 'Could not sign out from all devices.');
+      showError(err instanceof Error ? err.message : 'Could not sign out from all devices.');
     }
   };
+
+  const panelAnimClass = tabDirection >= 0 ? styles.panelForward : styles.panelBackward;
 
   return (
     <div
@@ -160,9 +429,31 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
         className={`modal-surface ${styles.dialog}${isExiting ? ' modal-surface--exiting' : ''}`}
       >
         <div className={styles.header}>
-          <h2 id="account-settings-title" className={styles.title}>
-            Account
-          </h2>
+          <div className={styles.headerIdentity}>
+            <div
+              className={`${styles.avatar}${user?.role === 'admin' ? ` ${styles.avatarAdmin}` : ''}`}
+              aria-hidden="true"
+            >
+              {initials || <UserRound size={18} strokeWidth={1.75} />}
+            </div>
+            <div className={styles.headerCopy}>
+              <div className={styles.titleRow}>
+                <h2 id="account-settings-title" className={styles.title}>
+                  Account
+                </h2>
+                {user && (
+                  <span
+                    className={`${styles.roleBadge} ${user.role === 'admin' ? styles.roleBadgeAdmin : ''}`}
+                  >
+                    {user.role === 'admin' ? 'Admin' : 'User'}
+                  </span>
+                )}
+              </div>
+              <span className={styles.headerSubtitle}>
+                {user ? user.name : 'Manage profile, PIN, and sessions'}
+              </span>
+            </div>
+          </div>
           <button
             type="button"
             className="ui-modal-close"
@@ -173,156 +464,566 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
           </button>
         </div>
 
+        <div className={styles.tabBarWrap}>
+          <div
+            ref={tabBarRef}
+            className={styles.tabBar}
+            role="tablist"
+            aria-label="Account sections"
+            onKeyDown={handleTabKeyDown}
+          >
+            <SlidingPill
+              containerRef={tabBarRef}
+              activeKey={activeTab}
+              borderRadius="var(--radius-xs)"
+              className={styles.tabPill}
+            />
+            <button
+              type="button"
+              role="tab"
+              id="account-tab-profile"
+              aria-selected={activeTab === 'profile'}
+              aria-controls="account-panel-profile"
+              tabIndex={activeTab === 'profile' ? 0 : -1}
+              data-sliding-active={activeTab === 'profile' ? 'true' : undefined}
+              className={`${styles.tab}${activeTab === 'profile' ? ` ${styles.tabActive}` : ''}`}
+              onClick={() => handleSelectTab('profile')}
+            >
+              <UserRound size={14} strokeWidth={1.85} aria-hidden="true" />
+              <span>Profile</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="account-tab-security"
+              aria-selected={activeTab === 'security'}
+              aria-controls="account-panel-security"
+              tabIndex={activeTab === 'security' ? 0 : -1}
+              data-sliding-active={activeTab === 'security' ? 'true' : undefined}
+              className={`${styles.tab}${activeTab === 'security' ? ` ${styles.tabActive}` : ''}`}
+              onClick={() => handleSelectTab('security')}
+            >
+              <KeyRound size={14} strokeWidth={1.85} aria-hidden="true" />
+              <span>Security</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="account-tab-activity"
+              aria-selected={activeTab === 'activity'}
+              aria-controls="account-panel-activity"
+              tabIndex={activeTab === 'activity' ? 0 : -1}
+              data-sliding-active={activeTab === 'activity' ? 'true' : undefined}
+              className={`${styles.tab}${activeTab === 'activity' ? ` ${styles.tabActive}` : ''}`}
+              onClick={() => handleSelectTab('activity')}
+            >
+              <Clock size={14} strokeWidth={1.85} aria-hidden="true" />
+              <span>Activity</span>
+            </button>
+          </div>
+        </div>
+
         <div className={styles.body}>
           {error && (
-            <div role="alert" className={styles.alert}>
-              <AlertCircle size={16} strokeWidth={1.75} aria-hidden="true" />
+            <div key={errorKey} role="alert" className={`${styles.alert} ${styles.alertShake}`}>
+              <AlertCircle size={16} strokeWidth={1.75} className={styles.feedbackIcon} aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
 
           {notice && (
             <div role="status" className={styles.notice}>
-              <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />
+              <CheckCircle2 size={16} strokeWidth={1.75} className={styles.feedbackIcon} aria-hidden="true" />
               <span>{notice}</span>
             </div>
           )}
 
           {loading ? (
             <div className={styles.skeletonList} aria-live="polite" aria-label="Loading account">
-              <div className="ui-skeleton" style={{ height: '18px', width: '48%' }} />
-              <div className="ui-skeleton" style={{ height: '14px', width: '70%' }} />
-              <div className="ui-skeleton" style={{ height: '40px', width: '100%', marginTop: '8px' }} />
+              <div className="ui-skeleton" style={{ height: '16px', width: '36%', borderRadius: '6px' }} />
+              <div className="ui-skeleton" style={{ height: '40px', width: '100%', borderRadius: '8px' }} />
+              <div className="ui-skeleton" style={{ height: '16px', width: '28%', borderRadius: '6px', marginTop: '6px' }} />
+              <div className="ui-skeleton" style={{ height: '40px', width: '100%', borderRadius: '8px' }} />
+              <div className="ui-skeleton" style={{ height: '64px', width: '100%', borderRadius: '8px', marginTop: '6px' }} />
+            </div>
+          ) : loadError ? (
+            <div className={styles.emptyState} role="alert">
+              <AlertCircle size={20} strokeWidth={1.75} aria-hidden="true" />
+              <p className={styles.emptyTitle}>Could not load account</p>
+              <p className={styles.emptyHint}>{loadError}</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                leadingIcon={<RefreshCw size={14} />}
+                onClick={loadAccount}
+                style={{ marginTop: '8px' }}
+              >
+                Try again
+              </Button>
             </div>
           ) : user ? (
             <>
-              <section className={styles.profileCard} aria-label="Profile">
-                <div className={styles.profileTop}>
-                  <span className={styles.profileName}>{user.name}</span>
-                  <span
-                    className={`${styles.roleBadge} ${user.role === 'admin' ? styles.roleBadgeAdmin : ''}`}
-                  >
-                    {user.role === 'admin' ? 'Admin' : 'User'}
-                  </span>
-                </div>
-                <span className={styles.metaText}>{user.email}</span>
-                {formatAccountWorkspaceName(user.workspaceName) && (
-                  <span className={styles.metaFaint}>
-                    Workspace: {formatAccountWorkspaceName(user.workspaceName)}
-                  </span>
-                )}
-                {user.lastLoginAt && (
-                  <span className={styles.metaFaint}>
-                    Last sign-in: {new Date(user.lastLoginAt).toLocaleString()}
-                  </span>
-                )}
-              </section>
+              {activeTab === 'profile' && (
+                <div
+                  key="profile"
+                  id="account-panel-profile"
+                  role="tabpanel"
+                  aria-labelledby="account-tab-profile"
+                  className={`${styles.panelStack} ${panelAnimClass}`}
+                >
+                  <form onSubmit={handleSaveProfile} className={styles.card} noValidate>
+                    <div className={styles.sectionHeader}>
+                      <h3 className={styles.sectionTitle}>Profile details</h3>
+                    </div>
 
-              <section className={styles.section} aria-label="Change PIN">
-                <div className={styles.sectionHeader}>
-                  <KeyRound size={16} strokeWidth={1.75} color="var(--muted)" aria-hidden="true" />
-                  <h3 className={styles.sectionTitle}>Change PIN</h3>
-                </div>
-                <form onSubmit={handleChangePin} className={styles.form} noValidate>
-                  <div className={styles.fieldGroup}>
-                    <label htmlFor="account-current-pin" className={styles.fieldLabel}>
-                      Current PIN
-                    </label>
-                    <input
-                      id="account-current-pin"
-                      type="password"
-                      autoComplete="current-password"
-                      className={styles.input}
-                      required
-                      value={currentPin}
-                      onChange={(e) => setCurrentPin(e.target.value)}
-                      disabled={pinSaving}
-                    />
-                  </div>
-                  <div className={styles.pinGrid}>
                     <div className={styles.fieldGroup}>
-                      <label htmlFor="account-new-pin" className={styles.fieldLabel}>
-                        New PIN
+                      <label htmlFor="account-display-name" className={styles.fieldLabel}>
+                        Display name
                       </label>
                       <input
-                        id="account-new-pin"
-                        type="password"
-                        autoComplete="new-password"
+                        id="account-display-name"
+                        type="text"
                         className={styles.input}
-                        placeholder="At least 6 characters"
-                        required
-                        minLength={6}
-                        value={newPin}
-                        onChange={(e) => setNewPin(e.target.value)}
-                        disabled={pinSaving}
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        maxLength={100}
+                        disabled={profileSaving}
+                        autoComplete="name"
                       />
                     </div>
-                    <div className={styles.fieldGroup}>
-                      <label htmlFor="account-confirm-pin" className={styles.fieldLabel}>
-                        Confirm new PIN
-                      </label>
-                      <input
-                        id="account-confirm-pin"
-                        type="password"
-                        autoComplete="new-password"
-                        className={styles.input}
-                        required
-                        minLength={6}
-                        value={confirmPin}
-                        onChange={(e) => setConfirmPin(e.target.value)}
-                        disabled={pinSaving}
-                      />
-                    </div>
-                  </div>
-                  <div className={styles.formFooter}>
-                    <Button type="submit" variant="primary" size="sm" disabled={pinSaving}>
-                      {pinSaving ? 'Saving' : 'Update PIN'}
-                    </Button>
-                  </div>
-                </form>
-              </section>
 
-              <section className={`${styles.section} ${styles.sectionDivider}`} aria-label="Sessions">
-                <div className={styles.sectionHeader}>
-                  <LogOut size={16} strokeWidth={1.75} color="var(--muted)" aria-hidden="true" />
-                  <h3 className={styles.sectionTitle}>Sessions</h3>
-                </div>
-                <p className={styles.helperText}>
-                  Revoke every active session across all your devices.
-                </p>
-                <div className={styles.rowActions}>
-                  {!confirmLogoutAll ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leadingIcon={<LogOut size={15} />}
-                      disabled={sessionBusy}
-                      onClick={() => setConfirmLogoutAll(true)}
-                    >
-                      Sign out all devices
-                    </Button>
-                  ) : (
-                    <>
+                    <div className={styles.fieldGroup}>
+                      <span className={styles.fieldLabel}>Email address</span>
+                      <div className={styles.emailRow}>
+                        <span className={styles.emailValue}>{user.email}</span>
+                        <button
+                          type="button"
+                          className={`${styles.copyBtn}${emailCopied ? ` ${styles.copyBtnDone}` : ''}`}
+                          onClick={handleCopyEmail}
+                          aria-label={emailCopied ? 'Email copied' : 'Copy email address'}
+                        >
+                          {emailCopied ? (
+                            <>
+                              <Check size={13} strokeWidth={2.2} aria-hidden="true" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={13} strokeWidth={1.85} aria-hidden="true" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {formatAccountWorkspaceName(workspace?.name || user.workspaceName) && (
+                      <div className={styles.fieldGroup}>
+                        <label htmlFor="account-workspace-name" className={styles.fieldLabel}>
+                          Workspace name
+                        </label>
+                        <input
+                          id="account-workspace-name"
+                          type="text"
+                          className={styles.input}
+                          value={workspaceNameInput}
+                          onChange={(e) => setWorkspaceNameInput(e.target.value)}
+                          maxLength={80}
+                          disabled={profileSaving}
+                        />
+                      </div>
+                    )}
+
+                    <div className={styles.formFooter}>
+                      {profileDirty && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={profileSaving}
+                          onClick={() => {
+                            setDisplayName(user.name || '');
+                            setWorkspaceNameInput(originalWsName);
+                            setError(null);
+                          }}
+                        >
+                          Reset
+                        </Button>
+                      )}
                       <Button
+                        type="submit"
                         variant="primary"
                         size="sm"
-                        disabled={sessionBusy}
-                        onClick={handleLogoutAll}
+                        disabled={profileSaving || (!profileDirty && !profileSaved)}
+                        leadingIcon={
+                          profileSaving ? (
+                            <Loader2 size={14} className="spin-slow" />
+                          ) : profileSaved ? (
+                            <Check size={14} />
+                          ) : undefined
+                        }
                       >
-                        {sessionBusy ? 'Signing out' : 'Confirm sign out all'}
+                        {profileSaving ? 'Saving…' : profileSaved ? 'Saved' : 'Save changes'}
                       </Button>
+                    </div>
+                  </form>
+
+                  <div className={styles.metaGrid} aria-label="Account summary">
+                    <div className={styles.metaItem}>
+                      <span className={styles.metaLabel}>Documents</span>
+                      <span className={styles.metaValue}>
+                        {typeof workspace?.documentCount === 'number' ? workspace.documentCount : '—'}
+                      </span>
+                    </div>
+                    <div className={styles.metaItem}>
+                      <span className={styles.metaLabel}>Last sign-in</span>
+                      <span className={styles.metaValue} title={user.lastLoginAt || undefined}>
+                        {formatDateTime(user.lastLoginAt)}
+                      </span>
+                    </div>
+                    <div className={styles.metaItem}>
+                      <span className={styles.metaLabel}>Member since</span>
+                      <span className={styles.metaValue} title={user.createdAt || undefined}>
+                        {formatShortDate(user.createdAt)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'security' && (
+                <div
+                  key="security"
+                  id="account-panel-security"
+                  role="tabpanel"
+                  aria-labelledby="account-tab-security"
+                  className={`${styles.panelStack} ${panelAnimClass}`}
+                >
+                  <section className={styles.card} aria-label="Change PIN">
+                    <div className={styles.sectionHeader}>
+                      <div className={styles.sectionHeading}>
+                        <KeyRound size={15} strokeWidth={1.85} color="var(--muted)" aria-hidden="true" />
+                        <h3 className={styles.sectionTitle}>Change PIN</h3>
+                      </div>
+                      {pinStrength.label && (
+                        <span
+                          className={styles.metaLabel}
+                          style={{
+                            color:
+                              pinStrength.tone === 'strong'
+                                ? 'var(--status-success)'
+                                : pinStrength.tone === 'fair'
+                                  ? 'var(--tier-3-text)'
+                                  : 'var(--status-danger)',
+                          }}
+                        >
+                          {pinStrength.label}
+                        </span>
+                      )}
+                    </div>
+
+                    <form onSubmit={handleChangePin} className={styles.form} noValidate>
+                      <div className={styles.fieldGroup}>
+                        <label htmlFor="account-current-pin" className={styles.fieldLabel}>
+                          Current PIN
+                        </label>
+                        <div className={styles.inputWrap}>
+                          <input
+                            id="account-current-pin"
+                            type={showCurrentPin ? 'text' : 'password'}
+                            autoComplete="current-password"
+                            className={`${styles.input} ${styles.inputWithAction}${
+                              pinSubmitted && !currentPin.trim() ? ` ${styles.inputInvalid}` : ''
+                            }`}
+                            required
+                            value={currentPin}
+                            onChange={(e) => setCurrentPin(e.target.value)}
+                            disabled={pinSaving}
+                            aria-invalid={pinSubmitted && !currentPin.trim()}
+                          />
+                          <button
+                            type="button"
+                            className={styles.inputActionBtn}
+                            onClick={() => setShowCurrentPin((v) => !v)}
+                            aria-label={showCurrentPin ? 'Hide current PIN' : 'Show current PIN'}
+                            aria-pressed={showCurrentPin}
+                          >
+                            {showCurrentPin ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className={styles.pinGrid}>
+                        <div className={styles.fieldGroup}>
+                          <label htmlFor="account-new-pin" className={styles.fieldLabel}>
+                            New PIN
+                          </label>
+                          <div className={styles.inputWrap}>
+                            <input
+                              id="account-new-pin"
+                              type={showNewPin ? 'text' : 'password'}
+                              autoComplete="new-password"
+                              className={`${styles.input} ${styles.inputWithAction}${
+                                pinSubmitted && (!pinLenMet || !pinDiffMet) ? ` ${styles.inputInvalid}` : ''
+                              }`}
+                              placeholder="At least 6 characters"
+                              required
+                              minLength={6}
+                              value={newPin}
+                              onChange={(e) => setNewPin(e.target.value)}
+                              disabled={pinSaving}
+                              aria-invalid={pinSubmitted && (!pinLenMet || !pinDiffMet)}
+                            />
+                            <button
+                              type="button"
+                              className={styles.inputActionBtn}
+                              onClick={() => setShowNewPin((v) => !v)}
+                              aria-label={showNewPin ? 'Hide new PIN' : 'Show new PIN'}
+                              aria-pressed={showNewPin}
+                            >
+                              {showNewPin ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className={styles.fieldGroup}>
+                          <label htmlFor="account-confirm-pin" className={styles.fieldLabel}>
+                            Confirm new PIN
+                          </label>
+                          <div className={styles.inputWrap}>
+                            <input
+                              id="account-confirm-pin"
+                              type={showConfirmPin ? 'text' : 'password'}
+                              autoComplete="new-password"
+                              className={`${styles.input} ${styles.inputWithAction}${
+                                (confirmPin.length > 0 && !pinMatchMet) || (pinSubmitted && !pinMatchMet)
+                                  ? ` ${styles.inputInvalid}`
+                                  : ''
+                              }`}
+                              required
+                              minLength={6}
+                              value={confirmPin}
+                              onChange={(e) => setConfirmPin(e.target.value)}
+                              disabled={pinSaving}
+                              aria-invalid={(confirmPin.length > 0 && !pinMatchMet) || (pinSubmitted && !pinMatchMet)}
+                            />
+                            <button
+                              type="button"
+                              className={styles.inputActionBtn}
+                              onClick={() => setShowConfirmPin((v) => !v)}
+                              aria-label={showConfirmPin ? 'Hide confirm PIN' : 'Show confirm PIN'}
+                              aria-pressed={showConfirmPin}
+                            >
+                              {showConfirmPin ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {newPin.length > 0 && (
+                        <div className={styles.strengthWrap} aria-live="polite">
+                          <div className={styles.strengthTrack}>
+                            <div
+                              className={`${styles.strengthFill} ${
+                                pinStrength.tone === 'strong'
+                                  ? styles.strengthStrong
+                                  : pinStrength.tone === 'fair'
+                                    ? styles.strengthFair
+                                    : styles.strengthWeak
+                              }`}
+                              style={{ transform: `scaleX(${pinStrength.score})` }}
+                            />
+                          </div>
+                          <ul className={styles.ruleList}>
+                            <li className={`${styles.ruleItem}${pinLenMet ? ` ${styles.ruleItemMet}` : ''}`}>
+                              <Check size={12} strokeWidth={2.2} aria-hidden="true" />
+                              <span>6+ characters</span>
+                            </li>
+                            <li className={`${styles.ruleItem}${pinDiffMet ? ` ${styles.ruleItemMet}` : ''}`}>
+                              <Check size={12} strokeWidth={2.2} aria-hidden="true" />
+                              <span>Different from current</span>
+                            </li>
+                            <li className={`${styles.ruleItem}${pinMatchMet ? ` ${styles.ruleItemMet}` : ''}`}>
+                              <Check size={12} strokeWidth={2.2} aria-hidden="true" />
+                              <span>Matches confirmation</span>
+                            </li>
+                          </ul>
+                        </div>
+                      )}
+
+                      <div className={styles.toggleRow}>
+                        <div className={styles.toggleCopy}>
+                          <span className={styles.toggleLabel}>Sign out other devices</span>
+                          <span className={styles.toggleHint}>
+                            Keep this browser signed in and close all other sessions after updating.
+                          </span>
+                        </div>
+                        <Switch
+                          checked={signOutOthers}
+                          onToggle={() => setSignOutOthers((v) => !v)}
+                          disabled={pinSaving}
+                          ariaLabel="Sign out other devices after updating PIN"
+                        />
+                      </div>
+
+                      <div className={styles.formFooter}>
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="sm"
+                          disabled={pinSaving}
+                          leadingIcon={
+                            pinSaving ? (
+                              <Loader2 size={14} className="spin-slow" />
+                            ) : pinSaved ? (
+                              <Check size={14} />
+                            ) : undefined
+                          }
+                        >
+                          {pinSaving ? 'Updating…' : pinSaved ? 'PIN updated' : 'Update PIN'}
+                        </Button>
+                      </div>
+                    </form>
+                  </section>
+
+                  {sessionMeta && (
+                    <div className={styles.sessionMetaRow} aria-label="Current session">
+                      <div className={styles.metaItem}>
+                        <span className={styles.metaLabel}>This session started</span>
+                        <span className={styles.metaValue}>{formatDateTime(sessionMeta.signedInAt)}</span>
+                      </div>
+                      <div className={styles.metaItem}>
+                        <span className={styles.metaLabel}>Session expires</span>
+                        <span className={styles.metaValue}>{formatDateTime(sessionMeta.expiresAt)}</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <section className={styles.dangerCard} aria-label="Sessions">
+                    <div className={styles.sectionHeading}>
+                      <LogOut size={15} strokeWidth={1.85} color="var(--danger-text)" aria-hidden="true" />
+                      <h3 className={styles.dangerTitle}>Sessions</h3>
+                    </div>
+                    <p className={styles.helperText}>
+                      Sign out from every active browser and device, including this one.
+                    </p>
+                    <div className={styles.dangerActions}>
+                      <HoldToConfirmButton
+                        className={styles.holdBtn}
+                        holdMs={1200}
+                        disabled={sessionBusy}
+                        ariaBusy={sessionBusy}
+                        ariaLabel="Hold to sign out all devices"
+                        onConfirm={handleLogoutAll}
+                      >
+                        {sessionBusy ? (
+                          <Loader2 size={14} className="spin-slow" aria-hidden="true" />
+                        ) : (
+                          <LogOut size={14} strokeWidth={1.85} aria-hidden="true" />
+                        )}
+                        <span>{sessionBusy ? 'Signing out…' : 'Sign out all devices'}</span>
+                      </HoldToConfirmButton>
+                      <span className={styles.holdHint}>Hold for 1.2s to confirm</span>
+                    </div>
+                  </section>
+                </div>
+              )}
+
+              {activeTab === 'activity' && (
+                <div
+                  key="activity"
+                  id="account-panel-activity"
+                  role="tabpanel"
+                  aria-labelledby="account-tab-activity"
+                  className={`${styles.panelStack} ${panelAnimClass}`}
+                >
+                  {activityLoading ? (
+                    <div className={styles.skeletonList} aria-live="polite" aria-label="Loading activity">
+                      <div className="ui-skeleton" style={{ height: '50px', borderRadius: '8px' }} />
+                      <div className="ui-skeleton" style={{ height: '50px', borderRadius: '8px' }} />
+                      <div className="ui-skeleton" style={{ height: '50px', borderRadius: '8px' }} />
+                    </div>
+                  ) : activityError ? (
+                    <div className={styles.emptyState} role="alert">
+                      <AlertCircle size={18} strokeWidth={1.75} aria-hidden="true" />
+                      <p className={styles.emptyTitle}>Could not load activity</p>
+                      <p className={styles.emptyHint}>{activityError}</p>
                       <Button
-                        variant="ghost"
+                        variant="secondary"
                         size="sm"
-                        disabled={sessionBusy}
-                        onClick={() => setConfirmLogoutAll(false)}
+                        leadingIcon={<RefreshCw size={14} />}
+                        onClick={() => loadActivity(activityPage)}
+                        style={{ marginTop: '8px' }}
                       >
-                        Cancel
+                        Try again
                       </Button>
+                    </div>
+                  ) : activityItems.length === 0 ? (
+                    <div className={styles.emptyState} role="status">
+                      <Clock size={18} strokeWidth={1.75} aria-hidden="true" />
+                      <p className={styles.emptyTitle}>No recent activity</p>
+                      <p className={styles.emptyHint}>Sign-ins and account changes will appear here.</p>
+                    </div>
+                  ) : (
+                    <>
+                      <ul className={styles.activityList} aria-label="Recent account activity">
+                        {activityItems.map((item) => (
+                          <li key={item.id} className={styles.activityItem}>
+                            <div className={styles.activityLeft}>
+                              <span
+                                className={`${styles.activityIcon}${
+                                  item.area === 'security' ? ` ${styles.activityIconSecurity}` : ''
+                                }`}
+                                aria-hidden="true"
+                              >
+                                {item.area === 'security' ? (
+                                  <ShieldCheck size={14} strokeWidth={1.85} />
+                                ) : item.area === 'workspace' ? (
+                                  <FileText size={14} strokeWidth={1.85} />
+                                ) : (
+                                  <UserRound size={14} strokeWidth={1.85} />
+                                )}
+                              </span>
+                              <div className={styles.activityCopy}>
+                                <span className={styles.activityLabel}>{item.label}</span>
+                                {item.clientIp && (
+                                  <span className={styles.activityMeta}>{item.clientIp}</span>
+                                )}
+                              </div>
+                            </div>
+                            <span className={styles.activityTime} title={item.createdAt}>
+                              {formatDateTime(item.createdAt)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {activityTotalPages > 1 && (
+                        <div className={styles.paginationRow}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={activityPage <= 1 || activityLoading}
+                            onClick={() => loadActivity(activityPage - 1)}
+                          >
+                            Previous
+                          </Button>
+                          <span className={styles.paginationLabel}>
+                            Page {activityPage} of {activityTotalPages}
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={activityPage >= activityTotalPages || activityLoading}
+                            onClick={() => loadActivity(activityPage + 1)}
+                          >
+                            Next
+                          </Button>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
-              </section>
+              )}
             </>
           ) : null}
         </div>

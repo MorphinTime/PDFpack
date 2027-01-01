@@ -216,9 +216,10 @@ def create_session_token(
     org: str = "pdfpack_engineering_vault",
     expires_in_seconds: int = 86400 * 7,
     workstation_id: Optional[str] = None,
+    iat_override: Optional[int] = None,
 ) -> str:
     """Generates a standard HS256 cryptographically signed session token (JWT) with `kid`."""
-    now = int(time.time())
+    now = int(iat_override) if iat_override is not None else int(time.time())
     header = {"alg": "HS256", "typ": "JWT", "kid": _key_id(settings.JWT_SECRET)}
     payload: Dict[str, Any] = {
         "jti": uuid4().hex,
