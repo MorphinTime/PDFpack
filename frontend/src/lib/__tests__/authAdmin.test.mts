@@ -19,6 +19,23 @@ function walkFiles(dir: string): string[] {
 }
 
 describe('auth & admin frontend guardrails', () => {
+  it('never mentions WhatsApp in public/user-facing UI files', () => {
+    const publicFiles = [
+      path.join(SRC_ROOT, 'src/app/login/page.tsx'),
+      path.join(SRC_ROOT, 'src/app/login/layout.tsx'),
+      path.join(SRC_ROOT, 'src/components/AccountSettingsModal.tsx'),
+      path.join(SRC_ROOT, 'src/components/DesktopOnlyGate.tsx'),
+    ];
+    for (const file of publicFiles) {
+      const content = fs.readFileSync(file, 'utf8');
+      assert.equal(
+        /whatsapp|wa\.me/i.test(content),
+        false,
+        `Found user-facing WhatsApp wording in ${file}`
+      );
+    }
+  });
+
   it('never exposes the admin WhatsApp number in frontend source files', () => {
     const forbiddenDigits = ['972208', '9585'].join('');
     const files = walkFiles(path.join(SRC_ROOT, 'src'));
@@ -82,8 +99,9 @@ describe('auth & admin frontend guardrails', () => {
     assert.equal(src.includes('modal-content'), false, 'Use .modal-surface instead of nonexistent .modal-content');
   });
 
-  it('keeps Admin panel equipped with masked WhatsApp settings, role controls, and audit details', () => {
+  it('keeps Admin panel on 3 statuses (Waiting/Approved/Rejected) with delete controls and workspace choice', () => {
     const src = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/page.tsx'), 'utf8');
+    const modal = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AdminDeleteModal.tsx'), 'utf8');
     const panel = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AuditLogPanel.tsx'), 'utf8');
     const css = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/admin.module.css'), 'utf8');
     assert.match(src, /whatsappNotifyMasked/);
@@ -96,5 +114,16 @@ describe('auth & admin frontend guardrails', () => {
     assert.match(panel, /formatAuditDetails/);
     assert.match(src, /role="tablist"/);
     assert.match(css, /flex:\s*0 0 auto;/);
+    // 3 visible statuses only, no Disabled label in Admin UI
+    assert.match(src, /label: 'Waiting'/);
+    assert.match(src, /label: 'Approved'/);
+    assert.match(src, /label: 'Rejected'/);
+    assert.equal(src.includes("label: 'Disabled'"), false);
+    assert.equal(src.includes('statusDisabled'), false);
+    assert.match(src, /Delete request/);
+    assert.match(src, /Delete user/);
+    assert.match(modal, /Keep workspace files/);
+    assert.match(modal, /Delete workspace files/);
+    assert.match(modal, /role="alertdialog"/);
   });
 });

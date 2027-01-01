@@ -15,6 +15,8 @@ import { BrandMark } from '../login/BrandMark';
 import { Button } from '../../components/ui/Button';
 import { Switch } from '../../components/ui/Switch';
 import {
+  adminDeleteRequest,
+  adminDeleteUser,
   adminSetUserRole,
   adminTestNotify,
   adminUserAction,
@@ -23,14 +25,18 @@ import {
   fetchAdminSettings,
   fetchAdminUsers,
   fetchAdminWorkspaces,
+  formatUserStatusLabel,
+  normalizeUserStatus,
   updateAdminSettings,
   type AdminSettings,
   type AuditLogItem,
   type AuthUser,
   type PaginationMeta,
   type UserRole,
+  type UserStatusCounts,
   type WorkspaceSummary,
 } from '../../lib/apiAuth';
+import { AdminDeleteModal, type DeleteTarget } from './AdminDeleteModal';
 import { AuditLogPanel } from './AuditLogPanel';
 import { type ActorDirectoryEntry } from '../../lib/auditFormat';
 import styles from './admin.module.css';
@@ -45,11 +51,10 @@ const TAB_ITEMS: ReadonlyArray<{ id: AdminTab; label: string }> = [
 ];
 
 const STATUS_OPTIONS = [
-  { key: '', label: 'All' },
-  { key: 'pending', label: 'Pending' },
-  { key: 'approved', label: 'Approved' },
-  { key: 'rejected', label: 'Rejected' },
-  { key: 'disabled', label: 'Disabled' },
+  { key: '', label: 'All', countKey: 'total' as const },
+  { key: 'pending', label: 'Waiting', countKey: 'waiting' as const },
+  { key: 'approved', label: 'Approved', countKey: 'approved' as const },
+  { key: 'rejected', label: 'Rejected', countKey: 'rejected' as const },
 ];
 
 const WHATSAPP_FORMAT_RE = /^\+[1-9]\d{7,14}$/;
@@ -57,7 +62,7 @@ const WHATSAPP_FORMAT_RE = /^\+[1-9]\d{7,14}$/;
 function sourceLabel(source: AdminSettings['whatsappNotifySource']): string {
   if (source === 'db') return 'Saved in settings';
   if (source === 'env') return 'Server default';
-  if (source === 'disabled') return 'Disabled';
+  if (source === 'disabled') return 'Turned off';
   return 'Not set';
 }
 
@@ -74,15 +79,27 @@ export default function AdminPage() {
   // Users
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [usersMeta, setUsersMeta] = useState<PaginationMeta>({ page: 1, pageSize: 25, totalItems: 0, totalPages: 1 });
+  const [statusCounts, setStatusCounts] = useState<UserStatusCounts>({
+    waiting: 0,
+    approved: 0,
+    rejected: 0,
+    total: 0,
+  });
   const [statusFilter, setStatusFilter] = useState(() => {
     if (typeof window === 'undefined') return '';
-    const st = new URLSearchParams(window.location.search).get('status');
-    return st && ['pending', 'approved', 'rejected', 'disabled'].includes(st) ? st : '';
+    const st = (new URLSearchParams(window.location.search).get('status') || '').toLowerCase();
+    if (!st) return '';
+    if (st === 'waiting' || st === 'pending') return 'pending';
+    if (st === 'approved') return 'approved';
+    if (st === 'rejected' || st === 'disabled') return 'rejected';
+    return '';
   });
   const [userSearch, setUserSearch] = useState('');
   const [debouncedUserSearch, setDebouncedUserSearch] = useState('');
   const [usersLoading, setUsersLoading] = useState(true);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const usersReqSeq = useRef(0);
 
   // Workspaces
@@ -123,7 +140,7 @@ export default function AdminPage() {
     audit: null,
   });
 
-  // Identify logged-in admin so self-disable / self-demote buttons are disabled gracefully
+  // Identify logged-in admin so self-reject / self-demote / self-delete controls stay safe
   useEffect(() => {
     let active = true;
     fetchAccount()
@@ -177,6 +194,7 @@ export default function AdminPage() {
         if (seq !== usersReqSeq.current) return;
         setUsers(res.data);
         setUsersMeta(res.pagination);
+        if (res.counts) setStatusCounts(res.counts);
         setActorDirectory((prev) => {
           const next = { ...prev };
           for (const u of res.data) {
@@ -301,19 +319,65 @@ export default function AdminPage() {
     tabRefs.current[targetTab]?.focus();
   };
 
-  const handleUserAction = async (userId: string, action: 'approve' | 'reject' | 'disable' | 'enable') => {
+  const handleUserAction = async (userId: string, action: 'approve' | 'reject') => {
     if (busyUserId) return;
     setBusyUserId(userId);
     setError(null);
     setNotice(null);
     try {
       const res = await adminUserAction(userId, action);
-      setUsers((prev) => prev.map((u) => (u.id === userId ? res.user : u)));
-      setNotice(`Updated ${res.user.email} to ${res.user.status}.`);
+      setNotice(`Updated ${res.user.email} to ${formatUserStatusLabel(res.user.status)}.`);
+      await loadUsers(usersMeta.page);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : `Could not ${action} user.`);
     } finally {
       setBusyUserId(null);
+    }
+  };
+
+  const openDeleteUserModal = (user: AuthUser) => {
+    const ws = workspaces.find((w) => w.ownerUserId === user.id || (user.workspaceId && w.id === user.workspaceId));
+    setDeleteTarget({
+      kind: 'user',
+      user,
+      documentCount: ws ? ws.documentCount : null,
+    });
+  };
+
+  const handleConfirmDelete = async (workspaceAction: 'keep' | 'delete') => {
+    if (!deleteTarget || deleteBusy) return;
+    setDeleteBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (deleteTarget.kind === 'request') {
+        await adminDeleteRequest(deleteTarget.user.id, true);
+        setNotice(`Deleted request for ${deleteTarget.user.email}.`);
+      } else {
+        const res = await adminDeleteUser(deleteTarget.user.id, {
+          confirm: true,
+          workspaceAction,
+        });
+        if (res.workspaceAction === 'deleted') {
+          setNotice(
+            `Deleted ${deleteTarget.user.email} and removed ${res.deletedDocuments} workspace ${
+              res.deletedDocuments === 1 ? 'file' : 'files'
+            }.`
+          );
+        } else if (res.workspaceAction === 'kept') {
+          setNotice(`Deleted ${deleteTarget.user.email}. Workspace files were kept on the server.`);
+        } else {
+          setNotice(`Deleted ${deleteTarget.user.email}.`);
+        }
+      }
+      setDeleteTarget(null);
+      await loadUsers(usersMeta.page);
+      if (workspaces.length > 0) void loadWorkspaces();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not complete delete.');
+      setDeleteTarget(null);
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -390,9 +454,9 @@ export default function AdminPage() {
       setSettingsData(res);
       setWhatsappInput('');
       setConfirmClearWhatsapp(false);
-      setNotice('WhatsApp notifications disabled.');
+      setNotice('WhatsApp notifications turned off.');
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not disable WhatsApp notifications.');
+      setError(err instanceof Error ? err.message : 'Could not turn off WhatsApp notifications.');
     } finally {
       setWhatsappBusy(false);
     }
@@ -415,13 +479,13 @@ export default function AdminPage() {
   };
 
   const statusClass = (st: string) => {
-    if (st === 'pending') return `${styles.statusPill} ${styles.statusPending}`;
-    if (st === 'approved') return `${styles.statusPill} ${styles.statusApproved}`;
-    if (st === 'rejected') return `${styles.statusPill} ${styles.statusRejected}`;
-    return `${styles.statusPill} ${styles.statusDisabled}`;
+    const norm = normalizeUserStatus(st);
+    if (norm === 'pending') return `${styles.statusPill} ${styles.statusPending}`;
+    if (norm === 'approved') return `${styles.statusPill} ${styles.statusApproved}`;
+    return `${styles.statusPill} ${styles.statusRejected}`;
   };
 
-  const activeAdminCount = users.filter((u) => u.role === 'admin' && u.status === 'approved').length;
+  const activeAdminCount = users.filter((u) => u.role === 'admin' && normalizeUserStatus(u.status) === 'approved').length;
 
   return (
     <div className={styles.page}>
@@ -456,6 +520,11 @@ export default function AdminPage() {
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
             >
               {item.label}
+              {item.id === 'users' && statusCounts.waiting > 0 && (
+                <span className={styles.tabBadge} aria-label={`${statusCounts.waiting} waiting`}>
+                  {statusCounts.waiting}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -509,6 +578,7 @@ export default function AdminPage() {
                     onClick={() => setStatusFilter(opt.key)}
                   >
                     {opt.label}
+                    <span className={styles.filterCount}>{statusCounts[opt.countKey]}</span>
                   </button>
                 ))}
               </div>
@@ -561,8 +631,13 @@ export default function AdminPage() {
                     <tbody>
                       {users.map((u) => {
                         const isSelf = currentUserId === u.id;
+                        const normStatus = normalizeUserStatus(u.status);
                         const isLastAdmin =
-                          u.role === 'admin' && u.status === 'approved' && activeAdminCount <= 1 && !statusFilter && !debouncedUserSearch;
+                          u.role === 'admin' &&
+                          normStatus === 'approved' &&
+                          activeAdminCount <= 1 &&
+                          !statusFilter &&
+                          !debouncedUserSearch;
                         return (
                           <tr key={u.id}>
                             <td>
@@ -580,14 +655,22 @@ export default function AdminPage() {
                               </span>
                             </td>
                             <td>
-                              <span className={statusClass(u.status)}>
-                                {u.status.charAt(0).toUpperCase() + u.status.slice(1)}
+                              <span className={statusClass(normStatus)}>
+                                {formatUserStatusLabel(normStatus)}
                               </span>
+                              {normStatus === 'pending' && u.notifiedAt && (
+                                <span
+                                  className={styles.notifiedHint}
+                                  title={`Admin notified at ${new Date(u.notifiedAt).toLocaleString()}`}
+                                >
+                                  Notified
+                                </span>
+                              )}
                             </td>
                             <td className={styles.mono}>{u.workspaceId || '—'}</td>
                             <td>
                               <div className={styles.actions}>
-                                {u.status === 'pending' && (
+                                {normStatus === 'pending' && (
                                   <>
                                     <Button
                                       size="sm"
@@ -605,9 +688,18 @@ export default function AdminPage() {
                                     >
                                       Reject
                                     </Button>
+                                    <button
+                                      type="button"
+                                      className={styles.dangerGhostBtn}
+                                      disabled={busyUserId === u.id}
+                                      onClick={() => setDeleteTarget({ kind: 'request', user: u })}
+                                    >
+                                      <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+                                      <span>Delete request</span>
+                                    </button>
                                   </>
                                 )}
-                                {u.status === 'approved' && u.role === 'user' && (
+                                {normStatus === 'approved' && u.role === 'user' && (
                                   <Button
                                     size="sm"
                                     variant="secondary"
@@ -618,7 +710,7 @@ export default function AdminPage() {
                                     Make admin
                                   </Button>
                                 )}
-                                {u.status === 'approved' && u.role === 'admin' && !isSelf && (
+                                {normStatus === 'approved' && u.role === 'admin' && !isSelf && (
                                   <Button
                                     size="sm"
                                     variant="ghost"
@@ -629,32 +721,61 @@ export default function AdminPage() {
                                     Remove admin
                                   </Button>
                                 )}
-                                {u.status === 'approved' && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    disabled={busyUserId === u.id || isSelf || isLastAdmin}
-                                    title={
-                                      isSelf
-                                        ? 'You cannot disable your own account'
-                                        : isLastAdmin
-                                        ? 'Cannot disable the last active admin'
-                                        : undefined
-                                    }
-                                    onClick={() => handleUserAction(u.id, 'disable')}
-                                  >
-                                    Disable
-                                  </Button>
+                                {normStatus === 'approved' && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={busyUserId === u.id || isSelf || isLastAdmin}
+                                      title={
+                                        isSelf
+                                          ? 'You cannot reject your own account'
+                                          : isLastAdmin
+                                          ? 'You cannot reject the last active admin'
+                                          : undefined
+                                      }
+                                      onClick={() => handleUserAction(u.id, 'reject')}
+                                    >
+                                      Reject
+                                    </Button>
+                                    <button
+                                      type="button"
+                                      className={styles.dangerGhostBtn}
+                                      disabled={busyUserId === u.id || isSelf || isLastAdmin}
+                                      title={
+                                        isSelf
+                                          ? 'You cannot delete your own account'
+                                          : isLastAdmin
+                                          ? 'You cannot delete the last active admin'
+                                          : undefined
+                                      }
+                                      onClick={() => openDeleteUserModal(u)}
+                                    >
+                                      <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+                                      <span>Delete user</span>
+                                    </button>
+                                  </>
                                 )}
-                                {(u.status === 'disabled' || u.status === 'rejected') && (
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    disabled={busyUserId === u.id}
-                                    onClick={() => handleUserAction(u.id, 'enable')}
-                                  >
-                                    Enable
-                                  </Button>
+                                {normStatus === 'rejected' && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      disabled={busyUserId === u.id}
+                                      onClick={() => handleUserAction(u.id, 'approve')}
+                                    >
+                                      Approve
+                                    </Button>
+                                    <button
+                                      type="button"
+                                      className={styles.dangerGhostBtn}
+                                      disabled={busyUserId === u.id}
+                                      onClick={() => setDeleteTarget({ kind: 'request', user: u })}
+                                    >
+                                      <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+                                      <span>Delete request</span>
+                                    </button>
+                                  </>
                                 )}
                               </div>
                             </td>
@@ -731,7 +852,7 @@ export default function AdminPage() {
                         <td>{ws.ownerRole === 'admin' ? 'Admin' : 'User'}</td>
                         <td>
                           <span className={statusClass(ws.ownerStatus)}>
-                            {ws.ownerStatus.charAt(0).toUpperCase() + ws.ownerStatus.slice(1)}
+                            {formatUserStatusLabel(ws.ownerStatus)}
                           </span>
                         </td>
                         <td className={styles.mono}>{ws.documentCount}</td>
@@ -758,7 +879,7 @@ export default function AdminPage() {
                   Require admin approval for new users
                 </h2>
                 <p className={styles.settingDesc}>
-                  When on, new registrations stay pending until an admin approves them. When off, new users get a workspace right away.
+                  When on, new registrations stay waiting until an admin approves them. When off, new users get a workspace right away.
                 </p>
               </div>
               <Switch
@@ -780,7 +901,7 @@ export default function AdminPage() {
                     WhatsApp notification number
                   </h2>
                   <p className={styles.settingDesc}>
-                    When a pending user clicks Notify Admin, the server opens WhatsApp using this number. The number stays hidden from public pages and other users.
+                    When a waiting user clicks Notify Admin, the server opens WhatsApp using this number. The number stays hidden from public pages and other users.
                   </p>
                 </div>
                 <span
@@ -910,6 +1031,15 @@ export default function AdminPage() {
           />
         )}
       </main>
+
+      <AdminDeleteModal
+        target={deleteTarget}
+        busy={deleteBusy}
+        onCancel={() => {
+          if (!deleteBusy) setDeleteTarget(null);
+        }}
+        onConfirm={(wsAction) => void handleConfirmDelete(wsAction)}
+      />
     </div>
   );
 }

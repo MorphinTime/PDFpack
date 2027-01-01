@@ -278,7 +278,9 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(120) NOT NULL,
     email VARCHAR(254) NOT NULL UNIQUE,
     role VARCHAR(16) NOT NULL CHECK (role IN ('admin', 'user')),
-    status VARCHAR(16) NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'disabled')),
+    -- Three canonical states: 'pending' (Waiting), 'approved' (Approved), 'rejected' (Rejected).
+    -- Legacy 'disabled' rows are mapped to 'rejected' by migration/normalization.
+    status VARCHAR(16) NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
     workspace_id VARCHAR(64) UNIQUE,
     pin_hash TEXT,
     failed_pin_attempts INTEGER NOT NULL DEFAULT 0,

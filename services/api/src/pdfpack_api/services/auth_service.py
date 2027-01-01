@@ -379,6 +379,67 @@ def build_whatsapp_test_redirect_url(*, admin_email: str, review_url: str) -> st
     return f"https://wa.me/{digits}?text={quote(message, safe='')}"
 
 
+def send_whatsapp_cloud_notification(*, name: str, email: str, review_url: str) -> Dict[str, Any]:
+    """
+    Sends a server-side admin notification via Meta WhatsApp Cloud API when BOTH
+    WHATSAPP_API_TOKEN and WHATSAPP_PHONE_NUMBER_ID are configured alongside the admin number.
+    Never raises on provider failure so access requests are never lost.
+    Never logs tokens or phone digits.
+    """
+    token = (getattr(settings, "WHATSAPP_API_TOKEN", None) or "").strip()
+    phone_number_id = (getattr(settings, "WHATSAPP_PHONE_NUMBER_ID", None) or "").strip()
+    graph_version = (getattr(settings, "WHATSAPP_GRAPH_VERSION", None) or "v21.0").strip()
+    number, _ = resolve_admin_whatsapp_number()
+    digits = "".join(ch for ch in (number or "") if ch.isdigit())
+
+    if not token or not phone_number_id:
+        return {"sent": False, "provider": "meta_cloud", "reason": "provider_not_configured"}
+    if len(digits) < 8:
+        return {"sent": False, "provider": "meta_cloud", "reason": "recipient_not_configured"}
+
+    import urllib.error
+    import urllib.request
+
+    endpoint = f"https://graph.facebook.com/{graph_version}/{phone_number_id}/messages"
+    body_text = (
+        f"PDFpack access request\n"
+        f"Name: {name}\n"
+        f"Email: {email}\n"
+        f"Review: {review_url}"
+    )
+    payload = json.dumps(
+        {
+            "messaging_product": "whatsapp",
+            "to": digits,
+            "type": "text",
+            "text": {"preview_url": False, "body": body_text},
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        endpoint,
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            parsed = json.loads(raw) if raw else {}
+            messages = parsed.get("messages") or []
+            msg_id = messages[0].get("id") if messages and isinstance(messages[0], dict) else None
+            logger.info("whatsapp_cloud_notify_sent", message_id=msg_id, status_code=resp.status)
+            return {"sent": True, "provider": "meta_cloud", "messageId": msg_id, "status": resp.status}
+    except urllib.error.HTTPError as exc:
+        logger.warning("whatsapp_cloud_notify_http_error", status_code=exc.code)
+        return {"sent": False, "provider": "meta_cloud", "reason": f"http_{exc.code}"}
+    except Exception as exc:
+        logger.warning("whatsapp_cloud_notify_failed", error_type=type(exc).__name__)
+        return {"sent": False, "provider": "meta_cloud", "reason": "network_error"}
+
+
 # ---- WebAuthn RP ID / Origin & Single-Use Challenges ----
 
 def resolve_webauthn_rp(request: Request) -> Tuple[str, str, List[str]]:

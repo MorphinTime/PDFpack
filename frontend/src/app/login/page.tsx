@@ -139,7 +139,7 @@ export default function LoginPage() {
     };
   }, []);
 
-  // Ensure returning from WhatsApp or browser bfcache never leaves a stuck spinner or lock
+  // Ensure returning from an external notify link or browser bfcache never leaves a stuck spinner or lock
   useEffect(() => {
     const handlePageShow = () => {
       submitLockRef.current = false;
@@ -452,41 +452,88 @@ export default function LoginPage() {
     await submitCurrentForm();
   };
 
-  const handleNotifyAdminClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!isSafeNotifyUrl(pendingNotifyUrl)) {
-      e.preventDefault();
-      return;
+  const extractNotifyTicket = (url: string | null): string | null => {
+    if (!url || !isSafeNotifyUrl(url)) return null;
+    try {
+      const parsed = new URL(url, window.location.origin);
+      const t = parsed.searchParams.get('ticket');
+      return t && t.length >= 10 ? t : null;
+    } catch {
+      return null;
     }
-    if (notifyLockRef.current) {
-      e.preventDefault();
-      return;
-    }
-    notifyLockRef.current = true;
-    setNotifyStatus('opening');
-    setStatusAnnouncement('Opening WhatsApp to notify the admin.');
-    markPendingRequestNotified();
-    // Native same-tab navigation proceeds directly (no popup blocker, no blank/stuck tab)
   };
 
-  const handleInlineNotifyClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!isSafeNotifyUrl(pendingNotifyUrl)) {
-      e.preventDefault();
+  const handleNotifyAdminClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    const ticket = extractNotifyTicket(pendingNotifyUrl);
+    if (!ticket) {
+      setStatusAnnouncement('Could not send notification right now. Your request is still saved.');
       return;
     }
-    if (notifyLockRef.current) {
-      e.preventDefault();
-      return;
-    }
+    if (notifyLockRef.current) return;
     notifyLockRef.current = true;
-    savePendingRequest({
-      name: name.trim() || email.trim(),
-      email: email.trim().toLowerCase(),
-      notifyUrl: pendingNotifyUrl,
-      status: 'notified',
-      submittedAt: new Date().toISOString(),
-      notifiedAt: new Date().toISOString(),
-    });
-    setStatusAnnouncement('Opening WhatsApp to notify the admin.');
+    setNotifyStatus('opening');
+    setStatusAnnouncement('Sending request to notify the admin.');
+    try {
+      const res = await fetch('/api/v1/auth/notify-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ ticket }),
+      });
+      if (!res.ok) {
+        notifyLockRef.current = false;
+        setNotifyStatus('idle');
+        setStatusAnnouncement('Could not send notification right now. Your request is still saved.');
+        return;
+      }
+      setNotifyStatus('notified');
+      markPendingRequestNotified();
+      setStatusAnnouncement('Admin notified. Sign in once your account is approved.');
+      notifyLockRef.current = false;
+    } catch {
+      notifyLockRef.current = false;
+      setNotifyStatus('idle');
+      setStatusAnnouncement('Could not reach the server. Your request is still saved.');
+    }
+  };
+
+  const handleInlineNotifyClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    const ticket = extractNotifyTicket(pendingNotifyUrl);
+    if (!ticket) {
+      setStatusAnnouncement('Could not send notification right now. Your request is still saved.');
+      return;
+    }
+    if (notifyLockRef.current) return;
+    notifyLockRef.current = true;
+    setStatusAnnouncement('Sending request to notify the admin.');
+    try {
+      const res = await fetch('/api/v1/auth/notify-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ ticket }),
+      });
+      if (!res.ok) {
+        notifyLockRef.current = false;
+        setStatusAnnouncement('Could not send notification right now. Your request is still saved.');
+        return;
+      }
+      savePendingRequest({
+        name: name.trim() || email.trim(),
+        email: email.trim().toLowerCase(),
+        notifyUrl: pendingNotifyUrl,
+        status: 'notified',
+        submittedAt: new Date().toISOString(),
+        notifiedAt: new Date().toISOString(),
+      });
+      setStatusAnnouncement('Admin notified. Sign in once your account is approved.');
+      notifyLockRef.current = false;
+    } catch {
+      notifyLockRef.current = false;
+      setStatusAnnouncement('Could not reach the server. Your request is still saved.');
+    }
   };
 
   const handlePasskeySignIn = async () => {
@@ -532,7 +579,7 @@ export default function LoginPage() {
           : 'Create your account to open your own workspace.'
         : mode === 'pending'
           ? notifyStatus === 'notified'
-            ? 'You opened WhatsApp to notify the admin. Sign in once your account is approved.'
+            ? 'Request sent to the admin. Sign in once your account is approved.'
             : 'Your request is saved. Notify the admin if you want faster approval.'
           : 'Sign in with your email and PIN, or use a passkey.';
 
@@ -653,8 +700,8 @@ export default function LoginPage() {
                     )}
                     <span>
                       {notifyStatus === 'notified'
-                        ? 'Admin notified · pending review'
-                        : 'Pending admin review'}
+                        ? 'Admin notified · waiting for approval'
+                        : 'Waiting for admin approval'}
                     </span>
                   </div>
                   {pendingSummary && (
@@ -672,8 +719,8 @@ export default function LoginPage() {
                     >
                       {notifyStatus === 'opening' ? (
                         <>
-                          <PaperPlaneLoader size="sm" ariaLabel="Opening WhatsApp" />
-                          <span>Opening WhatsApp</span>
+                          <PaperPlaneLoader size="sm" ariaLabel="Sending request" />
+                          <span>Sending request…</span>
                         </>
                       ) : (
                         <>

@@ -3,7 +3,41 @@ import { API_BASE, apiFetch, extractApiErrorMessage } from './apiClient';
 export const AUTH_REQUEST_TIMEOUT_MS = 15000;
 
 export type UserRole = 'admin' | 'user';
-export type UserStatus = 'pending' | 'approved' | 'rejected' | 'disabled';
+// Three canonical user statuses: pending (Waiting), approved (Approved), rejected (Rejected).
+// Legacy 'disabled' values from older records are normalized to 'rejected' by the backend.
+export type UserStatus = 'pending' | 'approved' | 'rejected';
+
+export function normalizeUserStatus(raw: string | null | undefined): UserStatus {
+  const val = (raw || '').trim().toLowerCase();
+  if (val === 'approved') return 'approved';
+  if (val === 'rejected' || val === 'disabled') return 'rejected';
+  return 'pending';
+}
+
+export function formatUserStatusLabel(raw: string | null | undefined): 'Waiting' | 'Approved' | 'Rejected' {
+  const norm = normalizeUserStatus(raw);
+  if (norm === 'approved') return 'Approved';
+  if (norm === 'rejected') return 'Rejected';
+  return 'Waiting';
+}
+
+export interface UserStatusCounts {
+  waiting: number;
+  approved: number;
+  rejected: number;
+  total: number;
+}
+
+export interface DeleteRecordResponse {
+  deleted: boolean;
+  id: string;
+  kind: 'request' | 'user';
+  previousStatus: string;
+  workspaceAction: 'kept' | 'deleted' | 'none';
+  workspaceId: string | null;
+  documentCount: number;
+  deletedDocuments: number;
+}
 
 export interface AuthUser {
   id: string;
@@ -413,7 +447,7 @@ export async function fetchAdminUsers(params: {
   search?: string;
   page?: number;
   pageSize?: number;
-}): Promise<{ data: AuthUser[]; pagination: PaginationMeta }> {
+}): Promise<{ data: AuthUser[]; pagination: PaginationMeta; counts?: UserStatusCounts }> {
   const qs = new URLSearchParams();
   if (params.status) qs.set('status', params.status);
   if (params.search?.trim()) qs.set('search', params.search.trim());
@@ -426,12 +460,39 @@ export async function fetchAdminUsers(params: {
 
 export async function adminUserAction(
   userId: string,
-  action: 'approve' | 'reject' | 'disable' | 'enable'
+  action: 'approve' | 'reject'
 ): Promise<{ user: AuthUser; idempotent: boolean }> {
   const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(userId)}/${action}`, {
     method: 'POST',
   });
   if (!res.ok) throw await parseError(res, `Could not ${action} user.`);
+  return res.json();
+}
+
+export async function adminDeleteRequest(
+  requestId: string,
+  confirm = true
+): Promise<DeleteRecordResponse> {
+  const qs = new URLSearchParams({ confirm: confirm ? 'true' : 'false' });
+  const res = await apiFetch(`${API_BASE}/admin/requests/${encodeURIComponent(requestId)}?${qs.toString()}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not delete request.');
+  return res.json();
+}
+
+export async function adminDeleteUser(
+  userId: string,
+  options: { confirm: boolean; workspaceAction: 'keep' | 'delete' }
+): Promise<DeleteRecordResponse> {
+  const qs = new URLSearchParams({
+    confirm: options.confirm ? 'true' : 'false',
+    workspaceAction: options.workspaceAction,
+  });
+  const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(userId)}?${qs.toString()}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not delete user.');
   return res.json();
 }
 
