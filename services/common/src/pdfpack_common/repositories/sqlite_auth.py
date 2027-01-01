@@ -1180,9 +1180,18 @@ class SqliteAuthMixin:
         clauses: List[str] = []
         params: List[Any] = []
         if action and action.strip():
-            escaped = _escape_like_sql(action.strip().lower())
-            clauses.append("LOWER(action) LIKE ? ESCAPE '\\'")
-            params.append(f"%{escaped}%")
+            tokens = [t.strip().lower() for t in action.split(",") if t.strip()][:10]
+            if len(tokens) == 1:
+                escaped = _escape_like_sql(tokens[0])
+                clauses.append("LOWER(a.action) LIKE ? ESCAPE '\\'")
+                params.append(f"%{escaped}%")
+            elif tokens:
+                or_parts = []
+                for tok in tokens:
+                    escaped = _escape_like_sql(tok)
+                    or_parts.append("LOWER(a.action) LIKE ? ESCAPE '\\'")
+                    params.append(f"%{escaped}%")
+                clauses.append(f"({' OR '.join(or_parts)})")
         if actor_id and actor_id.strip():
             clauses.append("actor_id = ?")
             params.append(actor_id.strip())

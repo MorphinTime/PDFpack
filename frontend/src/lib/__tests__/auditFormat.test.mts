@@ -286,8 +286,14 @@ describe('audit log plain-language formatting', () => {
     assert.equal(getActorInitials('An admin'), 'A');
 
     assert.deepEqual(
-      AUDIT_FILTER_CHIPS.map((c) => c.label),
-      ['All', 'Sign-ins', 'Users', 'Workspaces', 'Admin']
+      AUDIT_FILTER_CHIPS.map((c) => ({ label: c.label, value: c.value })),
+      [
+        { label: 'All', value: '' },
+        { label: 'Sign-ins', value: 'auth.login' },
+        { label: 'Users', value: 'admin.user' },
+        { label: 'Workspaces', value: 'vault.,admin.workspace.' },
+        { label: 'Admin', value: 'admin.' },
+      ]
     );
   });
 

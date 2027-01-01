@@ -472,4 +472,92 @@ def test_audit_logs_resolve_names_and_search_by_name(isolated_admin_env):
     assert any(r["id"] == row["id"] for r in by_ws.json()["data"])
 
 
+def test_audit_logs_workspaces_multi_action_filter_includes_admin_workspace_and_vault(isolated_admin_env):
+    client, test_repo, _ = isolated_admin_env
+    admin, admin_cookie = _setup_admin(client, email="wsfilter@pdfpack.test")
+
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="org_test",
+        workstation_id="ws_1",
+        action="vault.bulk_delete",
+        resource_type="document",
+        resource_id=None,
+        metadata={"deleted_count": 2},
+    )
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="org_test",
+        workstation_id="ws_2",
+        action="admin.workspace.deleted",
+        resource_type="workspace",
+        resource_id="ws_2",
+        metadata={"documentCount": 1},
+    )
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="org_test",
+        workstation_id="ws_1",
+        action="auth.login.pin.succeeded",
+        resource_type="user",
+        resource_id=admin["id"],
+        metadata={},
+    )
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="org_test",
+        workstation_id="ws_1",
+        action="admin.user.approved",
+        resource_type="user",
+        resource_id="usr_other",
+        metadata={},
+    )
+
+    ws_res = client.get(
+        "/api/v1/admin/audit-logs?action=vault.,admin.workspace.",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert ws_res.status_code == 200
+    ws_actions = {r["action"] for r in ws_res.json()["data"]}
+    assert "vault.bulk_delete" in ws_actions
+    assert "admin.workspace.deleted" in ws_actions
+    assert "auth.login.pin.succeeded" not in ws_actions
+    assert "admin.user.approved" not in ws_actions
+
+    # Other chips stay accurately scoped
+    users_res = client.get(
+        "/api/v1/admin/audit-logs?action=admin.user",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert users_res.status_code == 200
+    users_actions = {r["action"] for r in users_res.json()["data"]}
+    assert "admin.user.approved" in users_actions
+    assert "vault.bulk_delete" not in users_actions
+    assert "admin.workspace.deleted" not in users_actions
+
+    admin_res = client.get(
+        "/api/v1/admin/audit-logs?action=admin.",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert admin_res.status_code == 200
+    admin_actions = {r["action"] for r in admin_res.json()["data"]}
+    assert "admin.workspace.deleted" in admin_actions
+    assert "admin.user.approved" in admin_actions
+    assert "vault.bulk_delete" not in admin_actions
+    assert "auth.login.pin.succeeded" not in admin_actions
+
+    # Comma-only or trailing-comma input stays safe
+    trailing_res = client.get(
+        "/api/v1/admin/audit-logs?action=%20vault.,%20",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert trailing_res.status_code == 200
+    assert {r["action"] for r in trailing_res.json()["data"]} == {"vault.bulk_delete"}
+
+
+
 
