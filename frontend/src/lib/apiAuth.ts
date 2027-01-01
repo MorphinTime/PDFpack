@@ -61,6 +61,19 @@ export interface WorkspaceSummary {
   createdAt: string;
 }
 
+export interface AdminSettings {
+  requireApproval: boolean;
+  whatsappNotifyConfigured: boolean;
+  whatsappNotifyMasked: string | null;
+  whatsappNotifySource: 'db' | 'env' | 'disabled' | 'none';
+}
+
+export interface AdminSettingsPatch {
+  requireApproval?: boolean;
+  adminWhatsappNumber?: string;
+  clearWhatsappNotifyNumber?: boolean;
+}
+
 export interface PaginationMeta {
   page: number;
   pageSize: number;
@@ -330,6 +343,22 @@ export async function deletePasskey(credentialId: string): Promise<void> {
   if (!res.ok) throw await parseError(res, 'Could not remove passkey.');
 }
 
+export async function logoutAllSessions(): Promise<void> {
+  const res = await apiFetch(`${API_BASE}/auth/account/logout-all`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not sign out from all devices.');
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem('pdfpack_session_started_at');
+      window.sessionStorage.setItem('pdfpack_curtain_close', '1');
+    } catch {
+      // Ignore storage restrictions
+    }
+    window.location.href = '/login';
+  }
+}
+
 // ---- Admin API ----
 
 export async function fetchAdminUsers(params: {
@@ -359,19 +388,43 @@ export async function adminUserAction(
   return res.json();
 }
 
-export async function fetchAdminSettings(): Promise<{ requireApproval: boolean }> {
+export async function adminSetUserRole(
+  userId: string,
+  role: UserRole
+): Promise<{ user: AuthUser; idempotent: boolean }> {
+  const res = await apiFetch(`${API_BASE}/admin/users/${encodeURIComponent(userId)}/role`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ role }),
+  });
+  if (!res.ok) throw await parseError(res, 'Could not update user role.');
+  return res.json();
+}
+
+export async function fetchAdminSettings(): Promise<AdminSettings> {
   const res = await apiFetch(`${API_BASE}/admin/settings`, { method: 'GET' });
   if (!res.ok) throw await parseError(res, 'Could not load settings.');
   return res.json();
 }
 
-export async function updateAdminSettings(requireApproval: boolean): Promise<{ requireApproval: boolean }> {
+export async function updateAdminSettings(
+  patch: boolean | AdminSettingsPatch
+): Promise<AdminSettings> {
+  const payload: AdminSettingsPatch = typeof patch === 'boolean' ? { requireApproval: patch } : patch;
   const res = await apiFetch(`${API_BASE}/admin/settings`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ requireApproval }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) throw await parseError(res, 'Could not save setting.');
+  return res.json();
+}
+
+export async function adminTestNotify(): Promise<{ ok: boolean; redirectUrl: string; message: string }> {
+  const res = await apiFetch(`${API_BASE}/admin/settings/test-notify`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not prepare test notification.');
   return res.json();
 }
 
