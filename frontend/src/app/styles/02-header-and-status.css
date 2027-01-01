@@ -2855,6 +2855,19 @@
   border-color: #6EE7B7;
 }
 
+.footer-status-pill--neutral {
+  background-color: var(--canvas);
+  border: 1px solid var(--neutral-1);
+  color: var(--muted);
+}
+
+.footer-status-pill--neutral:hover,
+.footer-status-pill--neutral.footer-status-pill--open {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-hover);
+  color: var(--ink);
+}
+
 .footer-status-pill--warning {
   background-color: #FEF9E7;
   border: 1px solid #FCD34D;

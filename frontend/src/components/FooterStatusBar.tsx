@@ -7,8 +7,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Lock,
+  ShieldCheck,
   Zap,
 } from 'lucide-react';
+import { getTrustSummary } from '../lib/trustStatus';
 import { GooeyOrbitLoader } from './ui/CreativeLoaders';
 import {
   formatPageRouteLabel,
@@ -52,9 +54,12 @@ export const FooterStatusBar: React.FC = () => {
     warningDrawerOpen,
     batchUploadState,
     batchModalOpen,
+    vaultStats,
     setIndexingModal,
     setWarningDrawer,
     setBatchModal,
+    setDataPrivacyModal,
+    refreshVaultStats,
     startIndexingForDocument,
     cancelIndexing,
     cancelBatchUpload,
@@ -74,9 +79,12 @@ export const FooterStatusBar: React.FC = () => {
     warningDrawerOpen: s.warningDrawerOpen,
     batchUploadState: s.batchUploadState,
     batchModalOpen: s.batchModalOpen,
+    vaultStats: s.vaultStats,
     setIndexingModal: s.setIndexingModal,
     setWarningDrawer: s.setWarningDrawer,
     setBatchModal: s.setBatchModal,
+    setDataPrivacyModal: s.setDataPrivacyModal,
+    refreshVaultStats: s.refreshVaultStats,
     startIndexingForDocument: s.startIndexingForDocument,
     cancelIndexing: s.cancelIndexing,
     cancelBatchUpload: s.cancelBatchUpload,
@@ -103,6 +111,19 @@ export const FooterStatusBar: React.FC = () => {
 
   const pillRef = useRef<HTMLButtonElement>(null);
   const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasRequestedVaultStatsRef = useRef(false);
+
+  useEffect(() => {
+    if (vaultStats === null && !hasRequestedVaultStatsRef.current) {
+      hasRequestedVaultStatsRef.current = true;
+      refreshVaultStats();
+    }
+  }, [vaultStats, refreshVaultStats]);
+
+  const trustSummary = getTrustSummary({
+    hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+    airgapMode: vaultStats ? vaultStats.airgap_mode : null,
+  });
 
   const health = getDocumentHealthState({
     document,
@@ -622,8 +643,22 @@ export const FooterStatusBar: React.FC = () => {
         )}
       </div>
 
-      {/* Right: Keyboard Shortcuts Guide */}
+      {/* Right: Privacy Status Pill & Keyboard Shortcuts Guide */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexShrink: 0, whiteSpace: 'nowrap' }}>
+        <button
+          type="button"
+          className={`footer-status-pill footer-status-pill--${trustSummary.tone}`}
+          onClick={() => setDataPrivacyModal(true)}
+          title="View where files are stored and how to verify"
+          aria-haspopup="dialog"
+        >
+          {trustSummary.tone === 'warning' ? (
+            <AlertTriangle size={14} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <ShieldCheck size={14} strokeWidth={1.75} aria-hidden="true" />
+          )}
+          <span>{trustSummary.shortLabel}</span>
+        </button>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
           <kbd style={kbdStyle}>J</kbd>
           <span style={{ color: 'var(--faint)', fontSize: '11px' }}>/</span>

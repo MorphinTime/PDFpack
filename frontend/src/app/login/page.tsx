@@ -1047,7 +1047,7 @@ export default function LoginPage() {
               className={styles.securityIcon}
               aria-hidden="true"
             />
-            <span>Authorized users only</span>
+            <span>Authorized users only · Files stay on this PDFpack server</span>
           </div>
         </div>
 

@@ -1507,6 +1507,33 @@ main [style*="overflow"] {
   animation: ready-search-rise var(--dur-emphasis) var(--ease-standard) var(--dur-normal) both;
 }
 
+.viewport-empty-privacy-link {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--link-color);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .viewport-empty-privacy-link:hover {
+    color: var(--link-hover);
+  }
+}
+
+.viewport-empty-privacy-link:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
 /* ==========================================================================
    SHEET ATTACH FLIGHT & BINDER LANDING (Page Rail -> WorkPack Compiler)
    Follows UI-Effect "Add to Cart" arc (500ms), Anticipation, Squash & Stretch,

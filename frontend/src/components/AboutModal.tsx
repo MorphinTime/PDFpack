@@ -16,10 +16,12 @@ import {
 } from 'lucide-react';
 
 export const AboutModal: React.FC = () => {
-  const { aboutModalOpen, setAboutModal } = useWorkstationStore(
+  const { aboutModalOpen, setAboutModal, setDataPrivacyModal, vaultStats } = useWorkstationStore(
     useShallow((s) => ({
       aboutModalOpen: s.aboutModalOpen,
-    setAboutModal: s.setAboutModal,
+      setAboutModal: s.setAboutModal,
+      setDataPrivacyModal: s.setDataPrivacyModal,
+      vaultStats: s.vaultStats,
     }))
   );
   const { shouldRender, isExiting } = useModalPresence(aboutModalOpen);
@@ -39,10 +41,14 @@ export const AboutModal: React.FC = () => {
   }, [aboutModalOpen, setAboutModal]);
 
   const handleCopyDiagnostics = () => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'Unknown';
+    const airgap = vaultStats ? (vaultStats.airgap_mode ? 'Enabled' : 'Disabled') : 'Checking';
     const diagnosticInfo = [
       'PDFpack Workstation',
       `Version: ${packageJson.version}`,
       'Author: Janak Rathod',
+      `Server address: ${origin}`,
+      `Air-gap mode: ${airgap}`,
       'Storage: PDFpack server (self-hosted, no external cloud calls)',
       'Standards: OSHA 1910.119 PSM | ISA-5.1 | ISO 19005-1 | FIPS 180-4',
       'Integrity: SHA-256 checksum verification',
@@ -175,7 +181,7 @@ export const AboutModal: React.FC = () => {
               Built for searching large technical drawings and scanned PDFs on your PDFpack server, checking exact match locations, and exporting selected pages as clean WorkPacks.
             </p>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingTop: '4px', flexWrap: 'wrap' }}>
               <a
                 href="https://github.com/Rjanak89585"
                 target="_blank"
@@ -192,6 +198,22 @@ export const AboutModal: React.FC = () => {
                 <span>GitHub Profile</span>
                 <ExternalLink size={11} style={{ opacity: 0.7 }} />
               </a>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setAboutModal(false);
+                  setDataPrivacyModal(true);
+                }}
+                style={{
+                  height: '28px',
+                  padding: '0 10px',
+                  fontSize: '11px',
+                  borderRadius: 'var(--radius-xs)',
+                }}
+              >
+                View data flow &amp; verify
+              </button>
             </div>
           </div>
 

@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   Shield,
+  ShieldCheck,
   UserRound,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
@@ -44,6 +45,7 @@ function getInitials(name?: string, email?: string): string {
 
 export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
   const setAboutModal = useWorkstationStore((s) => s.setAboutModal);
+  const setDataPrivacyModal = useWorkstationStore((s) => s.setDataPrivacyModal);
 
   const [isRendered, setIsRendered] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
@@ -334,6 +336,22 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
 
           {/* Secondary Actions */}
           <div className="header-menu-section" role="group" aria-label="Session and info">
+            <button
+              type="button"
+              role="menuitem"
+              className="header-menu-item"
+              onClick={() => {
+                closeMenu(false);
+                setDataPrivacyModal(true);
+              }}
+            >
+              <span className="header-menu-item-icon" aria-hidden="true">
+                <ShieldCheck size={16} strokeWidth={1.85} />
+              </span>
+              <span className="header-menu-item-label">Data &amp; privacy</span>
+              <ChevronRight size={14} className="header-menu-item-chevron" aria-hidden="true" />
+            </button>
+
             <button
               type="button"
               role="menuitem"

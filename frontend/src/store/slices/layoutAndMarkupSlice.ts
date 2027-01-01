@@ -21,6 +21,7 @@ export type LayoutAndMarkupSlice = Pick<
   | 'exportModalOpen'
   | 'indexingModalOpen'
   | 'aboutModalOpen'
+  | 'dataPrivacyModalOpen'
   | 'tutorialModalOpen'
   | 'tutorialInitialStep'
   | 'tutorialOpenSeq'
@@ -76,6 +77,7 @@ export type LayoutAndMarkupSlice = Pick<
   | 'setExportModal'
   | 'setIndexingModal'
   | 'setAboutModal'
+  | 'setDataPrivacyModal'
   | 'setTutorialModal'
   | 'setSearchTipsModal'
 >;
@@ -125,6 +127,7 @@ export const createLayoutAndMarkupSlice: StateCreator<
   exportModalOpen: false,
   indexingModalOpen: false,
   aboutModalOpen: false,
+  dataPrivacyModalOpen: false,
   tutorialModalOpen: false,
   tutorialInitialStep: 0,
   tutorialOpenSeq: 0,
@@ -564,6 +567,7 @@ export const createLayoutAndMarkupSlice: StateCreator<
   setExportModal: (open) => set({ exportModalOpen: open }),
   setIndexingModal: (open) => set({ indexingModalOpen: open }),
   setAboutModal: (open) => set({ aboutModalOpen: open }),
+  setDataPrivacyModal: (open) => set({ dataPrivacyModalOpen: open }),
   setTutorialModal: (open, step) => {
     if (!open && get().tutorialModalOpen) {
       dismissTutorialVersion();

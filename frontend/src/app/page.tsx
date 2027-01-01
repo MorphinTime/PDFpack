@@ -48,6 +48,10 @@ const AboutModal = dynamic(
   () => import('../components/AboutModal').then((m) => m.AboutModal),
   { ssr: false }
 );
+const DataPrivacyModal = dynamic(
+  () => import('../components/DataPrivacyModal').then((m) => m.DataPrivacyModal),
+  { ssr: false }
+);
 const TutorialModal = dynamic(
   () => import('../components/TutorialModal').then((m) => m.TutorialModal),
   { ssr: false }
@@ -99,6 +103,7 @@ function WorkstationContent() {
     setIndexingModal,
     isOrientationModalOpen,
     aboutModalOpen,
+    dataPrivacyModalOpen,
     tutorialModalOpen,
     setTutorialModal,
     searchTipsModalOpen,
@@ -129,6 +134,7 @@ function WorkstationContent() {
       setIndexingModal: s.setIndexingModal,
       isOrientationModalOpen: s.isOrientationModalOpen,
       aboutModalOpen: s.aboutModalOpen,
+      dataPrivacyModalOpen: s.dataPrivacyModalOpen,
       tutorialModalOpen: s.tutorialModalOpen,
       setTutorialModal: s.setTutorialModal,
       searchTipsModalOpen: s.searchTipsModalOpen,
@@ -149,6 +155,7 @@ function WorkstationContent() {
   const indexingMounted = useHasOpened(indexingModalOpen);
   const orientationMounted = useHasOpened(isOrientationModalOpen);
   const aboutMounted = useHasOpened(aboutModalOpen);
+  const dataPrivacyMounted = useHasOpened(dataPrivacyModalOpen);
   const tutorialMounted = useHasOpened(tutorialModalOpen);
   const searchTipsMounted = useHasOpened(searchTipsModalOpen);
   const vaultMounted = useHasOpened(vaultModalOpen);
@@ -189,6 +196,7 @@ function WorkstationContent() {
     indexingModalOpen ||
     isOrientationModalOpen ||
     aboutModalOpen ||
+    dataPrivacyModalOpen ||
     tutorialModalOpen ||
     searchTipsModalOpen ||
     vaultModalOpen ||
@@ -397,6 +405,11 @@ function WorkstationContent() {
       {aboutMounted && (
         <ErrorBoundary name="About dialog" variant="modal">
           <AboutModal />
+        </ErrorBoundary>
+      )}
+      {dataPrivacyMounted && (
+        <ErrorBoundary name="Data and privacy" variant="modal">
+          <DataPrivacyModal />
         </ErrorBoundary>
       )}
       {tutorialMounted && (

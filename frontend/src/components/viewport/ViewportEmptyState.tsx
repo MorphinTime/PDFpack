@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Dropzone } from '../ui/Dropzone';
 import { PixelSnakeLoader } from '../ui/CreativeLoaders';
+import { useWorkstationStore } from '../../store/useWorkstationStore';
 
 interface ViewportEmptyStateProps {
   isDragOver: boolean;
@@ -43,7 +44,9 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
   onSingleFileInputChange,
   onBatchFileInputChange,
   onOpenVault,
-}) => (
+}) => {
+  const setDataPrivacyModal = useWorkstationStore((s) => s.setDataPrivacyModal);
+  return (
   <main
     className="viewport-empty-main"
     onDragOver={onDragOver}
@@ -136,14 +139,21 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
           <span className="viewport-empty-meta">PDF only · Up to 500 MB per file</span>
 
           <div className="viewport-empty-privacy">
-            <ShieldCheck size={16} color="var(--muted)" style={{ flexShrink: 0, marginTop: '2px' }} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <ShieldCheck size={16} color="var(--muted)" style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
               <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ink)' }}>
-                Stored on the PDFpack server
+                Stays on this PDFpack server
               </span>
               <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)', lineHeight: 1.5 }}>
-                Files are uploaded to and processed on this PDFpack server inside your session. They are not sent to any external cloud service.
+                Files are stored and processed on this server. Nothing is sent to an external cloud.
               </p>
+              <button
+                type="button"
+                className="viewport-empty-privacy-link"
+                onClick={() => setDataPrivacyModal(true)}
+              >
+                How to verify
+              </button>
             </div>
           </div>
 
@@ -157,4 +167,5 @@ export const ViewportEmptyState: React.FC<ViewportEmptyStateProps> = ({
       )}
     </Dropzone>
   </main>
-);
+  );
+};

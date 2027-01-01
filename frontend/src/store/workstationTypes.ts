@@ -120,6 +120,7 @@ export interface WorkstationState {
   exportModalOpen: boolean;
   indexingModalOpen: boolean;
   aboutModalOpen: boolean;
+  dataPrivacyModalOpen: boolean;
   tutorialModalOpen: boolean;
   tutorialInitialStep: number;
   tutorialOpenSeq: number;
@@ -268,6 +269,7 @@ export interface WorkstationState {
   updateExportFilename: (filename: string) => void;
   setIndexingModal: (open: boolean) => void;
   setAboutModal: (open: boolean) => void;
+  setDataPrivacyModal: (open: boolean) => void;
   setTutorialModal: (open: boolean, step?: number) => void;
   setSearchTipsModal: (open: boolean) => void;
   setVaultModal: (open: boolean) => void;
