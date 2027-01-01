@@ -150,6 +150,7 @@ def test_p0_3_upload_returns_503_when_queue_unavailable_in_production(tmp_path):
     try:
         with (
             patch("pdfpack_api.auth.is_token_revoked_async", new_callable=AsyncMock, return_value=False),
+            patch("pdfpack_api.services.auth_service.is_user_session_revoked_async", new_callable=AsyncMock, return_value=False),
             patch.object(TaskQueue, "is_worker_fleet_active", return_value=False),
             patch.object(TaskQueue, "publish_task", return_value=False),
         ):
