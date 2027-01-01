@@ -5,68 +5,74 @@ export {
 } from '../lib/tutorialStorage';
 
 export type TutorialStepId =
-  | 'overview'
-  | 'vault'
+  | 'upload'
+  | 'index'
   | 'search'
-  | 'tiers'
+  | 'verify'
   | 'workpack'
   | 'export';
 
 export interface TutorialStepMeta {
   id: TutorialStepId;
   shortTitle: string;
-  navSubtitle: string;
+  outcome: string;
   title: string;
   summary: string;
 }
 
+/**
+ * Connected 6-step user journey.
+ * Index 2 ("search") is preserved so header, matches, and zero-result links
+ * continue to open straight to the search guide.
+ */
 export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   {
-    id: 'overview',
-    shortTitle: 'Overview',
-    navSubtitle: 'Four-pane workstation',
-    title: 'How PDFpack works',
+    id: 'upload',
+    shortTitle: 'Upload PDF',
+    outcome: 'Files stay local in your vault',
+    title: 'Upload your engineering PDFs',
     summary:
-      'Search engineering drawings and scanned PDFs locally, inspect each hit at its exact page coordinates, and export selected pages as lossless WorkPacks.',
+      'Add one drawing or a batch to your local vault. Large files upload in resumable 5 MB chunks, and you can rotate Page 1 upright before indexing starts.',
   },
   {
-    id: 'vault',
-    shortTitle: 'Upload & vault',
-    navSubtitle: 'Files, orientation & OCR',
-    title: 'Add and open PDFs',
+    id: 'index',
+    shortTitle: 'Index',
+    outcome: 'Every tag and scan becomes searchable',
+    title: 'Index text and scanned regions',
     summary:
-      'Store drawings in your local vault, check Page 1 rotation before OCR starts, and switch between files without losing your place.',
+      'Browse right away in Quick Mode, or run Full OCR in the background so digital vector text and scanned callouts are ready for search.',
   },
   {
     id: 'search',
-    shortTitle: 'Search modes',
-    navSubtitle: `${SEARCH_MODES.length} auto modes`,
-    title: 'Just type. PDFpack auto-detects.',
-    summary: 'Click any row to test a query and copy its syntax.',
+    shortTitle: 'Search by tag',
+    outcome: `${SEARCH_MODES.length} auto-detected query modes`,
+    title: 'Search by tag, phrase, or spec',
+    summary:
+      'Type naturally and PDFpack picks the right search mode for you. Click any row below to test it and copy the syntax.',
   },
   {
-    id: 'tiers',
-    shortTitle: 'Match tiers',
-    navSubtitle: 'Five confidence levels',
-    title: 'Read match confidence',
+    id: 'verify',
+    shortTitle: 'Verify the page',
+    outcome: 'See exact coordinates and match confidence',
+    title: 'Verify each hit on the drawing',
     summary:
-      'Every match is labeled by how it was found. Exact digital and OCR hits stay separate from normalized variants, lookalikes, and fuzzy matches.',
+      'Every match is grouped into five confidence tiers so exact vector and OCR hits stay separate from normalized variants, lookalikes, and fuzzy guesses.',
   },
   {
     id: 'workpack',
-    shortTitle: 'WorkPack',
-    navSubtitle: 'Sheets & cover page',
-    title: 'Build WorkPacks and cover pages',
+    shortTitle: 'Select sheets',
+    outcome: 'One ordered packet across multiple PDFs',
+    title: 'Select sheets and build a WorkPack',
     summary:
-      'Combine pages from one or more PDFs, arrange the sheet order, and edit the cover page before exporting.',
+      'Check the pages you need from one or more PDFs, drag to set the order, and add a reusable cover page in Cover Page Studio.',
   },
   {
     id: 'export',
-    shortTitle: 'Export & keys',
-    navSubtitle: 'Checks & shortcuts',
-    title: 'Verify, export, and move faster',
+    shortTitle: 'Export WorkPack',
+    outcome: 'Lossless bytes with SHA-256 checks',
+    title: 'Export a verified WorkPack',
     summary:
-      'Exports slice original PDF bytes without re-encoding and verify SHA-256 hashes before and after slicing.',
+      'PDFpack copies original PDF bytes without re-encoding, verifies source SHA-256 hashes, and warns before exporting unindexed pages.',
   },
 ];
 
@@ -206,58 +212,6 @@ export const MATCH_TIERS: TierLegendItem[] = [
   },
 ];
 
-export interface OverviewPaneInfo {
-  id: 'header' | 'pages' | 'viewport' | 'matches' | 'workpack';
-  label: string;
-  tag: string;
-  summary: string;
-  detail: string;
-  shortcut?: string;
-}
-
-export const OVERVIEW_PANES: OverviewPaneInfo[] = [
-  {
-    id: 'header',
-    label: 'Header bar',
-    tag: 'Top',
-    summary: 'Switch active PDF, run searches, toggle Active PDF vs All vault scope, and open the Vault.',
-    detail: 'Use the filter button in the search bar for case sensitivity, fuzzy edits, source filters, and sort order.',
-    shortcut: 'V',
-  },
-  {
-    id: 'pages',
-    label: 'Pages',
-    tag: 'Pane 1',
-    summary: 'Browse thumbnails and check the sheets you want to include in your WorkPack.',
-    detail: 'Collapse this rail whenever you need more room to inspect wide engineering drawings.',
-    shortcut: 'Space',
-  },
-  {
-    id: 'viewport',
-    label: 'Viewport',
-    tag: 'Pane 2',
-    summary: 'High-DPI PDF view with tier-coded callout boxes and the markup tool rail.',
-    detail: 'Zoom to inspect fine tag bubbles or press H to hide highlight boxes temporarily.',
-    shortcut: 'H',
-  },
-  {
-    id: 'matches',
-    label: 'Matches',
-    tag: 'Pane 3',
-    summary: 'Ranked list of every hit with its confidence tier, source, and page number.',
-    detail: 'Uncheck any hit to exclude its markup box from export without removing the page.',
-    shortcut: 'J / K',
-  },
-  {
-    id: 'workpack',
-    label: 'WorkPack',
-    tag: 'Pane 4',
-    summary: 'Order sheets across multiple PDFs, open Cover Page Studio, and run lossless export.',
-    detail: 'Drag rows to reorder, sort quickly, or add a reusable cover template before exporting.',
-    shortcut: 'E',
-  },
-];
-
 export interface ShortcutItem {
   keys: string[];
   action: string;
@@ -272,3 +226,9 @@ export const SHORTCUT_ITEMS: ShortcutItem[] = [
   { keys: ['?'], action: 'Open this guide' },
   { keys: ['Esc'], action: 'Close the active modal or clear search' },
 ];
+
+export const ADMIN_APPROVAL_COPY = {
+  heading: 'About admin approval',
+  body: 'When account approval is turned on, new sign-ups wait in pending status until an admin approves them in the Admin Console. Once approved, you get your own workspace and can upload PDFs.',
+  exportNote: 'Admins can also override unindexed-page export warnings with a logged reason.',
+};

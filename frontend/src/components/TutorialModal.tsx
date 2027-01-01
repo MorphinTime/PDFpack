@@ -8,9 +8,11 @@ import {
   Check,
   Database,
   Download,
-  FileText,
+  FileSearch,
   Layers,
   ScanSearch,
+  ShieldCheck,
+  Upload,
   X,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
@@ -20,27 +22,27 @@ import { useModalFocusTrap } from './useModalFocusTrap';
 import { clearTutorialOpener, getTutorialOpener } from '../lib/tutorialStorage';
 import { getNextRovingIndex } from './ui/helpers';
 import { RollingNumber } from './RollingNumber';
-import { SlidingPill } from './SlidingIndicator';
 import {
+  ADMIN_APPROVAL_COPY,
   TUTORIAL_STEPS,
   type TutorialStepId,
 } from './tutorialContent';
 import {
   ExportStep,
-  OverviewStep,
+  IndexStep,
   SearchStep,
-  TiersStep,
-  VaultStep,
+  UploadStep,
+  VerifyStep,
   WorkPackStep,
 } from './tutorial/TutorialSteps';
 
 const STEP_ICONS: Record<TutorialStepId, React.ReactNode> = {
-  overview: <BookOpen size={14} strokeWidth={1.65} aria-hidden="true" />,
-  vault: <Database size={14} strokeWidth={1.65} aria-hidden="true" />,
-  search: <ScanSearch size={14} strokeWidth={1.65} aria-hidden="true" />,
-  tiers: <Layers size={14} strokeWidth={1.65} aria-hidden="true" />,
-  workpack: <FileText size={14} strokeWidth={1.65} aria-hidden="true" />,
-  export: <Download size={14} strokeWidth={1.65} aria-hidden="true" />,
+  upload: <Upload size={14} strokeWidth={1.8} aria-hidden="true" />,
+  index: <ScanSearch size={14} strokeWidth={1.8} aria-hidden="true" />,
+  search: <FileSearch size={14} strokeWidth={1.8} aria-hidden="true" />,
+  verify: <ShieldCheck size={14} strokeWidth={1.8} aria-hidden="true" />,
+  workpack: <Layers size={14} strokeWidth={1.8} aria-hidden="true" />,
+  export: <Download size={14} strokeWidth={1.8} aria-hidden="true" />,
 };
 
 export const TutorialModal: React.FC = () => {
@@ -98,7 +100,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
   const [copiedQuery, setCopiedQuery] = useState<string | null>(null);
 
   const dialogRef = useRef<HTMLDivElement>(null);
-  const railRef = useRef<HTMLDivElement>(null);
+  const stepperRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const activeTabRef = useRef<HTMLButtonElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -128,6 +130,15 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
     };
   }, []);
 
+  const scrollActiveStepIntoView = useCallback((idx: number) => {
+    const step = TUTORIAL_STEPS[idx];
+    if (!step) return;
+    const btn = stepperRef.current?.querySelector<HTMLButtonElement>(
+      `#tutorial-tab-${step.id}`
+    );
+    btn?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+  }, []);
+
   const goToStep = useCallback(
     (nextIdx: number) => {
       const clamped = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, nextIdx));
@@ -142,8 +153,9 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
       if (stageRef.current) {
         stageRef.current.scrollTop = 0;
       }
+      scrollActiveStepIntoView(clamped);
     },
-    [stepIndex]
+    [stepIndex, scrollActiveStepIntoView]
   );
 
   const handleClose = useCallback(() => {
@@ -197,7 +209,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
   const currentStep = TUTORIAL_STEPS[stepIndex];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === TUTORIAL_STEPS.length - 1;
-  const progressRatio = Math.max(0, Math.min(1, (stepIndex + 1) / TUTORIAL_STEPS.length));
+  const connectorProgress = TUTORIAL_STEPS.length > 1 ? stepIndex / (TUTORIAL_STEPS.length - 1) : 1;
 
   return (
     <div
@@ -220,20 +232,20 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
         <header className="tut-header">
           <div className="tut-header-left">
             <div className="tut-header-icon" aria-hidden="true">
-              <BookOpen size={17} strokeWidth={1.75} />
+              <BookOpen size={17} strokeWidth={1.8} />
             </div>
             <div className="tut-header-copy">
               <h2 id="tutorial-modal-title" className="tut-header-title">
-                PDFpack guide
+                How PDFpack works
               </h2>
               <p className="tut-header-subtitle">
-                Walkthrough of the 4-pane workstation, search modes, and lossless exports
+                From uploading a PDF to exporting a verified WorkPack
               </p>
             </div>
           </div>
 
           <div className="tut-header-right">
-            <span className="tut-step-pill">
+            <span className="tut-step-pill" aria-label={`Step ${stepIndex + 1} of ${TUTORIAL_STEPS.length}`}>
               Step <RollingNumber value={stepIndex + 1} ariaLive="polite" /> of{' '}
               <RollingNumber value={TUTORIAL_STEPS.length} ariaLive="off" />
             </span>
@@ -250,148 +262,129 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
           </div>
         </header>
 
-        {/* GPU-composited progress rail */}
-        <div className="tut-progress-track" aria-hidden="true">
+        {/* Connected 6-Step Journey Stepper */}
+        <nav className="tut-stepper-wrap" aria-label="PDFpack workflow steps">
           <div
-            className="tut-progress-fill"
-            style={{ transform: `scaleX(${progressRatio})` }}
-          />
-        </div>
-
-        {/* Body: Left chapter rail + Wide stage */}
-        <div className="tut-body">
-          <aside className="tut-rail" aria-label="Guide chapters">
-            <div className="tut-rail-meta">
-              <span>Chapters</span>
-              <span className="tut-rail-viewed">
-                {visited.size}/{TUTORIAL_STEPS.length} viewed
-              </span>
-            </div>
-
-            <div
-              ref={railRef}
-              role="tablist"
-              aria-label="Guide steps"
-              aria-orientation="vertical"
-              className="tut-rail-list"
-              onKeyDown={(e) => {
-                const nextIdx = getNextRovingIndex(
-                  stepIndex,
-                  e.key,
-                  TUTORIAL_STEPS.length,
-                  'vertical'
-                );
-                if (nextIdx === null) return;
-                e.preventDefault();
-                goToStep(nextIdx);
-                const target = e.currentTarget.querySelector<HTMLButtonElement>(
-                  `#tutorial-tab-${TUTORIAL_STEPS[nextIdx].id}`
-                );
-                target?.focus();
-              }}
-            >
-              <SlidingPill
-                containerRef={railRef}
-                activeKey={currentStep.id}
-                variant="fast"
-                borderRadius="var(--radius-sm)"
-                className="tut-rail-pill"
-              />
-
-              {TUTORIAL_STEPS.map((step, idx) => {
-                const isActive = idx === stepIndex;
-                const isSeen = visited.has(idx) && !isActive;
-
-                return (
-                  <button
-                    key={step.id}
-                    ref={isActive ? activeTabRef : undefined}
-                    id={`tutorial-tab-${step.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    aria-controls={`tutorial-panel-${step.id}`}
-                    data-sliding-active={isActive ? 'true' : undefined}
-                    data-seen={isSeen ? 'true' : undefined}
-                    tabIndex={isActive ? 0 : -1}
-                    onClick={() => goToStep(idx)}
-                    className="tut-rail-item"
-                  >
-                    <span className="tut-rail-icon">
-                      {isSeen ? <Check size={16} strokeWidth={2} aria-hidden="true" /> : STEP_ICONS[step.id]}
-                    </span>
-                    <span className="tut-rail-text">
-                      <span className="tut-rail-title">
-                        {idx + 1}. {step.shortTitle}
-                      </span>
-                      <span className="tut-rail-desc">{step.navSubtitle}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="tut-rail-foot" aria-hidden="true">
-              <span>
-                <kbd className="tut-kbd tut-kbd--xs">&larr;</kbd>{' '}
-                <kbd className="tut-kbd tut-kbd--xs">&rarr;</kbd> Switch
-              </span>
-              <span>
-                <kbd className="tut-kbd tut-kbd--xs">Esc</kbd> Close
-              </span>
-            </div>
-          </aside>
-
-          {/* Active Stage */}
-          <div
-            ref={stageRef}
-            id={`tutorial-panel-${currentStep.id}`}
-            role="tabpanel"
-            aria-labelledby={`tutorial-tab-${currentStep.id}`}
-            className="tut-stage"
+            ref={stepperRef}
+            role="tablist"
+            aria-label="Workflow steps"
+            aria-orientation="horizontal"
+            className="tut-stepper"
+            onKeyDown={(e) => {
+              const nextIdx = getNextRovingIndex(
+                stepIndex,
+                e.key,
+                TUTORIAL_STEPS.length,
+                'horizontal'
+              );
+              if (nextIdx === null) return;
+              e.preventDefault();
+              goToStep(nextIdx);
+              const target = e.currentTarget.querySelector<HTMLButtonElement>(
+                `#tutorial-tab-${TUTORIAL_STEPS[nextIdx].id}`
+              );
+              target?.focus();
+            }}
           >
-            <div
-              key={currentStep.id}
-              className={`tut-stage-inner ${
-                stepDirection === 'next' ? 'tut-panel-enter-next' : 'tut-panel-enter-prev'
-              }`}
-            >
-              <div className="tut-stage-header">
-                <h3 className="tut-stage-title">{currentStep.title}</h3>
-                <p className="tut-stage-summary">{currentStep.summary}</p>
-              </div>
-
-              {currentStep.id === 'overview' && <OverviewStep />}
-              {currentStep.id === 'vault' && <VaultStep />}
-              {currentStep.id === 'search' && (
-                <SearchStep copiedQuery={copiedQuery} onCopyQuery={handleCopyQuery} />
-              )}
-              {currentStep.id === 'tiers' && <TiersStep />}
-              {currentStep.id === 'workpack' && <WorkPackStep />}
-              {currentStep.id === 'export' && <ExportStep />}
+            {/* Connecting track behind the 6 step nodes (GPU-composited scaleX fill) */}
+            <div className="tut-stepper-track" aria-hidden="true">
+              <div
+                className="tut-stepper-track-fill"
+                style={{ transform: `scaleX(${connectorProgress})` }}
+              />
             </div>
+
+            {TUTORIAL_STEPS.map((step, idx) => {
+              const isActive = idx === stepIndex;
+              const isComplete = idx < stepIndex;
+              const isSeen = visited.has(idx) && !isActive && !isComplete;
+
+              return (
+                <button
+                  key={step.id}
+                  ref={isActive ? activeTabRef : undefined}
+                  id={`tutorial-tab-${step.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`tutorial-panel-${step.id}`}
+                  data-state={isActive ? 'current' : isComplete ? 'done' : isSeen ? 'seen' : 'pending'}
+                  tabIndex={isActive ? 0 : -1}
+                  onClick={() => goToStep(idx)}
+                  className="tut-step-tab"
+                >
+                  <span className="tut-step-node" aria-hidden="true">
+                    {isComplete ? (
+                      <Check size={14} strokeWidth={2.4} />
+                    ) : (
+                      STEP_ICONS[step.id]
+                    )}
+                  </span>
+                  <span className="tut-step-label">
+                    <span className="tut-step-num-inline">{idx + 1}.</span> {step.shortTitle}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        {/* Scrollable Stage */}
+        <div
+          ref={stageRef}
+          id={`tutorial-panel-${currentStep.id}`}
+          role="tabpanel"
+          aria-labelledby={`tutorial-tab-${currentStep.id}`}
+          className="tut-stage"
+        >
+          <div
+            key={currentStep.id}
+            className={`tut-stage-inner ${
+              stepDirection === 'next' ? 'tut-panel-enter-next' : 'tut-panel-enter-prev'
+            }`}
+          >
+            <div className="tut-stage-header">
+              <div className="tut-stage-title-row">
+                <span className="tut-stage-step-badge">Step {stepIndex + 1}</span>
+                <h3 className="tut-stage-title">{currentStep.title}</h3>
+              </div>
+              <p className="tut-stage-summary">{currentStep.summary}</p>
+              <p className="tut-stage-outcome">
+                <Check size={14} strokeWidth={2.2} aria-hidden="true" />
+                <span>{currentStep.outcome}</span>
+              </p>
+            </div>
+
+            {currentStep.id === 'upload' && <UploadStep />}
+            {currentStep.id === 'index' && <IndexStep />}
+            {currentStep.id === 'search' && (
+              <SearchStep copiedQuery={copiedQuery} onCopyQuery={handleCopyQuery} />
+            )}
+            {currentStep.id === 'verify' && <VerifyStep />}
+            {currentStep.id === 'workpack' && <WorkPackStep />}
+            {currentStep.id === 'export' && <ExportStep />}
+
+            {/* Separate Admin Approval callout — visually distinct, never numbered as a step */}
+            <aside className="tut-admin-note" aria-label="About admin approval">
+              <div className="tut-admin-note-icon" aria-hidden="true">
+                <ShieldCheck size={16} strokeWidth={1.75} />
+              </div>
+              <div className="tut-admin-note-copy">
+                <div className="tut-admin-note-title">{ADMIN_APPROVAL_COPY.heading}</div>
+                <p className="tut-admin-note-body">
+                  {ADMIN_APPROVAL_COPY.body} {ADMIN_APPROVAL_COPY.exportNote}
+                </p>
+              </div>
+            </aside>
           </div>
         </div>
 
         {/* Footer */}
         <footer className="tut-footer">
           <div className="tut-footer-left">
-            <span className="tut-footer-hint">Reopen anytime from Help</span>
-          </div>
-
-          <div className="tut-footer-dots" role="group" aria-label="Jump to step">
-            {TUTORIAL_STEPS.map((step, idx) => (
-              <button
-                key={step.id}
-                type="button"
-                className="tut-footer-dot"
-                data-active={idx === stepIndex ? 'true' : undefined}
-                data-seen={visited.has(idx) && idx !== stepIndex ? 'true' : undefined}
-                aria-label={`Go to step ${idx + 1}: ${step.shortTitle}`}
-                aria-current={idx === stepIndex ? 'step' : undefined}
-                onClick={() => goToStep(idx)}
-              />
-            ))}
+            <span className="tut-footer-hint">
+              Reopen anytime from Help (<kbd className="tut-kbd tut-kbd--xs">?</kbd>)
+            </span>
           </div>
 
           <div className="tut-footer-actions">
