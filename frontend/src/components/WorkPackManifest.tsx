@@ -11,6 +11,7 @@ import { prefersReducedMotion } from '../lib/motion';
 import { sameDocId } from '../store/workstationHelpers';
 import { normalizeDocId } from '../store/selectionHelpers';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
+import { hexToRgba } from './viewport/textSelectHelpers';
 import { Switch } from './ui/Switch';
 import {
   Download,
@@ -51,6 +52,7 @@ export const WorkPackManifest: React.FC = () => {
     activePageNumber,
     searchResponse,
     exportMarkupStyle,
+    activeAnnotationColor,
     attachedMarkups,
     removeAttachedMarkup,
     clearAttachedMarkupsForSheet,
@@ -79,6 +81,7 @@ export const WorkPackManifest: React.FC = () => {
     activePageNumber: s.activePageNumber,
     searchResponse: s.searchResponse,
     exportMarkupStyle: s.exportMarkupStyle,
+    activeAnnotationColor: s.activeAnnotationColor,
     attachedMarkups: s.attachedMarkups,
     removeAttachedMarkup: s.removeAttachedMarkup,
     clearAttachedMarkupsForSheet: s.clearAttachedMarkupsForSheet,
@@ -884,17 +887,26 @@ export const WorkPackManifest: React.FC = () => {
                       </div>
 
                       {/* Scannable durable markup chip (survives file switches & search clears) */}
-                      {hasAppliedMarkup && (
-                        <span
-                          className={`hit-status-chip${
-                            isCadChip ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
-                          }`}
-                          style={{ padding: '0 5px' }}
-                          title={sheetAttachedMarkups.map((m) => m.matchedText).join(', ')}
-                        >
-                          <span>{chipLabel}</span>
-                        </span>
-                      )}
+                      {hasAppliedMarkup && (() => {
+                        const chipColor =
+                          sheetAttachedMarkups[0]?.hit.color || activeAnnotationColor;
+                        return (
+                          <span
+                            className={`hit-status-chip${
+                              isCadChip ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
+                            }`}
+                            style={{
+                              padding: '0 5px',
+                              color: chipColor,
+                              borderColor: hexToRgba(chipColor, 0.45),
+                              backgroundColor: hexToRgba(chipColor, 0.1),
+                            }}
+                            title={sheetAttachedMarkups.map((m) => m.matchedText).join(', ')}
+                          >
+                            <span>{chipLabel}</span>
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     {/* Row 2: Full-width source filename (no filler text) */}
@@ -1021,9 +1033,7 @@ export const WorkPackManifest: React.FC = () => {
                               fontSize: '12px',
                               fontWeight: 600,
                               color: hasAppliedMarkup
-                                ? isCadChip
-                                  ? 'var(--danger-text)'
-                                  : '#92400E'
+                                ? sheetAttachedMarkups[0]?.hit.color || activeAnnotationColor
                                 : 'var(--muted)',
                               lineHeight: 1.3,
                               whiteSpace: 'nowrap',
@@ -1077,6 +1087,17 @@ export const WorkPackManifest: React.FC = () => {
                                       className={`hit-status-chip${
                                         isCad ? ' hit-status-chip--cad' : ' hit-status-chip--highlight'
                                       }`}
+                                      style={{
+                                        color: m.hit.color || activeAnnotationColor,
+                                        borderColor: hexToRgba(
+                                          m.hit.color || activeAnnotationColor,
+                                          0.45
+                                        ),
+                                        backgroundColor: hexToRgba(
+                                          m.hit.color || activeAnnotationColor,
+                                          0.1
+                                        ),
+                                      }}
                                       title={
                                         m.query &&
                                         m.query.toLowerCase() !== m.matchedText.toLowerCase()

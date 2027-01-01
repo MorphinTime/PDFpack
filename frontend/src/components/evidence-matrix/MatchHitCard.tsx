@@ -13,6 +13,7 @@ import { launchCadStampFlight, triggerMarkupButtonPulse } from '../CadStampOverl
 import { RollingNumber } from '../RollingNumber';
 import { launchSheetFlight, launchSheetReturnFlight } from '../SheetFlightOverlay';
 import { makeWorkpackSheetId } from '../../store/selectionHelpers';
+import { useWorkstationStore } from '../../store/useWorkstationStore';
 import { getTierBadge } from './matchHelpers';
 
 interface MatchHitCardProps {
@@ -56,6 +57,7 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
   toggleWorkpackSheetForDoc,
   toggleHitExclusionForExport,
 }) => {
+  const activeAnnotationColor = useWorkstationStore((s) => s.activeAnnotationColor);
   const isTarget = activeHitIndex === idx;
   const badge = getTierBadge(hit.match_tier);
   const isVaultMode = searchScope === 'ALL_VAULT' || Boolean(hit.filename);
@@ -339,6 +341,7 @@ export const MatchHitCard: React.FC<MatchHitCardProps> = ({
                         action,
                         hitIndex: idx,
                         sourceRect: btnRect,
+                        color: activeAnnotationColor,
                       });
                     }}
                     aria-label={

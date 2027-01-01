@@ -244,6 +244,20 @@ export interface ManualAnnotation {
  * Durable markup record attached by the user to a specific document page.
  * Persists independently of the active search query, active PDF, and search scope.
  */
+export interface PageWord {
+  id: string;
+  text: string;
+  bbox: BoundingBox;
+  source_type: string;
+  reading_order: number;
+}
+
+export interface PageWordsResponse {
+  document_id: string;
+  page_number: number;
+  words: PageWord[];
+}
+
 export interface AttachedMarkupRecord {
   id: string;
   documentId: string;

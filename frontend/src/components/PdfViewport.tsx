@@ -3,17 +3,25 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
-import { getPagePreviewUrl, getPageThumbnailUrl } from '../lib/api';
+import { getPagePreviewUrl, getPageThumbnailUrl, fetchPageWords } from '../lib/api';
 import { buildDocumentVersion } from '../lib/thumbnailCache';
 import { useCachedThumbnail } from '../hooks/useCachedThumbnail';
 
-import type { ManualAnnotation } from '../types';
+import type { ManualAnnotation, PageWord } from '../types';
 import { PixelSnakeLoader } from './ui/CreativeLoaders';
 import { ViewportEmptyState } from './viewport/ViewportEmptyState';
 import { ViewportTopToolbar } from './viewport/ViewportTopToolbar';
 import { ViewportMarkupRail } from './viewport/ViewportMarkupRail';
 import { ViewportSvgOverlay } from './viewport/ViewportSvgOverlay';
+import { TextSelectionBar } from './viewport/TextSelectionBar';
 import { HitMetadataPill } from './viewport/HitMetadataPill';
+import {
+  computeSelectionSvgBounds,
+  findNearestWordIndex,
+  findWordIndexAtPoint,
+  joinSelectedWords,
+  selectWordRange,
+} from './viewport/textSelectHelpers';
 import { usePageHits } from './viewport/usePageHits';
 import { useViewportZoom } from './viewport/useViewportZoom';
 import { useHitBadge } from './viewport/useHitBadge';
@@ -77,6 +85,9 @@ export const PdfViewport: React.FC = () => {
     updateManualAnnotation,
     deleteManualAnnotation,
     clearManualAnnotations,
+    setSearchQuery,
+    runSearch,
+    expandSidePane,
   } = useWorkstationStore(
     useShallow((s) => ({
       document: s.document,
@@ -125,6 +136,9 @@ export const PdfViewport: React.FC = () => {
       updateManualAnnotation: s.updateManualAnnotation,
       deleteManualAnnotation: s.deleteManualAnnotation,
       clearManualAnnotations: s.clearManualAnnotations,
+      setSearchQuery: s.setSearchQuery,
+      runSearch: s.runSearch,
+      expandSidePane: s.expandSidePane,
     }))
   );
 
@@ -192,6 +206,14 @@ export const PdfViewport: React.FC = () => {
   const [hoveredGlobalHitIdx, setHoveredGlobalHitIdx] = useState<number | null>(null);
   const [drawingBox, setDrawingBox] = useState<DrawingBox | null>(null);
   const [resizingState, setResizingState] = useState<ResizingState | null>(null);
+  const [pageWords, setPageWords] = useState<PageWord[]>([]);
+  const [isHoveringWord, setIsHoveringWord] = useState(false);
+  const [textSelectionRange, setTextSelectionRange] = useState<{ anchor: number; focus: number } | null>(null);
+  const [textSelectionBarPos, setTextSelectionBarPos] = useState<{ left: number; top: number } | null>(null);
+  const [isSelectingText, setIsSelectingText] = useState(false);
+  const textDragAnchorRef = useRef<number | null>(null);
+  const textDragStartPtRef = useRef<{ x: number; y: number } | null>(null);
+  const pageWordsCacheRef = useRef<Map<string, PageWord[]>>(new Map());
   const prefetchedUrlsRef = useRef<Set<string>>(new Set());
 
   const currentPage = (document?.pages || []).find((p) => p.page_number === activePageNumber) || {
@@ -237,6 +259,61 @@ export const PdfViewport: React.FC = () => {
   const allSearchHits = useMemo(() => searchResponse?.hits || [], [searchResponse?.hits]);
   const activeHit = allSearchHits[activeHitIndex];
 
+  // Reset text selection state during render when switching tool, doc, or page
+  const pageWordsKey = docIdKey ? `${docIdKey}:${activePageNumber}` : '';
+  const textSelectContextKey = `${pageWordsKey}:${canvasTool}`;
+  const [prevTextSelectContextKey, setPrevTextSelectContextKey] = useState(textSelectContextKey);
+  if (prevTextSelectContextKey !== textSelectContextKey) {
+    setPrevTextSelectContextKey(textSelectContextKey);
+    setTextSelectionRange(null);
+    setTextSelectionBarPos(null);
+    setIsHoveringWord(false);
+    setIsSelectingText(false);
+  }
+  useEffect(() => {
+    textDragAnchorRef.current = null;
+    textDragStartPtRef.current = null;
+  }, [textSelectContextKey]);
+
+  // Fetch indexed page words (native + OCR) only when Pointer/Select tool is active
+  useEffect(() => {
+    if (canvasTool !== 'select' || !docIdKey) return;
+    let cancelled = false;
+    const cached = pageWordsCacheRef.current.get(pageWordsKey);
+    if (cached) {
+      queueMicrotask(() => {
+        if (!cancelled) setPageWords(cached);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    const controller = new AbortController();
+    fetchPageWords(docIdKey, activePageNumber, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted || cancelled) return;
+        const words = Array.isArray(res.words) ? res.words : [];
+        pageWordsCacheRef.current.set(pageWordsKey, words);
+        setPageWords(words);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && !cancelled) {
+          setPageWords([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [canvasTool, docIdKey, activePageNumber, pageWordsKey]);
+
+  const selectedWords = useMemo(() => {
+    if (!textSelectionRange) return [];
+    return selectWordRange(pageWords, textSelectionRange.anchor, textSelectionRange.focus);
+  }, [pageWords, textSelectionRange]);
+
+  const selectedText = useMemo(() => joinSelectedWords(selectedWords), [selectedWords]);
+
   const pageManualAnnotations = useMemo(
     () =>
       (manualAnnotations || []).filter(
@@ -261,6 +338,63 @@ export const PdfViewport: React.FC = () => {
     pageOrientations,
     activePageNumber
   );
+
+  // Compute floating action bar screen coordinates outside render (handles zoom & rotation via CTM)
+  useEffect(() => {
+    if (canvasTool !== 'select' || !selectedText || selectedWords.length === 0) {
+      return;
+    }
+    const updatePos = () => {
+      const bounds = computeSelectionSvgBounds(selectedWords, currentPage.height_points);
+      const svg = svgRef.current;
+      const outer = containerRef.current?.parentElement;
+      if (!bounds || !svg || !outer) {
+        setTextSelectionBarPos(null);
+        return;
+      }
+      const ctm = svg.getScreenCTM();
+      if (!ctm) {
+        setTextSelectionBarPos(null);
+        return;
+      }
+      const p1 = svg.createSVGPoint();
+      p1.x = bounds.x;
+      p1.y = bounds.y;
+      const p2 = svg.createSVGPoint();
+      p2.x = bounds.x + bounds.width;
+      p2.y = bounds.y + bounds.height;
+      const s1 = p1.matrixTransform(ctm);
+      const s2 = p2.matrixTransform(ctm);
+      const outerRect = outer.getBoundingClientRect();
+      const minScreenX = Math.min(s1.x, s2.x);
+      const maxScreenX = Math.max(s1.x, s2.x);
+      const maxScreenY = Math.max(s1.y, s2.y);
+      const rawLeft = (minScreenX + maxScreenX) / 2 - outerRect.left;
+      const rawTop = maxScreenY - outerRect.top + 8;
+      const clampedLeft = Math.max(115, Math.min(outerRect.width - 160, rawLeft));
+      const clampedTop = Math.max(8, Math.min(outerRect.height - 46, rawTop));
+      setTextSelectionBarPos({ left: clampedLeft, top: clampedTop });
+    };
+    const raf = window.requestAnimationFrame(updatePos);
+    const scroller = containerRef.current;
+    scroller?.addEventListener('scroll', updatePos, { passive: true });
+    window.addEventListener('resize', updatePos);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      scroller?.removeEventListener('scroll', updatePos);
+      window.removeEventListener('resize', updatePos);
+    };
+  }, [
+    canvasTool,
+    selectedText,
+    selectedWords,
+    currentPage.height_points,
+    zoom,
+    effectiveRotation,
+    isThumbnailRailCollapsed,
+    isEvidenceMatrixCollapsed,
+    isWorkPackManifestCollapsed,
+  ]);
 
   const isRotated90or270 = effectiveRotation % 180 !== 0;
   const visualWidth = isRotated90or270 ? canvasHeight : canvasWidth;
@@ -343,6 +477,7 @@ export const PdfViewport: React.FC = () => {
         }
       } else if (e.key === 'Escape') {
         if (selectedAnnotationId) setSelectedAnnotationId(null);
+        if (textSelectionRange) setTextSelectionRange(null);
         if (drawingBox) setDrawingBox(null);
         if (resizingState) setResizingState(null);
       } else if (e.key === 'b' || e.key === 'B') {
@@ -357,6 +492,7 @@ export const PdfViewport: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     selectedAnnotationId,
+    textSelectionRange,
     drawingBox,
     resizingState,
     deleteManualAnnotation,
@@ -399,11 +535,19 @@ export const PdfViewport: React.FC = () => {
       return;
     }
 
+    if (isSelectingText) {
+      setIsSelectingText(false);
+      textDragAnchorRef.current = null;
+      textDragStartPtRef.current = null;
+      return;
+    }
+
     setIsDragging(false);
     dragStartRef.current = null;
   }, [
     drawingBox,
     resizingState,
+    isSelectingText,
     document?.document_id,
     activePageNumber,
     currentPage.height_points,
@@ -443,8 +587,29 @@ export const PdfViewport: React.FC = () => {
 
     if (canvasTool === 'select' && e.button === 0) {
       const target = e.target as HTMLElement;
-      if (target === containerRef.current || target.tagName === 'svg' || target.tagName === 'image') {
+      const isCanvasSurface =
+        target === containerRef.current || target.tagName === 'svg' || target.tagName === 'image';
+      if (isCanvasSurface) {
         setSelectedAnnotationId(null);
+        const pt = getSvgCoordinates(e.clientX, e.clientY);
+        if (pt && pageWords.length > 0) {
+          const hitIdx = findWordIndexAtPoint(pageWords, pt, currentPage.height_points);
+          if (hitIdx >= 0) {
+            e.preventDefault();
+            textDragAnchorRef.current = hitIdx;
+            textDragStartPtRef.current = { x: e.clientX, y: e.clientY };
+            setTextSelectionRange({ anchor: hitIdx, focus: hitIdx });
+            setIsSelectingText(true);
+            return;
+          }
+          // Allow drag-select starting from empty space near words
+          textDragAnchorRef.current = -1;
+          textDragStartPtRef.current = { x: e.clientX, y: e.clientY };
+          setTextSelectionRange(null);
+          setIsSelectingText(true);
+        } else {
+          setTextSelectionRange(null);
+        }
       }
     }
   };
@@ -473,6 +638,37 @@ export const PdfViewport: React.FC = () => {
         return true;
       }
 
+      if (isSelectingText && pageWords.length > 0) {
+        const pt = getSvgCoordinates(clientX, clientY);
+        if (pt) {
+          if (textDragAnchorRef.current === -1 && textDragStartPtRef.current) {
+            const moved = Math.hypot(
+              clientX - textDragStartPtRef.current.x,
+              clientY - textDragStartPtRef.current.y
+            );
+            if (moved < 5) return true;
+            const nearest = findNearestWordIndex(pageWords, pt, currentPage.height_points);
+            if (nearest >= 0) {
+              textDragAnchorRef.current = nearest;
+              setTextSelectionRange({ anchor: nearest, focus: nearest });
+            }
+            return true;
+          }
+          if (textDragAnchorRef.current !== null && textDragAnchorRef.current >= 0) {
+            const overIdx = findWordIndexAtPoint(pageWords, pt, currentPage.height_points, 2);
+            const focusIdx =
+              overIdx >= 0
+                ? overIdx
+                : findNearestWordIndex(pageWords, pt, currentPage.height_points);
+            if (focusIdx >= 0) {
+              setTextSelectionRange({ anchor: textDragAnchorRef.current, focus: focusIdx });
+            }
+            return true;
+          }
+        }
+        return true;
+      }
+
       if (isDragging && dragStartRef.current && containerRef.current) {
         const dx = clientX - dragStartRef.current.x;
         const dy = clientY - dragStartRef.current.y;
@@ -486,6 +682,8 @@ export const PdfViewport: React.FC = () => {
     [
       drawingBox,
       resizingState,
+      isSelectingText,
+      pageWords,
       isDragging,
       getSvgCoordinates,
       currentPage.width_points,
@@ -497,12 +695,22 @@ export const PdfViewport: React.FC = () => {
   const handleMouseMove = (e: React.MouseEvent) => {
     if (applyPointerMove(e.clientX, e.clientY)) {
       e.preventDefault();
+      return;
+    }
+    if (canvasTool === 'select' && pageWords.length > 0 && !resizingState) {
+      const pt = getSvgCoordinates(e.clientX, e.clientY);
+      if (pt) {
+        const overIdx = findWordIndexAtPoint(pageWords, pt, currentPage.height_points);
+        setIsHoveringWord(overIdx >= 0);
+      } else {
+        setIsHoveringWord(false);
+      }
     }
   };
 
   // Window-level tracking during dragging & resizing for uninterrupted interaction
   useEffect(() => {
-    if (!drawingBox && !resizingState && !isDragging) return;
+    if (!drawingBox && !resizingState && !isDragging && !isSelectingText) return;
 
     const onGlobalMouseMove = (e: MouseEvent) => {
       applyPointerMove(e.clientX, e.clientY);
@@ -514,7 +722,7 @@ export const PdfViewport: React.FC = () => {
       window.removeEventListener('mousemove', onGlobalMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [drawingBox, resizingState, isDragging, applyPointerMove, handleMouseUp]);
+  }, [drawingBox, resizingState, isDragging, isSelectingText, applyPointerMove, handleMouseUp]);
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -804,8 +1012,10 @@ export const PdfViewport: React.FC = () => {
                     ? resizingState.handle === 'move'
                       ? 'move'
                       : 'crosshair'
-                    : 'default',
-            userSelect: isDragging || Boolean(drawingBox) || Boolean(resizingState) ? 'none' : 'auto',
+                    : isHoveringWord || isSelectingText
+                      ? 'text'
+                      : 'default',
+            userSelect: isDragging || Boolean(drawingBox) || Boolean(resizingState) || isSelectingText ? 'none' : 'auto',
           }}
         >
           <div
@@ -909,6 +1119,7 @@ export const PdfViewport: React.FC = () => {
                   drawingBox={drawingBox}
                   activeAnnotationColor={activeAnnotationColor}
                   activeAnnotationStyle={activeAnnotationStyle}
+                  selectedWords={selectedWords}
                 />
               </div>
             </div>
@@ -924,6 +1135,29 @@ export const PdfViewport: React.FC = () => {
             pos={activeHitBadgePos}
             isExcluded={excludedHitIndicesForExport.includes(badgeGlobalIdx)}
             exportMarkupStyle={exportMarkupStyle}
+          />
+        )}
+
+        {canvasTool === 'select' && selectedText && textSelectionBarPos && (
+          <TextSelectionBar
+            text={selectedText}
+            position={textSelectionBarPos}
+            onCopy={async () => {
+              if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(selectedText);
+              }
+            }}
+            onSearch={() => {
+              setSearchQuery(selectedText);
+              expandSidePane('matches');
+              void runSearch();
+              setTextSelectionRange(null);
+              setTextSelectionBarPos(null);
+            }}
+            onClear={() => {
+              setTextSelectionRange(null);
+              setTextSelectionBarPos(null);
+            }}
           />
         )}
 

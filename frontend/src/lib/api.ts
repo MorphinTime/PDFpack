@@ -6,6 +6,7 @@ import {
   SearchRequestOptions,
   ExportResponse,
   MatchTier,
+  PageWordsResponse,
 } from '../types';
 import { buildSuggestUrl } from './searchOptions';
 import {
@@ -56,6 +57,22 @@ export function getPageThumbnailUrl(
   pageNumber: number
 ): string {
   return `${API_BASE}/documents/${docId}/pages/${pageNumber}/thumbnail`;
+}
+
+export async function fetchPageWords(
+  docId: string,
+  pageNumber: number,
+  signal?: AbortSignal
+): Promise<PageWordsResponse> {
+  const res = await apiFetch(`${API_BASE}/documents/${docId}/pages/${pageNumber}/words`, {
+    method: 'GET',
+    signal,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(extractApiErrorMessage(err, 'Failed to load indexed page words'));
+  }
+  return (await res.json()) as PageWordsResponse;
 }
 
 function buildSearchPayload(

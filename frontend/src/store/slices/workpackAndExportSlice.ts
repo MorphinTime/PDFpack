@@ -351,6 +351,9 @@ export const createWorkpackAndExportSlice: StateCreator<
       attachedMarkups,
       document,
       coverPageConfig,
+      activeAnnotationColor,
+      manualAnnotations,
+      showManualMarkups,
     } = get();
     if (workpackSheets.length === 0) return;
 
@@ -367,13 +370,14 @@ export const createWorkpackAndExportSlice: StateCreator<
         .map((m) => ({
           ...m.hit,
           style: m.style,
+          color: m.hit.color || activeAnnotationColor,
         }));
 
       let hits: SearchHit[] | undefined =
         sheetAttachedHits.length > 0 ? sheetAttachedHits : undefined;
 
-      if (get().showManualMarkups) {
-        const pageManualHits: SearchHit[] = (get().manualAnnotations || [])
+      if (showManualMarkups) {
+        const pageManualHits: SearchHit[] = (manualAnnotations || [])
           .filter(
             (a) =>
               a.page_number === sheet.pageNumber &&
@@ -388,7 +392,7 @@ export const createWorkpackAndExportSlice: StateCreator<
             match_tier: 'EXACT_NATIVE' as const,
             bbox: a.bbox,
             context_snippet: a.label || 'Manual User Markup',
-            color: a.color,
+            color: a.color || activeAnnotationColor,
             style: a.style === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX',
           }));
         if (pageManualHits.length > 0) {

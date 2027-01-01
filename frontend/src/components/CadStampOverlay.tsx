@@ -2,12 +2,14 @@
 
 import React, { useEffect, useRef } from 'react';
 import { MOTION_EASE, prefersReducedMotion } from '../lib/motion';
+import { hexToRgba } from './viewport/textSelectHelpers';
 
 export interface CadStampFlightPayload {
   style: 'CALLOUT_BOX' | 'HIGHLIGHT';
   action: 'apply' | 'remove';
   hitIndex: number;
   sourceRect: DOMRect;
+  color?: string;
 }
 
 const CAD_STAMP_EVENT = 'pdfpack:cad-stamp-flight';
@@ -143,7 +145,7 @@ function createCornerBracketsSvg(color: string, dashed = false): SVGSVGElement {
     rect.setAttribute('width', '100');
     rect.setAttribute('height', '100');
     rect.setAttribute('rx', '4');
-    rect.setAttribute('fill', 'rgba(220, 38, 38, 0.08)');
+    rect.setAttribute('fill', hexToRgba(color, 0.08));
     rect.setAttribute('stroke', color);
     rect.setAttribute('stroke-width', '2');
     rect.setAttribute('vector-effect', 'non-scaling-stroke');
@@ -242,14 +244,14 @@ export const CadStampOverlay: React.FC = () => {
       const layer = layerRef.current;
       if (!layer) return;
 
-      const { style, action, hitIndex, sourceRect } =
+      const { style, action, hitIndex, sourceRect, color } =
         (e as CustomEvent<CadStampFlightPayload>).detail;
 
       // Interruptible (Rule #19): cancel any prior in-flight animation for this hit
       activeFlights.get(hitIndex)?.();
 
       const isCad = style === 'CALLOUT_BOX';
-      const accent = isCad ? '#DC2626' : '#D97706';
+      const accent = color || (isCad ? '#DC2626' : '#D97706');
       const targetRect = resolveTargetRect(hitIndex);
 
       // If the hit box is scrolled out of view, play a crisp in-place ripple on the button
@@ -342,8 +344,8 @@ export const CadStampOverlay: React.FC = () => {
 
               const rippleAnim = ripple.animate(
                 [
-                  { opacity: 0.85, scale: '1', boxShadow: '0 0 0 0 rgba(220,38,38,0.22)' },
-                  { opacity: 0, scale: '1.22 1.32', boxShadow: '0 0 0 8px rgba(220,38,38,0)' },
+                  { opacity: 0.85, scale: '1', boxShadow: `0 0 0 0 ${hexToRgba(accent, 0.22)}` },
+                  { opacity: 0, scale: '1.22 1.32', boxShadow: `0 0 0 8px ${hexToRgba(accent, 0)}` },
                 ],
                 {
                   duration: 440,
@@ -407,6 +409,7 @@ export const CadStampOverlay: React.FC = () => {
           nib.style.height = `${nibH}px`;
           nib.style.left = `${-nibW / 2}px`;
           nib.style.top = `${-nibH / 2}px`;
+          nib.style.backgroundColor = accent;
           layer.appendChild(nib);
 
           const hCtrlX = (startX + leftX) / 2;
@@ -437,6 +440,7 @@ export const CadStampOverlay: React.FC = () => {
               bar.style.top = `${targetRect.top}px`;
               bar.style.width = `${targetRect.width}px`;
               bar.style.height = `${targetRect.height}px`;
+              bar.style.backgroundColor = hexToRgba(accent, 0.35);
               layer.appendChild(bar);
 
               // Slide nib along with the highlight sweep
