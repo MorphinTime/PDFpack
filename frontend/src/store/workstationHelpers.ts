@@ -1,5 +1,6 @@
 import type {
   AttachedMarkupRecord,
+  ManualAnnotation,
   MarkupStyle,
   SearchHit,
   WorkPackSheetItem,
@@ -352,4 +353,110 @@ export function isPdfFile(file: Pick<File, 'name' | 'type'>): boolean {
 export function filterPdfFiles(fileList: FileList | Iterable<File> | null | undefined): File[] {
   if (!fileList) return [];
   return Array.from(fileList).filter((file) => isPdfFile(file));
+}
+
+export function applyAnnotationColorChange(
+  color: string,
+  manualAnnotations: ManualAnnotation[],
+  selectedAnnotationId: string | null,
+  attachedMarkups: AttachedMarkupRecord[]
+): {
+  activeAnnotationColor: string;
+  manualAnnotations: ManualAnnotation[];
+  attachedMarkups: AttachedMarkupRecord[];
+} {
+  const nextAttached = attachedMarkups.map((m) => ({
+    ...m,
+    hit: {
+      ...m.hit,
+      color,
+    },
+  }));
+  const nextManual = selectedAnnotationId
+    ? manualAnnotations.map((a) => (a.id === selectedAnnotationId ? { ...a, color } : a))
+    : manualAnnotations;
+  return {
+    activeAnnotationColor: color,
+    manualAnnotations: nextManual,
+    attachedMarkups: nextAttached,
+  };
+}
+
+export interface BuildWorkPackExportItemsInput {
+  workpackSheets: WorkPackSheetItem[];
+  attachedMarkups: AttachedMarkupRecord[];
+  manualAnnotations: ManualAnnotation[];
+  showManualMarkups: boolean;
+  exportMarkupScope: 'ALL_HITS' | 'VERIFIED_ONLY';
+  activeDocumentId?: string;
+  activeAnnotationColor: string;
+}
+
+/**
+ * Pure builder for WorkPack export item payloads. Ensures attached match hits
+ * and manual annotations both carry their resolved colour while preserving style.
+ */
+export function buildWorkPackExportItems({
+  workpackSheets,
+  attachedMarkups,
+  manualAnnotations,
+  showManualMarkups,
+  exportMarkupScope,
+  activeDocumentId,
+  activeAnnotationColor,
+}: BuildWorkPackExportItemsInput) {
+  return workpackSheets.map((sheet) => {
+    const sheetAttachedHits: SearchHit[] = attachedMarkups
+      .filter((m) => {
+        if (!sameDocId(m.documentId, sheet.documentId)) return false;
+        if (m.pageNumber !== sheet.pageNumber) return false;
+        if (exportMarkupScope === 'VERIFIED_ONLY') {
+          return (
+            m.hit.verification_status === 'ACCEPTED' || m.hit.requires_verification === false
+          );
+        }
+        return true;
+      })
+      .map((m) => ({
+        ...m.hit,
+        style: m.style,
+        color: m.hit.color || activeAnnotationColor,
+      }));
+
+    let hits: SearchHit[] | undefined =
+      sheetAttachedHits.length > 0 ? sheetAttachedHits : undefined;
+
+    if (showManualMarkups) {
+      const pageManualHits: SearchHit[] = (manualAnnotations || [])
+        .filter(
+          (a) =>
+            a.page_number === sheet.pageNumber &&
+            (!a.document_id
+              ? Boolean(activeDocumentId) && sameDocId(sheet.documentId, activeDocumentId)
+              : sameDocId(a.document_id, sheet.documentId))
+        )
+        .map((a) => ({
+          page_number: a.page_number,
+          matched_text:
+            a.label || (a.style === 'HIGHLIGHT' ? 'Manual Highlight' : 'Manual Callout Box'),
+          confidence: 1.0,
+          match_tier: 'EXACT_NATIVE' as const,
+          bbox: a.bbox,
+          context_snippet: a.label || 'Manual User Markup',
+          color: a.color || activeAnnotationColor,
+          style: a.style === 'HIGHLIGHT' ? 'HIGHLIGHT' : 'CALLOUT_BOX',
+        }));
+      if (pageManualHits.length > 0) {
+        hits = [...(hits || []), ...pageManualHits];
+      }
+    }
+
+    return {
+      document_id: sheet.documentId,
+      page_number: sheet.pageNumber,
+      slice_name: sheet.sliceName || undefined,
+      document_type: sheet.documentType || undefined,
+      highlight_hits: hits,
+    };
+  });
 }

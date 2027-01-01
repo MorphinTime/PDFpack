@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -11,11 +12,13 @@ import {
   wordToSvgRect,
 } from '../../components/viewport/textSelectHelpers.ts';
 import {
+  applyAnnotationColorChange,
+  buildWorkPackExportItems,
   makeAttachedMarkupId,
   toAttachedMarkupRecord,
 } from '../../store/workstationHelpers.ts';
 import { computeResizedPdfBbox } from '../../components/viewport/hitHelpers.ts';
-import type { PageWord, SearchHit } from '../../types/index.ts';
+import type { ManualAnnotation, PageWord, SearchHit, WorkPackSheetItem } from '../../types/index.ts';
 
 const PAGE_HEIGHT = 800;
 
@@ -136,4 +139,87 @@ test('computeResizedPdfBbox preserves manual markup drag move/resize behavior', 
     792
   );
   assert.deepEqual(resized, { x: 80, y: 677, width: 80, height: 35 });
+});
+
+test('pan default is unchanged and colour change live-updates manual, CAD, highlight, attached, and export payload', () => {
+  const sliceSrc = fs.readFileSync(
+    new URL('../../store/slices/layoutAndMarkupSlice.ts', import.meta.url),
+    'utf8'
+  );
+  assert.match(sliceSrc, /canvasTool:\s*'pan'/);
+  assert.match(sliceSrc, /activeAnnotationColor:\s*'#DC2626'/);
+
+  const hitCad: SearchHit = {
+    page_number: 1,
+    matched_text: 'FCV-104',
+    confidence: 1.0,
+    match_tier: 'EXACT_NATIVE',
+    bbox: { x: 372, y: 509, width: 52, height: 16 },
+    context_snippet: 'FCV-104',
+  };
+  const hitHl: SearchHit = {
+    page_number: 1,
+    matched_text: 'P-101',
+    confidence: 0.95,
+    match_tier: 'EXACT_OCR',
+    bbox: { x: 118, y: 650, width: 46, height: 16 },
+    context_snippet: 'P-101',
+  };
+  const manualAnnot: ManualAnnotation = {
+    id: 'm1',
+    document_id: 'doc-1',
+    page_number: 1,
+    bbox: { x: 50, y: 50, width: 80, height: 30 },
+    color: '#DC2626',
+    style: 'BOX',
+    created_at: 1,
+  };
+
+  const attached = [
+    toAttachedMarkupRecord(hitCad, 'doc-1', 'pid.pdf', 'CALLOUT_BOX', 'FCV-104', '#DC2626'),
+    toAttachedMarkupRecord(hitHl, 'doc-1', 'pid.pdf', 'HIGHLIGHT', 'P-101', '#DC2626'),
+  ];
+
+  // Change colour to Cobalt Blue; style shapes must stay unchanged
+  const updated = applyAnnotationColorChange('#2563EB', [manualAnnot], 'm1', attached);
+
+  assert.equal(updated.activeAnnotationColor, '#2563EB');
+  assert.equal(updated.manualAnnotations[0].color, '#2563EB');
+  assert.equal(updated.manualAnnotations[0].style, 'BOX');
+
+  assert.equal(updated.attachedMarkups[0].style, 'CALLOUT_BOX');
+  assert.equal(updated.attachedMarkups[0].hit.color, '#2563EB');
+  assert.equal(updated.attachedMarkups[1].style, 'HIGHLIGHT');
+  assert.equal(updated.attachedMarkups[1].hit.color, '#2563EB');
+
+  // Verify export payload includes the updated colour for CAD, highlight, and manual hits
+  const sheets: WorkPackSheetItem[] = [
+    {
+      id: 'doc-1::1',
+      documentId: 'doc-1',
+      documentName: 'pid.pdf',
+      pageNumber: 1,
+      totalDocumentPages: 1,
+      addedAt: 1,
+    },
+  ];
+  const exportItems = buildWorkPackExportItems({
+    workpackSheets: sheets,
+    attachedMarkups: updated.attachedMarkups,
+    manualAnnotations: updated.manualAnnotations,
+    showManualMarkups: true,
+    exportMarkupScope: 'ALL_HITS',
+    activeDocumentId: 'doc-1',
+    activeAnnotationColor: updated.activeAnnotationColor,
+  });
+
+  const hits = exportItems[0].highlight_hits || [];
+  assert.equal(hits.length, 3);
+  assert.equal(hits[0].style, 'CALLOUT_BOX');
+  assert.equal(hits[0].color, '#2563EB');
+  assert.equal(hits[1].style, 'HIGHLIGHT');
+  assert.equal(hits[1].color, '#2563EB');
+  assert.equal(hits[2].matched_text, 'Manual Callout Box');
+  assert.equal(hits[2].style, 'CALLOUT_BOX');
+  assert.equal(hits[2].color, '#2563EB');
 });
