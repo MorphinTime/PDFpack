@@ -320,7 +320,7 @@ def test_last_admin_and_self_lockout_guards(isolated_admin_env):
     assert last_rej.value.code == "LAST_ADMIN"
 
 
-def test_notify_in_app_persists_request_and_badge(isolated_admin_env):
+def test_notify_endpoint_removed_and_register_idempotent(isolated_admin_env):
     client, test_repo, _ = isolated_admin_env
     _setup_admin(client)
 
@@ -333,8 +333,9 @@ def test_notify_in_app_persists_request_and_badge(isolated_admin_env):
     assert r1.status_code == 201
     b1 = r1.json()
     assert b1["status"] == "pending"
-    assert b1["notifyAvailable"] is True
-    assert b1["notifyUrl"] and b1["notifyUrl"].startswith("/api/v1/auth/notify-admin?ticket=")
+    assert "notifyAvailable" not in b1
+    assert "notifyUrl" not in b1
+    assert "notifiedAt" not in b1["user"]
 
     # Duplicate submit with same Idempotency-Key replays cleanly without creating a second row
     r2 = client.post(
@@ -346,31 +347,13 @@ def test_notify_in_app_persists_request_and_badge(isolated_admin_env):
     assert r2.json()["user"]["id"] == b1["user"]["id"]
     assert test_repo.get_user_by_email("nonotify@pdfpack.test") is not None
 
-    # Invalid notify ticket returns generic 400 error
-    bad = client.post("/api/v1/auth/notify-admin", json={"ticket": "invalid_ticket_value"})
-    assert bad.status_code == 400
+    # Removed notify endpoint returns 404
+    removed = client.post("/api/v1/auth/notify-admin", json={"ticket": "invalid_ticket_value"})
+    assert removed.status_code == 404
 
-    # POST /api/v1/auth/notify-admin works persistently in-app
-    ticket = auth_service.create_notify_ticket(
-        user_id=b1["user"]["id"],
-        name=b1["user"]["name"],
-        email=b1["user"]["email"],
-    )
-    n_res = client.post("/api/v1/auth/notify-admin", json={"ticket": ticket})
-    assert n_res.status_code == 200
-    nb = n_res.json()
-    assert nb["ok"] is True
-    assert nb["channel"] == "in_app"
-
-    # User record now has notifiedAt persisted for Admin panel badge
     refreshed = test_repo.get_user_by_id(b1["user"]["id"])
     assert refreshed is not None
-    assert refreshed["notifiedAt"] is not None
-
-    # Audit log records in_app channel with no secrets
-    logs, _ = test_repo.list_audit_logs(action="auth.notify_admin")
-    assert len(logs) >= 1
-    assert logs[0]["metadata"]["channel"] == "in_app"
+    assert "notifiedAt" not in refreshed
 
 
 def test_delete_workspace_confirmation_guards_and_audit(isolated_admin_env):

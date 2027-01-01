@@ -10,7 +10,6 @@ import {
   ArrowRight,
   AlertCircle,
   ShieldCheck,
-  MessageCircle,
   Clock,
   CheckCircle2,
 } from 'lucide-react';
@@ -27,12 +26,9 @@ import {
 import {
   classifyAuthError,
   clearPendingRequest,
-  isSafeNotifyUrl,
   loadPendingRequest,
-  markPendingRequestNotified,
   savePendingRequest,
   type AuthErrorKind,
-  type PendingNotifyStatus,
 } from '../../lib/sendRequestFlow';
 import { prefersReducedMotion } from '../../lib/motion';
 import packageJson from '../../../package.json';
@@ -67,16 +63,13 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<AuthErrorKind | null>(null);
   const [errorRetryable, setErrorRetryable] = useState(false);
-  const [pendingNotifyUrl, setPendingNotifyUrl] = useState<string | null>(null);
   const [pendingSummary, setPendingSummary] = useState<{ name: string; email: string } | null>(null);
-  const [notifyStatus, setNotifyStatus] = useState<PendingNotifyStatus>('idle');
   const [statusAnnouncement, setStatusAnnouncement] = useState('');
   const [shakeCount, setShakeCount] = useState(0);
   const [curtainState, setCurtainState] = useState<'idle' | 'open' | 'closing' | 'peek'>('idle');
 
   const curtainTimerRef = useRef<number | null>(null);
   const submitLockRef = useRef(false);
-  const notifyLockRef = useRef(false);
   const registerIntentKeyRef = useRef<string | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const visualPaneRef = useRef<HTMLDivElement | null>(null);
@@ -98,15 +91,9 @@ export default function LoginPage() {
         const saved = loadPendingRequest();
         if (saved) {
           setPendingSummary({ name: saved.name, email: saved.email });
-          setPendingNotifyUrl(saved.notifyUrl);
-          setNotifyStatus(saved.status === 'notified' ? 'notified' : 'idle');
           setEmail((prev) => prev || saved.email);
           setMode('pending');
-          setStatusAnnouncement(
-            saved.status === 'notified'
-              ? 'Request saved and admin notified. Waiting for approval.'
-              : 'Request saved. Waiting for admin approval.'
-          );
+          setStatusAnnouncement('Request saved. Waiting for admin approval.');
           return;
         }
         setMode('signin');
@@ -116,8 +103,6 @@ export default function LoginPage() {
         const saved = loadPendingRequest();
         if (saved) {
           setPendingSummary({ name: saved.name, email: saved.email });
-          setPendingNotifyUrl(saved.notifyUrl);
-          setNotifyStatus(saved.status === 'notified' ? 'notified' : 'idle');
           setEmail((prev) => prev || saved.email);
           setMode('pending');
           return;
@@ -132,24 +117,14 @@ export default function LoginPage() {
     };
   }, []);
 
-  // Ensure returning from an external notify link or browser bfcache never leaves a stuck spinner or lock
+  // Ensure returning from browser bfcache never leaves a stuck spinner or lock
   useEffect(() => {
     const handlePageShow = () => {
       submitLockRef.current = false;
-      notifyLockRef.current = false;
       setLoading(false);
       const saved = loadPendingRequest();
       if (saved) {
         setPendingSummary({ name: saved.name, email: saved.email });
-        setPendingNotifyUrl(saved.notifyUrl);
-        if (saved.status === 'notified') {
-          setNotifyStatus('notified');
-          setStatusAnnouncement('Returned to PDFpack. Your request is still pending approval.');
-        } else {
-          setNotifyStatus('idle');
-        }
-      } else {
-        setNotifyStatus((prev) => (prev === 'opening' ? 'notified' : prev));
       }
     };
     window.addEventListener('pageshow', handlePageShow);
@@ -214,15 +189,12 @@ export default function LoginPage() {
 
   const triggerErrorFeedback = (
     message: string,
-    notifyUrl?: string | null,
     options?: { kind?: AuthErrorKind; retryable?: boolean }
   ) => {
-    const safeUrl = isSafeNotifyUrl(notifyUrl) ? notifyUrl : null;
     submitLockRef.current = false;
     setError(message);
     setErrorKind(options?.kind ?? null);
     setErrorRetryable(Boolean(options?.retryable));
-    setPendingNotifyUrl(safeUrl);
     setStatusAnnouncement(message);
     setShakeCount((c) => c + 1);
     setLoading(false);
@@ -253,13 +225,10 @@ export default function LoginPage() {
     if (next === 'signin' && mode === 'pending') {
       clearPendingRequest();
       setPendingSummary(null);
-      setNotifyStatus('idle');
     }
     resetRegisterIntent();
     clearError();
-    setPendingNotifyUrl(null);
     submitLockRef.current = false;
-    notifyLockRef.current = false;
     setLoading(false);
     setMode(next);
   };
@@ -281,21 +250,21 @@ export default function LoginPage() {
 
     if (mode === 'setup') {
       if (cleanName.length < 2) {
-        triggerErrorFeedback('Enter your full name (at least 2 characters).', null, {
+        triggerErrorFeedback('Enter your full name (at least 2 characters).', {
           kind: 'validation',
           retryable: false,
         });
         return;
       }
       if (cleanPin.length < 6) {
-        triggerErrorFeedback('Choose a PIN with at least 6 characters.', null, {
+        triggerErrorFeedback('Choose a PIN with at least 6 characters.', {
           kind: 'validation',
           retryable: false,
         });
         return;
       }
       if (cleanPin !== confirmPin.trim()) {
-        triggerErrorFeedback('PINs do not match.', null, {
+        triggerErrorFeedback('PINs do not match.', {
           kind: 'validation',
           retryable: false,
         });
@@ -322,7 +291,7 @@ export default function LoginPage() {
           return;
         }
         const classified = classifyAuthError(err, 'Could not create admin account.');
-        triggerErrorFeedback(classified.message, null, {
+        triggerErrorFeedback(classified.message, {
           kind: classified.kind,
           retryable: classified.retryable,
         });
@@ -332,21 +301,21 @@ export default function LoginPage() {
 
     if (mode === 'register') {
       if (cleanName.length < 2) {
-        triggerErrorFeedback('Enter your full name (at least 2 characters).', null, {
+        triggerErrorFeedback('Enter your full name (at least 2 characters).', {
           kind: 'validation',
           retryable: false,
         });
         return;
       }
       if (!cleanEmail) {
-        triggerErrorFeedback('Enter a valid email address.', null, {
+        triggerErrorFeedback('Enter a valid email address.', {
           kind: 'validation',
           retryable: false,
         });
         return;
       }
       if (cleanPin.length < 6) {
-        triggerErrorFeedback('Choose a PIN with at least 6 characters.', null, {
+        triggerErrorFeedback('Choose a PIN with at least 6 characters.', {
           kind: 'validation',
           retryable: false,
         });
@@ -361,7 +330,6 @@ export default function LoginPage() {
       submitLockRef.current = true;
       setLoading(true);
       clearError();
-      setPendingNotifyUrl(null);
       setStatusAnnouncement('Submitting your request.');
       try {
         const res = await registerUser(
@@ -379,19 +347,14 @@ export default function LoginPage() {
           openWorkspaceWithCurtain();
           return;
         }
-        const safeNotifyUrl = isSafeNotifyUrl(res.notifyUrl) ? res.notifyUrl : null;
         const snapshot = {
           name: res.user.name,
           email: res.user.email,
-          notifyUrl: safeNotifyUrl,
           status: 'pending' as const,
           submittedAt: new Date().toISOString(),
-          notifiedAt: null,
         };
         savePendingRequest(snapshot);
         setPendingSummary({ name: snapshot.name, email: snapshot.email });
-        setPendingNotifyUrl(safeNotifyUrl);
-        setNotifyStatus('idle');
         setPin('');
         setLoading(false);
         submitLockRef.current = false;
@@ -403,7 +366,7 @@ export default function LoginPage() {
         if (!classified.retryable) {
           resetRegisterIntent();
         }
-        triggerErrorFeedback(classified.message, null, {
+        triggerErrorFeedback(classified.message, {
           kind: classified.kind,
           retryable: classified.retryable,
         });
@@ -416,7 +379,6 @@ export default function LoginPage() {
     submitLockRef.current = true;
     setLoading(true);
     clearError();
-    setPendingNotifyUrl(null);
     setStatusAnnouncement('Signing in.');
     try {
       await loginWithPin({
@@ -427,11 +389,9 @@ export default function LoginPage() {
       clearPendingRequest();
       openWorkspaceWithCurtain();
     } catch (err: unknown) {
-      const authErr = err as ApiAuthError;
       const classified = classifyAuthError(err, 'Invalid email or PIN.');
       triggerErrorFeedback(
         classified.message,
-        authErr.code === 'ACCOUNT_PENDING' ? authErr.notifyUrl : null,
         { kind: classified.kind, retryable: classified.retryable }
       );
     }
@@ -440,90 +400,6 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     await submitCurrentForm();
-  };
-
-  const extractNotifyTicket = (url: string | null): string | null => {
-    if (!url || !isSafeNotifyUrl(url)) return null;
-    try {
-      const parsed = new URL(url, window.location.origin);
-      const t = parsed.searchParams.get('ticket');
-      return t && t.length >= 10 ? t : null;
-    } catch {
-      return null;
-    }
-  };
-
-  const handleNotifyAdminClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
-    e.preventDefault();
-    const ticket = extractNotifyTicket(pendingNotifyUrl);
-    if (!ticket) {
-      setStatusAnnouncement('Could not send notification right now. Your request is still saved.');
-      return;
-    }
-    if (notifyLockRef.current) return;
-    notifyLockRef.current = true;
-    setNotifyStatus('opening');
-    setStatusAnnouncement('Sending request to notify the admin.');
-    try {
-      const res = await fetch('/api/v1/auth/notify-admin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ ticket }),
-      });
-      if (!res.ok) {
-        notifyLockRef.current = false;
-        setNotifyStatus('idle');
-        setStatusAnnouncement('Could not send notification right now. Your request is still saved.');
-        return;
-      }
-      setNotifyStatus('notified');
-      markPendingRequestNotified();
-      setStatusAnnouncement('Admin notified. Sign in once your account is approved.');
-      notifyLockRef.current = false;
-    } catch {
-      notifyLockRef.current = false;
-      setNotifyStatus('idle');
-      setStatusAnnouncement('Could not reach the server. Your request is still saved.');
-    }
-  };
-
-  const handleInlineNotifyClick = async (e: React.MouseEvent<HTMLAnchorElement>) => {
-    e.preventDefault();
-    const ticket = extractNotifyTicket(pendingNotifyUrl);
-    if (!ticket) {
-      setStatusAnnouncement('Could not send notification right now. Your request is still saved.');
-      return;
-    }
-    if (notifyLockRef.current) return;
-    notifyLockRef.current = true;
-    setStatusAnnouncement('Sending request to notify the admin.');
-    try {
-      const res = await fetch('/api/v1/auth/notify-admin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ ticket }),
-      });
-      if (!res.ok) {
-        notifyLockRef.current = false;
-        setStatusAnnouncement('Could not send notification right now. Your request is still saved.');
-        return;
-      }
-      savePendingRequest({
-        name: name.trim() || email.trim(),
-        email: email.trim().toLowerCase(),
-        notifyUrl: pendingNotifyUrl,
-        status: 'notified',
-        submittedAt: new Date().toISOString(),
-        notifiedAt: new Date().toISOString(),
-      });
-      setStatusAnnouncement('Admin notified. Sign in once your account is approved.');
-      notifyLockRef.current = false;
-    } catch {
-      notifyLockRef.current = false;
-      setStatusAnnouncement('Could not reach the server. Your request is still saved.');
-    }
   };
 
   const busy = loading;
@@ -551,9 +427,7 @@ export default function LoginPage() {
           ? 'Enter your details. An admin will review and approve your workspace.'
           : 'Create your account to open your own workspace.'
         : mode === 'pending'
-          ? notifyStatus === 'notified'
-            ? 'Request sent to the admin. Sign in once your account is approved.'
-            : 'Your request is saved. Notify the admin if you want faster approval.'
+          ? 'Your request is saved. Sign in once an admin approves your account.'
           : 'Sign in with your email and PIN.';
 
   return (
@@ -666,16 +540,8 @@ export default function LoginPage() {
               {mode === 'pending' ? (
                 <div className={styles.pendingCard} role="status" aria-live="polite">
                   <div className={styles.pendingIconRow}>
-                    {notifyStatus === 'notified' ? (
-                      <CheckCircle2 size={18} strokeWidth={1.75} aria-hidden="true" />
-                    ) : (
-                      <Clock size={18} strokeWidth={1.75} aria-hidden="true" />
-                    )}
-                    <span>
-                      {notifyStatus === 'notified'
-                        ? 'Admin notified · waiting for approval'
-                        : 'Waiting for admin approval'}
-                    </span>
+                    <Clock size={18} strokeWidth={1.75} aria-hidden="true" />
+                    <span>Waiting for admin approval</span>
                   </div>
                   {pendingSummary && (
                     <div className={styles.pendingMeta}>
@@ -683,32 +549,9 @@ export default function LoginPage() {
                       <div className={styles.pendingEmail}>{pendingSummary.email}</div>
                     </div>
                   )}
-                  {isSafeNotifyUrl(pendingNotifyUrl) ? (
-                    <a
-                      href={pendingNotifyUrl}
-                      onClick={handleNotifyAdminClick}
-                      aria-busy={notifyStatus === 'opening'}
-                      className={`${styles.notifyBtn} ${notifyStatus === 'opening' ? styles.notifyBtnBusy : ''}`}
-                    >
-                      {notifyStatus === 'opening' ? (
-                        <>
-                          <PaperPlaneLoader size="sm" ariaLabel="Sending request" />
-                          <span>Sending request…</span>
-                        </>
-                      ) : (
-                        <>
-                          <MessageCircle size={16} strokeWidth={1.75} aria-hidden="true" />
-                          <span>
-                            {notifyStatus === 'notified' ? 'Notify Admin again' : 'Notify Admin'}
-                          </span>
-                        </>
-                      )}
-                    </a>
-                  ) : (
-                    <p className={styles.pendingHint}>
-                      Admin notifications are not turned on right now. Ask your admin directly to approve your account.
-                    </p>
-                  )}
+                  <p className={styles.pendingHint}>
+                    Ask your admin to approve your account so you can sign in.
+                  </p>
                   <button
                     type="button"
                     className={styles.secondaryActionBtn}
@@ -736,16 +579,6 @@ export default function LoginPage() {
                       />
                       <div className={styles.errorContent}>
                         <span>{error}</span>
-                        {isSafeNotifyUrl(pendingNotifyUrl) && (
-                          <a
-                            href={pendingNotifyUrl}
-                            onClick={handleInlineNotifyClick}
-                            className={styles.inlineNotifyLink}
-                          >
-                            <MessageCircle size={14} strokeWidth={1.75} aria-hidden="true" />
-                            <span>Notify Admin</span>
-                          </a>
-                        )}
                         {errorRetryable && !busy && (
                           <button
                             type="button"

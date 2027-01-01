@@ -16,7 +16,13 @@ from pdfpack_common.repositories.sqlite_common import _escape_like_sql, logger
 
 AUTH_USER_COLUMNS = (
     "id, name, email, role, status, workspace_id, failed_pin_attempts, "
-    "locked_until, created_at, updated_at, approved_at, approved_by, last_login_at, notified_at"
+    "locked_until, created_at, updated_at, approved_at, approved_by, last_login_at"
+)
+
+AUTH_USER_COLUMNS_JOINED = (
+    "u.id, u.name, u.email, u.role, u.status, u.workspace_id, u.failed_pin_attempts, "
+    "u.locked_until, u.created_at, u.updated_at, u.approved_at, u.approved_by, u.last_login_at, "
+    "w.name AS workspace_name"
 )
 
 _PIN_LOCKOUT_THRESHOLD = 5
@@ -70,6 +76,7 @@ def _row_to_user(row: sqlite3.Row, *, include_pin_hash: bool = False) -> Dict[st
         "role": row["role"],
         "status": _normalize_user_status(row["status"]),
         "workspaceId": row["workspace_id"],
+        "workspaceName": row["workspace_name"] if "workspace_name" in row.keys() else None,
         "failedPinAttempts": int(row["failed_pin_attempts"] or 0),
         "lockedUntil": row["locked_until"],
         "createdAt": row["created_at"],
@@ -77,7 +84,6 @@ def _row_to_user(row: sqlite3.Row, *, include_pin_hash: bool = False) -> Dict[st
         "approvedAt": row["approved_at"],
         "approvedBy": row["approved_by"],
         "lastLoginAt": row["last_login_at"],
-        "notifiedAt": row["notified_at"],
     }
     if include_pin_hash:
         data["pin_hash"] = row["pin_hash"]
@@ -401,16 +407,32 @@ class SqliteAuthMixin:
                 conn.close()
 
     def get_user_by_id(self, user_id: str, *, include_pin_hash: bool = False) -> Optional[Dict[str, Any]]:
-        cols = f"{AUTH_USER_COLUMNS}, pin_hash" if include_pin_hash else AUTH_USER_COLUMNS
+        cols = f"{AUTH_USER_COLUMNS_JOINED}, u.pin_hash" if include_pin_hash else AUTH_USER_COLUMNS_JOINED
         with self._get_connection() as conn:
-            row = conn.execute(f"SELECT {cols} FROM users WHERE id = ?", (user_id,)).fetchone()
+            row = conn.execute(
+                f"""
+                SELECT {cols}
+                FROM users u
+                LEFT JOIN workspaces w ON w.id = u.workspace_id
+                WHERE u.id = ?
+                """,
+                (user_id,),
+            ).fetchone()
             return _row_to_user(row, include_pin_hash=include_pin_hash) if row else None
 
     def get_user_by_email(self, email: str, *, include_pin_hash: bool = False) -> Optional[Dict[str, Any]]:
-        cols = f"{AUTH_USER_COLUMNS}, pin_hash" if include_pin_hash else AUTH_USER_COLUMNS
+        cols = f"{AUTH_USER_COLUMNS_JOINED}, u.pin_hash" if include_pin_hash else AUTH_USER_COLUMNS_JOINED
         norm = email.strip().lower()
         with self._get_connection() as conn:
-            row = conn.execute(f"SELECT {cols} FROM users WHERE email = ?", (norm,)).fetchone()
+            row = conn.execute(
+                f"""
+                SELECT {cols}
+                FROM users u
+                LEFT JOIN workspaces w ON w.id = u.workspace_id
+                WHERE u.email = ?
+                """,
+                (norm,),
+            ).fetchone()
             return _row_to_user(row, include_pin_hash=include_pin_hash) if row else None
 
     def list_users(
@@ -429,34 +451,35 @@ class SqliteAuthMixin:
             norm_filter = _normalize_user_status(status_filter)
             if norm_filter == "rejected":
                 # Include any unmigrated legacy 'disabled' rows under Rejected
-                clauses.append("status IN ('rejected', 'disabled')")
+                clauses.append("u.status IN ('rejected', 'disabled')")
             elif norm_filter in ("pending", "approved"):
-                clauses.append("status = ?")
+                clauses.append("u.status = ?")
                 params.append(norm_filter)
         if search and search.strip():
             escaped = _escape_like_sql(search.strip().lower())
             like_val = f"%{escaped}%"
-            clauses.append("(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(email) LIKE ? ESCAPE '\\')")
+            clauses.append("(LOWER(u.name) LIKE ? ESCAPE '\\' OR LOWER(u.email) LIKE ? ESCAPE '\\')")
             params.extend([like_val, like_val])
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         offset = (page - 1) * page_size
 
         with self._get_connection() as conn:
             total = int(
-                conn.execute(f"SELECT COUNT(*) AS cnt FROM users {where_sql}", tuple(params)).fetchone()["cnt"] or 0
+                conn.execute(f"SELECT COUNT(*) AS cnt FROM users u {where_sql}", tuple(params)).fetchone()["cnt"] or 0
             )
             rows = conn.execute(
                 f"""
-                SELECT {AUTH_USER_COLUMNS}
-                FROM users
+                SELECT {AUTH_USER_COLUMNS_JOINED}
+                FROM users u
+                LEFT JOIN workspaces w ON w.id = u.workspace_id
                 {where_sql}
                 ORDER BY
-                    CASE status
+                    CASE u.status
                         WHEN 'pending' THEN 0
                         WHEN 'approved' THEN 1
                         ELSE 2
                     END,
-                    created_at DESC
+                    u.created_at DESC
                 LIMIT ? OFFSET ?
                 """,
                 tuple(params) + (page_size, offset),
@@ -979,17 +1002,6 @@ class SqliteAuthMixin:
             )
 
         self._run_write_tx("update_user_pin", _op)
-
-    def mark_user_notified(self, user_id: str) -> None:
-        now = _utcnow_iso()
-
-        def _op(conn: sqlite3.Connection) -> None:
-            conn.execute(
-                "UPDATE users SET notified_at = ?, updated_at = ? WHERE id = ?",
-                (now, now, user_id),
-            )
-
-        self._run_write_tx("mark_user_notified", _op)
 
     # ---- Admin Workspaces & Audit Logs ----
 
