@@ -31,7 +31,7 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
     outcome: 'Your PDF appears in Vault.',
     title: 'Upload a PDF',
     summary:
-      'Click Upload PDF in the top bar and pick a file. Files are saved on this PDFpack server in Vault. If Vault is hidden, click the Vault strip on the left edge.',
+      'Vault holds the PDFs saved on this PDFpack server. WorkPack holds the pages you pick to export as one new PDF. Click Upload PDF in the top bar to add a file, or click the Vault strip on the left edge if it is closed.',
   },
   {
     id: 'index',
@@ -39,7 +39,7 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
     outcome: 'The status pill shows Index status.',
     title: 'Confirm and index',
     summary:
-      'Rotate page 1 upright if needed, then click Confirm & index. New PDFs index in the background, so search may not find text right away. Check the status pill at the bottom left (Indexing… or Index status) and click it for details.',
+      'Indexed means PDFpack has read the text inside a PDF so you can search it. Rotate page 1 upright if needed, then click Confirm & index. Indexing runs in the background; check the bottom-left pill (Indexing… or Index status) and click it for details.',
   },
   {
     id: 'search',
@@ -47,7 +47,7 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
     outcome: 'Matches lists results with page numbers.',
     title: 'Search the PDF',
     summary:
-      'Type a word or tag in the search box and press Enter. Active PDF searches the open PDF; All vault searches every PDF in the vault.',
+      'Type a word or tag in the search box and press Enter. Active PDF searches the open PDF; All vault searches every indexed PDF in Vault.',
   },
   {
     id: 'verify',
@@ -63,15 +63,15 @@ export const TUTORIAL_STEPS: TutorialStepMeta[] = [
     outcome: 'The page is checked and the WorkPack count goes up.',
     title: 'Pick pages',
     summary:
-      'Check the pages you want in Pages on the left. WorkPack is the combined PDF you export.',
+      'Open Pages on the left and check the pages you want. Each checked page is added to WorkPack on the right.',
   },
   {
     id: 'export',
     shortTitle: 'Export',
-    outcome: 'Download PDF finishes in WorkPack ready.',
+    outcome: 'Your file saves when you click Download PDF.',
     title: 'Export and download',
     summary:
-      'Open WorkPack on the right. Click Export WorkPack, then Download PDF.',
+      'Export takes two steps. First click Export WorkPack on the right to prepare the PDF. Then click Download PDF inside WorkPack ready.',
   },
 ];
 
