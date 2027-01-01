@@ -122,7 +122,8 @@ describe('auth & admin frontend guardrails', () => {
     const workpack = fs.readFileSync(path.join(SRC_ROOT, 'src/components/WorkPackManifest.tsx'), 'utf8');
     assert.equal(headerMenu.includes('pdfpack_workstation_session_id'), false, 'HeaderMenu must not show raw ws_ session ID');
     assert.equal(headerMenu.includes('shortSessionId'), false, 'HeaderMenu must not render sliced ws_ ID');
-    assert.match(headerMenu, /hasLoadedVault/);
+    assert.equal(headerMenu.includes('header-menu-stats'), false, 'HeaderMenu stats block removed per Design Mode');
+    assert.match(headerMenu, />About</);
     assert.match(workpack, /isSyncingWorkpack = !hasLoadedVault/);
     assert.match(workpack, /!isSyncingWorkpack && workpackSheets\.length > 0/);
     assert.match(workpack, /Syncing WorkPack/);

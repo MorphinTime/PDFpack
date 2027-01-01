@@ -4,7 +4,6 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import packageJson from '../../package.json';
 import {
   ChevronRight,
-  FolderOpen,
   Info,
   Loader2,
   LogOut,
@@ -14,15 +13,11 @@ import {
   UserRound,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
-import { useShallow } from 'zustand/react/shallow';
 import { checkAuthStatus, logoutWorkstation } from '../lib/api';
-import { isRawTechnicalId } from '../lib/auditFormat';
 import { WipeDataModal } from './WipeDataModal';
 import { AccountSettingsModal } from './AccountSettingsModal';
-import { RollingNumber } from './RollingNumber';
 import { MOTION_DUR, prefersReducedMotion } from '../lib/motion';
 
-const SESSION_STARTED_AT_KEY = 'pdfpack_session_started_at';
 const MENU_EXIT_MS = MOTION_DUR.exit;
 
 interface HeaderMenuProps {
@@ -33,31 +28,6 @@ interface MenuAuthUser {
   role?: string;
   name?: string;
   email?: string;
-  workspaceName?: string | null;
-}
-
-function formatSessionStart(raw: string | null): string | null {
-  if (!raw) return null;
-  const ts = Number(raw);
-  if (!Number.isFinite(ts) || ts <= 0) return null;
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    }).format(new Date(ts));
-  } catch {
-    return null;
-  }
-}
-
-function formatWorkspaceLabel(name: string | null | undefined): string | null {
-  const trimmed = (name || '').trim();
-  if (!trimmed || /^ws_/i.test(trimmed) || isRawTechnicalId(trimmed)) {
-    return null;
-  }
-  return trimmed;
 }
 
 function getInitials(name?: string, email?: string): string {
@@ -75,22 +45,13 @@ function getInitials(name?: string, email?: string): string {
 }
 
 export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
-  const { vaultDocuments, hasLoadedVault, workpackSheets, setAboutModal } =
-    useWorkstationStore(
-      useShallow((s) => ({
-        vaultDocuments: s.vaultDocuments,
-        hasLoadedVault: s.hasLoadedVault,
-        workpackSheets: s.workpackSheets,
-        setAboutModal: s.setAboutModal,
-      }))
-    );
+  const setAboutModal = useWorkstationStore((s) => s.setAboutModal);
 
   const [isRendered, setIsRendered] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [wipeModalOpen, setWipeModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [authUser, setAuthUser] = useState<MenuAuthUser | null>(null);
-  const [sessionStartedLabel, setSessionStartedLabel] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -108,27 +69,15 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
     }
   }, []);
 
-  const readSessionMeta = useCallback(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      setSessionStartedLabel(
-        formatSessionStart(window.localStorage.getItem(SESSION_STARTED_AT_KEY))
-      );
-    } catch {
-      setSessionStartedLabel(null);
-    }
-  }, []);
-
   const openMenu = useCallback(
     (focusFirst = false) => {
       clearExitTimer();
-      readSessionMeta();
       focusFirstOnOpenRef.current = focusFirst;
       setIsClosing(false);
       setIsRendered(true);
       onOpen?.();
     },
-    [clearExitTimer, onOpen, readSessionMeta]
+    [clearExitTimer, onOpen]
   );
 
   const closeMenu = useCallback(
@@ -163,7 +112,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
         role: res.role,
         name: res.name,
         email: res.email,
-        workspaceName: res.workspaceName,
       });
     });
     return () => {
@@ -270,12 +218,9 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
     }
   }, [signingOut]);
 
-  const vaultCount = vaultDocuments.length;
-  const packCount = workpackSheets.length;
   const isAdmin = authUser?.role === 'admin';
   const displayName = authUser?.name?.trim() || authUser?.email?.trim() || 'Local session';
   const displayEmail = authUser?.name?.trim() ? authUser?.email?.trim() || null : null;
-  const workspaceLabel = formatWorkspaceLabel(authUser?.workspaceName);
   const initials = useMemo(
     () => getInitials(authUser?.name, authUser?.email),
     [authUser?.name, authUser?.email]
@@ -343,46 +288,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
                 )}
               </div>
             </div>
-
-            {/* Compact Workspace & Session Context */}
-            <div className="header-menu-stats">
-              <div className="header-menu-stat-cell">
-                <span className="header-menu-stat-label">
-                  <FolderOpen size={12} strokeWidth={1.85} aria-hidden="true" />
-                  <span>Vault</span>
-                </span>
-                <span className="header-menu-stat-value">
-                  {!hasLoadedVault ? (
-                    'Syncing…'
-                  ) : (
-                    <>
-                      <RollingNumber value={vaultCount} ariaLive="polite" />{' '}
-                      {vaultCount === 1 ? 'PDF' : 'PDFs'}
-                      {packCount > 0 ? (
-                        <>
-                          {' '}
-                          <span className="header-menu-stat-muted">
-                            (<RollingNumber value={packCount} ariaLive="polite" /> packed)
-                          </span>
-                        </>
-                      ) : null}
-                    </>
-                  )}
-                </span>
-              </div>
-
-              {(workspaceLabel || sessionStartedLabel) && (
-                <div className="header-menu-stat-row">
-                  <span className="header-menu-session-pill">
-                    <span className="header-menu-session-dot" aria-hidden="true" />
-                    <span>{workspaceLabel || 'Active session'}</span>
-                  </span>
-                  {sessionStartedLabel && (
-                    <span className="header-menu-session-time">{sessionStartedLabel}</span>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
 
           {/* Primary Actions */}
@@ -444,7 +349,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
               <span className="header-menu-item-icon" aria-hidden="true">
                 <Info size={16} strokeWidth={1.85} />
               </span>
-              <span className="header-menu-item-label">About PDFpack</span>
+              <span className="header-menu-item-label">About</span>
               <ChevronRight size={14} className="header-menu-item-chevron" aria-hidden="true" />
             </button>
 
