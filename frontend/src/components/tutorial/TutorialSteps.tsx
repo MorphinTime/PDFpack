@@ -39,13 +39,28 @@ const AdvancedSection: React.FC<AdvancedSectionProps> = ({
 
 export const UploadStep: React.FC = () => (
   <div className="tut-stack-md">
-    <AdvancedSection title="More options">
+    <ul className="tut-simple-list">
+      <li>
+        <strong>Upload PDF vs Batch Upload:</strong> Use <strong>Upload PDF</strong> for one file when you want to check page 1 and pick <strong>Confirm &amp; index</strong> or <strong>Quick open</strong> first. Use <strong>Batch Upload</strong> (next to it in the top bar) to add several PDFs at once; they upload in the background and appear in <strong>Vault</strong> as each finishes.
+      </li>
+      <li>
+        <strong>Space warning:</strong> If your session storage is full or the server disk is low on space, uploading pauses and shows a warning message. Your saved PDFs stay safe. Delete PDFs you no longer need in <strong>Vault</strong>, then try again. If the message says the server disk is low, wait or ask your server admin to free space.
+      </li>
+    </ul>
+
+    <AdvancedSection title="Panels and deleting">
       <ul className="tut-simple-list">
         <li>
-          <strong>Batch Upload:</strong> Next to Upload PDF in the top bar. Upload several PDFs at once.
+          <strong>Side panels:</strong> On the left are <strong>Vault</strong> (saved PDFs; press <strong>V</strong>) and <strong>Pages</strong> (thumbnails for the open PDF). On the right are <strong>Matches</strong> (search results) and <strong>WorkPack</strong> (selected pages and export).
         </li>
         <li>
-          <strong>Delete a file:</strong> Removing a PDF from Vault deletes the file and its search index from the server.
+          <strong>Expand or collapse:</strong> Click the collapse icon in a panel&apos;s top corner to fold it into a thin strip. Click that vertical strip to open it again.
+        </li>
+        <li>
+          <strong>Delete a PDF:</strong> In <strong>Vault</strong>, open the file menu (⋯) and pick <strong>Delete from Vault</strong>, or check multiple files and click the trash icon (<strong>Delete selected files</strong>). You can also open the full Vault Console to delete selected files or empty the vault (typing <code>PURGE ALL</code> to confirm). Deleting removes the Vault entry, its search index, and any of its pages in your <strong>WorkPack</strong>. The stored PDF file is deleted only when it is the last copy. You always confirm first, and it cannot be undone.
+        </li>
+        <li>
+          <strong>Remove from Batch Upload:</strong> Click <strong>Skip</strong> or <strong>×</strong> while a file is queued or uploading to remove it from the queue. This does not delete PDFs that already finished uploading.
         </li>
       </ul>
     </AdvancedSection>
@@ -61,7 +76,7 @@ export const IndexStep: React.FC = () => (
     <AdvancedSection title="More options">
       <ul className="tut-simple-list">
         <li>
-          <strong>Quick open:</strong> Opens the PDF right away without OCR. Click <strong>Index now</strong> in the search box later to search it.
+          <strong>Quick open:</strong> Opens the PDF right away without reading its text (<strong>Not indexed</strong>). You can view pages and build a <strong>WorkPack</strong> immediately. Click <strong>Index now</strong> in the search box later if you want to search it.
         </li>
         <li>
           <strong>Engineering drawing:</strong> Turn this on when uploading drawings with sideways labels (0° and 90°). It takes longer.
@@ -201,7 +216,7 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
 
       <AdvancedSection title="More options">
         <p className="tut-advanced-note">
-          Use quotes (&ldquo;&hellip;&rdquo;) to match words in order, or AND, OR, and NOT to combine words on the same page.
+          Use * for missing characters or ? for one character. Put AND between two words to require both on the same page, or NOT to leave a word out.
         </p>
       </AdvancedSection>
     </div>
@@ -211,7 +226,7 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
 export const VerifyStep: React.FC = () => (
   <div className="tut-stack-md">
     <div className="tut-score-rule" role="note" aria-label="Score rule">
-      Higher score = closer match. Trust the top results first, and check the highlighted box on the page.
+      Each match shows a percentage score. A higher score means a closer match to what you typed. A lower score means PDFpack loosened the match for a typo or a lookalike scan character. For a low score, open the page and read the boxed text yourself before relying on it.
     </div>
     <p className="tut-action-line">
       Native means digital text inside the PDF. OCR means text read from a scanned image, so double-check blurry or sideways text.
@@ -222,7 +237,10 @@ export const VerifyStep: React.FC = () => (
 export const WorkPackStep: React.FC = () => (
   <div className="tut-stack-md">
     <p className="tut-action-line">
-      <strong>Cover page</strong> is <strong>ON</strong> by default above Export WorkPack. Turn it off if you only want your selected pages. Your page list and order are saved in this browser.
+      <strong>Cover page</strong> adds a summary sheet at the front of your exported PDF listing the included files and pages. It is <strong>ON</strong> by default; use the switch next to <strong>Cover page</strong> (above <strong>Export WorkPack</strong>) to turn it off or on.
+    </p>
+    <p className="tut-action-line">
+      To remove a page from <strong>WorkPack</strong>, click the trash icon on its row, or click <strong>Clear</strong> at the top of <strong>WorkPack</strong> to empty the list. Neither action deletes the PDF from <strong>Vault</strong>.
     </p>
 
     <AdvancedSection title="Keyboard and cover options">
@@ -234,7 +252,7 @@ export const WorkPackStep: React.FC = () => (
           <strong>Space in Pages:</strong> When a page card in <strong>Pages</strong> has focus, <strong>Space</strong> or <strong>Enter</strong> opens that page.
         </li>
         <li>
-          <strong>Cover edits:</strong> Unsaved Cover page edits stay only while this tab is open. Save a template to keep them.
+          <strong>Cover edits:</strong> Unsaved <strong>Cover page</strong> edits stay only while this tab is open. Save a template to keep them.
         </li>
       </ul>
     </AdvancedSection>
@@ -243,6 +261,15 @@ export const WorkPackStep: React.FC = () => (
 
 export const ExportStep: React.FC = () => (
   <div className="tut-stack-md">
+    <ul className="tut-simple-list">
+      <li>
+        <strong>Step 1, prepare:</strong> Open <strong>WorkPack</strong> on the right and click <strong>Export WorkPack</strong>. This builds the combined PDF and opens <strong>WorkPack ready</strong>. It does not start a download yet.
+      </li>
+      <li>
+        <strong>Step 2, download:</strong> In <strong>WorkPack ready</strong>, click <strong>Download PDF</strong> to save the file (or <strong>Preview</strong> to open it in a new tab).
+      </li>
+    </ul>
+
     <div className="tut-shortcuts-block" aria-label="Keyboard shortcuts">
       <div className="tut-shortcuts-head">
         <Keyboard size={14} strokeWidth={1.7} color="var(--primary)" aria-hidden="true" />
