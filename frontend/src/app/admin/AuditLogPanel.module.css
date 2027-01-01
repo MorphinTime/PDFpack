@@ -18,11 +18,8 @@
   }
 }
 
-/* Sticky filter header */
+/* Filter header — sits cleanly above the scroll container so sticky table headers never overlap rows */
 .filterBar {
-  position: sticky;
-  top: 0;
-  z-index: 20;
   padding: 14px 16px;
   background-color: var(--surface);
   border-bottom: 1px solid var(--neutral-1);
@@ -152,13 +149,15 @@
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  scroll-padding-top: 44px;
 }
 
 .table {
   width: 100%;
   min-width: 760px;
   table-layout: fixed;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--text-base);
 }
 
@@ -171,11 +170,11 @@
 }
 
 .colActor {
-  width: 180px;
+  width: 204px;
 }
 
 .colArea {
-  width: 158px;
+  width: 132px;
 }
 
 .colDetails {
@@ -185,14 +184,14 @@
 .thead th {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 10;
   text-align: left;
   padding: 11px 16px;
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--ink);
   background-color: var(--bg-surface-raised);
-  border-bottom: 1px solid var(--neutral-1);
+  box-shadow: inset 0 -1px 0 var(--neutral-1);
   white-space: nowrap;
 }
 
@@ -222,7 +221,11 @@
   }
 }
 
-.row:last-child td {
+.rowExpanded td {
+  border-bottom-color: transparent;
+}
+
+.table tbody tr:last-child td {
   border-bottom: 0;
 }
 
@@ -380,7 +383,7 @@
 }
 
 .chevron {
-  transition: transform var(--dur-normal) var(--ease-standard);
+  transition: transform var(--dur-emphasis) var(--ease-standard);
   flex-shrink: 0;
 }
 
@@ -388,11 +391,34 @@
   transform: rotate(180deg);
 }
 
-/* Expanded details panel */
+/* Expanded details panel — grid-template-rows accordion matching rest of PDFpack */
 .detailRow td {
-  padding: 0 16px 16px;
+  padding: 0 16px;
   background-color: var(--bg-surface-raised);
   border-bottom: 1px solid var(--neutral-1);
+  transition: padding var(--dur-emphasis) var(--ease-standard);
+}
+
+.detailRowClosed td {
+  border-bottom-color: transparent;
+}
+
+.detailRowOpen td {
+  padding: 0 16px 16px;
+}
+
+.detailCollapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-emphasis) var(--ease-standard);
+}
+
+.detailCollapseOpen {
+  grid-template-rows: 1fr;
+}
+
+.detailCollapseClip {
+  overflow: hidden;
 }
 
 .detailDrawer {
@@ -403,35 +429,27 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  animation: detailReveal var(--dur-normal) var(--ease-standard);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity var(--dur-normal) var(--ease-standard),
+    transform var(--dur-normal) var(--ease-standard);
 }
 
-@keyframes detailReveal {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.detailCollapseOpen .detailDrawer {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 60ms;
 }
 
 .detailHeader {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
   padding-bottom: 10px;
   border-bottom: 1px solid var(--neutral-1);
-}
-
-.detailTitle {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 600;
-  color: var(--ink);
 }
 
 .detailTimestamp {
@@ -449,7 +467,7 @@
 
 .detailGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 10px;
   margin: 0;
 }
@@ -482,14 +500,19 @@
   margin: 0;
   font-size: var(--text-sm);
   color: var(--ink);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   line-height: 1.4;
+  min-width: 0;
 }
 
 .detailValueMono {
   font-family: var(--font-mono);
   font-size: var(--text-micro);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .copyBtn {
@@ -529,7 +552,34 @@
   color: var(--success-text);
 }
 
+.rawDetails {
+  border-top: 1px solid var(--neutral-1);
+  padding-top: 10px;
+}
+
+.rawSummary {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  list-style-position: inside;
+  user-select: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rawSummary:hover {
+    color: var(--ink);
+  }
+}
+
+.rawSummary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
 .rawBlock {
+  margin-top: 8px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -540,6 +590,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.rawHint {
+  font-size: var(--text-micro);
+  color: var(--muted);
 }
 
 .rawPre {
@@ -683,8 +738,6 @@
     display: flex;
   }
   .filterBar {
-    position: sticky;
-    top: 0;
     padding: 12px 14px;
   }
   .filterGrid {
@@ -712,7 +765,6 @@
     min-height: 36px;
     padding: 6px 10px;
   }
-  .summaryBar,
   .footerBar {
     flex-direction: column;
     align-items: stretch;
@@ -727,6 +779,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .panel,
+  .detailRow td,
+  .detailCollapse,
   .detailDrawer,
   .control,
   .row,

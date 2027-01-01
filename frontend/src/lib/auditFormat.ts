@@ -30,6 +30,7 @@ export interface FormattedAuditEntry {
   id: string;
   summary: string;
   actionLabel: string;
+  areaLabel: string;
   actorDisplay: string;
   actorRoleLabel: string;
   resourceLabel: string;
@@ -271,6 +272,19 @@ export function getAuditCategory(action: string): AuditCategory {
   return 'neutral';
 }
 
+export function formatAuditAreaLabel(action: string, resourceType?: string | null): string {
+  const a = (action || '').toLowerCase();
+  if (a.startsWith('auth.')) return 'Sign-in';
+  if (a.startsWith('admin.settings')) return 'Settings';
+  if (a.startsWith('admin.workspace')) return 'Workspaces';
+  if (a.startsWith('admin.user') || a.startsWith('admin.request')) return 'Users';
+  if (a.startsWith('document.')) return 'Documents';
+  if (a.startsWith('vault.')) return 'Workspaces';
+  if (a.startsWith('search.')) return 'Search';
+  if (a.startsWith('export.')) return 'Exports';
+  return friendlyResourceNoun(resourceType);
+}
+
 export function formatAuditActionLabel(action: string): string {
   const a = (action || '').toLowerCase();
   switch (a) {
@@ -489,11 +503,11 @@ function buildTechnicalDetails(entry: AuditLogItem): AuditDetailField[] {
     { key: 'event_id', label: 'Event ID', value: entry.id, mono: true, copyable: true },
     { key: 'action_code', label: 'Action code', value: entry.action, mono: true, copyable: true },
     { key: 'actor_id', label: 'Actor ID', value: entry.actorId, mono: true, copyable: true },
-    { key: 'role', label: 'Role', value: entry.role, mono: false, copyable: false },
     { key: 'resource_type', label: 'Resource type', value: entry.resourceType, mono: true, copyable: true },
   ];
 
-  if (entry.resourceId) {
+  // Avoid repeating the same ID when actor and target resource are identical.
+  if (entry.resourceId && entry.resourceId !== entry.actorId) {
     fields.push({ key: 'resource_id', label: 'Resource ID', value: entry.resourceId, mono: true, copyable: true });
   }
   if (entry.workspaceId) {
@@ -551,6 +565,7 @@ export function formatAuditEntry(
     id: entry.id,
     summary,
     actionLabel: formatAuditActionLabel(entry.action),
+    areaLabel: formatAuditAreaLabel(entry.action, entry.resourceType),
     actorDisplay,
     actorRoleLabel: formatRoleLabel(entry.role),
     resourceLabel: friendlyResourceNoun(entry.resourceType),
