@@ -2,7 +2,7 @@
 .gitignore
 .DS_Store
 *.md
-!Docs/*.md
+!docs/*.md
 
 # Frontend build artifacts
 node_modules

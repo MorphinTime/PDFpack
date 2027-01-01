@@ -1,6 +1,6 @@
 """
 Unit tests for PDFpack Affine Coordinate Transformation Engine.
-Verifies Docs/Architecture.md Section 3.3.
+Verifies docs/Architecture.md Section 3.3.
 """
 
 import pytest

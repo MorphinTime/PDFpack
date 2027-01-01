@@ -1,6 +1,6 @@
 """
 PDFpack Lossless Byte-Level Page Slicing & Two-Phase Verification Engine.
-Strictly implements Docs/Architecture.md Section 3.5.
+Strictly implements docs/Architecture.md Section 3.5.
 """
 
 from __future__ import annotations

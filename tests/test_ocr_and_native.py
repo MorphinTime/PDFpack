@@ -1,6 +1,6 @@
 """
 Integration tests for PDFpack Inventory, Native Vector, and Tiled OCR Engines.
-Verifies Docs/Architecture.md Section 3.2 & Section 3.3.
+Verifies docs/Architecture.md Section 3.2 & Section 3.3.
 """
 
 from pathlib import Path

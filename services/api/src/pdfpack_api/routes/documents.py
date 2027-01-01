@@ -1,6 +1,6 @@
 """
 PDFpack Document Ingestion & SSE Live Progress Streaming Routes.
-Strictly implements Docs/Architecture.md Section 6.1 (Endpoints 1 & 2).
+Strictly implements docs/Architecture.md Section 6.1 (Endpoints 1 & 2).
 """
 
 from __future__ import annotations

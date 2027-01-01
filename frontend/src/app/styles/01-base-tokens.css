@@ -33,7 +33,7 @@
 }
 
 /* ==========================================================================
-   DESIGN SYSTEM TOKENS - Derived directly from Docs/DESIGN.md
+   DESIGN SYSTEM TOKENS - Derived directly from docs/DESIGN.md
    ========================================================================== */
 
 :root {
@@ -75,7 +75,7 @@
   --text-tertiary: var(--muted);
   --text-muted: var(--faint);
 
-  /* Standardized Type Scale (Docs/DESIGN.md — 11px floor for real UI) */
+  /* Standardized Type Scale (docs/DESIGN.md — 11px floor for real UI) */
   --text-micro: 11px;      /* Chips, badges, keycaps, micro-labels */
   --text-sm: 12px;         /* Meta, captions, field labels, helper text */
   --text-base: 13px;       /* Dense controls, menu items, compact body */

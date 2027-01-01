@@ -1,6 +1,6 @@
 """
 PDFpack Common Domain Models and Enums
-Strictly aligned with Docs/Architecture.md Section 4 & Section 6.
+Strictly aligned with docs/Architecture.md Section 4 & Section 6.
 """
 
 from __future__ import annotations
