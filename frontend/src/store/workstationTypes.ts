@@ -124,6 +124,8 @@ export interface WorkstationState {
   tutorialModalOpen: boolean;
   tutorialInitialStep: number;
   tutorialOpenSeq: number;
+  searchTipsModalOpen: boolean;
+  searchTipsOpenSeq: number;
   coverPageModalOpen: boolean;
   isVaultPaneCollapsed: boolean;
   isThumbnailRailCollapsed: boolean;
@@ -268,6 +270,7 @@ export interface WorkstationState {
   setIndexingModal: (open: boolean) => void;
   setAboutModal: (open: boolean) => void;
   setTutorialModal: (open: boolean, step?: number) => void;
+  setSearchTipsModal: (open: boolean) => void;
   setVaultModal: (open: boolean) => void;
   setBatchModal: (open: boolean) => void;
   setCoverPageModal: (open: boolean) => void;

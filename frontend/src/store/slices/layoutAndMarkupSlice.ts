@@ -24,6 +24,8 @@ export type LayoutAndMarkupSlice = Pick<
   | 'tutorialModalOpen'
   | 'tutorialInitialStep'
   | 'tutorialOpenSeq'
+  | 'searchTipsModalOpen'
+  | 'searchTipsOpenSeq'
   | 'coverPageModalOpen'
   | 'isVaultPaneCollapsed'
   | 'isThumbnailRailCollapsed'
@@ -75,6 +77,7 @@ export type LayoutAndMarkupSlice = Pick<
   | 'setIndexingModal'
   | 'setAboutModal'
   | 'setTutorialModal'
+  | 'setSearchTipsModal'
 >;
 
 function computeExpandedPaneState(
@@ -125,6 +128,8 @@ export const createLayoutAndMarkupSlice: StateCreator<
   tutorialModalOpen: false,
   tutorialInitialStep: 0,
   tutorialOpenSeq: 0,
+  searchTipsModalOpen: false,
+  searchTipsOpenSeq: 0,
   coverPageModalOpen: false,
   isVaultPaneCollapsed: false,
   isThumbnailRailCollapsed: true,
@@ -576,6 +581,21 @@ export const createLayoutAndMarkupSlice: StateCreator<
       }
       return {
         tutorialModalOpen: false,
+      };
+    });
+  },
+  setSearchTipsModal: (open) => {
+    set((state) => {
+      if (open) {
+        return {
+          searchTipsModalOpen: true,
+          searchTipsOpenSeq: state.searchTipsModalOpen
+            ? state.searchTipsOpenSeq
+            : state.searchTipsOpenSeq + 1,
+        };
+      }
+      return {
+        searchTipsModalOpen: false,
       };
     });
   },

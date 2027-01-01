@@ -51,6 +51,10 @@ const TutorialModal = dynamic(
   () => import('../components/TutorialModal').then((m) => m.TutorialModal),
   { ssr: false }
 );
+const SearchTipsModal = dynamic(
+  () => import('../components/SearchTipsModal').then((m) => m.SearchTipsModal),
+  { ssr: false }
+);
 const VaultManagerModal = dynamic(
   () => import('../components/VaultManagerModal').then((m) => m.VaultManagerModal),
   { ssr: false }
@@ -96,6 +100,8 @@ function WorkstationContent() {
     aboutModalOpen,
     tutorialModalOpen,
     setTutorialModal,
+    searchTipsModalOpen,
+    setSearchTipsModal,
     vaultModalOpen,
     setVaultModal,
     coverPageModalOpen,
@@ -124,6 +130,8 @@ function WorkstationContent() {
       aboutModalOpen: s.aboutModalOpen,
       tutorialModalOpen: s.tutorialModalOpen,
       setTutorialModal: s.setTutorialModal,
+      searchTipsModalOpen: s.searchTipsModalOpen,
+      setSearchTipsModal: s.setSearchTipsModal,
       vaultModalOpen: s.vaultModalOpen,
       setVaultModal: s.setVaultModal,
       coverPageModalOpen: s.coverPageModalOpen,
@@ -141,6 +149,7 @@ function WorkstationContent() {
   const orientationMounted = useHasOpened(isOrientationModalOpen);
   const aboutMounted = useHasOpened(aboutModalOpen);
   const tutorialMounted = useHasOpened(tutorialModalOpen);
+  const searchTipsMounted = useHasOpened(searchTipsModalOpen);
   const vaultMounted = useHasOpened(vaultModalOpen);
   const coverPageMounted = useHasOpened(coverPageModalOpen);
   const batchMounted = useHasOpened(batchModalOpen);
@@ -180,6 +189,7 @@ function WorkstationContent() {
     isOrientationModalOpen ||
     aboutModalOpen ||
     tutorialModalOpen ||
+    searchTipsModalOpen ||
     vaultModalOpen ||
     coverPageModalOpen ||
     batchModalOpen;
@@ -203,6 +213,7 @@ function WorkstationContent() {
         setExportModal(false);
         setIndexingModal(false);
         setTutorialModal(false);
+        setSearchTipsModal(false);
         setVaultModal(false);
         setCoverPageModal(false);
         cancelPendingUpload();
@@ -299,6 +310,7 @@ function WorkstationContent() {
     setExportModal,
     setIndexingModal,
     setTutorialModal,
+    setSearchTipsModal,
     toggleHighlights,
     isAnyModalOpen,
     vaultModalOpen,
@@ -389,6 +401,11 @@ function WorkstationContent() {
       {tutorialMounted && (
         <ErrorBoundary name="Tutorial" variant="modal">
           <TutorialModal />
+        </ErrorBoundary>
+      )}
+      {searchTipsMounted && (
+        <ErrorBoundary name="Search tips" variant="modal">
+          <SearchTipsModal />
         </ErrorBoundary>
       )}
       {vaultMounted && (

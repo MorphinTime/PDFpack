@@ -16,6 +16,7 @@ import type { DocumentMeta, SearchResponse, SearchScope } from '../../types';
 import { RollingNumber } from '../RollingNumber';
 import { buildZeroResultTips } from '../searchGuide';
 import { setTutorialOpener } from '../../lib/tutorialStorage';
+import { setSearchTipsOpener } from '../SearchTipsModal';
 import { resolveCheckedSheetsCount } from './matchHelpers';
 
 interface ZeroResultPanelProps {
@@ -32,6 +33,7 @@ interface ZeroResultPanelProps {
   enableFuzzyAndSearch: () => void;
   setSearchScope: (scope: SearchScope) => void;
   setTutorialModal: (open: boolean, step?: number) => void;
+  setSearchTipsModal: (open: boolean) => void;
   startIndexingForDocument: () => void;
   clearSearch: () => void;
 }
@@ -50,6 +52,7 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
   enableFuzzyAndSearch,
   setSearchScope,
   setTutorialModal,
+  setSearchTipsModal,
   startIndexingForDocument,
   clearSearch,
 }) => {
@@ -316,8 +319,8 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
                   } else if (tip.action.kind === 'vault') {
                     setSearchScope('ALL_VAULT');
                   } else if (tip.action.kind === 'guide') {
-                    setTutorialOpener(e.currentTarget);
-                    setTutorialModal(true, 2);
+                    setSearchTipsOpener(e.currentTarget);
+                    setSearchTipsModal(true);
                   }
                 }}
               >

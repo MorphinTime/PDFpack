@@ -9,6 +9,7 @@ import { RollingNumber } from './RollingNumber';
 import { BlockHopLoader } from './ui/CreativeLoaders';
 import { useVirtualWindow } from '../hooks/useVirtualWindow';
 import { setTutorialOpener } from '../lib/tutorialStorage';
+import { setSearchTipsOpener } from './SearchTipsModal';
 import {
   buildWorkpackSheetKeySet,
   makeSheetSelectionKey,
@@ -61,6 +62,7 @@ export const EvidenceMatrix: React.FC = () => {
     lastSearchQuery,
     vaultDocuments,
     setTutorialModal,
+    setSearchTipsModal,
     isEvidenceMatrixCollapsed,
     toggleEvidenceMatrix,
     workpackSheets,
@@ -96,6 +98,7 @@ export const EvidenceMatrix: React.FC = () => {
       lastSearchQuery: s.lastSearchQuery,
       vaultDocuments: s.vaultDocuments,
       setTutorialModal: s.setTutorialModal,
+      setSearchTipsModal: s.setSearchTipsModal,
       isEvidenceMatrixCollapsed: s.isEvidenceMatrixCollapsed,
       toggleEvidenceMatrix: s.toggleEvidenceMatrix,
       workpackSheets: s.workpackSheets,
@@ -594,6 +597,7 @@ export const EvidenceMatrix: React.FC = () => {
                 enableFuzzyAndSearch={enableFuzzyAndSearch}
                 setSearchScope={setSearchScope}
                 setTutorialModal={setTutorialModal}
+                setSearchTipsModal={setSearchTipsModal}
                 startIndexingForDocument={startIndexingForDocument}
                 clearSearch={clearSearch}
               />
@@ -640,8 +644,8 @@ export const EvidenceMatrix: React.FC = () => {
                   <button
                     type="button"
                     onClick={(e) => {
-                      setTutorialOpener(e.currentTarget);
-                      setTutorialModal(true, 2);
+                      setSearchTipsOpener(e.currentTarget);
+                      setSearchTipsModal(true);
                     }}
                     className="btn-muted ready-search-cta"
                   >

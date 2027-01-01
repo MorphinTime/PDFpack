@@ -34,6 +34,7 @@ import { fetchSearchSuggestions } from '../lib/api';
 import { countActiveSearchFilters, extractExplicitNearDistance } from '../lib/searchOptions';
 import { classifyQueryClient } from './searchGuide';
 import { setTutorialOpener } from '../lib/tutorialStorage';
+import { setSearchTipsOpener } from './SearchTipsModal';
 import { filterPdfFiles } from '../store/workstationHelpers';
 import type { SuggestItem } from '../types';
 
@@ -54,6 +55,7 @@ export const Header: React.FC = () => {
     isBackgroundIndexing,
     setVaultModal,
     setTutorialModal,
+    setSearchTipsModal,
     exactOnly,
     includeFuzzy,
     caseSensitive,
@@ -92,6 +94,7 @@ export const Header: React.FC = () => {
     isBackgroundIndexing: s.isBackgroundIndexing,
     setVaultModal: s.setVaultModal,
     setTutorialModal: s.setTutorialModal,
+    setSearchTipsModal: s.setSearchTipsModal,
     exactOnly: s.exactOnly,
     includeFuzzy: s.includeFuzzy,
     caseSensitive: s.caseSensitive,
@@ -715,8 +718,8 @@ export const Header: React.FC = () => {
                 setSuggestActiveIndex(-1);
                 const searchInput =
                   searchBoxRef.current?.querySelector<HTMLElement>('input[type="search"]') ?? null;
-                setTutorialOpener(searchInput);
-                setTutorialModal(true, 2);
+                setSearchTipsOpener(searchInput);
+                setSearchTipsModal(true);
               }}
             />
           )}

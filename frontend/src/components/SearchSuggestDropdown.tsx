@@ -479,7 +479,7 @@ export const SearchSuggestDropdown: React.FC<SearchSuggestDropdownProps> = ({
               className="header-search-suggest-tips-link"
               onMouseDown={(e) => e.preventDefault()}
               onClick={onOpenGuide}
-              title="Open Help & user guide"
+              title="Open search tips"
             >
               <BookOpen size={16} aria-hidden="true" />
               <span>Search tips</span>

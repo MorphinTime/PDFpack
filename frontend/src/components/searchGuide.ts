@@ -35,12 +35,12 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     id: 'word',
     group: 'basic',
     badge: 'WORD',
-    title: 'Word, number, or spec',
+    title: 'Word, number, or symbol',
     syntax: 'plain text',
-    example: 'sample',
-    extraExamples: ['sample', 'item', 'code'],
+    example: 'VALVE',
+    extraExamples: ['VALVE', '3/4"', '+24V'],
     whenToUse: 'You know the exact word, number, or symbol.',
-    howItWorks: 'Matches full words and keeps symbols like ", %, #, +, and / intact.',
+    howItWorks: 'Matches whole words and keeps symbols like ", %, #, +, and / intact. Ignores accents and curly punctuation.',
   },
   {
     id: 'tag',
@@ -51,18 +51,18 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     example: 'PT-001A',
     extraExamples: ['PT-001A', '10-FV-102B', 'PT 001A'],
     whenToUse: 'Drawings mix hyphens, spaces, underscores, or stacked bubbles.',
-    howItWorks: 'Matches formatting variants and skips sub-tags like PT-001AB.',
+    howItWorks: 'Matches formatting variants and skips sub-tags like PT-001AB or PT-001A-1.',
   },
   {
     id: 'phrase',
     group: 'basic',
     badge: 'PHRASE',
     title: 'Exact phrase',
-    syntax: 'multiple words',
+    syntax: '"multiple words"',
     example: 'FEEDWATER CONTROL',
-    extraExamples: ['FEEDWATER CONTROL', 'FEEDWATER PUMP'],
+    extraExamples: ['FEEDWATER CONTROL', '"FEEDWATER PUMP"'],
     whenToUse: 'You want words sitting right next to each other on the page.',
-    howItWorks: 'Matches word boundaries, handles OCR lookalikes and hyphenated line breaks, and draws one box.',
+    howItWorks: 'Matches adjacent words, handles OCR lookalikes and hyphenated line breaks, and draws one box.',
   },
   {
     id: 'spec_range',
@@ -70,10 +70,10 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     badge: 'SPEC',
     title: 'Spec range or unit',
     syntax: '..  >=  ±  DN',
-    example: '>=20 BAR',
-    extraExamples: ['>=20 BAR', '10..30', '25 BAR ±5%'],
-    whenToUse: 'You want a number range or unit comparison.',
-    howItWorks: 'Converts compatible units before comparing using the indexed spec table.',
+    example: '>=150 PSI',
+    extraExamples: ['>=150 PSI', '10..30 BAR', '25 BAR ±5%', 'DN50'],
+    whenToUse: 'You want a number range, unit comparison, or pipe size.',
+    howItWorks: 'Converts compatible units automatically (for example PSI ↔ bar or DN50 ↔ 2").',
   },
   {
     id: 'wildcard',
@@ -83,7 +83,7 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     syntax: '*  ?',
     example: 'PT-*',
     extraExamples: ['PT-*', '*001A', 'TI-?001'],
-    whenToUse: 'You only know part of a tag or code and want all matching versions.',
+    whenToUse: 'You only know part of a tag or code.',
     howItWorks: '* matches any run of letters, digits, _, or -. ? matches one character. Neither crosses spaces.',
   },
   {
@@ -91,13 +91,14 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     group: 'advanced',
     badge: 'BOOLEAN',
     title: 'Boolean logic',
-    syntax: 'AND  NOT  ( )',
-    example: 'AB-123 AND item NOT draft',
+    syntax: 'AND  OR  NOT  ( )',
+    example: 'PT-001A AND VALVE NOT draft',
     extraExamples: [
-      'AB-123 AND item NOT draft',
+      'PT-001A AND VALVE NOT draft',
+      '(PT-* OR TT-*) AND >=100 PSI',
     ],
-    whenToUse: 'You need multiple terms on the same page or want to leave words out.',
-    howItWorks: 'Runs per page. Supports wildcards, /regex/, and spec ranges inside parentheses.',
+    whenToUse: 'You need multiple terms on the same page or want to exclude words.',
+    howItWorks: 'Runs per page. Supports "phrases", wildcards, /regex/, and specs inside parentheses.',
   },
   {
     id: 'proximity',
@@ -106,9 +107,9 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     title: 'Nearby words',
     syntax: 'NEAR/N',
     example: 'FEEDWATER NEAR/72 CONTROL',
-    extraExamples: ['FEEDWATER NEAR/72 CONTROL', 'AB-123 NEAR/100 item'],
+    extraExamples: ['FEEDWATER NEAR/72 CONTROL', 'PT-001A NEAR/100 PUMP'],
     whenToUse: 'Two words sit close on a drawing, even across lines or in reverse order.',
-    howItWorks: 'N is the distance in PDF points between box centers (72 pt = 1 inch, so NEAR/100 is about 1.4 in).',
+    howItWorks: 'N is the distance in PDF points (72 pt = 1 in). Bare NEAR uses your filter default. Switch Center or Edge in Filters.',
   },
   {
     id: 'fuzzy',
@@ -116,28 +117,114 @@ export const SEARCH_MODES: SearchModeInfo[] = [
     badge: 'FUZZY',
     title: 'Fuzzy typo match',
     syntax: '1 or 2 edits',
-    example: 'sampl',
-    extraExamples: ['sampl', 'itme'],
+    example: 'VAVLE',
+    extraExamples: ['VAVLE', 'PMP'],
     whenToUse: 'A word may have swapped letters or scan typos.',
-    howItWorks: 'Catches transpositions, missing letters, and extra letters using a deletion index. Kept below exact tiers.',
+    howItWorks: 'Turn on Match → Fuzzy in the search filters menu. Short words (3–4 chars) and 4+ digit numbers cap at 1 edit.',
   },
   {
     id: 'regex',
     group: 'advanced',
     badge: 'REGEX',
     title: 'Regex pattern',
-    syntax: '/pattern/',
+    syntax: '/pattern/i',
     example: '/PID-\\d+/',
-    extraExamples: ['/PID-\\d+/', '/PT-00[1-5][A-B]?/'],
+    extraExamples: ['/PID-\\d+/', '/PT-00[1-5][A-B]?/i', 'regex:FV-\\d+'],
     whenToUse: 'You need strict numbering rules that * and ? cannot express.',
-    howItWorks: 'Wrap in /.../ or start with regex:. Up to 128 chars with a 1.5s limit. Invalid or unsafe patterns return an error.',
+    howItWorks: 'Use /.../, /.../i (ignore case), or regex:. Max 128 chars, depth 3, 6 quantifiers. Time limit: 1.5s per PDF, 3.0s for vault.',
   },
 ];
 
 export const SEARCH_DEFAULT_NOTES: string[] = [
   'Case is ignored by default. Turn on Case sensitive in the filter menu when case matters.',
   'OCR lookalikes (O/0, I/1/L, S/5, B/8) are checked automatically unless Exact only is on.',
-  'Pick Fuzzy (1 or 2 edits) in the filter menu to catch typos and swapped letters on scans.',
+  'Pick Match → Fuzzy (1 or 2 edits) in the filter menu to catch typos and swapped letters on scans.',
+];
+
+export interface SearchTipCombo {
+  query: string;
+  label: string;
+}
+
+export const SEARCH_TIP_COMBOS: SearchTipCombo[] = [
+  { query: '(PT-* OR TT-*) AND >=100 PSI', label: 'Wildcard group with pressure filter' },
+  { query: '"FEEDWATER PUMP" NOT spare', label: 'Exact phrase while excluding a word' },
+  { query: '/PT-\\d{3}/ AND DN50', label: 'Regex tag pattern paired with pipe size' },
+];
+
+export interface SearchUnitGroup {
+  name: string;
+  units: string;
+}
+
+export const SEARCH_SUPPORTED_UNITS: SearchUnitGroup[] = [
+  { name: 'Pressure', units: 'Pa, kPa, MPa, mbar, bar, barg, bara, psi, psig, psia' },
+  { name: 'Pipe size', units: 'DN6–DN900 ↔ 1/8"–36" (for example DN50 = 2")' },
+  { name: 'Temperature', units: '°C, C, degC, °F, F, degF, K' },
+  { name: 'Length', units: 'mm, cm, m, in, ", ft, \'' },
+  { name: 'Flow', units: 'L/s, L/min, LPM, m3/h, gpm' },
+  { name: 'Electrical', units: 'mV, V, VAC, VDC, kV, mA, A' },
+  { name: 'Mass & %', units: 'g, kg, t, lb, lbs, %' },
+];
+
+export interface SearchTierLegendItem {
+  tier: number;
+  label: string;
+  colorVar: string;
+  glowVar: string;
+  description: string;
+}
+
+export const SEARCH_TIER_LEGEND: SearchTierLegendItem[] = [
+  {
+    tier: 1,
+    label: 'Native',
+    colorVar: 'var(--tier-1-native)',
+    glowVar: 'var(--tier-1-glow)',
+    description: 'Exact match in digital PDF text.',
+  },
+  {
+    tier: 2,
+    label: 'OCR',
+    colorVar: 'var(--tier-2-ocr)',
+    glowVar: 'var(--tier-2-glow)',
+    description: 'Exact match from local OCR scan text.',
+  },
+  {
+    tier: 3,
+    label: 'Variant',
+    colorVar: 'var(--tier-3-norm)',
+    glowVar: 'var(--tier-3-glow)',
+    description: 'Same text after normalizing case, spaces, or dashes.',
+  },
+  {
+    tier: 4,
+    label: 'Lookalike',
+    colorVar: 'var(--tier-4-conf)',
+    glowVar: 'var(--tier-4-glow)',
+    description: 'OCR swap such as O/0, I/1/L, S/5, or B/8.',
+  },
+  {
+    tier: 5,
+    label: 'Fuzzy',
+    colorVar: 'var(--tier-5-fuzzy)',
+    glowVar: 'var(--tier-5-glow)',
+    description: 'Within 1–2 edits for typos on noisy scans.',
+  },
+];
+
+export interface SearchShortcutItem {
+  keys: string[];
+  action: string;
+}
+
+export const SEARCH_SHORTCUTS: SearchShortcutItem[] = [
+  { keys: ['↑', '↓'], action: 'Move through suggestions' },
+  { keys: ['Tab'], action: 'Fill highlighted suggestion' },
+  { keys: ['Enter'], action: 'Run search' },
+  { keys: ['J', 'K'], action: 'Next or previous match' },
+  { keys: ['H'], action: 'Show or hide match boxes' },
+  { keys: ['Esc'], action: 'Close popup or clear search' },
 ];
 
 export type DetectedQueryLabel =
