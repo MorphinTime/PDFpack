@@ -102,19 +102,20 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
         aria-labelledby="tutorial-modal-title"
         className={`modal-surface tut-dialog tut-dialog--compact${isExiting ? ' modal-surface--exiting' : ''}`}
       >
-        <h2 id="tutorial-modal-title" className="sr-only">
-          User guide
-        </h2>
-
-        <button
-          type="button"
-          onClick={handleClose}
-          className="ui-modal-close tut-close-btn"
-          aria-label="Close guide"
-          title="Close"
-        >
-          <X size={18} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        <header className="tut-header tut-header--compact">
+          <h2 id="tutorial-modal-title" className="tut-header-title">
+            Help &amp; user guide
+          </h2>
+          <button
+            type="button"
+            onClick={handleClose}
+            className="ui-modal-close"
+            aria-label="Close Help & user guide"
+            title="Close"
+          >
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </header>
 
         <div className="tut-stage tut-stage--compact">
           <ol className="tut-steps-list">

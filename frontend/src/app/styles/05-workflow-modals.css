@@ -4796,8 +4796,12 @@
   z-index: 1;
 }
 
+.tut-header--compact {
+  padding: 16px 20px 14px 28px;
+}
+
 .tut-stage.tut-stage--compact {
-  padding: 26px 28px 4px;
+  padding: 16px 28px 4px;
 }
 
 .tut-steps-list {
@@ -4818,7 +4822,6 @@
 
 .tut-steps-item:first-child {
   padding-top: 2px;
-  padding-right: 44px;
 }
 
 .tut-steps-item:last-child {

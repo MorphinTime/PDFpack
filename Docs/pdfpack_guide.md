@@ -223,8 +223,8 @@ Every search hit is classified deterministically without probabilistic score dri
 ### Multi-Document Vault Search Engine (`execute_vault_search` & `POST /api/v1/vault/search`)
 PDFpack empowers operators to search not only the currently open CAD drawing, but across all indexed drawings residing in their air-gapped vault in a single unified execution:
 * **Two-State Scope Toggle (`ACTIVE_DOC` vs `ALL_VAULT`)**:
-  - Integrated directly adjacent to the search button in `Header.tsx` as an interactive segmented pill: `Active PDF` vs `All Vault PDFs`.
-  - Adaptive search input placeholder dynamically switches (e.g. `Search active document tags, words, phrases...` vs `Search all vault PDFs across sheets, tags, phrases...`).
+  - Integrated directly adjacent to the search button in `Header.tsx` as an interactive segmented pill: `Active PDF` (the one currently active PDF only) vs `All vault` (all PDFs in the vault).
+  - Adaptive search input placeholder dynamically switches (`Search active PDF` vs `Search N vault PDFs`).
   - Operates even when no master PDF is currently loaded in the CAD viewport, enabling rapid vault-wide exploratory searches.
 * **Tenant & Workstation Boundary Confinement (SEC-04)**:
   - Multi-document queries strictly discover documents scoped to the authenticated operator's `organization_id` and `workstation_id`.
@@ -485,11 +485,11 @@ Exports support end-to-end cover page customization through an extensible config
     - Delete button (`Trash2`) with hover styling to remove individual sheets from the compilation binder.
   - **Clean Metadata Display**:
     - Streamlined bottom row displaying the engineering Document Type badge (`sheet.documentType`) and a clickable "Click to view in canvas" link. Redundant hit count badges are filtered out to keep the roster high-density and readable.
-* **Cover Page Studio Launcher & Quick Toggle Switch (`WorkPackManifest.tsx`)**:
-  - Positioned directly above the primary "Export Work Pack" CTA button in the manifest footer.
+* **Edit cover page button & toggle switch (`WorkPackManifest.tsx`)**:
+  - Positioned directly above the primary "Export WorkPack" button in the manifest footer.
   - **Dual-Action Layout**:
-    - **Customize Cover Page Button (`open-cover-page-studio-btn`)**: Launches the full two-pane Cover Page Studio Modal (`CoverPageStudioModal.tsx`) for visual styling, provenance metadata, sign-off credentials, and audit table configuration.
-    - **Quick Toggle Switch (`toggle-cover-page-btn`)**: Dedicated inline switch (`role="switch"`) with animated sliding circle directly adjacent to the customize button. Enables operators to toggle cover page generation `ON` (green `#059669`) or `OFF` (neutral gray `#D1D5DB`) in 1 click without needing to open the studio modal.
+    - **Edit cover page Button (`open-cover-page-studio-btn`)**: Opens Cover Page Studio (`CoverPageStudioModal.tsx`) to edit the cover page title, metadata, sign-offs, and summary table.
+    - **Quick Toggle Switch (`toggle-cover-page-btn`)**: Dedicated inline switch (`role="switch"`) beside the button. Status text underneath states clearly whether cover-page editing is enabled (`Cover page ON: editing is enabled and it will be included in export.`) or disabled (`Cover page OFF: skipped when you export.`).
 * **Integrated Cover Page Editor Accordion (`CoverPageEditor.tsx`)**:
   - Provides quick inline summary and studio launch shortcut in the WorkPack Compiler pane.
   - Real-time synchronization with `useWorkstationStore` (`coverPageConfig`), seamlessly transmitted with export payloads.
