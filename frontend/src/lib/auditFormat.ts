@@ -59,7 +59,7 @@ export const AUDIT_FILTER_CHIPS: ReadonlyArray<AuditActionFilterOption> = [
   { value: '', label: 'All' },
   { value: 'auth.login', label: 'Sign-ins' },
   { value: 'admin.user', label: 'Users' },
-  { value: 'vault.', label: 'Workspaces' },
+  { value: 'vault.,admin.workspace.', label: 'Workspaces' },
   { value: 'admin.', label: 'Admin' },
 ];
 
