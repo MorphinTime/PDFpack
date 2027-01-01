@@ -1,13 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef } from 'react';
-import { BookOpen, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import { clearTutorialOpener, getTutorialOpener } from '../lib/tutorialStorage';
-import { TUTORIAL_STEPS, TUTORIAL_TITLE } from './tutorialContent';
+import { TUTORIAL_STEPS } from './tutorialContent';
 
 export const TutorialModal: React.FC = () => {
   const {
@@ -102,26 +102,19 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
         aria-labelledby="tutorial-modal-title"
         className={`modal-surface tut-dialog tut-dialog--compact${isExiting ? ' modal-surface--exiting' : ''}`}
       >
-        <header className="tut-header">
-          <div className="tut-header-left">
-            <div className="tut-header-icon" aria-hidden="true">
-              <BookOpen size={17} strokeWidth={1.8} />
-            </div>
-            <h2 id="tutorial-modal-title" className="tut-header-title">
-              {TUTORIAL_TITLE}
-            </h2>
-          </div>
+        <h2 id="tutorial-modal-title" className="sr-only">
+          User guide
+        </h2>
 
-          <button
-            type="button"
-            onClick={handleClose}
-            className="ui-modal-close"
-            aria-label="Close guide"
-            title="Close"
-          >
-            <X size={18} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        </header>
+        <button
+          type="button"
+          onClick={handleClose}
+          className="ui-modal-close tut-close-btn"
+          aria-label="Close guide"
+          title="Close"
+        >
+          <X size={18} strokeWidth={1.75} aria-hidden="true" />
+        </button>
 
         <div className="tut-stage tut-stage--compact">
           <ol className="tut-steps-list">

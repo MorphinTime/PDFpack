@@ -16,14 +16,11 @@ export interface TutorialStepMeta {
   text: string;
 }
 
-export const TUTORIAL_TITLE =
-  'Vault = your uploaded PDFs (left library); WorkPack = the pages you pick to export as one PDF.';
-
 export const TUTORIAL_STEPS: TutorialStepMeta[] = [
-  { id: 'upload', text: 'Click Upload PDF at the top.' },
-  { id: 'index', text: 'Wait until it says Indexed in the Vault on the left.' },
-  { id: 'search', text: 'Open the PDF, type in the search box at the top, and press Enter.' },
-  { id: 'match', text: 'Click a match on the right to check it.' },
-  { id: 'pages', text: 'Tick the pages you want on the left.' },
-  { id: 'export', text: 'Click Export WorkPack on the right, then Download PDF.' },
+  { id: 'upload', text: 'Click Upload PDF at the top (one file).' },
+  { id: 'index', text: 'Wait for Indexed = ready, then search Vault on the left.' },
+  { id: 'search', text: 'Click the PDF in Vault, search at the top, and press Enter.' },
+  { id: 'match', text: 'Click a match on the right.' },
+  { id: 'pages', text: 'Tick the pages you want in Pages on the left.' },
+  { id: 'export', text: 'Export WorkPack on the right and Download PDF — cover is already on.' },
 ];
