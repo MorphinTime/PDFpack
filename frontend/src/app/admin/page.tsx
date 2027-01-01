@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -31,6 +31,8 @@ import {
   type UserRole,
   type WorkspaceSummary,
 } from '../../lib/apiAuth';
+import { AuditLogPanel } from './AuditLogPanel';
+import { type ActorDirectoryEntry } from '../../lib/auditFormat';
 import styles from './admin.module.css';
 
 type AdminTab = 'users' | 'workspaces' | 'settings' | 'audit';
@@ -51,14 +53,6 @@ const STATUS_OPTIONS = [
 ];
 
 const WHATSAPP_FORMAT_RE = /^\+[1-9]\d{7,14}$/;
-
-function formatAuditDetails(meta: Record<string, unknown>): string {
-  const entries = Object.entries(meta || {});
-  if (entries.length === 0) return '—';
-  return entries
-    .map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-    .join(', ');
-}
 
 function sourceLabel(source: AdminSettings['whatsappNotifySource']): string {
   if (source === 'db') return 'Saved in settings';
@@ -112,12 +106,14 @@ export default function AdminPage() {
 
   // Audit logs
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
-  const [logsMeta, setLogsMeta] = useState<PaginationMeta>({ page: 1, pageSize: 50, totalItems: 0, totalPages: 1 });
+  const [logsMeta, setLogsMeta] = useState<PaginationMeta>({ page: 1, pageSize: 25, totalItems: 0, totalPages: 1 });
   const [logSearch, setLogSearch] = useState('');
   const [logAction, setLogAction] = useState('');
+  const [logPageSize, setLogPageSize] = useState(25);
   const [debouncedLogSearch, setDebouncedLogSearch] = useState('');
-  const [debouncedLogAction, setDebouncedLogAction] = useState('');
   const [logsLoading, setLogsLoading] = useState(false);
+  const [actorDirectory, setActorDirectory] = useState<Record<string, ActorDirectoryEntry>>({});
+  const actorDirectoryLoaded = useRef(false);
   const logsReqSeq = useRef(0);
 
   const tabRefs = useRef<Record<AdminTab, HTMLButtonElement | null>>({
@@ -153,11 +149,6 @@ export default function AdminPage() {
     return () => window.clearTimeout(t);
   }, [logSearch]);
 
-  useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedLogAction(logAction), 250);
-    return () => window.clearTimeout(t);
-  }, [logAction]);
-
   // Sync tab & status filter to URL
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -186,6 +177,13 @@ export default function AdminPage() {
         if (seq !== usersReqSeq.current) return;
         setUsers(res.data);
         setUsersMeta(res.pagination);
+        setActorDirectory((prev) => {
+          const next = { ...prev };
+          for (const u of res.data) {
+            next[u.id] = { name: u.name, email: u.email };
+          }
+          return next;
+        });
       } catch (err: unknown) {
         if (seq !== usersReqSeq.current) return;
         setError(err instanceof Error ? err.message : 'Could not load users.');
@@ -222,17 +220,34 @@ export default function AdminPage() {
     }
   }, []);
 
+  const ensureActorDirectory = useCallback(async () => {
+    if (actorDirectoryLoaded.current) return;
+    actorDirectoryLoaded.current = true;
+    try {
+      const res = await fetchAdminUsers({ page: 1, pageSize: 100 });
+      setActorDirectory((prev) => {
+        const next = { ...prev };
+        for (const u of res.data) {
+          next[u.id] = { name: u.name, email: u.email };
+        }
+        return next;
+      });
+    } catch {
+      actorDirectoryLoaded.current = false;
+    }
+  }, []);
+
   const loadLogs = useCallback(
-    async (page = 1) => {
+    async (page = 1, nextPageSize = logPageSize) => {
       const seq = ++logsReqSeq.current;
       setLogsLoading(true);
       setError(null);
       try {
         const res = await fetchAdminAuditLogs({
-          action: debouncedLogAction || undefined,
+          action: logAction || undefined,
           search: debouncedLogSearch,
           page,
-          pageSize: 50,
+          pageSize: nextPageSize,
         });
         if (seq !== logsReqSeq.current) return;
         setLogs(res.data);
@@ -244,7 +259,12 @@ export default function AdminPage() {
         if (seq === logsReqSeq.current) setLogsLoading(false);
       }
     },
-    [debouncedLogAction, debouncedLogSearch]
+    [logAction, debouncedLogSearch, logPageSize]
+  );
+
+  const actorMap = useMemo(
+    () => new Map<string, ActorDirectoryEntry>(Object.entries(actorDirectory)),
+    [actorDirectory]
   );
 
   useEffect(() => {
@@ -252,10 +272,13 @@ export default function AdminPage() {
       if (tab === 'users') void loadUsers(1);
       if (tab === 'workspaces') void loadWorkspaces();
       if (tab === 'settings') void loadSettings();
-      if (tab === 'audit') void loadLogs(1);
+      if (tab === 'audit') {
+        void ensureActorDirectory();
+        void loadLogs(1, logPageSize);
+      }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [tab, loadUsers, loadWorkspaces, loadSettings, loadLogs]);
+  }, [tab, loadUsers, loadWorkspaces, loadSettings, loadLogs, ensureActorDirectory, logPageSize]);
 
   const switchTab = (next: AdminTab) => {
     if (next === tab) return;
@@ -867,110 +890,24 @@ export default function AdminPage() {
         )}
 
         {tab === 'audit' && (
-          <section
-            id="admin-panel-audit"
-            role="tabpanel"
-            aria-labelledby="admin-tab-audit"
-            className={styles.card}
-          >
-            <div className={styles.toolbar}>
-              <input
-                type="search"
-                className={styles.searchInput}
-                placeholder="Filter action (e.g. auth.login)"
-                aria-label="Filter by action"
-                value={logAction}
-                onChange={(e) => setLogAction(e.target.value)}
-              />
-              <div className={styles.searchGroup}>
-                <input
-                  type="search"
-                  className={styles.searchInput}
-                  placeholder="Search actor or details"
-                  aria-label="Search audit log"
-                  value={logSearch}
-                  onChange={(e) => setLogSearch(e.target.value)}
-                />
-                {(logAction || logSearch) && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setLogAction('');
-                      setLogSearch('');
-                    }}
-                  >
-                    Clear
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {logsLoading ? (
-              <div className={styles.skeletonWrap} aria-live="polite" aria-label="Loading audit log">
-                <div className={`ui-skeleton ${styles.skeletonRow}`} />
-                <div className={`ui-skeleton ${styles.skeletonRow}`} />
-                <div className={`ui-skeleton ${styles.skeletonRow}`} />
-              </div>
-            ) : logs.length === 0 ? (
-              <div className={styles.empty}>No audit entries match this filter.</div>
-            ) : (
-              <>
-                <div className={styles.tableWrap}>
-                  <table className={styles.table}>
-                    <thead>
-                      <tr>
-                        <th>Time</th>
-                        <th>Action</th>
-                        <th>Actor</th>
-                        <th>Role</th>
-                        <th>Resource</th>
-                        <th>Details</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {logs.map((entry) => (
-                        <tr key={entry.id}>
-                          <td className={styles.mono}>{new Date(entry.createdAt).toLocaleString()}</td>
-                          <td className={styles.mono}>{entry.action}</td>
-                          <td className={styles.mono}>{entry.actorId}</td>
-                          <td>{entry.role}</td>
-                          <td className={styles.mono}>
-                            {entry.resourceType}
-                            {entry.resourceId ? `:${entry.resourceId}` : ''}
-                          </td>
-                          <td className={styles.detailsCell}>{formatAuditDetails(entry.metadata)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className={styles.pagination}>
-                  <span>
-                    Page {logsMeta.page} of {logsMeta.totalPages} ({logsMeta.totalItems} total)
-                  </span>
-                  <div className={styles.actions}>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={logsMeta.page <= 1}
-                      onClick={() => void loadLogs(logsMeta.page - 1)}
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={logsMeta.page >= logsMeta.totalPages}
-                      onClick={() => void loadLogs(logsMeta.page + 1)}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )}
-          </section>
+          <AuditLogPanel
+            logs={logs}
+            pagination={logsMeta}
+            loading={logsLoading}
+            actionFilter={logAction}
+            searchQuery={logSearch}
+            pageSize={logPageSize}
+            actorMap={actorMap}
+            onActionFilterChange={setLogAction}
+            onSearchQueryChange={setLogSearch}
+            onPageSizeChange={(nextSize) => setLogPageSize(nextSize)}
+            onPageChange={(nextPage) => void loadLogs(nextPage, logPageSize)}
+            onClearFilters={() => {
+              setLogAction('');
+              setLogSearch('');
+            }}
+            onRefresh={() => void loadLogs(logsMeta.page, logPageSize)}
+          />
         )}
       </main>
     </div>
