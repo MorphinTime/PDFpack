@@ -87,6 +87,7 @@ export default function AdminPage() {
     rejected: 0,
     total: 0,
   });
+  const [statusCountsLoaded, setStatusCountsLoaded] = useState(false);
   const [statusFilter, setStatusFilter] = useState(() => {
     if (typeof window === 'undefined') return '';
     const st = (new URLSearchParams(window.location.search).get('status') || '').toLowerCase();
@@ -190,7 +191,10 @@ export default function AdminPage() {
         if (seq !== usersReqSeq.current) return;
         setUsers(res.data);
         setUsersMeta(res.pagination);
-        if (res.counts) setStatusCounts(res.counts);
+        if (res.counts) {
+          setStatusCounts(res.counts);
+          setStatusCountsLoaded(true);
+        }
         setActorDirectory((prev) => {
           const next = { ...prev };
           for (const u of res.data) {
@@ -550,7 +554,13 @@ export default function AdminPage() {
                     onClick={() => setStatusFilter(opt.key)}
                   >
                     {opt.label}
-                    <span className={styles.filterCount}>{statusCounts[opt.countKey]}</span>
+                    {statusCountsLoaded ? (
+                      <span className={styles.filterCount}>{statusCounts[opt.countKey]}</span>
+                    ) : (
+                      <span className={`ui-skeleton ${styles.filterCount}`} aria-hidden="true">
+                        {'\u00A0'}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>

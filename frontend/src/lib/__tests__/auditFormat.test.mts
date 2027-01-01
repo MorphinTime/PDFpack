@@ -442,6 +442,10 @@ describe('audit log plain-language formatting', () => {
     assert.match(css, /\.searchClearBtn/);
     assert.match(css, /\.emptyState\s*\{[^}]*flex:\s*0 0 auto;/);
     assert.match(css, /\.colActivity\s*\{[^}]*width:\s*46%;/);
+    // Chip counts preserve previous values while refetching and show skeleton on initial load (never flash 0)
+    assert.match(tsx, /lastFacets/);
+    assert.match(tsx, /chipCountSkeleton/);
+    assert.match(css, /\.chipCountSkeleton/);
   });
 
   it('hides raw workspace ID on Account page and uses consistent delete naming in Admin', () => {

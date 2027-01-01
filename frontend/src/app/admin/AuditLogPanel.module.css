@@ -186,6 +186,13 @@
   color: var(--primary);
 }
 
+.chipCountSkeleton {
+  display: inline-block;
+  width: 18px;
+  height: 16px;
+  border-radius: var(--radius-full);
+}
+
 .toolbarRight {
   display: flex;
   align-items: center;

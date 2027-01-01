@@ -704,6 +704,191 @@ def test_audit_logs_tokenized_search_facets_day_counts_and_document_target(isola
     assert sum(day_counts.values()) == payload["pagination"]["totalItems"]
 
 
+def test_audit_search_precision_excludes_hidden_metadata_and_ranks_phrases(isolated_admin_env):
+    """Mirrors live QA rows: search must match ONLY visible fields with token-AND and phrase boosting."""
+    client, test_repo, tmp_path = isolated_admin_env
+    res = client.post(
+        "/api/v1/auth/setup",
+        json={"name": "Janak Rathod", "email": "janak.rathod2@icloud.com", "pin": "123456", "rememberMe": True},
+    )
+    assert res.status_code == 201, res.text
+    admin = res.json()["user"]
+    admin_cookie = res.cookies.get("pdfpack_session")
+
+    # Insert the exact 6 live Users rows mirrored from production QA
+    # 1 & 2: deleted waiting requests
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=None,
+        action="admin.request.deleted",
+        resource_type="request",
+        resource_id="usr_2655033d7c324d8284d076021991c109",
+        metadata={"previousStatus": "pending", "workspaceAction": "none", "documentCount": 0},
+    )
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=None,
+        action="admin.request.deleted",
+        resource_type="request",
+        resource_id="usr_5b6029abc81944d2bbf52c62862e47dd",
+        metadata={"previousStatus": "pending", "workspaceAction": "none", "documentCount": 0},
+    )
+    # 3: deleted rejected request
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=None,
+        action="admin.request.deleted",
+        resource_type="request",
+        resource_id="usr_86422cce4dc345958293fd1f43a588a8",
+        metadata={"previousStatus": "rejected", "workspaceAction": "none", "documentCount": 0},
+    )
+    # 4: legacy disabled -> displayed as rejected
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=None,
+        action="admin.user.disabled",
+        resource_type="user",
+        resource_id="usr_86422cce4dc345958293fd1f43a588a8",
+        metadata={"email": "rjanak.work@gmail.com", "previousStatus": "approved"},
+    )
+    # 5: legacy enabled -> displayed as approved (MUST NOT match "rejected" despite previousStatus!)
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id="ws_2d9638133ecc46618881656f24b94fe8",
+        action="admin.user.enabled",
+        resource_type="user",
+        resource_id="usr_86422cce4dc345958293fd1f43a588a8",
+        metadata={
+            "email": "rjanak.work@gmail.com",
+            "workspaceId": "ws_2d9638133ecc46618881656f24b94fe8",
+            "previousStatus": "rejected",
+            "clientIp": "198.51.100.77",
+        },
+    )
+    # 6: rejected user
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=None,
+        action="admin.user.rejected",
+        resource_type="user",
+        resource_id="usr_86422cce4dc345958293fd1f43a588a8",
+        metadata={"email": "rjanak.work@gmail.com", "previousStatus": "pending"},
+    )
+
+    # Extra document rows for cases 4, 5, 6
+    pdf_path = tmp_path / "pdfpack_spec.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4\n%test\n")
+    doc_id = uuid4()
+    test_repo.create_document(
+        doc_id=doc_id,
+        filename="pdfpack_spec.pdf",
+        storage_path=str(pdf_path),
+        sha256="d" * 64,
+        file_size=pdf_path.stat().st_size,
+        organization_id="pdfpack_engineering_vault",
+        uploaded_by=admin["id"],
+        workstation_id=admin["workspaceId"],
+    )
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=admin["workspaceId"],
+        action="document.deleted",
+        resource_type="document",
+        resource_id=str(uuid4()),
+        metadata={"purged_file": True},
+    )
+    test_repo.record_audit_log(
+        actor_id="system",
+        role="system",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=admin["workspaceId"],
+        action="document.indexed",
+        resource_type="document",
+        resource_id=str(doc_id),
+        metadata={"source_document_id": "src_hidden_token_999"},
+    )
+
+    def _search(q: str, area: str = ""):
+        qs = f"search={q.replace(' ', '%20')}&pageSize=50"
+        if area:
+            qs += f"&area={area}"
+        r = client.get(f"/api/v1/admin/audit-logs?{qs}", cookies={"pdfpack_session": admin_cookie})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    # Case 1: "Rathod rejected" excludes pending-deleted rows and approved row; exact rejections rank first.
+    c1 = _search("Rathod rejected", area="users")
+    c1_actions = [r["action"] for r in c1["data"]]
+    assert "admin.user.enabled" not in c1_actions
+    assert c1_actions[:2] in (
+        ["admin.user.rejected", "admin.user.disabled"],
+        ["admin.user.disabled", "admin.user.rejected"],
+    )
+    assert c1["pagination"]["totalItems"] == 3  # 2 exact rejections first + 1 deleted rejected request
+
+    # Case 2: "rejected Rjanak" returns EXACTLY 2 (excludes approved & all deleted requests)
+    c2 = _search("rejected Rjanak")
+    assert c2["pagination"]["totalItems"] == 2
+    assert {r["action"] for r in c2["data"]} == {"admin.user.disabled", "admin.user.rejected"}
+
+    # Case 3: "Rathod waiting" returns EXACTLY 2 (the 2 pending deleted requests)
+    c3 = _search("Rathod waiting")
+    assert c3["pagination"]["totalItems"] == 2
+    assert all(r["action"] == "admin.request.deleted" for r in c3["data"])
+    assert all(r["metadata"]["previousStatus"] == "pending" for r in c3["data"])
+
+    # Case 4: "deleted a document" matches document.deleted
+    c4 = _search("deleted a document")
+    assert c4["pagination"]["totalItems"] >= 1
+    assert any(r["action"] == "document.deleted" for r in c4["data"])
+
+    # Case 5: "Janak deleted" matches Janak's deleted document & deleted requests
+    c5 = _search("Janak deleted")
+    c5_actions = {r["action"] for r in c5["data"]}
+    assert "document.deleted" in c5_actions
+    assert "admin.request.deleted" in c5_actions
+    assert "admin.user.enabled" not in c5_actions
+
+    # Case 6: "System indexed pdfpack", "indexed pdfpack", and document-subject "pdfpack"
+    c6a = _search("System indexed pdfpack")
+    assert c6a["pagination"]["totalItems"] == 1
+    assert c6a["data"][0]["action"] == "document.indexed"
+    assert c6a["data"][0]["targetName"] == "pdfpack_spec.pdf"
+
+    c6b = _search("indexed pdfpack")
+    assert c6b["pagination"]["totalItems"] == 1
+    assert c6b["data"][0]["action"] == "document.indexed"
+
+    c6c = _search("pdfpack")
+    assert any(r["action"] == "document.indexed" and r["targetName"] == "pdfpack_spec.pdf" for r in c6c["data"])
+
+    # Hidden metadata / previousStatus / internal keys alone MUST NEVER match
+    assert _search("previousStatus")["pagination"]["totalItems"] == 0
+    assert _search("previous_status")["pagination"]["totalItems"] == 0
+    assert _search("workspaceAction")["pagination"]["totalItems"] == 0
+    assert _search("src_hidden_token_999")["pagination"]["totalItems"] == 0
+    assert _search("198.51.100.77")["pagination"]["totalItems"] == 0
+    assert _search("pending")["pagination"]["totalItems"] == 0
+    assert _search("usr_86422cce4dc345958293fd1f43a588a8")["pagination"]["totalItems"] == 0
+    assert _search("ws_2d9638133ecc46618881656f24b94fe8")["pagination"]["totalItems"] == 0
+    # Approved row whose previousStatus was "rejected" must NOT appear for "approved rejected"
+    assert _search("approved rejected")["pagination"]["totalItems"] == 0
+
+
 
 
 

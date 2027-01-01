@@ -7,6 +7,7 @@ approval/reject/disable state transitions, and workspace creation are atomic and
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -107,33 +108,357 @@ def _sanitize_audit_metadata(meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 # Canonical mutually-exclusive audit areas shared with frontend chips & badges.
 AUDIT_AREA_ORDER = ("auth", "users", "documents", "workspaces", "admin")
 
-_AUDIT_ACTION_SEARCH_TEXT: Dict[str, str] = {
-    "auth.login.pin.succeeded": "signed in sign in sign-in login pin succeeded success",
-    "auth.login.pin.failed": "failed sign-in sign in login pin attempt wrong invalid error",
-    "auth.logout": "signed out sign out sign-in logout",
-    "auth.sessions.revoked_all": "signed out everywhere all devices sessions revoked sign-in",
-    "auth.pin.changed": "pin updated changed their pin sign-in security",
-    "auth.register.approved": "new account created an account got access registered sign-in",
-    "auth.register.pending": "new account requested a new account waiting approval pending sign-in",
-    "auth.notify_admin": "review requested asked admins to review account request waiting approval sign-in",
-    "auth.setup.completed": "setup finished admin account setup completed sign-in",
-    "admin.user.approved": "approved account user users",
-    "admin.user.rejected": "rejected account user users",
-    "admin.user.disabled": "rejected disabled account user users",
-    "admin.user.enabled": "approved enabled account user users",
-    "admin.request.deleted": "request deleted deleted waiting rejected request user users",
-    "admin.user.deleted": "user deleted deleted user account users",
-    "admin.user.role_changed": "role changed made admin removed admin access user users",
-    "admin.workspace.deleted": "workspace deleted deleted workspace workspaces",
-    "admin.settings.approval_toggle": "approval setting turned on off admin approval new users settings admin",
-    "document.copied_from_hash": "document copied copied a document documents",
-    "document.cloned_from_hash": "document cloned duplicated a document documents",
-    "document.deleted": "document deleted deleted a document removed permanently documents",
-    "search.hit_verified": "match reviewed reviewed a search match document documents search",
-    "export.safety_override": "export override approved an export override document documents export",
-    "vault.bulk_delete": "bulk delete deleted documents multiple documents workspaces",
-    "vault.empty": "workspace emptied emptied workspace workspaces",
+_RAW_ID_RE = re.compile(r"^(usr|ws|org|doc|cred|exp|sess)_[a-zA-Z0-9_-]{6,}$", re.IGNORECASE)
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
+_LONG_HEX_RE = re.compile(r"^[0-9a-f]{16,}$", re.IGNORECASE)
+_OPAQUE_TOKEN_RE = re.compile(r"^[a-zA-Z0-9_-]{20,}$")
+
+_AUDIT_ACTION_LABELS: Dict[str, str] = {
+    "auth.login.pin.succeeded": "Signed in",
+    "auth.login.pin.failed": "Failed sign-in",
+    "auth.logout": "Signed out",
+    "auth.sessions.revoked_all": "Signed out everywhere",
+    "auth.pin.changed": "PIN updated",
+    "auth.register.approved": "New account",
+    "auth.register.pending": "New account",
+    "auth.notify_admin": "Review requested",
+    "auth.setup.completed": "Setup finished",
+    "admin.user.approved": "Approved",
+    "admin.user.enabled": "Approved",
+    "admin.user.rejected": "Rejected",
+    "admin.user.disabled": "Rejected",
+    "admin.request.deleted": "Request deleted",
+    "admin.user.deleted": "User deleted",
+    "admin.workspace.deleted": "Workspace deleted",
+    "admin.user.role_changed": "Role changed",
+    "admin.settings.approval_toggle": "Approval setting",
+    "document.copied_from_hash": "Document copied",
+    "document.cloned_from_hash": "Document cloned",
+    "document.deleted": "Document deleted",
+    "search.hit_verified": "Match reviewed",
+    "export.safety_override": "Export override",
+    "vault.bulk_delete": "Bulk delete",
+    "vault.empty": "Workspace emptied",
 }
+
+
+def _is_raw_technical_id(value: Optional[str]) -> bool:
+    if not value:
+        return False
+    v = value.strip()
+    if not v:
+        return False
+    return bool(
+        _RAW_ID_RE.match(v)
+        or _UUID_RE.match(v)
+        or _LONG_HEX_RE.match(v)
+        or (_OPAQUE_TOKEN_RE.match(v) and " " not in v)
+    )
+
+
+def _normalize_search_text(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = text.replace("\u2019", "'").replace("\u2018", "'").lower()
+    return " ".join(cleaned.split())
+
+
+def _title_from_email(email: str) -> str:
+    local = (email or "").split("@")[0]
+    cleaned = re.sub(r"[._-]+", " ", local).strip()
+    if not cleaned:
+        return "User"
+    return " ".join(part.capitalize() for part in cleaned.split())
+
+
+def _role_fallback_label(role: str) -> str:
+    r = (role or "").lower()
+    if r == "admin":
+        return "An admin"
+    if r == "anonymous":
+        return "Someone (not signed in)"
+    if r == "system":
+        return "System"
+    return "A user"
+
+
+def _humanize_code_phrase(code: str) -> str:
+    cleaned = re.sub(r"[._-]+", " ", code or "")
+    cleaned = re.sub(r"\b[0-9a-f]{12,}\b", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\busr\s+[a-z0-9_-]+\b", "account", cleaned, flags=re.IGNORECASE)
+    cleaned = " ".join(cleaned.split()).strip().lower()
+    return cleaned or "activity"
+
+
+def _format_audit_action_label(action: str) -> str:
+    a = (action or "").strip().lower()
+    if a in _AUDIT_ACTION_LABELS:
+        return _AUDIT_ACTION_LABELS[a]
+    phrase = _humanize_code_phrase(action)
+    return phrase[:1].upper() + phrase[1:] if phrase else "Activity"
+
+
+def _friendly_resource_noun(resource_type: Optional[str]) -> str:
+    key = (resource_type or "").lower().strip()
+    mapping = {
+        "user": "Account",
+        "users": "Account",
+        "session": "Session",
+        "sessions": "Session",
+        "app_settings": "Settings",
+        "settings": "Settings",
+        "document": "Document",
+        "documents": "Document",
+        "export": "Export",
+        "exports": "Export",
+        "vault": "Workspace",
+        "workspace": "Workspace",
+        "workstation": "Workspace",
+    }
+    if key in mapping:
+        return mapping[key]
+    if not key or _is_raw_technical_id(key):
+        return "System"
+    cleaned = re.sub(r"[_.-]+", " ", key).strip()
+    return cleaned[:1].upper() + cleaned[1:]
+
+
+def _resolve_audit_actor_display(
+    *,
+    actor_id: str,
+    actor_name: Optional[str],
+    actor_email: Optional[str],
+    role: str,
+    meta: Dict[str, Any],
+) -> str:
+    aid = (actor_id or "").strip()
+    if aid.lower() == "anonymous":
+        return "Someone (not signed in)"
+    if aid.lower() == "system":
+        return "System"
+    if actor_name and actor_name.strip() and not _is_raw_technical_id(actor_name):
+        return actor_name.strip()
+    meta_email = meta.get("email") if isinstance(meta.get("email"), str) else ""
+    chosen_email = (actor_email or "").strip() or meta_email.strip()
+    if chosen_email and "@" in chosen_email:
+        return _title_from_email(chosen_email)
+    if aid and not _is_raw_technical_id(aid):
+        return _title_from_email(aid) if "@" in aid else aid
+    return _role_fallback_label(role)
+
+
+def _resolve_audit_subject_name(
+    *,
+    target_name: Optional[str],
+    meta: Dict[str, Any],
+) -> Optional[str]:
+    if target_name and target_name.strip() and not _is_raw_technical_id(target_name):
+        return target_name.strip()
+    meta_name = meta.get("name")
+    if isinstance(meta_name, str) and meta_name.strip() and not _is_raw_technical_id(meta_name):
+        return meta_name.strip()
+    meta_email = meta.get("email")
+    if isinstance(meta_email, str) and "@" in meta_email.strip():
+        return _title_from_email(meta_email.strip())
+    return None
+
+
+def _format_audit_sentence(
+    *,
+    action: str,
+    actor: str,
+    target: Optional[str],
+    workspace_name: Optional[str],
+    resource_type: Optional[str],
+    meta: Dict[str, Any],
+) -> str:
+    a = (action or "").strip().lower()
+    target_possessive = f"{target}'s account" if target else "a user"
+    target_person = target or "a user"
+    raw_fn = meta.get("filename")
+    doc_filename = raw_fn.strip() if isinstance(raw_fn, str) and raw_fn.strip() and not _is_raw_technical_id(raw_fn) else None
+
+    if a == "auth.login.pin.succeeded":
+        return f"{actor} signed in with a PIN"
+    if a == "auth.login.pin.failed":
+        return "Failed PIN sign-in attempt" if actor == "Someone (not signed in)" else f"{actor} had a failed PIN sign-in attempt"
+    if a == "auth.logout":
+        return f"{actor} signed out"
+    if a == "auth.sessions.revoked_all":
+        return f"{actor} signed out from all devices"
+    if a == "auth.pin.changed":
+        return f"{actor} changed their PIN"
+    if a == "auth.register.approved":
+        return f"{actor} created an account and got access"
+    if a == "auth.register.pending":
+        return f"{actor} requested a new account"
+    if a == "auth.notify_admin":
+        return f"{actor} asked admins to review their account request"
+    if a == "auth.setup.completed":
+        return f"{actor} finished setting up the admin account"
+    if a in ("admin.user.approved", "admin.user.enabled"):
+        return f"{actor} approved {target_possessive}"
+    if a in ("admin.user.rejected", "admin.user.disabled"):
+        return f"{actor} rejected {target_possessive}"
+    if a == "admin.request.deleted":
+        prev = str(meta.get("previousStatus") or "").strip().lower()
+        status_word = "rejected" if prev in ("rejected", "disabled") else "waiting"
+        return f"{actor} deleted {target}'s {status_word} request" if target else f"{actor} deleted a {status_word} request"
+    if a == "admin.user.deleted":
+        return f"{actor} deleted user {target}" if target else f"{actor} deleted a user account"
+    if a == "admin.workspace.deleted":
+        return f"{actor} deleted workspace {workspace_name}" if workspace_name else f"{actor} deleted a workspace"
+    if a == "admin.user.role_changed":
+        new_role = str(meta.get("newRole") or meta.get("role") or "").strip().lower()
+        if new_role == "admin":
+            return f"{actor} made {target_person} an admin"
+        if new_role == "user":
+            return f"{actor} removed admin access from {target_person}"
+        return f"{actor} changed {target_person}'s role"
+    if a == "admin.settings.approval_toggle":
+        enabled = meta.get("requireApproval") if isinstance(meta.get("requireApproval"), bool) else meta.get("enabled")
+        if enabled is True:
+            return f"{actor} turned on admin approval for new users"
+        if enabled is False:
+            return f"{actor} turned off admin approval for new users"
+        return f"{actor} changed the new user approval setting"
+    if a == "document.copied_from_hash":
+        return f"{actor} copied {doc_filename}" if doc_filename else f"{actor} copied a document"
+    if a == "document.cloned_from_hash":
+        return f"{actor} duplicated {doc_filename}" if doc_filename else f"{actor} duplicated a document"
+    if a == "document.deleted":
+        return f"{actor} deleted {doc_filename}" if doc_filename else f"{actor} deleted a document"
+    if a == "search.hit_verified":
+        page = meta.get("page_number")
+        if isinstance(page, int):
+            return f"{actor} reviewed a search match on page {page}"
+        return f"{actor} reviewed a search match"
+    if a == "export.safety_override":
+        return f"{actor} approved an export override"
+    if a == "vault.bulk_delete":
+        deleted = meta.get("deleted_count")
+        if isinstance(deleted, int):
+            noun = "document" if deleted == 1 else "documents"
+            return f"{actor} deleted {deleted} {noun}"
+        return f"{actor} deleted multiple documents"
+    if a == "vault.empty":
+        ws_phrase = f"workspace {workspace_name}" if workspace_name else "a workspace"
+        purged = meta.get("purged_count")
+        if isinstance(purged, int):
+            noun = "item" if purged == 1 else "items"
+            return f"{actor} emptied {ws_phrase} ({purged} {noun} removed)"
+        return f"{actor} emptied {ws_phrase}"
+
+    resource = _friendly_resource_noun(resource_type).lower()
+    if target:
+        return f"{actor} updated {target}'s {'account' if resource == 'account' else resource}"
+    if workspace_name and resource in ("workspace", "document"):
+        return f"{actor} updated {resource} in {workspace_name}"
+    if resource == "system":
+        return f"{actor} updated the system"
+    article = "an" if resource[:1] in "aeiou" else "a"
+    return f"{actor} updated {article} {resource}"
+
+
+def _build_audit_searchable_fields(
+    *,
+    entry: Dict[str, Any],
+    doc_filename: Optional[str],
+    target_email: Optional[str] = None,
+) -> Tuple[str, str]:
+    """
+    Returns (sentence_norm, combined_norm) using ONLY visible meaningful fields:
+    actor, subject, action / plain activity sentence, document, workspace, and email.
+    Never includes previousStatus, raw metadata JSON, raw IDs, clientIp, or userAgent.
+    """
+    meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+    action = str(entry.get("action") or "")
+    resource_type = str(entry.get("resourceType") or "")
+    actor_id = str(entry.get("actorId") or "")
+    role = str(entry.get("role") or "")
+    actor_name = entry.get("actorName") if isinstance(entry.get("actorName"), str) else None
+    actor_email = entry.get("actorEmail") if isinstance(entry.get("actorEmail"), str) else None
+    target_name = entry.get("targetName") if isinstance(entry.get("targetName"), str) else None
+    workspace_name = entry.get("workspaceName") if isinstance(entry.get("workspaceName"), str) else None
+
+    actor_display = _resolve_audit_actor_display(
+        actor_id=actor_id,
+        actor_name=actor_name,
+        actor_email=actor_email,
+        role=role,
+        meta=meta,
+    )
+    subject_display = _resolve_audit_subject_name(target_name=target_name, meta=meta)
+    action_label = _format_audit_action_label(action)
+    action_phrase = _humanize_code_phrase(action)
+    sentence = _format_audit_sentence(
+        action=action,
+        actor=actor_display,
+        target=subject_display,
+        workspace_name=workspace_name,
+        resource_type=resource_type,
+        meta=meta,
+    )
+
+    emails: List[str] = []
+    if actor_email and "@" in actor_email and not _is_raw_technical_id(actor_email):
+        emails.append(actor_email.strip())
+    if target_email and "@" in target_email and not _is_raw_technical_id(target_email):
+        emails.append(target_email.strip())
+    meta_email = meta.get("email")
+    if isinstance(meta_email, str) and "@" in meta_email and not _is_raw_technical_id(meta_email):
+        emails.append(meta_email.strip())
+
+    # Visible document name comes from resolved lookup or non-raw metadata.filename only.
+    doc_name = ""
+    if doc_filename and doc_filename.strip() and not _is_raw_technical_id(doc_filename):
+        doc_name = doc_filename.strip()
+    else:
+        meta_fn = meta.get("filename")
+        if isinstance(meta_fn, str) and meta_fn.strip() and not _is_raw_technical_id(meta_fn):
+            doc_name = meta_fn.strip()
+
+    ws_name = workspace_name.strip() if workspace_name and not _is_raw_technical_id(workspace_name) else ""
+
+    parts: List[str] = [sentence, action_label, action_phrase, actor_display]
+    if subject_display:
+        parts.append(subject_display)
+    if doc_name:
+        parts.append(doc_name)
+    if ws_name:
+        parts.append(ws_name)
+    parts.extend(emails)
+
+    sentence_norm = _normalize_search_text(sentence)
+    combined_norm = _normalize_search_text(" ".join(p for p in parts if p))
+    return sentence_norm, combined_norm
+
+
+def _match_audit_search(
+    sentence_norm: str,
+    combined_norm: str,
+    norm_query: str,
+    tokens: List[str],
+) -> Optional[int]:
+    """
+    Requires every token to match within visible meaningful fields (token AND).
+    Returns sort rank so exact phrase matches appear first:
+      0: exact phrase in visible activity sentence
+      1: exact phrase in combined visible fields
+      2: all tokens in visible activity sentence
+      3: all tokens across visible fields
+    """
+    if not tokens:
+        return 0
+    if not all(tok in combined_norm for tok in tokens):
+        return None
+    if norm_query and norm_query in sentence_norm:
+        return 0
+    if norm_query and norm_query in combined_norm:
+        return 1
+    if all(tok in sentence_norm for tok in tokens):
+        return 2
+    return 3
 
 
 def audit_area_for_action(action: str) -> str:
@@ -197,17 +522,6 @@ def _format_local_day_key(iso_str: str, tz_offset_minutes: Optional[int]) -> str
         return local_dt.strftime("%Y-%m-%d")
     except Exception:
         return iso_str[:10] if len(iso_str) >= 10 else "unknown"
-
-
-def _matching_action_codes_for_token(token: str) -> List[str]:
-    tok = (token or "").strip().lower()
-    if not tok:
-        return []
-    matches: List[str] = []
-    for code, text in _AUDIT_ACTION_SEARCH_TEXT.items():
-        if tok in text or tok in code:
-            matches.append(code)
-    return matches
 
 
 def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
@@ -1286,12 +1600,11 @@ class SqliteAuthMixin:
         action: Optional[str] = None,
         area: Optional[str] = None,
         actor_id: Optional[str] = None,
-        search: Optional[str] = None,
-        has_documents_table: bool = False,
     ) -> Tuple[str, List[Any], str, List[Any]]:
         """
         Builds (base_where_sql, base_params, full_where_sql, full_params).
         base_where excludes the area/action filter so facet counts reconcile with All.
+        Free-text search is applied strictly over resolved visible fields (never raw metadata).
         """
         base_clauses: List[str] = []
         base_params: List[Any] = []
@@ -1299,50 +1612,6 @@ class SqliteAuthMixin:
         if actor_id and actor_id.strip():
             base_clauses.append("a.actor_id = ?")
             base_params.append(actor_id.strip())
-
-        if search and search.strip():
-            tokens = [t.strip().lower() for t in search.strip().split() if t.strip()][:10]
-            for tok in tokens:
-                escaped = _escape_like_sql(tok)
-                like_val = f"%{escaped}%"
-                or_clauses = [
-                    "LOWER(a.action) LIKE ? ESCAPE '\\'",
-                    "LOWER(a.actor_id) LIKE ? ESCAPE '\\'",
-                    "LOWER(a.metadata) LIKE ? ESCAPE '\\'",
-                    "LOWER(COALESCE(a.resource_id, '')) LIKE ? ESCAPE '\\'",
-                    "LOWER(COALESCE(a.resource_type, '')) LIKE ? ESCAPE '\\'",
-                    (
-                        "EXISTS (SELECT 1 FROM users u WHERE (u.id = a.actor_id OR u.id = a.resource_id) "
-                        "AND (LOWER(u.name) LIKE ? ESCAPE '\\' OR LOWER(u.email) LIKE ? ESCAPE '\\'))"
-                    ),
-                    (
-                        "EXISTS (SELECT 1 FROM workspaces w WHERE (w.id = a.workstation_id OR w.id = a.resource_id) "
-                        "AND LOWER(w.name) LIKE ? ESCAPE '\\')"
-                    ),
-                ]
-                tok_params: List[Any] = [
-                    like_val,
-                    like_val,
-                    like_val,
-                    like_val,
-                    like_val,
-                    like_val,
-                    like_val,
-                    like_val,
-                ]
-                if has_documents_table:
-                    or_clauses.append(
-                        "EXISTS (SELECT 1 FROM documents d WHERE d.id = a.resource_id "
-                        "AND LOWER(COALESCE(d.original_filename, '')) LIKE ? ESCAPE '\\')"
-                    )
-                    tok_params.append(like_val)
-                matched_codes = _matching_action_codes_for_token(tok)
-                if matched_codes:
-                    placeholders = ",".join("?" for _ in matched_codes)
-                    or_clauses.append(f"LOWER(a.action) IN ({placeholders})")
-                    tok_params.extend(matched_codes)
-                base_clauses.append(f"({' OR '.join(or_clauses)})")
-                base_params.extend(tok_params)
 
         full_clauses = list(base_clauses)
         full_params = list(base_params)
@@ -1370,166 +1639,121 @@ class SqliteAuthMixin:
         full_where_sql = f"WHERE {' AND '.join(full_clauses)}" if full_clauses else ""
         return base_where_sql, base_params, full_where_sql, full_params
 
-    def list_audit_logs_page(
+    @staticmethod
+    def _matches_area_or_action(action_value: str, *, area: Optional[str], action: Optional[str]) -> bool:
+        if area and area.strip() and area.strip().lower() != "all":
+            return audit_area_for_action(action_value) == area.strip().lower()
+        if action and action.strip():
+            a_low = (action_value or "").lower()
+            tokens = [t.strip().lower() for t in action.split(",") if t.strip()][:10]
+            return any(tok in a_low for tok in tokens) if tokens else True
+        return True
+
+    def _enrich_audit_rows(
         self,
+        conn: sqlite3.Connection,
+        rows: List[sqlite3.Row],
         *,
-        action: Optional[str] = None,
-        area: Optional[str] = None,
-        actor_id: Optional[str] = None,
-        search: Optional[str] = None,
-        page: int = 1,
-        page_size: int = 50,
-        tz_offset_minutes: Optional[int] = None,
-    ) -> Dict[str, Any]:
-        page = max(1, page)
-        page_size = max(1, min(100, page_size))
-        offset = (page - 1) * page_size
+        has_docs: bool,
+    ) -> List[Tuple[Dict[str, Any], Optional[str], Optional[str]]]:
+        """Batch-resolves user, workspace, and document display names without N+1 queries."""
+        user_ids = {
+            str(uid)
+            for r in rows
+            for uid in (r["actor_id"], r["resource_id"])
+            if uid and str(uid) not in ("anonymous", "system")
+        }
+        ws_ids = {
+            str(wid)
+            for r in rows
+            for wid in (r["workstation_id"], r["resource_id"])
+            if wid and str(wid).startswith("ws_")
+        }
+        doc_ids = {
+            str(r["resource_id"])
+            for r in rows
+            if r["resource_id"] and str(r["resource_type"] or "").lower() == "document"
+        }
 
-        with self._get_connection() as conn:
-            has_docs = _table_exists(conn, "documents")
-            base_where_sql, base_params, full_where_sql, full_params = self._build_audit_where(
-                action=action,
-                area=area,
-                actor_id=actor_id,
-                search=search,
-                has_documents_table=has_docs,
-            )
-
-            # Backend facet counts ignore the active area/action chip so chips reconcile with All.
-            facets: Dict[str, int] = {
-                "all": 0,
-                "auth": 0,
-                "users": 0,
-                "documents": 0,
-                "workspaces": 0,
-                "admin": 0,
-            }
-            for frow in conn.execute(
-                f"SELECT a.action, COUNT(*) AS cnt FROM audit_logs a {base_where_sql} GROUP BY a.action",
-                tuple(base_params),
+        user_lookup: Dict[str, Dict[str, str]] = {}
+        if user_ids:
+            placeholders = ",".join("?" for _ in user_ids)
+            for urow in conn.execute(
+                f"SELECT id, name, email FROM users WHERE id IN ({placeholders})",
+                tuple(user_ids),
             ).fetchall():
-                cnt = int(frow["cnt"] or 0)
-                bucket = audit_area_for_action(str(frow["action"] or ""))
-                facets[bucket] = facets.get(bucket, 0) + cnt
-                facets["all"] += cnt
+                user_lookup[str(urow["id"])] = {
+                    "name": str(urow["name"]),
+                    "email": str(urow["email"]),
+                }
 
-            total = int(
-                conn.execute(
-                    f"SELECT COUNT(*) AS cnt FROM audit_logs a {full_where_sql}",
-                    tuple(full_params),
-                ).fetchone()["cnt"]
-                or 0
-            )
+        ws_lookup: Dict[str, str] = {}
+        if ws_ids:
+            placeholders = ",".join("?" for _ in ws_ids)
+            for wrow in conn.execute(
+                f"SELECT id, name FROM workspaces WHERE id IN ({placeholders})",
+                tuple(ws_ids),
+            ).fetchall():
+                ws_lookup[str(wrow["id"])] = str(wrow["name"])
 
-            # Full day totals across all pages for the active filters.
-            day_counts: Dict[str, int] = {}
+        doc_lookup: Dict[str, str] = {}
+        if has_docs and doc_ids:
+            placeholders = ",".join("?" for _ in doc_ids)
             for drow in conn.execute(
-                f"SELECT a.created_at FROM audit_logs a {full_where_sql}",
-                tuple(full_params),
+                f"SELECT id, original_filename FROM documents WHERE id IN ({placeholders})",
+                tuple(doc_ids),
             ).fetchall():
-                dkey = _format_local_day_key(str(drow["created_at"] or ""), tz_offset_minutes)
-                day_counts[dkey] = day_counts.get(dkey, 0) + 1
+                if drow["original_filename"]:
+                    doc_lookup[str(drow["id"])] = str(drow["original_filename"])
 
-            rows = conn.execute(
-                f"""
-                SELECT a.id, a.actor_id, a.role, a.organization_id, a.workstation_id,
-                       a.action, a.resource_type, a.resource_id, a.metadata, a.created_at
-                FROM audit_logs a
-                {full_where_sql}
-                ORDER BY a.created_at DESC
-                LIMIT ? OFFSET ?
-                """,
-                tuple(full_params) + (page_size, offset),
-            ).fetchall()
+        enriched: List[Tuple[Dict[str, Any], Optional[str], Optional[str]]] = []
+        for r in rows:
+            try:
+                meta = json.loads(r["metadata"]) if r["metadata"] else {}
+            except Exception:
+                meta = {}
+            safe_meta = _sanitize_audit_metadata(meta)
 
-            # Batch-resolve user, workspace, and document display names without N+1 queries.
-            user_ids = {
-                str(uid)
-                for r in rows
-                for uid in (r["actor_id"], r["resource_id"])
-                if uid and str(uid) not in ("anonymous", "system")
-            }
-            ws_ids = {
-                str(wid)
-                for r in rows
-                for wid in (r["workstation_id"], r["resource_id"])
-                if wid and str(wid).startswith("ws_")
-            }
-            doc_ids = {
-                str(r["resource_id"])
-                for r in rows
-                if r["resource_id"] and str(r["resource_type"] or "").lower() == "document"
-            }
+            actor_id_str = str(r["actor_id"] or "")
+            res_id_str = str(r["resource_id"]) if r["resource_id"] else None
+            ws_id_str = str(r["workstation_id"]) if r["workstation_id"] else None
+            res_type_str = str(r["resource_type"] or "").lower()
 
-            user_lookup: Dict[str, Dict[str, str]] = {}
-            if user_ids:
-                placeholders = ",".join("?" for _ in user_ids)
-                for urow in conn.execute(
-                    f"SELECT id, name, email FROM users WHERE id IN ({placeholders})",
-                    tuple(user_ids),
-                ).fetchall():
-                    user_lookup[str(urow["id"])] = {
-                        "name": str(urow["name"]),
-                        "email": str(urow["email"]),
-                    }
+            actor_info = user_lookup.get(actor_id_str)
+            actor_name: Optional[str] = actor_info["name"] if actor_info else None
+            actor_email: Optional[str] = actor_info["email"] if actor_info else None
 
-            ws_lookup: Dict[str, str] = {}
-            if ws_ids:
-                placeholders = ",".join("?" for _ in ws_ids)
-                for wrow in conn.execute(
-                    f"SELECT id, name FROM workspaces WHERE id IN ({placeholders})",
-                    tuple(ws_ids),
-                ).fetchall():
-                    ws_lookup[str(wrow["id"])] = str(wrow["name"])
+            doc_filename: Optional[str] = None
+            if res_type_str == "document":
+                meta_fn = safe_meta.get("filename")
+                if isinstance(meta_fn, str) and meta_fn.strip():
+                    doc_filename = meta_fn.strip()
+                elif res_id_str:
+                    doc_filename = doc_lookup.get(res_id_str)
 
-            doc_lookup: Dict[str, str] = {}
-            if has_docs and doc_ids:
-                placeholders = ",".join("?" for _ in doc_ids)
-                for drow in conn.execute(
-                    f"SELECT id, original_filename FROM documents WHERE id IN ({placeholders})",
-                    tuple(doc_ids),
-                ).fetchall():
-                    if drow["original_filename"]:
-                        doc_lookup[str(drow["id"])] = str(drow["original_filename"])
-
-            out: List[Dict[str, Any]] = []
-            for r in rows:
-                try:
-                    meta = json.loads(r["metadata"]) if r["metadata"] else {}
-                except Exception:
-                    meta = {}
-                safe_meta = _sanitize_audit_metadata(meta)
-
-                actor_id_str = str(r["actor_id"] or "")
-                res_id_str = str(r["resource_id"]) if r["resource_id"] else None
-                ws_id_str = str(r["workstation_id"]) if r["workstation_id"] else None
-                res_type_str = str(r["resource_type"] or "").lower()
-
-                actor_info = user_lookup.get(actor_id_str)
-                actor_name: Optional[str] = actor_info["name"] if actor_info else None
-                actor_email: Optional[str] = actor_info["email"] if actor_info else None
-
-                target_name: Optional[str] = None
-                if res_id_str and res_id_str != actor_id_str:
-                    if res_type_str in ("workspace", "vault"):
-                        target_name = ws_lookup.get(res_id_str)
-                    elif res_type_str == "document":
-                        meta_fn = safe_meta.get("filename")
-                        if isinstance(meta_fn, str) and meta_fn.strip():
-                            target_name = meta_fn.strip()
-                        else:
-                            target_name = doc_lookup.get(res_id_str)
+            target_name: Optional[str] = None
+            target_email: Optional[str] = None
+            if res_id_str and res_id_str != actor_id_str:
+                if res_type_str in ("workspace", "vault"):
+                    target_name = ws_lookup.get(res_id_str)
+                elif res_type_str == "document":
+                    target_name = doc_filename
+                else:
+                    target_info = user_lookup.get(res_id_str)
+                    if target_info:
+                        target_name = target_info["name"]
+                        target_email = target_info["email"]
                     else:
-                        target_info = user_lookup.get(res_id_str)
-                        target_name = target_info["name"] if target_info else ws_lookup.get(res_id_str)
+                        target_name = ws_lookup.get(res_id_str)
 
-                workspace_name: Optional[str] = None
-                if ws_id_str and ws_id_str in ws_lookup:
-                    workspace_name = ws_lookup[ws_id_str]
-                elif res_id_str and res_id_str in ws_lookup:
-                    workspace_name = ws_lookup[res_id_str]
+            workspace_name: Optional[str] = None
+            if ws_id_str and ws_id_str in ws_lookup:
+                workspace_name = ws_lookup[ws_id_str]
+            elif res_id_str and res_id_str in ws_lookup:
+                workspace_name = ws_lookup[res_id_str]
 
-                out.append(
+            enriched.append(
+                (
                     {
                         "id": r["id"],
                         "actorId": r["actor_id"],
@@ -1545,10 +1769,144 @@ class SqliteAuthMixin:
                         "targetName": target_name,
                         "metadata": safe_meta,
                         "createdAt": r["created_at"],
-                    }
+                    },
+                    doc_filename,
+                    target_email,
                 )
+            )
+        return enriched
+
+    def list_audit_logs_page(
+        self,
+        *,
+        action: Optional[str] = None,
+        area: Optional[str] = None,
+        actor_id: Optional[str] = None,
+        search: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 50,
+        tz_offset_minutes: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        page = max(1, page)
+        page_size = max(1, min(100, page_size))
+        offset = (page - 1) * page_size
+        norm_query = _normalize_search_text(search or "")
+        tokens = [t for t in norm_query.split() if t][:10]
+
+        with self._get_connection() as conn:
+            has_docs = _table_exists(conn, "documents")
+            base_where_sql, base_params, full_where_sql, full_params = self._build_audit_where(
+                action=action,
+                area=area,
+                actor_id=actor_id,
+            )
+
+            # Empty search keeps fast SQL pagination and aggregation.
+            if not tokens:
+                facets: Dict[str, int] = {
+                    "all": 0,
+                    "auth": 0,
+                    "users": 0,
+                    "documents": 0,
+                    "workspaces": 0,
+                    "admin": 0,
+                }
+                for frow in conn.execute(
+                    f"SELECT a.action, COUNT(*) AS cnt FROM audit_logs a {base_where_sql} GROUP BY a.action",
+                    tuple(base_params),
+                ).fetchall():
+                    cnt = int(frow["cnt"] or 0)
+                    bucket = audit_area_for_action(str(frow["action"] or ""))
+                    facets[bucket] = facets.get(bucket, 0) + cnt
+                    facets["all"] += cnt
+
+                total = int(
+                    conn.execute(
+                        f"SELECT COUNT(*) AS cnt FROM audit_logs a {full_where_sql}",
+                        tuple(full_params),
+                    ).fetchone()["cnt"]
+                    or 0
+                )
+
+                day_counts: Dict[str, int] = {}
+                for drow in conn.execute(
+                    f"SELECT a.created_at FROM audit_logs a {full_where_sql}",
+                    tuple(full_params),
+                ).fetchall():
+                    dkey = _format_local_day_key(str(drow["created_at"] or ""), tz_offset_minutes)
+                    day_counts[dkey] = day_counts.get(dkey, 0) + 1
+
+                rows = conn.execute(
+                    f"""
+                    SELECT a.id, a.actor_id, a.role, a.organization_id, a.workstation_id,
+                           a.action, a.resource_type, a.resource_id, a.metadata, a.created_at
+                    FROM audit_logs a
+                    {full_where_sql}
+                    ORDER BY a.created_at DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    tuple(full_params) + (page_size, offset),
+                ).fetchall()
+                out = [entry for entry, _, _ in self._enrich_audit_rows(conn, rows, has_docs=has_docs)]
+                return {
+                    "data": out,
+                    "total": total,
+                    "facets": facets,
+                    "dayCounts": day_counts,
+                }
+
+            # Free-text search matches strictly over resolved visible meaningful fields
+            # (never raw metadata / previousStatus / hidden IDs) and ranks exact phrase matches first.
+            base_rows = conn.execute(
+                f"""
+                SELECT a.id, a.actor_id, a.role, a.organization_id, a.workstation_id,
+                       a.action, a.resource_type, a.resource_id, a.metadata, a.created_at
+                FROM audit_logs a
+                {base_where_sql}
+                ORDER BY a.created_at DESC
+                """,
+                tuple(base_params),
+            ).fetchall()
+            enriched_all = self._enrich_audit_rows(conn, base_rows, has_docs=has_docs)
+
+            facets = {
+                "all": 0,
+                "auth": 0,
+                "users": 0,
+                "documents": 0,
+                "workspaces": 0,
+                "admin": 0,
+            }
+            matched_full: List[Tuple[int, Dict[str, Any]]] = []
+            day_counts = {}
+
+            for entry, doc_filename, target_email in enriched_all:
+                sentence_norm, combined_norm = _build_audit_searchable_fields(
+                    entry=entry,
+                    doc_filename=doc_filename,
+                    target_email=target_email,
+                )
+                rank = _match_audit_search(sentence_norm, combined_norm, norm_query, tokens)
+                if rank is None:
+                    continue
+                bucket = audit_area_for_action(str(entry["action"] or ""))
+                facets[bucket] = facets.get(bucket, 0) + 1
+                facets["all"] += 1
+
+                if not self._matches_area_or_action(str(entry["action"] or ""), area=area, action=action):
+                    continue
+                matched_full.append((rank, entry))
+                dkey = _format_local_day_key(str(entry["createdAt"] or ""), tz_offset_minutes)
+                day_counts[dkey] = day_counts.get(dkey, 0) + 1
+
+            # Stable sort keeps newest-first within each relevance tier.
+            matched_full.sort(key=lambda pair: pair[1]["createdAt"] or "", reverse=True)
+            matched_full.sort(key=lambda pair: pair[0])
+
+            total = len(matched_full)
+            page_entries = [entry for _, entry in matched_full[offset : offset + page_size]]
             return {
-                "data": out,
+                "data": page_entries,
                 "total": total,
                 "facets": facets,
                 "dayCounts": day_counts,
