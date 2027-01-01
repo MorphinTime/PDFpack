@@ -9,12 +9,10 @@ import {
   LogOut,
   Menu,
   Shield,
-  Trash2,
   UserRound,
 } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { checkAuthStatus, logoutWorkstation } from '../lib/api';
-import { WipeDataModal } from './WipeDataModal';
 import { AccountSettingsModal } from './AccountSettingsModal';
 import { MOTION_DUR, prefersReducedMotion } from '../lib/motion';
 
@@ -49,7 +47,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
 
   const [isRendered, setIsRendered] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
-  const [wipeModalOpen, setWipeModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [authUser, setAuthUser] = useState<MenuAuthUser | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -374,29 +371,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
             </button>
           </div>
 
-          <div className="header-menu-divider" role="separator" />
-
-          {/* Destructive Zone — Isolated & Visually Distinct */}
-          <div className="header-menu-section header-menu-section--danger" role="group" aria-label="Danger zone">
-            <button
-              type="button"
-              role="menuitem"
-              className="header-menu-item header-menu-item--danger"
-              onClick={() => {
-                closeMenu(false);
-                setWipeModalOpen(true);
-              }}
-            >
-              <span className="header-menu-item-icon" aria-hidden="true">
-                <Trash2 size={16} strokeWidth={1.85} />
-              </span>
-              <span className="header-menu-item-copy">
-                <span className="header-menu-item-label">Wipe data</span>
-                <span className="header-menu-item-hint">Delete all vault PDFs</span>
-              </span>
-            </button>
-          </div>
-
           {/* Quiet Version Footer */}
           <div className="header-menu-footer">
             <span>PDFpack</span>
@@ -404,16 +378,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
           </div>
         </div>
       )}
-
-      <WipeDataModal
-        isOpen={wipeModalOpen}
-        onClose={(restoreFocus) => {
-          setWipeModalOpen(false);
-          if (restoreFocus) {
-            triggerRef.current?.focus();
-          }
-        }}
-      />
 
       <AccountSettingsModal
         isOpen={accountModalOpen}

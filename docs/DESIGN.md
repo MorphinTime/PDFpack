@@ -172,7 +172,7 @@ In [Button.tsx](../frontend/src/components/ui/Button.tsx):
 - Both slots run through `decorateIcon`, which clones valid React elements with `'aria-hidden': true`. For component icons (such as `lucide-react`), it fills in `size={16}` and `strokeWidth={1.75}` if the caller did not pass them explicitly.
 - Direct `<svg>` children inside `.btn-*` get `flex-shrink: 0` so icons never compress next to long labels.
 
-For destructive actions that need deliberate confirmation (such as Wipe Data or Reset Cover Page), use `HoldToConfirmButton` instead of a standard button.
+For destructive actions that need deliberate confirmation (such as Empty Vault, Delete Account, or Reset Cover Page), use `HoldToConfirmButton` instead of a standard button.
 
 ## Shell & Panes
 

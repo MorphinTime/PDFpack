@@ -1338,6 +1338,91 @@ class SqliteAuthMixin:
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
+
+    def check_can_delete_own_account(self, *, user_id: str) -> Dict[str, Any]:
+        """Checks existence and last-admin guard before a user deletes their own account."""
+        with self._get_connection() as conn:
+            row = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is None:
+                raise AuthDomainError("USER_NOT_FOUND", "Account not found.")
+            cur_status = _normalize_user_status(row["status"])
+            if row["role"] == "admin" and cur_status == "approved":
+                active_admins = int(
+                    conn.execute(
+                        "SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND status = 'approved'"
+                    ).fetchone()["cnt"]
+                    or 0
+                )
+                if active_admins <= 1:
+                    raise AuthDomainError(
+                        "LAST_ADMIN",
+                        "You are the last active admin. Promote another admin before deleting your account.",
+                    )
+            return _row_to_user(row)
+
+    def delete_own_account_record(
+        self,
+        *,
+        user_id: str,
+        deleted_documents: int = 0,
+    ) -> Dict[str, Any]:
+        """
+        Atomically deletes the caller's own account with last-admin protection.
+        Preserves the audit log with a minimal, PII-free `user.self_delete` event.
+        """
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                row = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
+                if row is None:
+                    raise AuthDomainError("USER_NOT_FOUND", "Account not found.")
+
+                cur_status = _normalize_user_status(row["status"])
+                cur_role = str(row["role"])
+                if cur_role == "admin" and cur_status == "approved":
+                    active_admins = int(
+                        conn.execute(
+                            "SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND status = 'approved'"
+                        ).fetchone()["cnt"]
+                        or 0
+                    )
+                    if active_admins <= 1:
+                        raise AuthDomainError(
+                            "LAST_ADMIN",
+                            "You are the last active admin. Promote another admin before deleting your account.",
+                        )
+
+                ws_id = row["workspace_id"]
+                conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=user_id,
+                    role=cur_role,
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=None,
+                    action="user.self_delete",
+                    resource_type="user",
+                    resource_id=user_id,
+                    metadata={
+                        "previousRole": cur_role,
+                        "previousStatus": cur_status,
+                        "workspaceAction": "deleted" if ws_id or deleted_documents > 0 else "none",
+                        "deletedDocuments": deleted_documents,
+                    },
+                )
+                conn.execute("COMMIT")
+                return {
+                    "deleted": True,
+                    "id": user_id,
+                    "kind": "user",
+                    "previousStatus": cur_status,
+                    "workspaceAction": "deleted" if ws_id or deleted_documents > 0 else "none",
+                    "workspaceId": ws_id,
+                    "deletedDocuments": deleted_documents,
+                }
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
             finally:
                 conn.close()
 

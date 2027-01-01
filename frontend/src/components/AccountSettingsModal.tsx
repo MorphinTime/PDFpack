@@ -15,9 +15,12 @@ import {
   LogOut,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   UserRound,
   X,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { useWorkstationStore } from '../store/useWorkstationStore';
 import { Button } from './ui/Button';
 import { Switch } from './ui/Switch';
 import { SlidingPill } from './SlidingIndicator';
@@ -26,6 +29,7 @@ import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
 import {
   changePin,
+  deleteOwnAccount,
   fetchAccount,
   fetchAccountActivity,
   logoutAllSessions,
@@ -145,7 +149,17 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
   const [pinSaving, setPinSaving] = useState(false);
   const [pinSaved, setPinSaved] = useState(false);
   const [pinSubmitted, setPinSubmitted] = useState(false);
+  const { vaultCount, emptyEntireVault } = useWorkstationStore(
+    useShallow((s) => ({
+      vaultCount: s.vaultDocuments.length,
+      emptyEntireVault: s.emptyEntireVault,
+    }))
+  );
   const [sessionBusy, setSessionBusy] = useState(false);
+  const [emptyVaultBusy, setEmptyVaultBusy] = useState(false);
+  const [deleteAccountPin, setDeleteAccountPin] = useState('');
+  const [showDeleteAccountPin, setShowDeleteAccountPin] = useState(false);
+  const [deleteAccountBusy, setDeleteAccountBusy] = useState(false);
 
   // Activity state
   const [activityItems, setActivityItems] = useState<AccountActivityItem[]>([]);
@@ -209,6 +223,10 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
       setShowCurrentPin(false);
       setShowNewPin(false);
       setShowConfirmPin(false);
+      setEmptyVaultBusy(false);
+      setDeleteAccountPin('');
+      setShowDeleteAccountPin(false);
+      setDeleteAccountBusy(false);
       setActivityLoadedOnce(false);
       setActivityItems([]);
       setActivityPage(1);
@@ -408,6 +426,38 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
     } catch (err: unknown) {
       setSessionBusy(false);
       showError(err instanceof Error ? err.message : 'Could not sign out from all devices.');
+    }
+  };
+
+  const handleEmptyVault = async () => {
+    setEmptyVaultBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await emptyEntireVault();
+      setNotice('Your vault is now empty.');
+      setActivityLoadedOnce(false);
+    } catch (err: unknown) {
+      showError(err instanceof Error ? err.message : 'Could not empty your vault.');
+    } finally {
+      setEmptyVaultBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    const pin = deleteAccountPin.trim();
+    if (!pin) {
+      showError('Enter your current PIN to delete your account.');
+      return;
+    }
+    setDeleteAccountBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await deleteOwnAccount(pin);
+    } catch (err: unknown) {
+      setDeleteAccountBusy(false);
+      showError(err instanceof Error ? err.message : 'Could not delete your account.');
     }
   };
 
@@ -910,7 +960,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                       <HoldToConfirmButton
                         className={styles.holdBtn}
                         holdMs={1200}
-                        disabled={sessionBusy}
+                        disabled={sessionBusy || deleteAccountBusy}
                         ariaBusy={sessionBusy}
                         ariaLabel="Hold to sign out all devices"
                         onConfirm={handleLogoutAll}
@@ -921,6 +971,101 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                           <LogOut size={14} strokeWidth={1.85} aria-hidden="true" />
                         )}
                         <span>{sessionBusy ? 'Signing out…' : 'Sign out all devices'}</span>
+                      </HoldToConfirmButton>
+                      <span className={styles.holdHint}>Hold for 1.2s to confirm</span>
+                    </div>
+                  </section>
+
+                  <section className={styles.dangerCard} aria-label="Empty vault">
+                    <div className={styles.sectionHeading}>
+                      <Trash2 size={15} strokeWidth={1.85} color="var(--danger-text)" aria-hidden="true" />
+                      <h3 className={styles.dangerTitle}>Empty vault</h3>
+                    </div>
+                    <p className={styles.helperText}>
+                      Delete all PDFs in your vault. Your account stays active and you stay signed in.
+                      {vaultCount > 0 ? ` (${vaultCount} ${vaultCount === 1 ? 'file' : 'files'} currently stored)` : ''}
+                    </p>
+                    <div className={styles.dangerActions}>
+                      <HoldToConfirmButton
+                        className={styles.holdBtn}
+                        holdMs={1200}
+                        disabled={emptyVaultBusy || vaultCount === 0 || deleteAccountBusy}
+                        ariaBusy={emptyVaultBusy}
+                        ariaLabel="Hold to empty vault"
+                        onConfirm={handleEmptyVault}
+                      >
+                        {emptyVaultBusy ? (
+                          <Loader2 size={14} className="spin-slow" aria-hidden="true" />
+                        ) : (
+                          <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
+                        )}
+                        <span>
+                          {emptyVaultBusy
+                            ? 'Emptying…'
+                            : vaultCount === 0
+                              ? 'Vault is empty'
+                              : 'Empty vault'}
+                        </span>
+                      </HoldToConfirmButton>
+                      {vaultCount > 0 && (
+                        <span className={styles.holdHint}>Hold for 1.2s to confirm</span>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className={styles.dangerCard} aria-label="Delete account">
+                    <div className={styles.sectionHeading}>
+                      <Trash2 size={15} strokeWidth={1.85} color="var(--danger-text)" aria-hidden="true" />
+                      <h3 className={styles.dangerTitle}>Delete account</h3>
+                    </div>
+                    <p className={styles.helperText}>
+                      Delete your account, active sessions, and all PDFs in your vault. This cannot be undone.
+                    </p>
+                    <div className={styles.fieldGroup}>
+                      <label htmlFor="account-delete-pin" className={styles.fieldLabel}>
+                        Current PIN
+                      </label>
+                      <div className={styles.inputWrap}>
+                        <input
+                          id="account-delete-pin"
+                          type={showDeleteAccountPin ? 'text' : 'password'}
+                          autoComplete="current-password"
+                          className={`${styles.input} ${styles.inputWithAction}`}
+                          value={deleteAccountPin}
+                          onChange={(e) => setDeleteAccountPin(e.target.value)}
+                          disabled={deleteAccountBusy}
+                          placeholder="Enter current PIN to unlock"
+                        />
+                        <button
+                          type="button"
+                          className={styles.inputActionBtn}
+                          onClick={() => setShowDeleteAccountPin((v) => !v)}
+                          aria-label={showDeleteAccountPin ? 'Hide current PIN' : 'Show current PIN'}
+                          aria-pressed={showDeleteAccountPin}
+                        >
+                          {showDeleteAccountPin ? (
+                            <EyeOff size={15} aria-hidden="true" />
+                          ) : (
+                            <Eye size={15} aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <div className={styles.dangerActions}>
+                      <HoldToConfirmButton
+                        className={styles.holdBtn}
+                        holdMs={1200}
+                        disabled={deleteAccountBusy || !deleteAccountPin.trim()}
+                        ariaBusy={deleteAccountBusy}
+                        ariaLabel="Hold to delete account"
+                        onConfirm={handleDeleteAccount}
+                      >
+                        {deleteAccountBusy ? (
+                          <Loader2 size={14} className="spin-slow" aria-hidden="true" />
+                        ) : (
+                          <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
+                        )}
+                        <span>{deleteAccountBusy ? 'Deleting…' : 'Delete account'}</span>
                       </HoldToConfirmButton>
                       <span className={styles.holdHint}>Hold for 1.2s to confirm</span>
                     </div>

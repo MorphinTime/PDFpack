@@ -136,6 +136,12 @@ class ChangePinRequest(BaseModel):
     signOutOtherDevices: bool = False
 
 
+class DeleteOwnAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    currentPin: str = Field(..., min_length=1, max_length=64)
+    confirm: bool = False
+
+
 class PinResetRequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(..., min_length=3, max_length=254)
@@ -1180,6 +1186,126 @@ async def logout_all_sessions(
         metadata={"clientIp": _get_client_ip(request)},
     )
     return {"success": True, "message": "Signed out from all devices."}
+
+
+@router.delete("/account")
+async def delete_own_account(
+    req: DeleteOwnAccountRequest,
+    request: Request,
+    response: Response,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Permanently deletes the signed-in user's account and workspace documents while preserving the audit log."""
+    enforce_same_origin(request)
+    if not req.confirm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "CONFIRMATION_REQUIRED",
+                "message": "Confirm deletion before removing your account.",
+            },
+        )
+    await _check_rate_limit(request)
+
+    user = await asyncio.to_thread(repo.get_user_by_id, identity.user_id, include_pin_hash=True)
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+
+    lock_remaining = repo.get_user_lock_remaining_seconds(user)
+    if lock_remaining > 0:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Account temporarily locked. Try again in {max(1, lock_remaining // 60)} minute(s).",
+            headers={"Retry-After": str(lock_remaining)},
+        )
+
+    cur_pin = req.currentPin.strip()
+    ok = await asyncio.to_thread(verify_pin, user.get("pin_hash"), cur_pin)
+    if not ok:
+        ip_attempt = await _record_failed_attempt(request)
+        fail_info = await asyncio.to_thread(repo.record_pin_failure, identity.user_id)
+        if fail_info["retryAfterSeconds"] > 0:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=f"Too many failed attempts. Account locked for {max(1, fail_info['retryAfterSeconds'] // 60)} minute(s).",
+                headers={"Retry-After": str(fail_info["retryAfterSeconds"])},
+            )
+        if ip_attempt > _RATE_LIMIT_MAX_ATTEMPTS:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed attempts. Try again shortly.",
+                headers={"Retry-After": str(_RATE_LIMIT_WINDOW_SECONDS)},
+            )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={
+                "code": "INVALID_PIN",
+                "message": "Current PIN is incorrect.",
+            },
+        )
+
+    await _reset_rate_limit(request)
+
+    try:
+        target = await asyncio.to_thread(repo.check_can_delete_own_account, user_id=identity.user_id)
+    except AuthDomainError as exc:
+        if exc.code == "LAST_ADMIN":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": exc.code, "message": exc.message},
+            )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": exc.code, "message": exc.message},
+        )
+
+    # Revoke active sessions before destructive cleanup.
+    await revoke_user_sessions_async(identity.user_id)
+
+    deleted_docs = 0
+    ws_id = target.get("workspaceId") or identity.workstation_id
+    if ws_id:
+        from pdfpack_api.routes.admin import _delete_workspace_documents_sync
+
+        deleted_docs = await asyncio.to_thread(_delete_workspace_documents_sync, str(ws_id))
+
+    try:
+        result = await asyncio.to_thread(
+            repo.delete_own_account_record,
+            user_id=identity.user_id,
+            deleted_documents=deleted_docs,
+        )
+    except AuthDomainError as exc:
+        if exc.code == "LAST_ADMIN":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": exc.code, "message": exc.message},
+            )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": exc.code, "message": exc.message},
+        )
+
+    is_secure = _is_secure_request(request)
+    response.delete_cookie(
+        key="pdfpack_session",
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=is_secure,
+    )
+    response.delete_cookie(
+        key="pdfpack_workstation_session",
+        path="/",
+        samesite="lax",
+        secure=is_secure,
+    )
+
+    return {
+        "deleted": True,
+        "deletedDocuments": int(result.get("deletedDocuments") or 0),
+        "message": "Your account has been deleted.",
+    }
 
 
 # ---- Self-Service PIN Reset Request & One-Time Code Redemption ----

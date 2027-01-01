@@ -97,7 +97,6 @@ Redis 7 is shared between `api` and `worker` with AOF persistence and `noevictio
 | Auth rate limiting | `pdfpack:ratelimit:login:{ip}`, `pdfpack:ratelimit:register:{ip}` |
 | Sweeper leader lock | `pdfpack:lock:sweeper` |
 | L2 search snapshot cache | `pdfpack:search:snap:*`, `pdfpack:search:ver:*`, `pdfpack:search:fp:*` |
-| Wipe operation state | `pdfpack:wipe:op:*`, `active:*`, `idem:*`, `cancel:*`, `hb:*` |
 
 ## Vault storage
 
@@ -130,7 +129,7 @@ Nginx preserves HTTPS scheme via `CF-Visitor` and forwards `CF-Connecting-IP` ([
 
 ## Security and trust boundaries
 
-- **Ingress:** Only `reverse-proxy` publishes host ports, and only on `127.0.0.1`. Upload body limit is `500M` globally, tightened to `16k` on `/api/v1/auth/` and `/api/v1/vault/wipe`. `/metrics` is denied externally (`404`).
+- **Ingress:** Only `reverse-proxy` publishes host ports, and only on `127.0.0.1`. Upload body limit is `500M` globally, tightened to `16k` on `/api/v1/auth/`. `/metrics` is denied externally (`404`).
 - **Network isolation:** `pdfpack_worker_net` is `internal: true` (no external routing). Note that `worker` also attaches to `pdfpack_data_net` (`internal: false`) to reach `redis` and `postgres`.
 - **Container hardening:** `no-new-privileges:true` on application and data services; `cap_drop: ALL` on `reverse-proxy` (with minimal re-adds), `api`, and `worker`; `reverse-proxy` uses a read-only root filesystem with bounded `tmpfs`.
 - **Tenant isolation:** `assert_resource_access` returns `404` on org/workstation mismatches to prevent IDOR probing. Non-`admin` users cannot view or modify another workspace.
@@ -149,7 +148,7 @@ Nginx preserves HTTPS scheme via `CF-Visitor` and forwards `CF-Connecting-IP` ([
 - `/api/v1/admin/*` (`users`, `requests`, `settings`, `audit-logs`, `workspaces`)
 - `/api/v1/documents/*` (upload, chunked, `tus`, check-hash, quick-preview, progress, SSE events, preview/thumbnail/words, index, cancel, offload, download)
 - `/api/v1/documents/{id}/search`, `/suggest`, `/verify-hit`, `/semantic-search`
-- `/api/v1/vault/*` (`stats`, `suggest`, `search`, `bulk-delete`, `empty`, `wipe`, `wipe/operations`)
+- `/api/v1/vault/*` (`stats`, `suggest`, `search`, `bulk-delete`, `empty`)
 - `/api/v1/compare`
 - `/api/v1/workpack/export`, `/api/v1/documents/{id}/export`, `/api/v1/exports/{id}/download`, `/api/v1/exports/{id}/filename`
 

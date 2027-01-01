@@ -6,8 +6,6 @@ import {
   bulkDeleteVaultDocuments as apiBulkDeleteVaultDocuments,
   deleteDocument as apiDeleteDocument,
   emptyVault as apiEmptyVault,
-  wipeAllData as apiWipeAllData,
-  type WipeOptions,
   getVaultStats,
   listVaultDocuments,
   uploadDocument,
@@ -61,7 +59,6 @@ export type VaultAndBatchSlice = Pick<
   | 'deleteVaultDocument'
   | 'bulkDeleteVaultDocuments'
   | 'emptyEntireVault'
-  | 'wipeAllWorkstationData'
   | 'resetWorkstationStateAfterWipe'
   | 'cancelBatchItem'
   | 'cancelBatchUpload'
@@ -295,15 +292,6 @@ export const createVaultAndBatchSlice: StateCreator<
       vaultStats: null,
       batchUploadState: null,
     });
-  },
-
-  wipeAllWorkstationData: async (confirmationPhrase: string, options?: WipeOptions) => {
-    abortActivePipeline();
-    clearActiveDocumentPoll();
-    get().cancelBatchUpload();
-    const result = await apiWipeAllData(confirmationPhrase, options);
-    get().resetWorkstationStateAfterWipe();
-    return result;
   },
 
   cancelBatchItem: (itemId: string) => {

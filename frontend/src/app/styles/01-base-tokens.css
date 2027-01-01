@@ -951,8 +951,7 @@ body {
   transition: clip-path var(--hold-duration, 1600ms) linear;
 }
 
-.btn-primary .hold-confirm-fill,
-.wipe-modal-submit .hold-confirm-fill {
+.btn-primary .hold-confirm-fill {
   background-color: rgba(255, 255, 255, 0.26);
   box-shadow: inset -2px 0 0 rgba(255, 255, 255, 0.55);
 }
@@ -1094,7 +1093,6 @@ body {
   .idx-bar-track--live::after,
   .batch-rail--live::after,
   .batch-row,
-  .wipe-progress-bar:not(.wipe-progress-bar--determinate),
   .erm-cascade,
   .erm-btn-progress,
   .erm-tick-halo,

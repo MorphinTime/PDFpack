@@ -754,8 +754,7 @@
 
 /* Inputs & Textareas — crisp border feedback; focus rings appear instantly */
 .ui-select,
-.ui-search-input,
-.wipe-modal-input {
+.ui-search-input {
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard);
@@ -846,9 +845,6 @@
 .erm-filename-trigger,
 .erm-icon-action,
 .erm-preview-btn,
-.wipe-modal-btn,
-.wipe-modal-close,
-.wipe-modal-submit,
 .tutorial-example-chip,
 .header-search-opt-pill,
 .btn-press-soft {
@@ -883,9 +879,6 @@
 .erm-expand-btn:active:not(:disabled),
 .erm-icon-action:active:not(:disabled),
 .erm-preview-btn:active:not(:disabled),
-.wipe-modal-btn:active:not(:disabled),
-.wipe-modal-close:active:not(:disabled),
-.wipe-modal-submit:active:not(:disabled),
 .tutorial-example-chip:active:not(:disabled),
 .header-search-opt-pill:active:not(:disabled) {
   scale: var(--press-scale);
@@ -952,8 +945,7 @@
   .cp-tm-apply-btn--primary:hover:not(:disabled),
   .cp-tm-save-cta:hover:not(:disabled),
   .cp-tm-sub-submit:hover:not(:disabled),
-  .orient-btn-confirm:hover:not(:disabled),
-  .wipe-modal-submit:hover:not(:disabled) {
+  .orient-btn-confirm:hover:not(:disabled) {
     translate: 0 -1px;
   }
   .cp-tm-row:hover:not(:disabled),
@@ -965,8 +957,7 @@
   .ui-modal-close:hover:not(:disabled),
   .cp-tm-close-btn:hover:not(:disabled),
   .orient-close-btn:hover:not(:disabled),
-  .erm-close-btn:hover:not(:disabled),
-  .wipe-modal-close:hover:not(:disabled) {
+  .erm-close-btn:hover:not(:disabled) {
     scale: 1.04;
   }
 }
@@ -1068,9 +1059,6 @@
   .erm-preview-btn:hover:not(:disabled),
   .erm-sheet-row:hover,
   .erm-close-btn:hover:not(:disabled),
-  .wipe-modal-submit:hover:not(:disabled),
-  .wipe-modal-btn:hover:not(:disabled),
-  .wipe-modal-close:hover:not(:disabled),
   .tutorial-example-chip:hover:not(:disabled),
   .header-search-opt-pill:hover:not(:disabled),
   .ui-modal-close:hover:not(:disabled),

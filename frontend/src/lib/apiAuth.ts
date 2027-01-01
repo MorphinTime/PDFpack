@@ -388,6 +388,30 @@ export async function logoutAllSessions(): Promise<void> {
   }
 }
 
+export async function deleteOwnAccount(currentPin: string): Promise<{
+  deleted: boolean;
+  deletedDocuments: number;
+  message: string;
+}> {
+  const res = await apiFetch(`${API_BASE}/auth/account`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ currentPin, confirm: true }),
+  });
+  if (!res.ok) throw await parseError(res, 'Could not delete your account.');
+  const data = await res.json();
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem('pdfpack_session_started_at');
+      window.sessionStorage.setItem('pdfpack_curtain_close', '1');
+    } catch {
+      // Ignore storage restrictions
+    }
+    window.location.href = '/login';
+  }
+  return data;
+}
+
 // ---- Admin API ----
 
 export async function fetchAdminUsers(params: {
