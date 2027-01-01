@@ -1,10 +1,8 @@
 """
-Tests for Send Request idempotency and hidden WhatsApp Notify Admin redirect.
+Tests for Send Request idempotency and in-app Notify Admin ticket flow.
 """
 
 from __future__ import annotations
-
-from urllib.parse import parse_qs, urlparse
 
 from fastapi.testclient import TestClient
 import pytest
@@ -29,7 +27,6 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "REQUIRE_AUTH", True)
     monkeypatch.setattr(settings, "ENVIRONMENT", "test")
     monkeypatch.setattr(settings, "REDIS_URL", "")
-    monkeypatch.setattr(settings, "ADMIN_WHATSAPP_NUMBER", "+15550199999")
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://pdfpack.test")
 
     auth_routes._login_attempts_fallback.clear()
@@ -102,8 +99,8 @@ def test_register_idempotency_replay_and_mismatch(isolated_env):
     assert len(matching) == 1
 
 
-def test_notify_admin_one_tap_redirect_headers_and_message(isolated_env):
-    client, _ = isolated_env
+def test_notify_admin_in_app_post_and_tamper_rejected(isolated_env):
+    client, test_repo = isolated_env
     res = client.post(
         "/api/v1/auth/register",
         json={
@@ -117,21 +114,18 @@ def test_notify_admin_one_tap_redirect_headers_and_message(isolated_env):
     assert res.status_code == 201, res.text
     notify_url = res.json()["notifyUrl"]
     assert notify_url.startswith("/api/v1/auth/notify-admin?ticket=")
+    ticket = notify_url.split("ticket=", 1)[1]
 
-    redir = client.get(notify_url, follow_redirects=False)
-    assert redir.status_code == 302
-    assert redir.headers.get("referrer-policy") == "no-referrer"
-    assert "no-store" in (redir.headers.get("cache-control") or "")
+    posted = client.post("/api/v1/auth/notify-admin", json={"ticket": ticket})
+    assert posted.status_code == 200
+    assert posted.json()["ok"] is True
+    assert posted.json()["channel"] == "in_app"
 
-    location = redir.headers.get("location", "")
-    parsed = urlparse(location)
-    assert parsed.scheme == "https"
-    assert parsed.netloc == "wa.me"
-    qs = parse_qs(parsed.query)
-    msg = qs.get("text", [""])[0]
-    assert "Notify Tester" in msg
-    assert "notify@pdfpack.test" in msg
-    assert "https://pdfpack.test/admin?tab=users&status=pending" in msg
+    user = test_repo.get_user_by_email("notify@pdfpack.test")
+    assert user is not None and user["notifiedAt"] is not None
 
-    bad = client.get("/api/v1/auth/notify-admin?ticket=tampered.signature", follow_redirects=False)
+    bad = client.post("/api/v1/auth/notify-admin", json={"ticket": "tampered.signature"})
     assert bad.status_code == 400
+
+    # GET redirect endpoint is removed
+    assert client.get(notify_url, follow_redirects=False).status_code == 405

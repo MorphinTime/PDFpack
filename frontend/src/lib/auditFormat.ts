@@ -320,10 +320,6 @@ export function formatAuditActionLabel(action: string): string {
       return 'Role changed';
     case 'admin.settings.approval_toggle':
       return 'Approval setting';
-    case 'admin.settings.whatsapp_updated':
-    case 'admin.settings.whatsapp_cleared':
-    case 'admin.settings.whatsapp_test_notify':
-      return 'Notifications';
     case 'document.copied_from_hash':
       return 'Document copied';
     case 'document.cloned_from_hash':
@@ -454,12 +450,6 @@ function formatSummaryAndNote(
       }
       return { summary: `${actor} changed the new user approval setting`, note: null };
     }
-    case 'admin.settings.whatsapp_updated':
-      return { summary: `${actor} updated the WhatsApp notification number`, note: null };
-    case 'admin.settings.whatsapp_cleared':
-      return { summary: `${actor} turned off WhatsApp notifications`, note: null };
-    case 'admin.settings.whatsapp_test_notify':
-      return { summary: `${actor} sent a test WhatsApp notification link`, note: null };
     case 'document.copied_from_hash':
       return { summary: `${actor} copied a document`, note: null };
     case 'document.cloned_from_hash':

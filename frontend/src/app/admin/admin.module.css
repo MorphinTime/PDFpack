@@ -607,22 +607,6 @@
   gap: 20px;
 }
 
-.settingBlock {
-  padding: 20px;
-  border-top: 1px solid var(--neutral-1);
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.settingHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
 .settingTitle {
   margin: 0 0 4px;
   font-size: var(--text-md);
@@ -636,66 +620,6 @@
   color: var(--muted);
   max-width: 620px;
   line-height: 1.45;
-}
-
-.maskedBox {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background-color: var(--canvas);
-  border: 1px solid var(--neutral-1);
-}
-
-.fieldGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 520px;
-}
-
-.fieldLabel {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--ink);
-}
-
-.inputRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.telInput {
-  flex: 1 1 220px;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-control);
-  background-color: var(--surface);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: var(--text-base);
-}
-
-.telInput:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-.fieldHint {
-  margin: 0;
-  font-size: var(--text-micro);
-  color: var(--faint);
-}
-
-.fieldError {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--danger-text);
 }
 
 .pagination {
@@ -788,8 +712,7 @@
     min-height: 44px;
     padding: 8px 12px;
   }
-  .searchInput,
-  .telInput {
+  .searchInput {
     min-width: 0;
     width: 100%;
     height: 44px;
@@ -799,10 +722,6 @@
   .settingRow {
     flex-direction: column;
     align-items: flex-start;
-  }
-  .inputRow {
-    flex-direction: column;
-    align-items: stretch;
   }
   .backLink {
     min-height: 44px;

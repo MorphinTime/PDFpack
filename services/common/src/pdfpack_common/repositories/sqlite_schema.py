@@ -223,6 +223,8 @@ class SqliteSchemaMixin:
                     """,
                     (datetime.now(timezone.utc).isoformat(),),
                 )
+                # Remove retired external notification number setting without affecting other app settings.
+                cursor.execute("DELETE FROM app_settings WHERE key LIKE 'admin_%_number'")
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS jobs (
                     id TEXT PRIMARY KEY,

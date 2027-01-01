@@ -27,11 +27,6 @@ class Settings(BaseSettings):
     REQUIRE_AUTH: bool = True
     APP_ACCESS_PASSWORD: str = "pdfpack2026"
     DEFAULT_USER_ROLE: str = "user"
-    ADMIN_WHATSAPP_NUMBER: Optional[str] = None
-    # Optional server-side Meta WhatsApp Cloud API credentials (no external messages sent until configured).
-    WHATSAPP_API_TOKEN: Optional[str] = None
-    WHATSAPP_PHONE_NUMBER_ID: Optional[str] = None
-    WHATSAPP_GRAPH_VERSION: str = "v21.0"
     WEBAUTHN_RP_ID: Optional[str] = None
     WEBAUTHN_RP_NAME: str = "PDFpack"
     WEBAUTHN_ORIGINS: List[str] = []

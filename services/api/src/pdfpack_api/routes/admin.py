@@ -11,21 +11,13 @@ from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict
 
 from pdfpack_api.auth import UserIdentity, require_role
-from pdfpack_api.config import settings
 from pdfpack_api.repository import repo
 from pdfpack_api.services.auth_service import (
-    build_whatsapp_test_redirect_url,
-    create_test_notify_ticket,
     enforce_same_origin,
-    mask_whatsapp_number,
-    normalize_whatsapp_number,
-    resolve_admin_whatsapp_number,
     revoke_user_sessions_async,
-    verify_test_notify_ticket,
 )
 from pdfpack_common.repositories.sqlite_auth import AuthDomainError
 
@@ -74,27 +66,16 @@ class DeleteRecordResponse(BaseModel):
 
 class AdminSettingsResponse(BaseModel):
     requireApproval: bool
-    whatsappNotifyConfigured: bool = False
-    whatsappNotifyMasked: Optional[str] = None
-    whatsappNotifySource: Literal["db", "env", "disabled", "none"] = "none"
 
 
 class AdminSettingsPatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     requireApproval: Optional[bool] = None
-    adminWhatsappNumber: Optional[str] = None
-    clearWhatsappNotifyNumber: Optional[bool] = None
 
 
 class UserRolePatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     role: Literal["admin", "user"]
-
-
-class TestNotifyResponse(BaseModel):
-    ok: bool
-    redirectUrl: str
-    message: str
 
 
 class AuditLogListResponse(BaseModel):
@@ -318,29 +299,10 @@ async def update_user_role(
         raise _map_domain_error(exc)
 
 
-def _build_settings_response(require_approval: bool) -> AdminSettingsResponse:
-    number, source = resolve_admin_whatsapp_number()
-    return AdminSettingsResponse(
-        requireApproval=require_approval,
-        whatsappNotifyConfigured=bool(number),
-        whatsappNotifyMasked=mask_whatsapp_number(number) if number else None,
-        whatsappNotifySource=source,  # type: ignore[arg-type]
-    )
-
-
-def _public_review_base_url(request: Request) -> str:
-    configured = getattr(settings, "PUBLIC_BASE_URL", None)
-    if configured:
-        return configured.rstrip("/")
-    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip()
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost").split(",")[0].strip()
-    return f"{proto}://{host}"
-
-
 @router.get("/settings", response_model=AdminSettingsResponse)
 async def get_settings():
     require_approval = await asyncio.to_thread(repo.get_require_approval)
-    return _build_settings_response(require_approval)
+    return AdminSettingsResponse(requireApproval=require_approval)
 
 
 @router.patch("/settings", response_model=AdminSettingsResponse)
@@ -350,116 +312,19 @@ async def update_settings(
     identity: UserIdentity = Depends(require_role(["admin"])),
 ):
     enforce_same_origin(request)
-    if (
-        body.requireApproval is None
-        and body.adminWhatsappNumber is None
-        and not body.clearWhatsappNotifyNumber
-    ):
+    if body.requireApproval is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Provide at least one setting to update.",
         )
 
-    if body.clearWhatsappNotifyNumber and body.adminWhatsappNumber is not None and body.adminWhatsappNumber.strip():
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Cannot save and clear the WhatsApp number at the same time.",
-        )
-
-    if body.requireApproval is not None:
-        require_approval = await asyncio.to_thread(
-            repo.set_require_approval,
-            body.requireApproval,
-            actor_id=identity.user_id,
-            actor_role=identity.role,
-        )
-    else:
-        require_approval = await asyncio.to_thread(repo.get_require_approval)
-
-    if body.clearWhatsappNotifyNumber:
-        await asyncio.to_thread(
-            repo.set_admin_whatsapp_number,
-            "",
-            actor_id=identity.user_id,
-            actor_role=identity.role,
-        )
-    elif body.adminWhatsappNumber is not None:
-        raw_num = body.adminWhatsappNumber.strip()
-        if not raw_num:
-            await asyncio.to_thread(
-                repo.set_admin_whatsapp_number,
-                "",
-                actor_id=identity.user_id,
-                actor_role=identity.role,
-            )
-        else:
-            normalized = normalize_whatsapp_number(raw_num)
-            await asyncio.to_thread(
-                repo.set_admin_whatsapp_number,
-                normalized,
-                actor_id=identity.user_id,
-                actor_role=identity.role,
-            )
-
-    return _build_settings_response(require_approval)
-
-
-@router.post("/settings/test-notify", response_model=TestNotifyResponse)
-async def create_test_notify(
-    request: Request,
-    identity: UserIdentity = Depends(require_role(["admin"])),
-):
-    enforce_same_origin(request)
-    number, _ = resolve_admin_whatsapp_number()
-    if not number:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Save a WhatsApp notification number before sending a test.",
-        )
-    ticket = create_test_notify_ticket(
-        admin_id=identity.user_id,
-        admin_email=identity.email or "admin",
-    )
-    await asyncio.to_thread(
-        repo.record_audit_event,
+    require_approval = await asyncio.to_thread(
+        repo.set_require_approval,
+        body.requireApproval,
         actor_id=identity.user_id,
-        role=identity.role,
-        action="admin.settings.whatsapp_test_notify",
-        resource_type="app_settings",
-        resource_id="admin_whatsapp_number",
-        metadata={"configured": True},
+        actor_role=identity.role,
     )
-    return TestNotifyResponse(
-        ok=True,
-        redirectUrl=f"/api/v1/admin/settings/test-notify/redirect?ticket={ticket}",
-        message="Test notification link ready.",
-    )
-
-
-@router.get("/settings/test-notify/redirect")
-async def test_notify_redirect(
-    request: Request,
-    ticket: str = Query(..., min_length=10, max_length=1024),
-):
-    payload = verify_test_notify_ticket(ticket)
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This test notification link is invalid or expired.",
-        )
-    review_url = f"{_public_review_base_url(request)}/admin?tab=users&status=pending"
-    redirect_url = build_whatsapp_test_redirect_url(
-        admin_email=str(payload.get("email") or "admin"),
-        review_url=review_url,
-    )
-    return RedirectResponse(
-        url=redirect_url,
-        status_code=status.HTTP_302_FOUND,
-        headers={
-            "Cache-Control": "private, no-store",
-            "Referrer-Policy": "no-referrer",
-        },
-    )
+    return AdminSettingsResponse(requireApproval=require_approval)
 
 
 @router.get("/audit-logs", response_model=AuditLogListResponse)

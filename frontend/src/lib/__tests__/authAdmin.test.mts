@@ -19,32 +19,16 @@ function walkFiles(dir: string): string[] {
 }
 
 describe('auth & admin frontend guardrails', () => {
-  it('never mentions WhatsApp in public/user-facing UI files', () => {
-    const publicFiles = [
-      path.join(SRC_ROOT, 'src/app/login/page.tsx'),
-      path.join(SRC_ROOT, 'src/app/login/layout.tsx'),
-      path.join(SRC_ROOT, 'src/components/AccountSettingsModal.tsx'),
-      path.join(SRC_ROOT, 'src/components/DesktopOnlyGate.tsx'),
-    ];
-    for (const file of publicFiles) {
-      const content = fs.readFileSync(file, 'utf8');
-      assert.equal(
-        /whatsapp|wa\.me/i.test(content),
-        false,
-        `Found user-facing WhatsApp wording in ${file}`
-      );
-    }
-  });
-
-  it('never exposes the admin WhatsApp number in frontend source files', () => {
-    const forbiddenDigits = ['972208', '9585'].join('');
+  it('never mentions removed messaging services in frontend source files', () => {
     const files = walkFiles(path.join(SRC_ROOT, 'src'));
+    const blocked = new RegExp(['whats', 'app'].join('') + '|' + ['wa', '\\.me'].join(''), 'i');
     for (const file of files) {
+      if (file.includes('__tests__')) continue;
       const content = fs.readFileSync(file, 'utf8');
       assert.equal(
-        content.includes(forbiddenDigits),
+        blocked.test(content),
         false,
-        `Found forbidden phone digits in ${file}`
+        `Found forbidden messaging wording in ${file}`
       );
     }
   });
@@ -104,12 +88,11 @@ describe('auth & admin frontend guardrails', () => {
     const modal = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AdminDeleteModal.tsx'), 'utf8');
     const panel = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AuditLogPanel.tsx'), 'utf8');
     const css = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/admin.module.css'), 'utf8');
-    assert.match(src, /whatsappNotifyMasked/);
-    assert.match(src, /adminTestNotify/);
-    assert.match(src, /clearWhatsappNotifyNumber/);
     assert.match(src, /adminSetUserRole/);
     assert.match(src, /Make admin/);
     assert.match(src, /Remove admin/);
+    assert.match(src, /tabBadge/);
+    assert.match(src, /statusCounts\.waiting/);
     assert.match(src, /AuditLogPanel/);
     assert.match(panel, /formatAuditDetails/);
     assert.match(src, /role="tablist"/);

@@ -8,7 +8,7 @@ Comprehensive production auth & admin tests:
 - Pending/rejected/disabled sign-in denial & immediate session revocation
 - Argon2id PIN hashing & exponential backoff lockout
 - WebAuthn passkey register/login/list/delete + single-use challenge replay check
-- Hidden WhatsApp Notify Admin server-side redirect (number never exposed)
+- In-app Notify Admin ticket flow (sets notifiedAt and writes audit log)
 - Workspace isolation / IDOR / header-spoofing prevention
 - Audit logs pagination/filtering/secret-scrubbing
 """
@@ -46,7 +46,6 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "REQUIRE_AUTH", True)
     monkeypatch.setattr(settings, "ENVIRONMENT", "test")
     monkeypatch.setattr(settings, "REDIS_URL", "")
-    monkeypatch.setattr(settings, "ADMIN_WHATSAPP_NUMBER", "+15550199999")
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://pdfpack.test")
 
     auth_routes._login_attempts_fallback.clear()
@@ -160,7 +159,7 @@ def test_registration_validation_and_role_escalation_blocked(isolated_env):
     assert dup.json()["error"]["code"] == "EMAIL_EXISTS"
 
 
-def test_notify_admin_hidden_number_redirect(isolated_env):
+def test_notify_admin_in_app_ticket(isolated_env):
     client, test_repo = isolated_env
     _setup_admin(client)
 
@@ -173,26 +172,31 @@ def test_notify_admin_hidden_number_redirect(isolated_env):
     assert body["notifyAvailable"] is True
     notify_url = body["notifyUrl"]
     assert notify_url and notify_url.startswith("/api/v1/auth/notify-admin?ticket=")
-    # Phone number must never appear in registration JSON response
-    assert "5550199999" not in reg.text
+    ticket = notify_url.split("ticket=", 1)[1]
 
-    # Follow disabled so we inspect the 302 Location header directly
-    redir = client.get(notify_url, follow_redirects=False)
-    assert redir.status_code == 302
-    assert redir.headers.get("referrer-policy") == "no-referrer"
-    location = redir.headers.get("location", "")
-    assert location.startswith("https://wa.me/15550199999?text=")
-    assert "bob%40pdfpack.test" in location
-    assert "Bob" in location
+    # POST marks the waiting user as notified in-app
+    res = client.post("/api/v1/auth/notify-admin", json={"ticket": ticket})
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+    assert res.json()["channel"] == "in_app"
+
+    # GET redirect endpoint is removed
+    get_res = client.get(notify_url, follow_redirects=False)
+    assert get_res.status_code == 405
 
     # Tampered ticket rejected
-    bad = client.get("/api/v1/auth/notify-admin?ticket=tampered.signature", follow_redirects=False)
+    bad = client.post("/api/v1/auth/notify-admin", json={"ticket": "tampered.signature"})
     assert bad.status_code == 400
 
-    # Audit log recorded without phone number or ticket
+    # User has notifiedAt set for Admin waiting badge/row indicator
+    bob = test_repo.get_user_by_email("bob@pdfpack.test")
+    assert bob is not None and bob["notifiedAt"] is not None
+
+    # Audit log recorded in-app without ticket
     logs, _ = test_repo.list_audit_logs(action="auth.notify_admin")
     assert len(logs) == 1
-    assert "5550199999" not in str(logs[0])
+    assert logs[0]["metadata"]["channel"] == "in_app"
+    assert ticket not in str(logs[0])
 
 
 def test_approval_toggle_both_modes_and_rbac(isolated_env):
@@ -497,49 +501,20 @@ def test_setup_login_workspace_logout_revocation_flow(isolated_env):
     assert client.get("/api/v1/admin/users").status_code == 200
 
 
-def test_whatsapp_notify_db_settings_env_fallback_masking_and_test_notify(isolated_env):
-    client, test_repo = isolated_env
+def test_admin_settings_only_exposes_require_approval(isolated_env):
+    client, _ = isolated_env
     admin_res = _setup_admin(client)
     admin_cookie = admin_res.cookies.get("pdfpack_session")
 
-    # 1. Initially DB key is absent -> env fallback active, masked only
     s0 = client.get("/api/v1/admin/settings", cookies={"pdfpack_session": admin_cookie})
     assert s0.status_code == 200
-    body0 = s0.json()
-    assert body0["whatsappNotifyConfigured"] is True
-    assert body0["whatsappNotifySource"] == "env"
-    assert body0["whatsappNotifyMasked"] and body0["whatsappNotifyMasked"].endswith("9999")
-    assert "5550199999" not in s0.text
+    assert s0.json() == {"requireApproval": True}
 
-    # Public bootstrap only returns boolean, never masked or full number
     boot = client.get("/api/v1/auth/bootstrap")
     assert boot.status_code == 200
     assert boot.json()["notifyAvailable"] is True
-    assert "9999" not in boot.text
-    assert "whatsappNotifyMasked" not in boot.text
 
-    # 2. Invalid format rejected with 422
-    bad = client.patch(
-        "/api/v1/admin/settings",
-        json={"adminWhatsappNumber": "555-123"},
-        cookies={"pdfpack_session": admin_cookie},
-    )
-    assert bad.status_code == 422
-
-    # 3. Save DB override number -> source becomes 'db', full number never echoed
-    saved = client.patch(
-        "/api/v1/admin/settings",
-        json={"adminWhatsappNumber": "+44 7700 900123"},
-        cookies={"pdfpack_session": admin_cookie},
-    )
-    assert saved.status_code == 200
-    b_saved = saved.json()
-    assert b_saved["whatsappNotifyConfigured"] is True
-    assert b_saved["whatsappNotifySource"] == "db"
-    assert b_saved["whatsappNotifyMasked"] and b_saved["whatsappNotifyMasked"].endswith("0123")
-    assert "7700900123" not in saved.text
-
-    # Non-admin denied on settings and test-notify
+    # Non-admin denied on settings
     client.patch("/api/v1/admin/settings", json={"requireApproval": False}, cookies={"pdfpack_session": admin_cookie})
     user_reg = TestClient(app).post(
         "/api/v1/auth/register",
@@ -547,50 +522,9 @@ def test_whatsapp_notify_db_settings_env_fallback_masking_and_test_notify(isolat
     )
     user_cookie = user_reg.cookies.get("pdfpack_session")
     assert client.get("/api/v1/admin/settings", cookies={"pdfpack_session": user_cookie}).status_code == 403
-    assert client.post("/api/v1/admin/settings/test-notify", cookies={"pdfpack_session": user_cookie}).status_code == 403
 
-    # 4. Test notify returns short-lived redirect URL -> 302 to DB override number
-    tn = client.post("/api/v1/admin/settings/test-notify", cookies={"pdfpack_session": admin_cookie})
-    assert tn.status_code == 200
-    redir_url = tn.json()["redirectUrl"]
-    assert "7700900123" not in tn.text
-    redir = client.get(redir_url, cookies={"pdfpack_session": admin_cookie}, follow_redirects=False)
-    assert redir.status_code == 302
-    assert redir.headers.get("referrer-policy") == "no-referrer"
-    assert redir.headers.get("location", "").startswith("https://wa.me/447700900123?text=")
-
-    # Tampered test ticket rejected
-    bad_tn = client.get(
-        "/api/v1/admin/settings/test-notify/redirect?ticket=tampered.signature",
-        cookies={"pdfpack_session": admin_cookie},
-        follow_redirects=False,
-    )
-    assert bad_tn.status_code == 400
-
-    # 5. Clear / disable explicitly -> source 'disabled', does NOT fall back to env
-    clr = client.patch(
-        "/api/v1/admin/settings",
-        json={"clearWhatsappNotifyNumber": True},
-        cookies={"pdfpack_session": admin_cookie},
-    )
-    assert clr.status_code == 200
-    b_clr = clr.json()
-    assert b_clr["whatsappNotifyConfigured"] is False
-    assert b_clr["whatsappNotifySource"] == "disabled"
-    assert b_clr["whatsappNotifyMasked"] is None
-
-    assert client.get("/api/v1/auth/bootstrap").json()["notifyAvailable"] is False
-    assert client.post("/api/v1/admin/settings/test-notify", cookies={"pdfpack_session": admin_cookie}).status_code == 503
-
-    # 6. Audit logs record updates/test/clear without phone digits
-    logs_upd, _ = test_repo.list_audit_logs(action="admin.settings.whatsapp_updated")
-    logs_clr, _ = test_repo.list_audit_logs(action="admin.settings.whatsapp_cleared")
-    logs_tst, _ = test_repo.list_audit_logs(action="admin.settings.whatsapp_test_notify")
-    assert len(logs_upd) == 1
-    assert len(logs_clr) == 1
-    assert len(logs_tst) == 1
-    assert "7700900123" not in str(logs_upd[0])
-    assert "5550199999" not in str(logs_clr[0])
+    # Removed test-notify endpoint returns 404
+    assert client.post("/api/v1/admin/settings/test-notify", cookies={"pdfpack_session": admin_cookie}).status_code == 404
 
 
 def test_admin_role_management_and_last_admin_guard(isolated_env):

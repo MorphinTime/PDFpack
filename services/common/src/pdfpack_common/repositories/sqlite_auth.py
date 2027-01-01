@@ -88,7 +88,7 @@ def _sanitize_audit_metadata(meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Drops any sensitive keys before writing audit metadata."""
     if not meta:
         return {}
-    blocked = ("pin", "password", "token", "secret", "ticket", "whatsapp", "phone", "credential", "public_key", "hash")
+    blocked = ("pin", "password", "token", "secret", "ticket", "phone", "credential", "public_key", "hash")
     clean: Dict[str, Any] = {}
     for k, v in meta.items():
         kl = str(k).lower()
@@ -220,68 +220,6 @@ class SqliteAuthMixin:
                 )
                 conn.execute("COMMIT")
                 return required
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            finally:
-                conn.close()
-
-    def get_admin_whatsapp_number_raw(self) -> Tuple[Optional[str], str]:
-        """
-        Returns (stored_value, source).
-        source is 'db' when the setting key exists (empty string means explicitly cleared/disabled),
-        or 'none' when never written to app_settings (eligible for env fallback).
-        """
-        with self._get_connection() as conn:
-            row = conn.execute(
-                "SELECT value FROM app_settings WHERE key = 'admin_whatsapp_number'"
-            ).fetchone()
-            if row is None:
-                return None, "none"
-            val = str(row["value"] or "").strip()
-            return val, "db"
-
-    def set_admin_whatsapp_number(
-        self,
-        normalized: Optional[str],
-        *,
-        actor_id: str,
-        actor_role: str,
-    ) -> bool:
-        """
-        Persists the admin WhatsApp notify number in app_settings (or '' when explicitly cleared).
-        Never logs phone digits in audit_logs. Returns True if configured, False if cleared.
-        """
-        val_str = (normalized or "").strip()
-        configured = bool(val_str)
-        now = _utcnow_iso()
-        with self._write_lock:
-            conn = self._begin_immediate_tx()
-            try:
-                conn.execute(
-                    """
-                    INSERT INTO app_settings (key, value, updated_by, updated_at)
-                    VALUES ('admin_whatsapp_number', ?, ?, ?)
-                    ON CONFLICT(key) DO UPDATE SET
-                        value = excluded.value,
-                        updated_by = excluded.updated_by,
-                        updated_at = excluded.updated_at
-                    """,
-                    (val_str, actor_id, now),
-                )
-                self._insert_audit_with_conn(
-                    conn,
-                    actor_id=actor_id,
-                    role=actor_role,
-                    organization_id="pdfpack_engineering_vault",
-                    workstation_id=None,
-                    action="admin.settings.whatsapp_updated" if configured else "admin.settings.whatsapp_cleared",
-                    resource_type="app_settings",
-                    resource_id="admin_whatsapp_number",
-                    metadata={"configured": configured, "action": "updated" if configured else "cleared"},
-                )
-                conn.execute("COMMIT")
-                return configured
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
