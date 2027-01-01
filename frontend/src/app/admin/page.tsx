@@ -16,6 +16,7 @@ import { Switch } from '../../components/ui/Switch';
 import {
   adminDeleteRequest,
   adminDeleteUser,
+  adminDeleteWorkspace,
   adminSetUserRole,
   adminUserAction,
   fetchAccount,
@@ -330,7 +331,18 @@ export default function AdminPage() {
     setError(null);
     setNotice(null);
     try {
-      if (deleteTarget.kind === 'request') {
+      if (deleteTarget.kind === 'workspace') {
+        const res = await adminDeleteWorkspace(deleteTarget.workspace.id, true);
+        setWorkspaces((prev) => prev.filter((w) => w.id !== deleteTarget.workspace.id));
+        setNotice(
+          `Deleted workspace ${deleteTarget.workspace.id} and removed ${res.deletedDocuments} ${
+            res.deletedDocuments === 1 ? 'file' : 'files'
+          }.`
+        );
+        setDeleteTarget(null);
+        await loadUsers(usersMeta.page);
+        return;
+      } else if (deleteTarget.kind === 'request') {
         await adminDeleteRequest(deleteTarget.user.id, true);
         setNotice(`Deleted request for ${deleteTarget.user.email}.`);
       } else {
@@ -412,10 +424,10 @@ export default function AdminPage() {
       <header className={styles.topbar}>
         <div className={styles.brandGroup}>
           <BrandMark size={28} />
-          <h1 className={styles.title}>PDFpack Admin</h1>
+          <h1 className={styles.title}>PDFpack</h1>
           <span className={styles.badge}>Admin</span>
         </div>
-        <Link href="/" className={styles.backLink}>
+        <Link href="/" className={`btn-ghost btn-sm ${styles.backLink}`}>
           <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
           <span>Back to workspace</span>
         </Link>
@@ -759,26 +771,50 @@ export default function AdminPage() {
                       <th>Status</th>
                       <th>PDFs</th>
                       <th>Created</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {workspaces.map((ws) => (
-                      <tr key={ws.id}>
-                        <td className={styles.mono}>{ws.id}</td>
-                        <td>
-                          <div>{ws.ownerName}</div>
-                          <div className={`${styles.mono} ${styles.ownerEmail}`}>{ws.ownerEmail}</div>
-                        </td>
-                        <td>{ws.ownerRole === 'admin' ? 'Admin' : 'User'}</td>
-                        <td>
-                          <span className={statusClass(ws.ownerStatus)}>
-                            {formatUserStatusLabel(ws.ownerStatus)}
-                          </span>
-                        </td>
-                        <td className={styles.mono}>{ws.documentCount}</td>
-                        <td className={styles.mono}>{new Date(ws.createdAt).toLocaleDateString()}</td>
-                      </tr>
-                    ))}
+                    {workspaces.map((ws) => {
+                      const isSelfWs = currentUserId === ws.ownerUserId;
+                      const isAdminWs = ws.ownerRole === 'admin' && normalizeUserStatus(ws.ownerStatus) === 'approved';
+                      const cannotDelete = isSelfWs || isAdminWs;
+                      return (
+                        <tr key={ws.id}>
+                          <td className={styles.mono}>{ws.id}</td>
+                          <td>
+                            <div>{ws.ownerName}</div>
+                            <div className={`${styles.mono} ${styles.ownerEmail}`}>{ws.ownerEmail}</div>
+                          </td>
+                          <td>{ws.ownerRole === 'admin' ? 'Admin' : 'User'}</td>
+                          <td>
+                            <span className={statusClass(ws.ownerStatus)}>
+                              {formatUserStatusLabel(ws.ownerStatus)}
+                            </span>
+                          </td>
+                          <td className={styles.mono}>{ws.documentCount}</td>
+                          <td className={styles.mono}>{new Date(ws.createdAt).toLocaleDateString()}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className={styles.dangerGhostBtn}
+                              disabled={cannotDelete || deleteBusy}
+                              title={
+                                isSelfWs
+                                  ? 'You cannot delete your own workspace'
+                                  : isAdminWs
+                                  ? 'You cannot delete an active admin workspace'
+                                  : undefined
+                              }
+                              onClick={() => setDeleteTarget({ kind: 'workspace', workspace: ws })}
+                            >
+                              <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

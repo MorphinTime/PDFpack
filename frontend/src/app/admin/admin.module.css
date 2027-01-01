@@ -48,32 +48,8 @@
 }
 
 .backLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  min-height: 36px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-control);
-  background-color: var(--surface);
-  color: var(--ink);
   text-decoration: none;
-  font-size: var(--text-base);
-  font-weight: 500;
-  transition: background-color 150ms ease-out, border-color 150ms ease-out, transform 120ms ease-out;
-}
-
-.backLink:hover {
-  background-color: var(--bg-surface-hover);
-}
-
-.backLink:active {
-  transform: scale(0.98);
-}
-
-.backLink:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  white-space: nowrap;
 }
 
 .main {
@@ -114,16 +90,21 @@
   border-bottom: 2px solid transparent;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 150ms ease-out, border-color 150ms ease-out, background-color 150ms ease-out;
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
 }
 
-.tab:hover {
-  color: var(--ink);
-  background-color: var(--bg-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover {
+    color: var(--ink);
+    background-color: var(--bg-surface-hover);
+  }
 }
 
 .tab:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--focus-outline-color);
   outline-offset: -2px;
 }
 
@@ -172,7 +153,7 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
   overflow: clip;
-  animation: adminFadeIn 180ms ease-out;
+  animation: adminFadeIn var(--dur-normal) var(--ease-standard);
 }
 
 @keyframes adminFadeIn {
@@ -213,22 +194,31 @@
   font-weight: 500;
   padding: 6px 12px;
   min-height: 36px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: border-color 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out, transform 120ms ease-out;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-fast) var(--ease-standard);
 }
 
-.filterChip:hover {
-  color: var(--ink);
-  border-color: var(--border-control);
+@media (hover: hover) and (pointer: fine) {
+  .filterChip:hover {
+    color: var(--ink);
+    border-color: var(--border-control-hover);
+    background-color: var(--bg-surface-hover);
+  }
 }
 
 .filterChip:active {
-  transform: scale(0.97);
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .filterChip:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--focus-outline-color);
   outline-offset: 2px;
 }
 
@@ -257,11 +247,21 @@
   font-family: var(--font-sans);
   font-size: var(--text-base);
   min-width: 220px;
-  transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .searchInput:hover {
+    border-color: var(--border-control-hover);
+  }
+}
+
+.searchInput::placeholder {
+  color: var(--faint);
 }
 
 .searchInput:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--focus-outline-color);
   outline-offset: 2px;
 }
 
@@ -279,11 +279,11 @@
 
 .table th {
   text-align: left;
-  padding: 10px 16px;
+  padding: 11px 16px;
   font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--muted);
-  background-color: var(--canvas);
+  color: var(--ink);
+  background-color: var(--bg-surface-raised);
   border-bottom: 1px solid var(--neutral-1);
   white-space: nowrap;
 }
@@ -296,11 +296,13 @@
 }
 
 .table tbody tr {
-  transition: background-color 140ms ease-out;
+  transition: background-color var(--dur-fast) var(--ease-standard);
 }
 
-.table tbody tr:hover {
-  background-color: var(--bg-surface-hover);
+@media (hover: hover) and (pointer: fine) {
+  .table tbody tr:hover {
+    background-color: var(--bg-surface-hover);
+  }
 }
 
 .table tr:last-child td {
@@ -373,73 +375,45 @@
   appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-xs);
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background-color: transparent;
   color: var(--danger-text);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease-out, border-color 140ms ease-out, transform 120ms ease-out;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-standard);
 }
 
-.dangerGhostBtn:hover:not(:disabled) {
-  background-color: var(--danger-surface);
-  border-color: var(--danger-border);
+@media (hover: hover) and (pointer: fine) {
+  .dangerGhostBtn:hover:not(:disabled) {
+    background-color: var(--danger-surface);
+    border-color: var(--danger-border);
+  }
 }
 
 .dangerGhostBtn:active:not(:disabled) {
-  transform: scale(0.98);
+  scale: var(--press-scale);
+  transition-duration: var(--dur-instant);
+  transition-timing-function: var(--ease-press);
 }
 
 .dangerGhostBtn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.dangerGhostBtn:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-.dangerBtn {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--danger-border);
-  background-color: var(--danger-surface);
-  color: var(--danger-text);
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 140ms ease-out, border-color 140ms ease-out, transform 120ms ease-out;
-}
-
-.dangerBtn:hover:not(:disabled) {
-  border-color: var(--danger-text);
-}
-
-.dangerBtn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-
-.dangerBtn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.dangerBtn:focus-visible {
-  outline: 2px solid var(--primary);
+.dangerGhostBtn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
   outline-offset: 2px;
 }
 
@@ -539,11 +513,15 @@
   border: 1px solid var(--neutral-1);
   background-color: var(--surface);
   cursor: pointer;
-  transition: border-color 140ms ease-out, background-color 140ms ease-out;
+  transition:
+    border-color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
 }
 
-.confirmChoice:hover {
-  border-color: var(--border-control);
+@media (hover: hover) and (pointer: fine) {
+  .confirmChoice:hover {
+    border-color: var(--border-control);
+  }
 }
 
 .confirmChoiceActive {
@@ -646,7 +624,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  animation: adminFadeIn 160ms ease-out;
+  animation: adminFadeIn var(--dur-fast) var(--ease-standard);
 }
 
 .notice {
@@ -661,7 +639,7 @@
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  animation: adminFadeIn 160ms ease-out;
+  animation: adminFadeIn var(--dur-fast) var(--ease-standard);
 }
 
 .bannerMain {
@@ -708,6 +686,13 @@
   .main {
     padding: 16px;
   }
+  .tab {
+    padding: 10px 10px;
+    font-size: var(--text-sm);
+  }
+  .actions {
+    flex-wrap: nowrap;
+  }
   .filterChip {
     min-height: 44px;
     padding: 8px 12px;
@@ -726,14 +711,21 @@
   .backLink {
     min-height: 44px;
   }
+  .dangerGhostBtn {
+    min-height: 44px;
+  }
+  .actions button {
+    min-height: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .backLink,
   .tab,
   .filterChip,
   .searchInput,
   .table tbody tr,
+  .dangerGhostBtn,
+  .confirmChoice,
   .card,
   .alert,
   .notice {

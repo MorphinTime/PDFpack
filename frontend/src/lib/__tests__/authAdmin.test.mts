@@ -105,8 +105,10 @@ describe('auth & admin frontend guardrails', () => {
     assert.equal(src.includes('statusDisabled'), false);
     assert.match(src, /Delete request/);
     assert.match(src, /Delete user/);
+    assert.match(src, /adminDeleteWorkspace/);
     assert.match(modal, /Keep workspace files/);
     assert.match(modal, /Delete workspace files/);
+    assert.match(modal, /Delete workspace\?/);
     assert.match(modal, /role="alertdialog"/);
   });
 });

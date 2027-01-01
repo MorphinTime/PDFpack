@@ -66,8 +66,8 @@
   transition: border-color var(--dur-fast) var(--ease-standard);
 }
 
-.select {
-  cursor: pointer;
+.field :global(.ui-select) {
+  min-height: 40px;
 }
 
 .control::placeholder {
@@ -196,7 +196,7 @@
   white-space: nowrap;
 }
 
-.thRight {
+.thead th.thRight {
   text-align: right;
 }
 
@@ -692,7 +692,7 @@
     gap: 10px;
   }
   .control,
-  .select {
+  .field :global(.ui-select) {
     min-height: 44px;
     font-size: 16px;
   }
@@ -729,7 +729,6 @@
   .panel,
   .detailDrawer,
   .control,
-  .select,
   .row,
   .expandBtn,
   .chevron,

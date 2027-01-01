@@ -225,7 +225,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
             onClick={() => onClose(true)}
             aria-label="Close account settings"
           >
-            <X size={16} strokeWidth={1.75} aria-hidden="true" />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
@@ -301,12 +301,11 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
                     </div>
                     <Button
                       variant="secondary"
-                      size="sm"
                       leadingIcon={<Plus size={15} />}
                       disabled={addingPasskey}
                       onClick={handleAddPasskey}
                     >
-                      {addingPasskey ? 'Adding...' : 'Add passkey'}
+                      {addingPasskey ? 'Adding' : 'Add passkey'}
                     </Button>
                   </div>
                 )}
@@ -335,7 +334,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
                                   disabled={isRemoving}
                                   onClick={() => handleRemovePasskey(pk.id)}
                                 >
-                                  {isRemoving ? 'Removing...' : 'Confirm'}
+                                  {isRemoving ? 'Removing' : 'Confirm'}
                                 </Button>
                                 <Button
                                   variant="ghost"
@@ -390,13 +389,14 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
                   <div className={styles.pinGrid}>
                     <div className={styles.fieldGroup}>
                       <label htmlFor="account-new-pin" className={styles.fieldLabel}>
-                        New PIN (6+ chars)
+                        New PIN
                       </label>
                       <input
                         id="account-new-pin"
                         type="password"
                         autoComplete="new-password"
                         className={styles.input}
+                        placeholder="At least 6 characters"
                         required
                         minLength={6}
                         value={newPin}
@@ -423,7 +423,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
                   </div>
                   <div className={styles.formFooter}>
                     <Button type="submit" variant="primary" size="sm" disabled={pinSaving}>
-                      {pinSaving ? 'Saving...' : 'Update PIN'}
+                      {pinSaving ? 'Saving' : 'Update PIN'}
                     </Button>
                   </div>
                 </form>
@@ -464,7 +464,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
                         disabled={sessionBusy}
                         onClick={handleLogoutAll}
                       >
-                        {sessionBusy ? 'Signing out...' : 'Confirm sign out all'}
+                        {sessionBusy ? 'Signing out' : 'Confirm sign out all'}
                       </Button>
                       <Button
                         variant="ghost"

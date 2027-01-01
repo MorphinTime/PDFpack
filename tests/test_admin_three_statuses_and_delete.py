@@ -374,3 +374,86 @@ def test_notify_in_app_persists_request_and_badge(isolated_admin_env):
     assert logs[0]["metadata"]["channel"] == "in_app"
 
 
+def test_delete_workspace_confirmation_guards_and_audit(isolated_admin_env):
+    client, test_repo, tmp_path = isolated_admin_env
+    admin, admin_cookie = _setup_admin(client)
+
+    # Regular approved user with a workspace and one PDF
+    member = _register_user(client, "Workspace Owner", "wsowner@pdfpack.test")
+    app_res = client.post(
+        f"/api/v1/admin/users/{member['id']}/approve",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert app_res.status_code == 200
+    ws_id = app_res.json()["user"]["workspaceId"]
+    member_login = client.post("/api/v1/auth/login", json={"email": "wsowner@pdfpack.test", "pin": "246810"})
+    member_cookie = member_login.cookies.get("pdfpack_session")
+
+    pdf_path = tmp_path / "ws_doc.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4\n%ws-test\n")
+    doc_id = uuid4()
+    test_repo.create_document(
+        doc_id=doc_id,
+        filename="ws_doc.pdf",
+        storage_path=str(pdf_path),
+        sha256="c" * 64,
+        file_size=pdf_path.stat().st_size,
+        organization_id="pdfpack_engineering_vault",
+        uploaded_by=member["id"],
+        workstation_id=ws_id,
+    )
+
+    # Non-admin cannot delete workspace
+    assert client.delete(
+        f"/api/v1/admin/workspaces/{ws_id}?confirm=true",
+        cookies={"pdfpack_session": member_cookie},
+    ).status_code == 403
+
+    # Confirmation required
+    no_confirm = client.delete(
+        f"/api/v1/admin/workspaces/{ws_id}",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert no_confirm.status_code == 400
+    assert no_confirm.json()["error"]["code"] == "CONFIRMATION_REQUIRED"
+
+    # Cannot delete own / active admin workspace
+    own_ws = client.delete(
+        f"/api/v1/admin/workspaces/{admin['workspaceId']}?confirm=true",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert own_ws.status_code == 409
+    assert own_ws.json()["error"]["code"] == "CANNOT_DELETE_OWN_WORKSPACE"
+
+    # Unknown workspace returns 404
+    missing = client.delete(
+        "/api/v1/admin/workspaces/ws_does_not_exist?confirm=true",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert missing.status_code == 404
+
+    # Delete regular user's workspace succeeds, deletes doc, detaches user.workspace_id, audits without PII
+    deleted = client.delete(
+        f"/api/v1/admin/workspaces/{ws_id}?confirm=true",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert deleted.status_code == 200
+    body = deleted.json()
+    assert body["deleted"] is True
+    assert body["kind"] == "workspace"
+    assert body["workspaceId"] == ws_id
+    assert body["deletedDocuments"] == 1
+    assert test_repo.get_document(doc_id) is None
+    refreshed_member = test_repo.get_user_by_id(member["id"])
+    assert refreshed_member is not None
+    assert refreshed_member["workspaceId"] is None
+    assert all(w["id"] != ws_id for w in test_repo.list_workspaces_summary())
+
+    logs, _ = test_repo.list_audit_logs(action="admin.workspace.deleted")
+    assert len(logs) == 1
+    meta = logs[0]["metadata"]
+    assert meta["documentCount"] == 1
+    assert "email" not in meta
+    assert "name" not in meta
+
+

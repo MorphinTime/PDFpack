@@ -1144,12 +1144,137 @@ class SqliteAuthMixin:
                     "ownerName": r["owner_name"],
                     "ownerEmail": r["owner_email"],
                     "ownerRole": r["owner_role"],
-                    "ownerStatus": r["owner_status"],
+                    "ownerStatus": _normalize_user_status(r["owner_status"]),
                     "documentCount": int(r["document_count"] or 0),
                     "createdAt": r["created_at"],
                 }
                 for r in rows
             ]
+
+    def check_can_delete_workspace(self, *, workspace_id: str, actor_id: str) -> Dict[str, Any]:
+        """Checks existence and blocks deleting an active admin's or current admin's workspace."""
+        with self._get_connection() as conn:
+            row = conn.execute(
+                """
+                SELECT w.id, w.name, w.owner_user_id, u.role AS owner_role, u.status AS owner_status
+                FROM workspaces w
+                LEFT JOIN users u ON u.id = w.owner_user_id
+                WHERE w.id = ?
+                """,
+                (workspace_id,),
+            ).fetchone()
+            if row is None:
+                raise AuthDomainError("WORKSPACE_NOT_FOUND", "Workspace not found.")
+            owner_id = row["owner_user_id"]
+            owner_role = str(row["owner_role"] or "user")
+            owner_status = _normalize_user_status(row["owner_status"])
+            if owner_id == actor_id:
+                raise AuthDomainError("CANNOT_DELETE_OWN_WORKSPACE", "You cannot delete your own workspace.")
+            if owner_role == "admin" and owner_status == "approved":
+                raise AuthDomainError(
+                    "CANNOT_DELETE_ADMIN_WORKSPACE",
+                    "You cannot delete an active admin's workspace.",
+                )
+            doc_cnt = int(
+                conn.execute(
+                    "SELECT COUNT(*) AS cnt FROM documents WHERE workstation_id = ?",
+                    (workspace_id,),
+                ).fetchone()["cnt"]
+                or 0
+            )
+            return {
+                "id": str(row["id"]),
+                "name": str(row["name"]),
+                "ownerUserId": owner_id,
+                "ownerRole": owner_role,
+                "ownerStatus": owner_status,
+                "documentCount": doc_cnt,
+            }
+
+    def delete_workspace_record(
+        self,
+        *,
+        workspace_id: str,
+        actor_id: str,
+        actor_role: str,
+        deleted_documents: int = 0,
+    ) -> Dict[str, Any]:
+        """
+        Atomically deletes a workspace record and detaches any owning user's workspace_id.
+        Blocks deleting an active admin's or the acting admin's workspace.
+        """
+        now = _utcnow_iso()
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                row = conn.execute(
+                    """
+                    SELECT w.id, w.name, w.owner_user_id, u.role AS owner_role, u.status AS owner_status
+                    FROM workspaces w
+                    LEFT JOIN users u ON u.id = w.owner_user_id
+                    WHERE w.id = ?
+                    """,
+                    (workspace_id,),
+                ).fetchone()
+                if row is None:
+                    raise AuthDomainError("WORKSPACE_NOT_FOUND", "Workspace not found.")
+                owner_id = row["owner_user_id"]
+                owner_role = str(row["owner_role"] or "user")
+                owner_status = _normalize_user_status(row["owner_status"])
+                if owner_id == actor_id:
+                    raise AuthDomainError("CANNOT_DELETE_OWN_WORKSPACE", "You cannot delete your own workspace.")
+                if owner_role == "admin" and owner_status == "approved":
+                    raise AuthDomainError(
+                        "CANNOT_DELETE_ADMIN_WORKSPACE",
+                        "You cannot delete an active admin's workspace.",
+                    )
+
+                remaining_docs = int(
+                    conn.execute(
+                        "SELECT COUNT(*) AS cnt FROM documents WHERE workstation_id = ?",
+                        (workspace_id,),
+                    ).fetchone()["cnt"]
+                    or 0
+                )
+                total_doc_count = deleted_documents if deleted_documents > remaining_docs else remaining_docs
+
+                conn.execute(
+                    "UPDATE users SET workspace_id = NULL, updated_at = ? WHERE workspace_id = ?",
+                    (now, workspace_id),
+                )
+                conn.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=actor_id,
+                    role=actor_role,
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=None,
+                    action="admin.workspace.deleted",
+                    resource_type="workspace",
+                    resource_id=workspace_id,
+                    metadata={
+                        "ownerRole": owner_role,
+                        "ownerStatus": owner_status,
+                        "workspaceAction": "deleted",
+                        "documentCount": total_doc_count,
+                    },
+                )
+                conn.execute("COMMIT")
+                return {
+                    "deleted": True,
+                    "id": workspace_id,
+                    "kind": "workspace",
+                    "previousStatus": owner_status,
+                    "workspaceAction": "deleted",
+                    "workspaceId": workspace_id,
+                    "documentCount": total_doc_count,
+                    "deletedDocuments": deleted_documents,
+                }
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
 
     def list_audit_logs(
         self,
