@@ -11,7 +11,6 @@ import {
 import { Button } from './ui/Button';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
-import { logoutWorkstation } from '../lib/api';
 import {
   changePin,
   fetchAccount,
@@ -122,17 +121,6 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
       setError(err instanceof Error ? err.message : 'Could not update PIN.');
     } finally {
       setPinSaving(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    setSessionBusy(true);
-    setError(null);
-    try {
-      await logoutWorkstation();
-    } catch {
-      setSessionBusy(false);
-      setError('Could not sign out.');
     }
   };
 
@@ -289,22 +277,14 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
                   <h3 className={styles.sectionTitle}>Sessions</h3>
                 </div>
                 <p className={styles.helperText}>
-                  Sign out of this browser, or revoke every active session across all your devices.
+                  Revoke every active session across all your devices.
                 </p>
                 <div className={styles.rowActions}>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    leadingIcon={<LogOut size={15} />}
-                    disabled={sessionBusy}
-                    onClick={handleLogout}
-                  >
-                    Sign out
-                  </Button>
                   {!confirmLogoutAll ? (
                     <Button
-                      variant="ghost"
+                      variant="secondary"
                       size="sm"
+                      leadingIcon={<LogOut size={15} />}
                       disabled={sessionBusy}
                       onClick={() => setConfirmLogoutAll(true)}
                     >

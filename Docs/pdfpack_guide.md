@@ -660,7 +660,7 @@ Exports support end-to-end cover page customization through an extensible config
     1. HTTP Cookie `pdfpack_session`
     2. Header `Authorization: Bearer <token>`
     3. Header `X-API-Key`
-  - Rejects unauthenticated requests with `HTTP 401 Unauthorized: {"detail": "Authentication required. Please unlock the workstation."}`.
+  - Rejects unauthenticated requests with `HTTP 401 Unauthorized: {"detail": "Authentication required. Please sign in again."}`.
 * **Zero Static Backdoors & High-Entropy Service API Keys (`config.py` & `auth.py`)**:
   - `SERVICE_API_KEY` must be explicitly configured and at least 32 characters in length.
   - All fallback backdoor keys (`dev-service-key-change-in-production`) have been removed from the codebase; if unconfigured, API-key authentication is completely disabled.
