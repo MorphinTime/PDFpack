@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AuditLogItem } from '../apiAuth.ts';
 import {
+  AUDIT_FILTER_CHIPS,
   formatAuditActionLabel,
   formatAuditAreaLabel,
   formatAuditEntry,
   formatAuditTime,
+  getActorInitials,
+  groupAuditEntriesByDay,
   isRawTechnicalId,
   resolveActorName,
   type ActorDirectoryEntry,
@@ -250,16 +253,42 @@ describe('audit log plain-language formatting', () => {
     assert.ok(entry.technicalDetails.some((f) => f.label === 'User agent' && f.value === 'Mozilla/5.0'));
   });
 
-  it('formats human time labels safely for today, yesterday, older dates, and invalid values', () => {
+  it('formats human time labels, group keys, and day groups safely', () => {
     const now = new Date('2027-01-01T14:00:00');
     const today = formatAuditTime('2027-01-01T12:20:00', now);
     assert.match(today.shortLabel, /^Today at /);
+    assert.equal(today.groupLabel, 'Today');
+    assert.equal(today.groupKey, '2027-01-01');
 
     const yesterday = formatAuditTime('2026-12-31T16:05:00', now);
     assert.match(yesterday.shortLabel, /^Yesterday at /);
+    assert.equal(yesterday.groupLabel, 'Yesterday');
+    assert.equal(yesterday.groupKey, '2026-12-31');
 
     const invalid = formatAuditTime('not-a-date', now);
     assert.equal(invalid.shortLabel, 'Unknown time');
+    assert.equal(invalid.timeLabel, '—');
+
+    const grouped = groupAuditEntriesByDay([
+      formatAuditEntry(makeEntry({ id: 'e1', createdAt: '2027-01-01T12:20:00' }), actorMap, now),
+      formatAuditEntry(makeEntry({ id: 'e2', createdAt: '2027-01-01T09:10:00' }), actorMap, now),
+      formatAuditEntry(makeEntry({ id: 'e3', createdAt: '2026-12-31T16:05:00' }), actorMap, now),
+    ]);
+    assert.equal(grouped.length, 2);
+    assert.equal(grouped[0].label, 'Today');
+    assert.equal(grouped[0].items.length, 2);
+    assert.equal(grouped[1].label, 'Yesterday');
+    assert.equal(grouped[1].items.length, 1);
+
+    assert.equal(getActorInitials('Janak Rathod'), 'JR');
+    assert.equal(getActorInitials('System'), 'SY');
+    assert.equal(getActorInitials('Someone (not signed in)'), '?');
+    assert.equal(getActorInitials('An admin'), 'A');
+
+    assert.deepEqual(
+      AUDIT_FILTER_CHIPS.map((c) => c.label),
+      ['All', 'Sign-ins', 'Users', 'Workspaces', 'Admin']
+    );
   });
 
   it('maps actions to plain-language area labels separate from event labels', () => {
@@ -288,7 +317,7 @@ describe('audit log plain-language formatting', () => {
     assert.equal(sameIdEntry.technicalDetails.some((f) => f.key === 'actor_id'), true);
   });
 
-  it('uses design tokens, fixed table layout, labeled filters, single pagination, and reduced-motion guard in AuditLogPanel', () => {
+  it('uses design tokens, single-row toolbar, grouped table, footer per-page, and reduced-motion guard in AuditLogPanel', () => {
     const css = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AuditLogPanel.module.css'), 'utf8');
     const tsx = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AuditLogPanel.tsx'), 'utf8');
 
@@ -301,20 +330,34 @@ describe('audit log plain-language formatting', () => {
     assert.match(css, /text-overflow:\s*ellipsis;/);
     assert.match(css, /prefers-reduced-motion:\s*reduce/);
     assert.match(css, /@media \(hover:\s*hover\) and \(pointer:\s*fine\)/);
-    assert.match(tsx, /id="audit-action-filter"/);
-    assert.match(tsx, /htmlFor="audit-search-input"/);
+    // Compact single-row toolbar: no duplicate action <select>, uses filter chips
+    assert.equal(tsx.includes('audit-action-filter'), false, 'Do not duplicate action filter with a select');
+    assert.match(tsx, /AUDIT_FILTER_CHIPS/);
+    assert.match(tsx, /placeholder="Search name, email or activity"/);
+    assert.match(tsx, /aria-label="Search name, email or activity"/);
+    assert.match(tsx, /aria-label="Refresh activity"/);
+    // Inline Clear button only when filters are active
+    assert.match(tsx, /hasFilters && \(\s*<button/);
+    // Per-page selector lives in footer alongside pagination
     assert.match(tsx, /id="audit-page-size"/);
-    assert.match(tsx, /Clear filters/);
+    assert.match(tsx, /\/ page/);
+    assert.equal((tsx.match(/<PaginationControls\b/g) || []).length, 1);
+    // Grouped table columns and expandable chevron
+    assert.match(tsx, /groupAuditEntriesByDay/);
     assert.match(tsx, /aria-expanded=\{isOpen\}/);
+    assert.match(tsx, /<th scope="col">Time<\/th>/);
+    assert.match(tsx, /<th scope="col">Activity<\/th>/);
+    assert.match(tsx, /<th scope="col">User<\/th>/);
+    assert.match(tsx, /<th scope="col">Area<\/th>/);
     // Area pill uses areaLabel (not actionLabel)
     assert.equal(tsx.includes('formatted.actionLabel'), false, 'Area pill should render areaLabel instead of actionLabel');
     assert.match(tsx, /formatted\.areaLabel/);
-    // Explicit Role: copy in desktop row and mobile card
-    assert.equal((tsx.match(/Role:\s*\{formatted\.actorRoleLabel\}/g) || []).length, 2);
-    // Exactly one PaginationControls usage (bottom footer only)
-    assert.equal((tsx.match(/<PaginationControls\b/g) || []).length, 1);
+    // Initials avatar + stacked name/email without redundant "Role: " prefix
+    assert.match(tsx, /formatted\.actorInitials/);
+    assert.match(tsx, /formatted\.actorEmail \|\| formatted\.actorRoleLabel/);
+    assert.equal(tsx.includes('Role: '), false, 'Do not render redundant Role: prefix');
     // Expanded drawer does not repeat entry.summary title, raw IDs, or raw JSON
-    assert.equal(tsx.includes('entry.summary'), false, 'TechnicalDetailsDrawer must not repeat row summary');
+    assert.equal(tsx.includes('entry.summary'), false, 'EventDetailsDrawer must not repeat row summary');
     assert.match(tsx, /entry\.detailFields\.map/);
     assert.equal(tsx.includes('entry.rawMetadataJson'), false, 'Raw JSON must not be rendered by default');
     assert.equal(tsx.includes('entry.technicalDetails'), false, 'Raw technical IDs must not be rendered by default');
@@ -322,7 +365,7 @@ describe('audit log plain-language formatting', () => {
     assert.match(tsx, /Searching events…/);
     assert.match(tsx, /resultsStale/);
     assert.match(css, /\.resultsStale/);
-    assert.match(css, /\.searchSpinner/);
+    assert.match(css, /\.spinner/);
   });
 
   it('hides raw workspace ID on Account page and uses consistent delete naming in Admin', () => {

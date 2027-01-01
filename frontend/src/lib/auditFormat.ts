@@ -15,7 +15,16 @@ export interface AuditActionFilterOption {
 export interface FormattedAuditTime {
   shortLabel: string;
   exactLabel: string;
+  timeLabel: string;
+  groupKey: string;
+  groupLabel: string;
   iso: string;
+}
+
+export interface AuditDayGroup {
+  key: string;
+  label: string;
+  items: FormattedAuditEntry[];
 }
 
 export interface AuditDetailField {
@@ -32,6 +41,8 @@ export interface FormattedAuditEntry {
   actionLabel: string;
   areaLabel: string;
   actorDisplay: string;
+  actorEmail: string | null;
+  actorInitials: string;
   actorRoleLabel: string;
   resourceLabel: string;
   category: AuditCategory;
@@ -43,6 +54,14 @@ export interface FormattedAuditEntry {
 }
 
 export const AUDIT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
+
+export const AUDIT_FILTER_CHIPS: ReadonlyArray<AuditActionFilterOption> = [
+  { value: '', label: 'All' },
+  { value: 'auth.login', label: 'Sign-ins' },
+  { value: 'admin.user', label: 'Users' },
+  { value: 'vault.', label: 'Workspaces' },
+  { value: 'admin.', label: 'Admin' },
+];
 
 export const AUDIT_ACTION_FILTER_OPTIONS: ReadonlyArray<AuditActionFilterOption> = [
   { value: '', label: 'All activity' },
@@ -235,12 +254,49 @@ function pluralize(count: number, singular: string, plural: string): string {
   return count === 1 ? `${count} ${singular}` : `${count} ${plural}`;
 }
 
+function resolveActorEmail(
+  entry: AuditLogItem,
+  actorMap?: ReadonlyMap<string, ActorDirectoryEntry>
+): string | null {
+  if (entry.actorEmail?.trim() && !isRawTechnicalId(entry.actorEmail) && entry.actorEmail.includes('@')) {
+    return entry.actorEmail.trim();
+  }
+  const mapped = actorMap?.get((entry.actorId || '').trim());
+  if (mapped?.email?.trim() && mapped.email.includes('@')) {
+    return mapped.email.trim();
+  }
+  const metaEmail = typeof entry.metadata?.email === 'string' ? entry.metadata.email.trim() : '';
+  if (metaEmail && metaEmail.includes('@')) {
+    return metaEmail;
+  }
+  return null;
+}
+
+export function getActorInitials(name: string): string {
+  const cleaned = (name || '').trim();
+  if (!cleaned) return 'U';
+  if (cleaned.toLowerCase().startsWith('someone')) return '?';
+  if (cleaned.toLowerCase() === 'an admin') return 'A';
+  if (cleaned.toLowerCase() === 'a user') return 'U';
+  const parts = cleaned
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 export function formatAuditTime(isoString: string, now: Date = new Date()): FormattedAuditTime {
   const parsed = new Date(isoString);
   if (Number.isNaN(parsed.getTime())) {
     return {
       shortLabel: 'Unknown time',
       exactLabel: 'Time unavailable',
+      timeLabel: '—',
+      groupKey: 'unknown',
+      groupLabel: 'Earlier',
       iso: isoString || '',
     };
   }
@@ -262,15 +318,20 @@ export function formatAuditTime(isoString: string, now: Date = new Date()): Form
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const startOfParsed = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime();
   const dayDiff = Math.round((startOfToday - startOfParsed) / 86_400_000);
+  const groupKey = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
 
   let shortLabel: string;
+  let groupLabel: string;
   if (dayDiff === 0) {
     shortLabel = `Today at ${timeOnly}`;
+    groupLabel = 'Today';
   } else if (dayDiff === 1) {
     shortLabel = `Yesterday at ${timeOnly}`;
+    groupLabel = 'Yesterday';
   } else if (parsed.getFullYear() === now.getFullYear()) {
     const monthDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(parsed);
     shortLabel = `${monthDay} at ${timeOnly}`;
+    groupLabel = monthDay;
   } else {
     const fullDate = new Intl.DateTimeFormat(undefined, {
       year: 'numeric',
@@ -278,13 +339,36 @@ export function formatAuditTime(isoString: string, now: Date = new Date()): Form
       day: 'numeric',
     }).format(parsed);
     shortLabel = `${fullDate} at ${timeOnly}`;
+    groupLabel = fullDate;
   }
 
   return {
     shortLabel,
     exactLabel,
+    timeLabel: timeOnly,
+    groupKey,
+    groupLabel,
     iso: parsed.toISOString(),
   };
+}
+
+export function groupAuditEntriesByDay(entries: FormattedAuditEntry[]): AuditDayGroup[] {
+  const groups: AuditDayGroup[] = [];
+  const byKey = new Map<string, AuditDayGroup>();
+  for (const entry of entries) {
+    let group = byKey.get(entry.time.groupKey);
+    if (!group) {
+      group = {
+        key: entry.time.groupKey,
+        label: entry.time.groupLabel,
+        items: [],
+      };
+      byKey.set(entry.time.groupKey, group);
+      groups.push(group);
+    }
+    group.items.push(entry);
+  }
+  return groups;
 }
 
 export function getAuditCategory(action: string): AuditCategory {
@@ -752,6 +836,7 @@ export function formatAuditEntry(
   now?: Date
 ): FormattedAuditEntry {
   const actorDisplay = resolveActorName(entry, actorMap);
+  const actorEmail = resolveActorEmail(entry, actorMap);
   const { summary, note } = formatSummaryAndNote(entry, actorDisplay, actorMap);
   const actionLabel = formatAuditActionLabel(entry.action);
   const areaLabel = formatAuditAreaLabel(entry.action, entry.resourceType);
@@ -764,6 +849,8 @@ export function formatAuditEntry(
     actionLabel,
     areaLabel,
     actorDisplay,
+    actorEmail,
+    actorInitials: getActorInitials(actorDisplay),
     actorRoleLabel: formatRoleLabel(entry.role),
     resourceLabel: friendlyResourceNoun(entry.resourceType),
     category: getAuditCategory(entry.action),
