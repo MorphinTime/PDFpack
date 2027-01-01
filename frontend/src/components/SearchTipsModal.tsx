@@ -209,7 +209,6 @@ const SearchTipsModalContent: React.FC<SearchTipsModalContentProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="search-tips-modal-title"
-        aria-describedby="search-tips-modal-subtitle"
         className={`modal-surface search-tips-dialog${isExiting ? ' modal-surface--exiting' : ''}`}
       >
         {/* Header */}
@@ -222,15 +221,9 @@ const SearchTipsModalContent: React.FC<SearchTipsModalContentProps> = ({
               <h2 id="search-tips-modal-title" className="tut-header-title">
                 Search tips
               </h2>
-              <p id="search-tips-modal-subtitle" className="tut-header-subtitle">
-                Type a query below to see how PDFpack reads it, or click any example.
-              </p>
             </div>
           </div>
           <div className="tut-header-right">
-            <span className="cp-tmpl-kbd-hint" aria-hidden="true">
-              <kbd className="cp-tmpl-kbd">Esc</kbd>
-            </span>
             <button
               type="button"
               onClick={onClose}
