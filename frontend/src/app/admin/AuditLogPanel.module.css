@@ -175,7 +175,7 @@
 }
 
 .colArea {
-  width: 132px;
+  width: 158px;
 }
 
 .colDetails {
@@ -697,9 +697,12 @@
     font-size: 16px;
   }
   .clearSlot {
-    min-height: 44px;
+    min-height: 0;
     width: 100%;
     justify-content: stretch;
+  }
+  .clearSlot:has(.clearBtnHidden) {
+    display: none;
   }
   .clearSlot button {
     width: 100%;
