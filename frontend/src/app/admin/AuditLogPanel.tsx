@@ -320,9 +320,16 @@ export function AuditLogPanel({
 }: AuditLogPanelProps) {
   const [expandedState, setExpandedState] = useState<{ key: string; id: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [lastFacets, setLastFacets] = useState<AuditLogFacets | undefined>(facets);
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const cardListRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  if (facets !== undefined && facets !== lastFacets) {
+    setLastFacets(facets);
+  }
+
+  const displayedFacets = facets ?? lastFacets;
 
   const viewKey = `${pagination.page}|${actionFilter}|${searchQuery}|${pageSize}`;
   const expandedId = expandedState?.key === viewKey ? expandedState.id : null;
@@ -343,9 +350,9 @@ export function AuditLogPanel({
     return AUDIT_FILTER_CHIPS.filter((chip) => {
       if (chip.value !== 'admin') return true;
       // Show Admin chip only when distinct Admin events exist (or it is currently selected).
-      return actionFilter === 'admin' || (facets !== undefined && facets.admin > 0);
+      return actionFilter === 'admin' || (displayedFacets !== undefined && displayedFacets.admin > 0);
     });
-  }, [actionFilter, facets]);
+  }, [actionFilter, displayedFacets]);
 
   const dayGroups = useMemo(() => {
     const now = new Date();
@@ -450,7 +457,7 @@ export function AuditLogPanel({
         <div className={styles.chipsScroll} role="group" aria-label="Filter by activity type">
           {visibleChips.map((chip) => {
             const isSelected = actionFilter === chip.value;
-            const count = getFacetCount(facets, chip.value);
+            const count = getFacetCount(displayedFacets, chip.value);
             return (
               <Chip
                 key={chip.value || 'all'}
@@ -460,9 +467,11 @@ export function AuditLogPanel({
                 onClick={() => onActionFilterChange(chip.value)}
               >
                 <span>{chip.label}</span>
-                {count !== null && (
+                {count !== null ? (
                   <span className={styles.chipCount}>{count}</span>
-                )}
+                ) : isBusy ? (
+                  <span className={`ui-skeleton ${styles.chipCountSkeleton}`} aria-hidden="true" />
+                ) : null}
               </Chip>
             );
           })}
