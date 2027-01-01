@@ -30,6 +30,7 @@ import {
   normalizeUserStatus,
   updateAdminSettings,
   type AdminSettings,
+  type AuditLogFacets,
   type AuditLogItem,
   type AuthUser,
   type PaginationMeta,
@@ -117,6 +118,8 @@ export default function AdminPage() {
   // Audit logs
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [logsMeta, setLogsMeta] = useState<PaginationMeta>({ page: 1, pageSize: 25, totalItems: 0, totalPages: 1 });
+  const [logsFacets, setLogsFacets] = useState<AuditLogFacets | undefined>(undefined);
+  const [logsDayCounts, setLogsDayCounts] = useState<Record<string, number>>({});
   const [logSearch, setLogSearch] = useState('');
   const [logAction, setLogAction] = useState('');
   const [logPageSize, setLogPageSize] = useState(25);
@@ -255,14 +258,17 @@ export default function AdminPage() {
       setError(null);
       try {
         const res = await fetchAdminAuditLogs({
-          action: logAction || undefined,
+          area: logAction || undefined,
           search: debouncedLogSearch,
+          tzOffsetMinutes: new Date().getTimezoneOffset(),
           page,
           pageSize: nextPageSize,
         });
         if (seq !== logsReqSeq.current) return;
         setLogs(res.data);
         setLogsMeta(res.pagination);
+        setLogsFacets(res.facets);
+        setLogsDayCounts(res.dayCounts || {});
       } catch (err: unknown) {
         if (seq !== logsReqSeq.current) return;
         setError(err instanceof Error ? err.message : 'Could not load audit logs.');
@@ -883,6 +889,8 @@ export default function AdminPage() {
           <AuditLogPanel
             logs={logs}
             pagination={logsMeta}
+            facets={logsFacets}
+            dayCounts={logsDayCounts}
             loading={logsLoading}
             isSearching={logsLoading || logSearch.trim() !== debouncedLogSearch.trim()}
             actionFilter={logAction}

@@ -104,6 +104,120 @@ def _sanitize_audit_metadata(meta: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return clean
 
 
+# Canonical mutually-exclusive audit areas shared with frontend chips & badges.
+AUDIT_AREA_ORDER = ("auth", "users", "documents", "workspaces", "admin")
+
+_AUDIT_ACTION_SEARCH_TEXT: Dict[str, str] = {
+    "auth.login.pin.succeeded": "signed in sign in sign-in login pin succeeded success",
+    "auth.login.pin.failed": "failed sign-in sign in login pin attempt wrong invalid error",
+    "auth.logout": "signed out sign out sign-in logout",
+    "auth.sessions.revoked_all": "signed out everywhere all devices sessions revoked sign-in",
+    "auth.pin.changed": "pin updated changed their pin sign-in security",
+    "auth.register.approved": "new account created an account got access registered sign-in",
+    "auth.register.pending": "new account requested a new account waiting approval pending sign-in",
+    "auth.notify_admin": "review requested asked admins to review account request waiting approval sign-in",
+    "auth.setup.completed": "setup finished admin account setup completed sign-in",
+    "admin.user.approved": "approved account user users",
+    "admin.user.rejected": "rejected account user users",
+    "admin.user.disabled": "rejected disabled account user users",
+    "admin.user.enabled": "approved enabled account user users",
+    "admin.request.deleted": "request deleted deleted waiting rejected request user users",
+    "admin.user.deleted": "user deleted deleted user account users",
+    "admin.user.role_changed": "role changed made admin removed admin access user users",
+    "admin.workspace.deleted": "workspace deleted deleted workspace workspaces",
+    "admin.settings.approval_toggle": "approval setting turned on off admin approval new users settings admin",
+    "document.copied_from_hash": "document copied copied a document documents",
+    "document.cloned_from_hash": "document cloned duplicated a document documents",
+    "document.deleted": "document deleted deleted a document removed permanently documents",
+    "search.hit_verified": "match reviewed reviewed a search match document documents search",
+    "export.safety_override": "export override approved an export override document documents export",
+    "vault.bulk_delete": "bulk delete deleted documents multiple documents workspaces",
+    "vault.empty": "workspace emptied emptied workspace workspaces",
+}
+
+
+def audit_area_for_action(action: str) -> str:
+    """Maps an action code to exactly one canonical area: auth, users, documents, workspaces, or admin."""
+    a = (action or "").strip().lower()
+    if a.startswith("auth."):
+        return "auth"
+    if a.startswith("admin.user") or a.startswith("admin.request"):
+        return "users"
+    if a.startswith("document.") or a.startswith("search.") or a.startswith("export."):
+        return "documents"
+    if a.startswith("vault.") or a.startswith("admin.workspace"):
+        return "workspaces"
+    return "admin"
+
+
+def _audit_area_sql_clause(area: str) -> Tuple[str, List[Any]]:
+    key = (area or "").strip().lower()
+    if key == "auth":
+        return "LOWER(a.action) LIKE 'auth.%'", []
+    if key == "users":
+        return "(LOWER(a.action) LIKE 'admin.user%' OR LOWER(a.action) LIKE 'admin.request%')", []
+    if key == "documents":
+        return (
+            "(LOWER(a.action) LIKE 'document.%' OR LOWER(a.action) LIKE 'search.%' OR LOWER(a.action) LIKE 'export.%')",
+            [],
+        )
+    if key == "workspaces":
+        return "(LOWER(a.action) LIKE 'vault.%' OR LOWER(a.action) LIKE 'admin.workspace%')", []
+    if key == "admin":
+        return (
+            "NOT ("
+            "LOWER(a.action) LIKE 'auth.%' "
+            "OR LOWER(a.action) LIKE 'admin.user%' "
+            "OR LOWER(a.action) LIKE 'admin.request%' "
+            "OR LOWER(a.action) LIKE 'document.%' "
+            "OR LOWER(a.action) LIKE 'search.%' "
+            "OR LOWER(a.action) LIKE 'export.%' "
+            "OR LOWER(a.action) LIKE 'vault.%' "
+            "OR LOWER(a.action) LIKE 'admin.workspace%'"
+            ")",
+            [],
+        )
+    return "", []
+
+
+def _format_local_day_key(iso_str: str, tz_offset_minutes: Optional[int]) -> str:
+    """Formats an ISO timestamp into YYYY-MM-DD shifted by JS getTimezoneOffset()-style minutes."""
+    if not iso_str:
+        return "unknown"
+    try:
+        normalized = iso_str.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(normalized)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        if tz_offset_minutes is not None:
+            # JS Date.getTimezoneOffset() returns UTC - local in minutes (e.g. Dubai UTC+4 => -240).
+            local_dt = dt.astimezone(timezone.utc) - timedelta(minutes=tz_offset_minutes)
+        else:
+            local_dt = dt.astimezone(timezone.utc)
+        return local_dt.strftime("%Y-%m-%d")
+    except Exception:
+        return iso_str[:10] if len(iso_str) >= 10 else "unknown"
+
+
+def _matching_action_codes_for_token(token: str) -> List[str]:
+    tok = (token or "").strip().lower()
+    if not tok:
+        return []
+    matches: List[str] = []
+    for code, text in _AUDIT_ACTION_SEARCH_TEXT.items():
+        if tok in text or tok in code:
+            matches.append(code)
+    return matches
+
+
+def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
 class SqliteAuthMixin:
     def _begin_immediate_tx(self) -> sqlite3.Connection:
         conn = self._get_connection()
@@ -1166,78 +1280,169 @@ class SqliteAuthMixin:
             finally:
                 conn.close()
 
-    def list_audit_logs(
+    def _build_audit_where(
         self,
         *,
         action: Optional[str] = None,
+        area: Optional[str] = None,
         actor_id: Optional[str] = None,
         search: Optional[str] = None,
-        page: int = 1,
-        page_size: int = 50,
-    ) -> Tuple[List[Dict[str, Any]], int]:
-        page = max(1, page)
-        page_size = max(1, min(100, page_size))
-        clauses: List[str] = []
-        params: List[Any] = []
-        if action and action.strip():
+        has_documents_table: bool = False,
+    ) -> Tuple[str, List[Any], str, List[Any]]:
+        """
+        Builds (base_where_sql, base_params, full_where_sql, full_params).
+        base_where excludes the area/action filter so facet counts reconcile with All.
+        """
+        base_clauses: List[str] = []
+        base_params: List[Any] = []
+
+        if actor_id and actor_id.strip():
+            base_clauses.append("a.actor_id = ?")
+            base_params.append(actor_id.strip())
+
+        if search and search.strip():
+            tokens = [t.strip().lower() for t in search.strip().split() if t.strip()][:10]
+            for tok in tokens:
+                escaped = _escape_like_sql(tok)
+                like_val = f"%{escaped}%"
+                or_clauses = [
+                    "LOWER(a.action) LIKE ? ESCAPE '\\'",
+                    "LOWER(a.actor_id) LIKE ? ESCAPE '\\'",
+                    "LOWER(a.metadata) LIKE ? ESCAPE '\\'",
+                    "LOWER(COALESCE(a.resource_id, '')) LIKE ? ESCAPE '\\'",
+                    "LOWER(COALESCE(a.resource_type, '')) LIKE ? ESCAPE '\\'",
+                    (
+                        "EXISTS (SELECT 1 FROM users u WHERE (u.id = a.actor_id OR u.id = a.resource_id) "
+                        "AND (LOWER(u.name) LIKE ? ESCAPE '\\' OR LOWER(u.email) LIKE ? ESCAPE '\\'))"
+                    ),
+                    (
+                        "EXISTS (SELECT 1 FROM workspaces w WHERE (w.id = a.workstation_id OR w.id = a.resource_id) "
+                        "AND LOWER(w.name) LIKE ? ESCAPE '\\')"
+                    ),
+                ]
+                tok_params: List[Any] = [
+                    like_val,
+                    like_val,
+                    like_val,
+                    like_val,
+                    like_val,
+                    like_val,
+                    like_val,
+                    like_val,
+                ]
+                if has_documents_table:
+                    or_clauses.append(
+                        "EXISTS (SELECT 1 FROM documents d WHERE d.id = a.resource_id "
+                        "AND LOWER(COALESCE(d.original_filename, '')) LIKE ? ESCAPE '\\')"
+                    )
+                    tok_params.append(like_val)
+                matched_codes = _matching_action_codes_for_token(tok)
+                if matched_codes:
+                    placeholders = ",".join("?" for _ in matched_codes)
+                    or_clauses.append(f"LOWER(a.action) IN ({placeholders})")
+                    tok_params.extend(matched_codes)
+                base_clauses.append(f"({' OR '.join(or_clauses)})")
+                base_params.extend(tok_params)
+
+        full_clauses = list(base_clauses)
+        full_params = list(base_params)
+
+        if area and area.strip() and area.strip().lower() != "all":
+            area_sql, area_params = _audit_area_sql_clause(area)
+            if area_sql:
+                full_clauses.append(area_sql)
+                full_params.extend(area_params)
+        elif action and action.strip():
             tokens = [t.strip().lower() for t in action.split(",") if t.strip()][:10]
             if len(tokens) == 1:
                 escaped = _escape_like_sql(tokens[0])
-                clauses.append("LOWER(a.action) LIKE ? ESCAPE '\\'")
-                params.append(f"%{escaped}%")
+                full_clauses.append("LOWER(a.action) LIKE ? ESCAPE '\\'")
+                full_params.append(f"%{escaped}%")
             elif tokens:
                 or_parts = []
                 for tok in tokens:
                     escaped = _escape_like_sql(tok)
                     or_parts.append("LOWER(a.action) LIKE ? ESCAPE '\\'")
-                    params.append(f"%{escaped}%")
-                clauses.append(f"({' OR '.join(or_parts)})")
-        if actor_id and actor_id.strip():
-            clauses.append("actor_id = ?")
-            params.append(actor_id.strip())
-        if search and search.strip():
-            escaped = _escape_like_sql(search.strip().lower())
-            like_val = f"%{escaped}%"
-            clauses.append(
-                "("
-                "LOWER(a.action) LIKE ? ESCAPE '\\' "
-                "OR LOWER(a.actor_id) LIKE ? ESCAPE '\\' "
-                "OR LOWER(a.metadata) LIKE ? ESCAPE '\\' "
-                "OR LOWER(COALESCE(a.resource_id, '')) LIKE ? ESCAPE '\\' "
-                "OR EXISTS (SELECT 1 FROM users u WHERE (u.id = a.actor_id OR u.id = a.resource_id) "
-                "AND (LOWER(u.name) LIKE ? ESCAPE '\\' OR LOWER(u.email) LIKE ? ESCAPE '\\')) "
-                "OR EXISTS (SELECT 1 FROM workspaces w WHERE (w.id = a.workstation_id OR w.id = a.resource_id) "
-                "AND LOWER(w.name) LIKE ? ESCAPE '\\')"
-                ")"
-            )
-            params.extend([like_val, like_val, like_val, like_val, like_val, like_val, like_val])
-        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-        # Prefix bare columns when action/actor_id clauses exist
-        where_sql = (
-            where_sql.replace("LOWER(action)", "LOWER(a.action)").replace("actor_id =", "a.actor_id =")
-            if where_sql
-            else ""
-        )
+                    full_params.append(f"%{escaped}%")
+                full_clauses.append(f"({' OR '.join(or_parts)})")
+
+        base_where_sql = f"WHERE {' AND '.join(base_clauses)}" if base_clauses else ""
+        full_where_sql = f"WHERE {' AND '.join(full_clauses)}" if full_clauses else ""
+        return base_where_sql, base_params, full_where_sql, full_params
+
+    def list_audit_logs_page(
+        self,
+        *,
+        action: Optional[str] = None,
+        area: Optional[str] = None,
+        actor_id: Optional[str] = None,
+        search: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 50,
+        tz_offset_minutes: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        page = max(1, page)
+        page_size = max(1, min(100, page_size))
         offset = (page - 1) * page_size
 
         with self._get_connection() as conn:
+            has_docs = _table_exists(conn, "documents")
+            base_where_sql, base_params, full_where_sql, full_params = self._build_audit_where(
+                action=action,
+                area=area,
+                actor_id=actor_id,
+                search=search,
+                has_documents_table=has_docs,
+            )
+
+            # Backend facet counts ignore the active area/action chip so chips reconcile with All.
+            facets: Dict[str, int] = {
+                "all": 0,
+                "auth": 0,
+                "users": 0,
+                "documents": 0,
+                "workspaces": 0,
+                "admin": 0,
+            }
+            for frow in conn.execute(
+                f"SELECT a.action, COUNT(*) AS cnt FROM audit_logs a {base_where_sql} GROUP BY a.action",
+                tuple(base_params),
+            ).fetchall():
+                cnt = int(frow["cnt"] or 0)
+                bucket = audit_area_for_action(str(frow["action"] or ""))
+                facets[bucket] = facets.get(bucket, 0) + cnt
+                facets["all"] += cnt
+
             total = int(
-                conn.execute(f"SELECT COUNT(*) AS cnt FROM audit_logs a {where_sql}", tuple(params)).fetchone()["cnt"]
+                conn.execute(
+                    f"SELECT COUNT(*) AS cnt FROM audit_logs a {full_where_sql}",
+                    tuple(full_params),
+                ).fetchone()["cnt"]
                 or 0
             )
+
+            # Full day totals across all pages for the active filters.
+            day_counts: Dict[str, int] = {}
+            for drow in conn.execute(
+                f"SELECT a.created_at FROM audit_logs a {full_where_sql}",
+                tuple(full_params),
+            ).fetchall():
+                dkey = _format_local_day_key(str(drow["created_at"] or ""), tz_offset_minutes)
+                day_counts[dkey] = day_counts.get(dkey, 0) + 1
+
             rows = conn.execute(
                 f"""
                 SELECT a.id, a.actor_id, a.role, a.organization_id, a.workstation_id,
                        a.action, a.resource_type, a.resource_id, a.metadata, a.created_at
                 FROM audit_logs a
-                {where_sql}
+                {full_where_sql}
                 ORDER BY a.created_at DESC
                 LIMIT ? OFFSET ?
                 """,
-                tuple(params) + (page_size, offset),
+                tuple(full_params) + (page_size, offset),
             ).fetchall()
 
-            # Batch-resolve user and workspace display names without N+1 queries.
+            # Batch-resolve user, workspace, and document display names without N+1 queries.
             user_ids = {
                 str(uid)
                 for r in rows
@@ -1249,6 +1454,11 @@ class SqliteAuthMixin:
                 for r in rows
                 for wid in (r["workstation_id"], r["resource_id"])
                 if wid and str(wid).startswith("ws_")
+            }
+            doc_ids = {
+                str(r["resource_id"])
+                for r in rows
+                if r["resource_id"] and str(r["resource_type"] or "").lower() == "document"
             }
 
             user_lookup: Dict[str, Dict[str, str]] = {}
@@ -1272,6 +1482,16 @@ class SqliteAuthMixin:
                 ).fetchall():
                     ws_lookup[str(wrow["id"])] = str(wrow["name"])
 
+            doc_lookup: Dict[str, str] = {}
+            if has_docs and doc_ids:
+                placeholders = ",".join("?" for _ in doc_ids)
+                for drow in conn.execute(
+                    f"SELECT id, original_filename FROM documents WHERE id IN ({placeholders})",
+                    tuple(doc_ids),
+                ).fetchall():
+                    if drow["original_filename"]:
+                        doc_lookup[str(drow["id"])] = str(drow["original_filename"])
+
             out: List[Dict[str, Any]] = []
             for r in rows:
                 try:
@@ -1293,6 +1513,12 @@ class SqliteAuthMixin:
                 if res_id_str and res_id_str != actor_id_str:
                     if res_type_str in ("workspace", "vault"):
                         target_name = ws_lookup.get(res_id_str)
+                    elif res_type_str == "document":
+                        meta_fn = safe_meta.get("filename")
+                        if isinstance(meta_fn, str) and meta_fn.strip():
+                            target_name = meta_fn.strip()
+                        else:
+                            target_name = doc_lookup.get(res_id_str)
                     else:
                         target_info = user_lookup.get(res_id_str)
                         target_name = target_info["name"] if target_info else ws_lookup.get(res_id_str)
@@ -1321,4 +1547,27 @@ class SqliteAuthMixin:
                         "createdAt": r["created_at"],
                     }
                 )
-            return out, total
+            return {
+                "data": out,
+                "total": total,
+                "facets": facets,
+                "dayCounts": day_counts,
+            }
+
+    def list_audit_logs(
+        self,
+        *,
+        action: Optional[str] = None,
+        actor_id: Optional[str] = None,
+        search: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> Tuple[List[Dict[str, Any]], int]:
+        res = self.list_audit_logs_page(
+            action=action,
+            actor_id=actor_id,
+            search=search,
+            page=page,
+            page_size=page_size,
+        )
+        return res["data"], res["total"]

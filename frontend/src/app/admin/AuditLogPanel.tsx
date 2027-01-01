@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
-import type { AuditLogItem, PaginationMeta } from '../../lib/apiAuth';
+import type { AuditLogFacets, AuditLogItem, PaginationMeta } from '../../lib/apiAuth';
 import {
   AUDIT_FILTER_CHIPS,
   AUDIT_PAGE_SIZE_OPTIONS,
@@ -34,6 +34,8 @@ import styles from './AuditLogPanel.module.css';
 export interface AuditLogPanelProps {
   logs: AuditLogItem[];
   pagination: PaginationMeta;
+  facets?: AuditLogFacets;
+  dayCounts?: Record<string, number>;
   loading: boolean;
   isSearching?: boolean;
   actionFilter: string;
@@ -106,8 +108,31 @@ function formatRangeText(meta: PaginationMeta, visibleCount: number): string {
   return `Showing ${start}–${end} of ${meta.totalItems}`;
 }
 
-function formatGroupCount(count: number): string {
-  return count === 1 ? '1 event' : `${count} events`;
+function formatGroupCount(onPageCount: number, backendTotal?: number): string {
+  if (typeof backendTotal === 'number' && Number.isFinite(backendTotal) && backendTotal >= onPageCount) {
+    return backendTotal === 1 ? '1 event' : `${backendTotal} events`;
+  }
+  return `${onPageCount} on this page`;
+}
+
+function getFacetCount(facets: AuditLogFacets | undefined, chipValue: string): number | null {
+  if (!facets) return null;
+  switch (chipValue) {
+    case '':
+      return facets.all;
+    case 'auth':
+      return facets.auth;
+    case 'users':
+      return facets.users;
+    case 'documents':
+      return facets.documents;
+    case 'workspaces':
+      return facets.workspaces;
+    case 'admin':
+      return facets.admin;
+    default:
+      return null;
+  }
 }
 
 function CopyButton({
@@ -203,17 +228,19 @@ function EventDetailsDrawer({
 
 function PaginationControls({
   pagination,
-  loading,
+  busy,
   pageSize,
   onPageSizeChange,
   onPageChange,
 }: {
   pagination: PaginationMeta;
-  loading: boolean;
+  busy: boolean;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
   onPageChange: (page: number) => void;
 }) {
+  const isEmpty = pagination.totalItems === 0;
+  const pageIndicatorText = isEmpty ? 'Page 0 of 0' : `Page ${pagination.page} of ${pagination.totalPages}`;
   return (
     <nav className={styles.footerControls} aria-label="Audit log pagination">
       <div className={styles.pageSizeWrap}>
@@ -222,7 +249,7 @@ function PaginationControls({
           aria-label="Rows per page"
           className={styles.pageSizeSelect}
           value={String(pageSize)}
-          disabled={loading}
+          disabled={busy || isEmpty}
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
         >
           {AUDIT_PAGE_SIZE_OPTIONS.map((size) => (
@@ -237,14 +264,13 @@ function PaginationControls({
       <span className={styles.pageDivider} aria-hidden="true" />
 
       <div className={styles.paginationButtons}>
-        <span className={styles.pageIndicator}>
-          Page {pagination.page} of {pagination.totalPages}
-        </span>
+        <span className={styles.pageIndicator}>{pageIndicatorText}</span>
         <Button
           size="sm"
           variant="secondary"
+          className={styles.paginationBtn}
           leadingIcon={<ChevronLeft size={14} />}
-          disabled={loading || pagination.page <= 1}
+          disabled={busy || isEmpty || pagination.page <= 1}
           aria-label="Previous page"
           onClick={() => onPageChange(pagination.page - 1)}
         >
@@ -253,8 +279,9 @@ function PaginationControls({
         <Button
           size="sm"
           variant="secondary"
+          className={styles.paginationBtn}
           trailingIcon={<ChevronRight size={14} />}
-          disabled={loading || pagination.page >= pagination.totalPages}
+          disabled={busy || isEmpty || pagination.page >= pagination.totalPages}
           aria-label="Next page"
           onClick={() => onPageChange(pagination.page + 1)}
         >
@@ -276,6 +303,8 @@ function shouldIgnoreRowToggle(target: EventTarget | null): boolean {
 export function AuditLogPanel({
   logs,
   pagination,
+  facets,
+  dayCounts,
   loading,
   isSearching,
   actionFilter,
@@ -289,13 +318,34 @@ export function AuditLogPanel({
   onClearFilters,
   onRefresh,
 }: AuditLogPanelProps) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedState, setExpandedState] = useState<{ key: string; id: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const cardListRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const viewKey = `${pagination.page}|${actionFilter}|${searchQuery}|${pageSize}`;
+  const expandedId = expandedState?.key === viewKey ? expandedState.id : null;
 
   const hasFilters = Boolean(actionFilter.trim() || searchQuery.trim());
   const isBusy = Boolean(loading || isSearching);
   const showInitialSkeleton = loading && logs.length === 0;
   const isStale = isBusy && logs.length > 0;
+  const showEmptyClearOnly = hasFilters && logs.length === 0 && !isBusy;
+
+  // Reset scroll position on page, filter, search, or per-page changes.
+  useEffect(() => {
+    if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0;
+    if (cardListRef.current) cardListRef.current.scrollTop = 0;
+  }, [viewKey]);
+
+  const visibleChips = useMemo(() => {
+    return AUDIT_FILTER_CHIPS.filter((chip) => {
+      if (chip.value !== 'admin') return true;
+      // Show Admin chip only when distinct Admin events exist (or it is currently selected).
+      return actionFilter === 'admin' || (facets !== undefined && facets.admin > 0);
+    });
+  }, [actionFilter, facets]);
 
   const dayGroups = useMemo(() => {
     const now = new Date();
@@ -328,7 +378,26 @@ export function AuditLogPanel({
   };
 
   const toggleRow = (id: string) => {
-    setExpandedId((prev) => (prev === id ? null : id));
+    setExpandedState((prev) => {
+      const currentlyOpen = prev?.key === viewKey && prev.id === id;
+      const opening = !currentlyOpen;
+      if (opening && typeof window !== 'undefined') {
+        const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const scrollIntoView = () => {
+          const isMobile = window.matchMedia?.('(max-width: 767px)').matches;
+          const targetId = isMobile ? `audit-card-detail-${id}` : `audit-detail-${id}`;
+          const el = document.getElementById(targetId);
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({
+              behavior: prefersReduced ? 'auto' : 'smooth',
+              block: 'nearest',
+            });
+          }
+        };
+        window.setTimeout(scrollIntoView, prefersReduced ? 20 : 180);
+      }
+      return opening ? { key: viewKey, id } : null;
+    });
   };
 
   const rangeText = formatRangeText(pagination, logs.length);
@@ -343,16 +412,13 @@ export function AuditLogPanel({
       <div className={styles.toolbar}>
         <div className={styles.searchWrap}>
           <span className={styles.searchIconSlot} aria-hidden="true">
-            {isBusy ? (
-              <Loader2 size={15} strokeWidth={2} className={styles.spinner} />
-            ) : (
-              <Search size={15} strokeWidth={1.75} />
-            )}
+            <Search size={15} strokeWidth={1.75} />
           </span>
           <input
+            ref={searchInputRef}
             id="audit-search-input"
             type="search"
-            className={styles.searchInput}
+            className={`${styles.searchInput} ${searchQuery ? styles.searchInputHasClear : ''}`}
             placeholder="Search name, email or activity"
             aria-label="Search name, email or activity"
             value={searchQuery}
@@ -365,11 +431,26 @@ export function AuditLogPanel({
             }}
             aria-busy={isBusy}
           />
+          {searchQuery && (
+            <button
+              type="button"
+              className={styles.searchClearBtn}
+              aria-label="Clear search"
+              title="Clear search"
+              onClick={() => {
+                onSearchQueryChange('');
+                searchInputRef.current?.focus();
+              }}
+            >
+              <X size={14} strokeWidth={2} aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className={styles.chipsScroll} role="group" aria-label="Filter by activity type">
-          {AUDIT_FILTER_CHIPS.map((chip) => {
+          {visibleChips.map((chip) => {
             const isSelected = actionFilter === chip.value;
+            const count = getFacetCount(facets, chip.value);
             return (
               <Chip
                 key={chip.value || 'all'}
@@ -378,14 +459,17 @@ export function AuditLogPanel({
                 className={styles.filterChip}
                 onClick={() => onActionFilterChange(chip.value)}
               >
-                {chip.label}
+                <span>{chip.label}</span>
+                {count !== null && (
+                  <span className={styles.chipCount}>{count}</span>
+                )}
               </Chip>
             );
           })}
         </div>
 
         <div className={styles.toolbarRight}>
-          {hasFilters && (
+          {hasFilters && !showEmptyClearOnly && (
             <button
               type="button"
               className={styles.clearInlineBtn}
@@ -399,7 +483,7 @@ export function AuditLogPanel({
             type="button"
             className={styles.refreshIconBtn}
             aria-label="Refresh activity"
-            title="Refresh"
+            title="Refresh activity"
             disabled={isBusy}
             onClick={onRefresh}
           >
@@ -414,7 +498,7 @@ export function AuditLogPanel({
       </div>
 
       <div className={styles.progressTrack} aria-hidden="true">
-        <div className={`${styles.progressBar} ${isStale ? styles.progressBarActive : ''}`} />
+        <div className={`${styles.progressBar} ${isBusy ? styles.progressBarActive : ''}`} />
       </div>
 
       {showInitialSkeleton ? (
@@ -457,6 +541,7 @@ export function AuditLogPanel({
       ) : (
         <>
           <div
+            ref={tableScrollRef}
             className={`${styles.tableScroll} ${isStale ? styles.resultsStale : ''}`}
             aria-busy={isStale}
           >
@@ -475,7 +560,7 @@ export function AuditLogPanel({
                   <th scope="col">User</th>
                   <th scope="col">Area</th>
                   <th scope="col" className={styles.thRight}>
-                    <span className={styles.srOnly}>Details</span>
+                    Details
                   </th>
                 </tr>
               </thead>
@@ -486,7 +571,9 @@ export function AuditLogPanel({
                       <th colSpan={5} scope="colgroup" className={styles.groupCell}>
                         <div className={styles.groupInner}>
                           <span>{group.label}</span>
-                          <span className={styles.groupCount}>{formatGroupCount(group.items.length)}</span>
+                          <span className={styles.groupCount}>
+                            {formatGroupCount(group.items.length, dayCounts?.[group.key])}
+                          </span>
                         </div>
                       </th>
                     </tr>
@@ -588,6 +675,7 @@ export function AuditLogPanel({
           </div>
 
           <div
+            ref={cardListRef}
             className={`${styles.cardList} ${isStale ? styles.resultsStale : ''}`}
             aria-label="Audit events"
             aria-busy={isStale}
@@ -596,7 +684,9 @@ export function AuditLogPanel({
               <section key={group.key} className={styles.mobileGroup}>
                 <div className={styles.mobileGroupHeader}>
                   <span>{group.label}</span>
-                  <span className={styles.groupCount}>{formatGroupCount(group.items.length)}</span>
+                  <span className={styles.groupCount}>
+                    {formatGroupCount(group.items.length, dayCounts?.[group.key])}
+                  </span>
                 </div>
                 {group.items.map((formatted) => {
                   const isOpen = expandedId === formatted.id;
@@ -688,7 +778,7 @@ export function AuditLogPanel({
         </span>
         <PaginationControls
           pagination={pagination}
-          loading={loading}
+          busy={isBusy}
           pageSize={pageSize}
           onPageSizeChange={onPageSizeChange}
           onPageChange={onPageChange}

@@ -7,6 +7,8 @@ export interface ActorDirectoryEntry {
 
 export type AuditCategory = 'auth' | 'admin' | 'document' | 'settings' | 'warning' | 'neutral';
 
+export type AuditAreaKey = 'auth' | 'users' | 'documents' | 'workspaces' | 'admin';
+
 export interface AuditActionFilterOption {
   value: string;
   label: string;
@@ -57,10 +59,11 @@ export const AUDIT_PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 
 export const AUDIT_FILTER_CHIPS: ReadonlyArray<AuditActionFilterOption> = [
   { value: '', label: 'All' },
-  { value: 'auth.login', label: 'Sign-ins' },
-  { value: 'admin.user', label: 'Users' },
-  { value: 'vault.,admin.workspace.', label: 'Workspaces' },
-  { value: 'admin.', label: 'Admin' },
+  { value: 'auth', label: 'Sign-ins' },
+  { value: 'users', label: 'Users' },
+  { value: 'documents', label: 'Documents' },
+  { value: 'workspaces', label: 'Workspaces' },
+  { value: 'admin', label: 'Admin' },
 ];
 
 export const AUDIT_ACTION_FILTER_OPTIONS: ReadonlyArray<AuditActionFilterOption> = [
@@ -391,17 +394,30 @@ export function getAuditCategory(action: string): AuditCategory {
   return 'neutral';
 }
 
+export function getAuditAreaKey(action: string): AuditAreaKey {
+  const a = (action || '').trim().toLowerCase();
+  if (a.startsWith('auth.')) return 'auth';
+  if (a.startsWith('admin.user') || a.startsWith('admin.request')) return 'users';
+  if (a.startsWith('document.') || a.startsWith('search.') || a.startsWith('export.')) return 'documents';
+  if (a.startsWith('vault.') || a.startsWith('admin.workspace')) return 'workspaces';
+  return 'admin';
+}
+
 export function formatAuditAreaLabel(action: string, resourceType?: string | null): string {
-  const a = (action || '').toLowerCase();
-  if (a.startsWith('auth.')) return 'Sign-in';
-  if (a.startsWith('admin.settings')) return 'Settings';
-  if (a.startsWith('admin.workspace')) return 'Workspaces';
-  if (a.startsWith('admin.user') || a.startsWith('admin.request')) return 'Users';
-  if (a.startsWith('document.')) return 'Documents';
-  if (a.startsWith('vault.')) return 'Workspaces';
-  if (a.startsWith('search.')) return 'Search';
-  if (a.startsWith('export.')) return 'Exports';
-  return friendlyResourceNoun(resourceType);
+  void resourceType;
+  switch (getAuditAreaKey(action)) {
+    case 'auth':
+      return 'Sign-ins';
+    case 'users':
+      return 'Users';
+    case 'documents':
+      return 'Documents';
+    case 'workspaces':
+      return 'Workspaces';
+    case 'admin':
+    default:
+      return 'Admin';
+  }
 }
 
 export function formatAuditActionLabel(action: string): string {
@@ -698,34 +714,70 @@ function formatFriendlyMetaValue(key: string, rawValue: unknown): string | null 
   return str;
 }
 
+function resolveTargetLabel(action: string): string {
+  const a = (action || '').toLowerCase();
+  if (a === 'admin.request.deleted') return 'Request owner';
+  if (a.startsWith('document.') || a.startsWith('search.')) return 'Document';
+  if (a.startsWith('admin.workspace') || a.startsWith('vault.')) return 'Workspace';
+  if (a.startsWith('admin.user')) return 'User';
+  return 'Affected';
+}
+
 function buildHumanDetailFields(
   entry: AuditLogItem,
   actorDisplay: string,
   actionLabel: string,
-  areaLabel: string,
+  _areaLabel: string,
   actorMap?: ReadonlyMap<string, ActorDirectoryEntry>
 ): AuditDetailField[] {
   const meta = entry.metadata || {};
+  const actionLower = (entry.action || '').toLowerCase();
   const target = resolveTargetName(entry, meta, actorMap);
   const workspaceName = resolveWorkspaceName(entry, meta);
+  const isWorkspaceAction = actionLower.startsWith('admin.workspace') || actionLower.startsWith('vault.');
+  const wsActionVal = typeof meta.workspaceAction === 'string' ? meta.workspaceAction.toLowerCase() : '';
   const actorEmail =
     (entry.actorEmail && !isRawTechnicalId(entry.actorEmail) ? entry.actorEmail : null) ||
     (actorMap?.get(entry.actorId)?.email ?? null);
 
-  const fields: AuditDetailField[] = [
-    { key: 'event', label: 'Event', value: actionLabel, mono: false, copyable: false },
-    { key: 'area', label: 'Area', value: areaLabel, mono: false, copyable: false },
-    { key: 'actor', label: 'Who', value: actorDisplay, mono: false, copyable: false },
-    { key: 'role', label: 'Role', value: formatRoleLabel(entry.role), mono: false, copyable: false },
-  ];
+  const fields: AuditDetailField[] = [];
 
-  if (actorEmail) {
-    fields.push({ key: 'actor_email', label: 'Email', value: actorEmail, mono: false, copyable: true });
+  const docFilename =
+    typeof meta.filename === 'string' && meta.filename.trim() && !isRawTechnicalId(meta.filename)
+      ? meta.filename.trim()
+      : null;
+
+  if (actionLabel) {
+    fields.push({ key: 'event', label: 'Event', value: actionLabel, mono: false, copyable: false });
   }
+
   if (target && target !== actorDisplay) {
-    fields.push({ key: 'target', label: 'Affected', value: target, mono: false, copyable: false });
+    fields.push({
+      key: 'target',
+      label: resolveTargetLabel(entry.action),
+      value: target,
+      mono: false,
+      copyable: actionLower.startsWith('document.') || actionLower.startsWith('search.'),
+    });
+  } else if (docFilename && (actionLower.startsWith('document.') || actionLower.startsWith('search.'))) {
+    fields.push({
+      key: 'target',
+      label: 'Document',
+      value: docFilename,
+      mono: false,
+      copyable: true,
+    });
+  } else if (actionLower === 'admin.request.deleted') {
+    fields.push({
+      key: 'target',
+      label: 'Request owner',
+      value: 'Removed after deletion',
+      mono: false,
+      copyable: false,
+    });
   }
-  if (workspaceName) {
+
+  if (workspaceName && !(isWorkspaceAction && workspaceName === target)) {
     fields.push({ key: 'workspace', label: 'Workspace', value: workspaceName, mono: false, copyable: false });
   }
 
@@ -758,9 +810,16 @@ function buildHumanDetailFields(
 
   for (const [key, rawValue] of Object.entries(meta)) {
     const kl = key.toLowerCase();
-    // Skip raw ID keys, duplicate email already shown, or technical internals.
+    // Skip raw ID keys, duplicate email already shown in row, duplicate filename, or technical internals.
     if (kl === 'id' || kl.endsWith('_id') || kl.endsWith('id') || kl === 'workspacename') continue;
     if (kl === 'email' && actorEmail && String(rawValue).trim().toLowerCase() === actorEmail.toLowerCase()) continue;
+    if (kl === 'filename' && (fields.some((f) => f.key === 'target' && f.value === docFilename))) continue;
+
+    // Drop empty or contradictory workspace/count metadata.
+    if (kl === 'workspaceaction' && wsActionVal === 'none') continue;
+    if (kl === 'documentcount' && rawValue === 0 && (wsActionVal === 'none' || !wsActionVal)) continue;
+    if (kl === 'failed_count' && rawValue === 0) continue;
+    if (kl === 'accountattempts' && rawValue === 0) continue;
 
     const formatted = formatFriendlyMetaValue(key, rawValue);
     if (!formatted) continue;

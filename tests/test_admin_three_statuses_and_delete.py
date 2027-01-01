@@ -559,5 +559,151 @@ def test_audit_logs_workspaces_multi_action_filter_includes_admin_workspace_and_
     assert {r["action"] for r in trailing_res.json()["data"]} == {"vault.bulk_delete"}
 
 
+def test_audit_logs_tokenized_search_facets_day_counts_and_document_target(isolated_admin_env):
+    client, test_repo, tmp_path = isolated_admin_env
+    admin, admin_cookie = _setup_admin(client, email="janak@pdfpack.test")
+    # Also register a subject user so subject name/email search is verified
+    subject = _register_user(client, "Priya Nair", "priya.nair@pdfpack.test")
+
+    # Create a real document so document filename lookup works
+    pdf_path = tmp_path / "HVAC_Plan_2027.pdf"
+    pdf_path.write_bytes(b"%PDF-1.4\n%test\n")
+    doc_id = uuid4()
+    test_repo.create_document(
+        doc_id=doc_id,
+        filename="HVAC_Plan_2027.pdf",
+        storage_path=str(pdf_path),
+        sha256="c" * 64,
+        file_size=pdf_path.stat().st_size,
+        organization_id="pdfpack_engineering_vault",
+        uploaded_by=admin["id"],
+        workstation_id=admin["workspaceId"],
+    )
+
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=admin["workspaceId"],
+        action="document.deleted",
+        resource_type="document",
+        resource_id=str(doc_id),
+        metadata={"purged_file": True},
+    )
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=admin["workspaceId"],
+        action="admin.user.approved",
+        resource_type="user",
+        resource_id=subject["id"],
+        metadata={"previousStatus": "pending"},
+    )
+    test_repo.record_audit_log(
+        actor_id="anonymous",
+        role="anonymous",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=None,
+        action="auth.login.pin.failed",
+        resource_type="user",
+        resource_id=None,
+        metadata={"reason": "invalid_pin"},
+    )
+    test_repo.record_audit_log(
+        actor_id=subject["id"],
+        role="user",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=None,
+        action="auth.register.pending",
+        resource_type="user",
+        resource_id=subject["id"],
+        metadata={"email": "priya.nair@pdfpack.test"},
+    )
+    test_repo.record_audit_log(
+        actor_id=admin["id"],
+        role="admin",
+        organization_id="pdfpack_engineering_vault",
+        workstation_id=admin["workspaceId"],
+        action="admin.settings.approval_toggle",
+        resource_type="app_settings",
+        resource_id="global",
+        metadata={"requireApproval": True},
+    )
+
+    # 1. Tokenized multi-word search across plain-text action label & actor
+    res_deleted_doc = client.get(
+        "/api/v1/admin/audit-logs?search=deleted%20a%20document",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res_deleted_doc.status_code == 200
+    assert any(r["action"] == "document.deleted" for r in res_deleted_doc.json()["data"])
+
+    res_actor_action = client.get(
+        "/api/v1/admin/audit-logs?search=janak%20deleted",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res_actor_action.status_code == 200
+    assert any(r["action"] == "document.deleted" for r in res_actor_action.json()["data"])
+
+    # Subject name and email search
+    res_subject_name = client.get(
+        "/api/v1/admin/audit-logs?search=Priya%20approved",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res_subject_name.status_code == 200
+    assert any(r["action"] == "admin.user.approved" for r in res_subject_name.json()["data"])
+
+    res_subject_email = client.get(
+        "/api/v1/admin/audit-logs?search=priya.nair@pdfpack.test",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res_subject_email.status_code == 200
+    assert any(r["action"] == "admin.user.approved" for r in res_subject_email.json()["data"])
+
+    # Document filename resolved as targetName and searchable
+    res_doc_name = client.get(
+        "/api/v1/admin/audit-logs?search=HVAC_Plan_2027",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res_doc_name.status_code == 200
+    doc_rows = [r for r in res_doc_name.json()["data"] if r["action"] == "document.deleted"]
+    assert len(doc_rows) == 1
+    assert doc_rows[0]["targetName"] == "HVAC_Plan_2027.pdf"
+
+    # 2. Backend facets reconcile EXACTLY with All, include Documents and failed/requested Sign-ins
+    res_all = client.get(
+        "/api/v1/admin/audit-logs?page=1&pageSize=2",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res_all.status_code == 200
+    payload = res_all.json()
+    facets = payload["facets"]
+    assert facets["all"] == (
+        facets["auth"] + facets["users"] + facets["documents"] + facets["workspaces"] + facets["admin"]
+    )
+    assert facets["documents"] == 1
+    assert facets["auth"] >= 2  # failed + requested sign-in (plus setup/register)
+    assert facets["users"] >= 1
+    assert facets["admin"] >= 1
+
+    # Filtering by area=auth includes both failed and requested sign-ins
+    res_auth = client.get(
+        "/api/v1/admin/audit-logs?area=auth&pageSize=100",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res_auth.status_code == 200
+    auth_actions = {r["action"] for r in res_auth.json()["data"]}
+    assert "auth.login.pin.failed" in auth_actions
+    assert "auth.register.pending" in auth_actions
+    # Facets stay full even when filtered by area
+    assert res_auth.json()["facets"]["all"] == facets["all"]
+
+    # 3. Day counts sum across all pages to totalItems
+    day_counts = payload["dayCounts"]
+    assert sum(day_counts.values()) == payload["pagination"]["totalItems"]
+
+
+
 
 
