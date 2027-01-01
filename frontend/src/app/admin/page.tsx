@@ -760,9 +760,21 @@ export default function AdminPage() {
                           u.adminLocked ||
                             (u.lockedUntil && new Date(u.lockedUntil).getTime() > usersLoadedAt)
                         );
+                        const hasTopApprovedActions =
+                          isLocked ||
+                          !isSelf ||
+                          Boolean(u.hasPendingPinReset || u.hasActiveResetCode) ||
+                          u.role === 'user';
                         const menuActions: UserMenuAction[] =
                           normStatus === 'pending'
                             ? [
+                                {
+                                  id: 'approve',
+                                  label: 'Approve',
+                                  icon: <CheckCircle2 size={15} strokeWidth={1.75} />,
+                                  disabled: busyUserId === u.id,
+                                  onSelect: () => void handleUserAction(u.id, 'approve'),
+                                },
                                 {
                                   id: 'reject',
                                   label: 'Reject',
@@ -845,7 +857,7 @@ export default function AdminPage() {
                                           id: 'lock',
                                           label: 'Lock account',
                                           icon: <Lock size={15} strokeWidth={1.75} />,
-                                          dividerBefore: true,
+                                          dividerBefore: hasTopApprovedActions,
                                           disabled: busyUserId === u.id || isSelf || isLastAdmin,
                                           title: isSelf
                                             ? 'You cannot lock your own account'
@@ -860,7 +872,7 @@ export default function AdminPage() {
                                     id: 'delete-user',
                                     label: 'Delete user',
                                     icon: <Trash2 size={15} strokeWidth={1.75} />,
-                                    dividerBefore: isLocked,
+                                    dividerBefore: isLocked && hasTopApprovedActions,
                                     danger: true,
                                     disabled: busyUserId === u.id || isSelf || isLastAdmin,
                                     title: isSelf
@@ -873,10 +885,18 @@ export default function AdminPage() {
                                 ]
                               : [
                                   {
+                                    id: 'approve',
+                                    label: 'Approve',
+                                    icon: <CheckCircle2 size={15} strokeWidth={1.75} />,
+                                    disabled: busyUserId === u.id,
+                                    onSelect: () => void handleUserAction(u.id, 'approve'),
+                                  },
+                                  {
                                     id: 'delete-request',
                                     label: 'Delete request',
                                     icon: <Trash2 size={15} strokeWidth={1.75} />,
                                     danger: true,
+                                    dividerBefore: true,
                                     disabled: busyUserId === u.id,
                                     onSelect: () => setDeleteTarget({ kind: 'request', user: u }),
                                   },
@@ -922,38 +942,6 @@ export default function AdminPage() {
                             <td>{formatWorkspaceName(u.workspaceName)}</td>
                             <td className={styles.actionsCol}>
                               <div className={styles.actions}>
-                                {(normStatus === 'pending' || normStatus === 'rejected') && (
-                                  <button
-                                    type="button"
-                                    className={`${styles.actionBtn} ${styles.actionApprove}`}
-                                    disabled={busyUserId === u.id}
-                                    onClick={() => handleUserAction(u.id, 'approve')}
-                                  >
-                                    Approve
-                                  </button>
-                                )}
-                                {normStatus === 'approved' && isLocked && (
-                                  <button
-                                    type="button"
-                                    className={styles.actionBtn}
-                                    disabled={busyUserId === u.id}
-                                    onClick={() => void handleUnlockUser(u)}
-                                  >
-                                    <LockOpen size={14} strokeWidth={1.75} aria-hidden="true" />
-                                    <span>Unlock</span>
-                                  </button>
-                                )}
-                                {normStatus === 'approved' && !isLocked && !isSelf && u.hasPendingPinReset && (
-                                  <button
-                                    type="button"
-                                    className={styles.actionBtn}
-                                    disabled={busyUserId === u.id}
-                                    onClick={() => openResetPinModal(u)}
-                                  >
-                                    <KeyRound size={14} strokeWidth={1.75} aria-hidden="true" />
-                                    <span>Reset PIN</span>
-                                  </button>
-                                )}
                                 <UserActionsMenu
                                   userName={u.name}
                                   actions={menuActions}
