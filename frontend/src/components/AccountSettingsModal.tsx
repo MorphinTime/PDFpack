@@ -1,19 +1,31 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { X, Fingerprint, Trash2, KeyRound, Plus, AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Fingerprint,
+  KeyRound,
+  LogOut,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { Button } from './ui/Button';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
+import { logoutWorkstation } from '../lib/api';
 import {
   changePin,
   deletePasskey,
   fetchAccount,
   isPasskeySupported,
+  logoutAllSessions,
   registerPasskey,
   type AuthUser,
   type PasskeyItem,
 } from '../lib/apiAuth';
+import styles from './AccountSettingsModal.module.css';
 
 interface AccountSettingsModalProps {
   isOpen: boolean;
@@ -37,7 +49,13 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
   const [pinSaving, setPinSaving] = useState(false);
 
   const [passkeyLabel, setPasskeyLabel] = useState('');
-  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [addingPasskey, setAddingPasskey] = useState(false);
+  const [removingPasskeyId, setRemovingPasskeyId] = useState<string | null>(null);
+  const [confirmRemovePasskeyId, setConfirmRemovePasskeyId] = useState<string | null>(null);
+
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
+
   const passkeySupported = useSyncExternalStore(
     () => () => {},
     () => isPasskeySupported(),
@@ -49,9 +67,14 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
     let active = true;
     const timer = window.setTimeout(() => {
       if (!active) return;
-      setLoading(true);
       setError(null);
       setNotice(null);
+      setCurrentPin('');
+      setNewPin('');
+      setConfirmPin('');
+      setConfirmRemovePasskeyId(null);
+      setConfirmLogoutAll(false);
+      setLoading(true);
       fetchAccount()
         .then((res) => {
           if (!active) return;
@@ -90,17 +113,28 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
     e.preventDefault();
     setError(null);
     setNotice(null);
-    if (newPin.trim().length < 6) {
+    const cur = currentPin.trim();
+    const nxt = newPin.trim();
+    const cfm = confirmPin.trim();
+    if (!cur) {
+      setError('Enter your current PIN.');
+      return;
+    }
+    if (nxt.length < 6) {
       setError('New PIN must be at least 6 characters.');
       return;
     }
-    if (newPin.trim() !== confirmPin.trim()) {
+    if (nxt === cur) {
+      setError('New PIN must be different from your current PIN.');
+      return;
+    }
+    if (nxt !== cfm) {
       setError('New PIN and confirmation do not match.');
       return;
     }
     setPinSaving(true);
     try {
-      await changePin({ currentPin: currentPin.trim(), newPin: newPin.trim() });
+      await changePin({ currentPin: cur, newPin: nxt });
       setCurrentPin('');
       setNewPin('');
       setConfirmPin('');
@@ -115,7 +149,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
   const handleAddPasskey = async () => {
     setError(null);
     setNotice(null);
-    setPasskeyBusy(true);
+    setAddingPasskey(true);
     try {
       const created = await registerPasskey(passkeyLabel.trim() || 'This device');
       setPasskeys((prev) => [created, ...prev]);
@@ -124,22 +158,45 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not add passkey.');
     } finally {
-      setPasskeyBusy(false);
+      setAddingPasskey(false);
     }
   };
 
   const handleRemovePasskey = async (id: string) => {
     setError(null);
     setNotice(null);
-    setPasskeyBusy(true);
+    setRemovingPasskeyId(id);
     try {
       await deletePasskey(id);
       setPasskeys((prev) => prev.filter((p) => p.id !== id));
+      setConfirmRemovePasskeyId(null);
       setNotice('Passkey removed.');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not remove passkey.');
     } finally {
-      setPasskeyBusy(false);
+      setRemovingPasskeyId(null);
+    }
+  };
+
+  const handleLogout = async () => {
+    setSessionBusy(true);
+    setError(null);
+    try {
+      await logoutWorkstation();
+    } catch {
+      setSessionBusy(false);
+      setError('Could not sign out.');
+    }
+  };
+
+  const handleLogoutAll = async () => {
+    setSessionBusy(true);
+    setError(null);
+    try {
+      await logoutAllSessions();
+    } catch (err: unknown) {
+      setSessionBusy(false);
+      setError(err instanceof Error ? err.message : 'Could not sign out from all devices.');
     }
   };
 
@@ -156,19 +213,10 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
         role="dialog"
         aria-modal="true"
         aria-labelledby="account-settings-title"
-        className={`modal-content${isExiting ? ' modal-content--closing' : ''}`}
-        style={{ width: 'min(520px, calc(100vw - 32px))', maxHeight: 'calc(100dvh - 48px)', overflowY: 'auto' }}
+        className={`modal-content ${styles.dialog}${isExiting ? ' modal-content--closing' : ''}`}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--neutral-1)',
-          }}
-        >
-          <h2 id="account-settings-title" style={{ margin: 0, fontSize: 'var(--text-lg)', fontWeight: 600, color: 'var(--ink)' }}>
+        <div className={styles.header}>
+          <h2 id="account-settings-title" className={styles.title}>
             Account
           </h2>
           <button
@@ -181,240 +229,254 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
           </button>
         </div>
 
-        <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div className={styles.body}>
           {error && (
-            <div
-              role="alert"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 12px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--danger-surface)',
-                border: '1px solid var(--danger-border)',
-                color: 'var(--danger-text)',
-                fontSize: 'var(--text-base)',
-              }}
-            >
+            <div role="alert" className={styles.alert}>
               <AlertCircle size={16} strokeWidth={1.75} aria-hidden="true" />
               <span>{error}</span>
             </div>
           )}
 
           {notice && (
-            <div
-              role="status"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '10px 12px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'var(--success-surface)',
-                border: '1px solid var(--success-border)',
-                color: 'var(--success-text)',
-                fontSize: 'var(--text-base)',
-              }}
-            >
+            <div role="status" className={styles.notice}>
               <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />
               <span>{notice}</span>
             </div>
           )}
 
           {loading ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div className={styles.skeletonList} aria-live="polite" aria-label="Loading account">
               <div className="ui-skeleton" style={{ height: '18px', width: '48%' }} />
               <div className="ui-skeleton" style={{ height: '14px', width: '70%' }} />
               <div className="ui-skeleton" style={{ height: '40px', width: '100%', marginTop: '8px' }} />
             </div>
           ) : user ? (
             <>
-              <section
-                style={{
-                  padding: '14px',
-                  borderRadius: 'var(--radius-sm)',
-                  backgroundColor: 'var(--canvas)',
-                  border: '1px solid var(--neutral-1)',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <span style={{ fontWeight: 600, fontSize: 'var(--text-md)', color: 'var(--ink)' }}>{user.name}</span>
+              <section className={styles.profileCard} aria-label="Profile">
+                <div className={styles.profileTop}>
+                  <span className={styles.profileName}>{user.name}</span>
                   <span
-                    style={{
-                      fontSize: 'var(--text-micro)',
-                      fontWeight: 600,
-                      padding: '2px 8px',
-                      borderRadius: 'var(--radius-xs)',
-                      backgroundColor: user.role === 'admin' ? 'var(--primary-surface)' : 'var(--surface)',
-                      color: user.role === 'admin' ? 'var(--primary)' : 'var(--muted)',
-                      border: `1px solid ${user.role === 'admin' ? 'var(--primary-border)' : 'var(--neutral-1)'}`,
-                    }}
+                    className={`${styles.roleBadge} ${user.role === 'admin' ? styles.roleBadgeAdmin : ''}`}
                   >
                     {user.role === 'admin' ? 'Admin' : 'User'}
                   </span>
                 </div>
-                <span style={{ fontSize: 'var(--text-sm)', fontFamily: 'var(--font-mono)', color: 'var(--muted)' }}>
-                  {user.email}
-                </span>
+                <span className={styles.metaText}>{user.email}</span>
                 {user.workspaceId && (
-                  <span style={{ fontSize: 'var(--text-sm)', fontFamily: 'var(--font-mono)', color: 'var(--faint)' }}>
-                    Workspace: {user.workspaceId}
+                  <span className={styles.metaFaint}>Workspace: {user.workspaceId}</span>
+                )}
+                {user.lastLoginAt && (
+                  <span className={styles.metaFaint}>
+                    Last sign-in: {new Date(user.lastLoginAt).toLocaleString()}
                   </span>
                 )}
               </section>
 
-              <section style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <section className={styles.section} aria-label="Passkeys">
+                <div className={styles.sectionHeader}>
                   <Fingerprint size={16} strokeWidth={1.75} color="var(--muted)" aria-hidden="true" />
-                  <h3 style={{ margin: 0, fontSize: 'var(--text-md)', fontWeight: 600, color: 'var(--ink)' }}>Passkeys</h3>
+                  <h3 className={styles.sectionTitle}>Passkeys</h3>
                 </div>
 
                 {!passkeySupported ? (
-                  <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>
+                  <p className={styles.helperText}>
                     This browser does not support passkeys. You can keep signing in with your PIN.
                   </p>
                 ) : (
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <input
-                      type="text"
-                      value={passkeyLabel}
-                      onChange={(e) => setPasskeyLabel(e.target.value)}
-                      placeholder="Label (e.g. Work laptop)"
-                      aria-label="Passkey label"
-                      maxLength={80}
-                      style={{
-                        flex: '1 1 200px',
-                        minHeight: '38px',
-                        padding: '0 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--border-control)',
-                        fontSize: 'var(--text-base)',
-                        color: 'var(--ink)',
-                        backgroundColor: 'var(--surface)',
-                      }}
-                    />
+                  <div className={styles.inlineRow}>
+                    <div className={`${styles.fieldGroup} ${styles.growField}`}>
+                      <label htmlFor="account-passkey-label" className={styles.fieldLabel}>
+                        Device label
+                      </label>
+                      <input
+                        id="account-passkey-label"
+                        type="text"
+                        className={styles.input}
+                        value={passkeyLabel}
+                        onChange={(e) => setPasskeyLabel(e.target.value)}
+                        placeholder="Work laptop"
+                        maxLength={80}
+                        disabled={addingPasskey}
+                      />
+                    </div>
                     <Button
                       variant="secondary"
                       size="sm"
                       leadingIcon={<Plus size={15} />}
-                      disabled={passkeyBusy}
+                      disabled={addingPasskey}
                       onClick={handleAddPasskey}
                     >
-                      Add passkey
+                      {addingPasskey ? 'Adding...' : 'Add passkey'}
                     </Button>
                   </div>
                 )}
 
                 {passkeys.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--faint)' }}>
-                    No passkeys saved yet.
-                  </p>
+                  <p className={styles.emptyText}>No passkeys saved yet.</p>
                 ) : (
-                  <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {passkeys.map((pk) => (
-                      <li
-                        key={pk.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '10px',
-                          padding: '10px 12px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--neutral-1)',
-                          backgroundColor: 'var(--surface)',
-                        }}
-                      >
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 'var(--text-base)', fontWeight: 500, color: 'var(--ink)' }}>{pk.label}</div>
-                          <div style={{ fontSize: 'var(--text-sm)', color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>
-                            Added {new Date(pk.createdAt).toLocaleDateString()}
+                  <ul className={styles.passkeyList}>
+                    {passkeys.map((pk) => {
+                      const isRemoving = removingPasskeyId === pk.id;
+                      const confirming = confirmRemovePasskeyId === pk.id;
+                      return (
+                        <li key={pk.id} className={styles.passkeyItem}>
+                          <div className={styles.passkeyMeta}>
+                            <div className={styles.passkeyLabel}>{pk.label}</div>
+                            <div className={styles.metaFaint}>
+                              Added {new Date(pk.createdAt).toLocaleDateString()}
+                            </div>
                           </div>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={passkeyBusy}
-                          leadingIcon={<Trash2 size={15} />}
-                          onClick={() => handleRemovePasskey(pk.id)}
-                          aria-label={`Remove passkey ${pk.label}`}
-                        >
-                          Remove
-                        </Button>
-                      </li>
-                    ))}
+                          <div className={styles.rowActions}>
+                            {confirming ? (
+                              <>
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  disabled={isRemoving}
+                                  onClick={() => handleRemovePasskey(pk.id)}
+                                >
+                                  {isRemoving ? 'Removing...' : 'Confirm'}
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={isRemoving}
+                                  onClick={() => setConfirmRemovePasskeyId(null)}
+                                >
+                                  Cancel
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={isRemoving}
+                                leadingIcon={<Trash2 size={15} />}
+                                onClick={() => setConfirmRemovePasskeyId(pk.id)}
+                                aria-label={`Remove passkey ${pk.label}`}
+                              >
+                                Remove
+                              </Button>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </section>
 
-              <section style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '8px', borderTop: '1px solid var(--neutral-1)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <section className={`${styles.section} ${styles.sectionDivider}`} aria-label="Change PIN">
+                <div className={styles.sectionHeader}>
                   <KeyRound size={16} strokeWidth={1.75} color="var(--muted)" aria-hidden="true" />
-                  <h3 style={{ margin: 0, fontSize: 'var(--text-md)', fontWeight: 600, color: 'var(--ink)' }}>Change PIN</h3>
+                  <h3 className={styles.sectionTitle}>Change PIN</h3>
                 </div>
-                <form onSubmit={handleChangePin} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    placeholder="Current PIN"
-                    aria-label="Current PIN"
-                    required
-                    value={currentPin}
-                    onChange={(e) => setCurrentPin(e.target.value)}
-                    style={{
-                      minHeight: '38px',
-                      padding: '0 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--border-control)',
-                      fontSize: 'var(--text-base)',
-                    }}
-                  />
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <form onSubmit={handleChangePin} className={styles.form} noValidate>
+                  <div className={styles.fieldGroup}>
+                    <label htmlFor="account-current-pin" className={styles.fieldLabel}>
+                      Current PIN
+                    </label>
                     <input
+                      id="account-current-pin"
                       type="password"
-                      autoComplete="new-password"
-                      placeholder="New PIN (6+ chars)"
-                      aria-label="New PIN"
+                      autoComplete="current-password"
+                      className={styles.input}
                       required
-                      minLength={6}
-                      value={newPin}
-                      onChange={(e) => setNewPin(e.target.value)}
-                      style={{
-                        minHeight: '38px',
-                        padding: '0 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--border-control)',
-                        fontSize: 'var(--text-base)',
-                      }}
-                    />
-                    <input
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="Confirm new PIN"
-                      aria-label="Confirm new PIN"
-                      required
-                      minLength={6}
-                      value={confirmPin}
-                      onChange={(e) => setConfirmPin(e.target.value)}
-                      style={{
-                        minHeight: '38px',
-                        padding: '0 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--border-control)',
-                        fontSize: 'var(--text-base)',
-                      }}
+                      value={currentPin}
+                      onChange={(e) => setCurrentPin(e.target.value)}
+                      disabled={pinSaving}
                     />
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <div className={styles.pinGrid}>
+                    <div className={styles.fieldGroup}>
+                      <label htmlFor="account-new-pin" className={styles.fieldLabel}>
+                        New PIN (6+ chars)
+                      </label>
+                      <input
+                        id="account-new-pin"
+                        type="password"
+                        autoComplete="new-password"
+                        className={styles.input}
+                        required
+                        minLength={6}
+                        value={newPin}
+                        onChange={(e) => setNewPin(e.target.value)}
+                        disabled={pinSaving}
+                      />
+                    </div>
+                    <div className={styles.fieldGroup}>
+                      <label htmlFor="account-confirm-pin" className={styles.fieldLabel}>
+                        Confirm new PIN
+                      </label>
+                      <input
+                        id="account-confirm-pin"
+                        type="password"
+                        autoComplete="new-password"
+                        className={styles.input}
+                        required
+                        minLength={6}
+                        value={confirmPin}
+                        onChange={(e) => setConfirmPin(e.target.value)}
+                        disabled={pinSaving}
+                      />
+                    </div>
+                  </div>
+                  <div className={styles.formFooter}>
                     <Button type="submit" variant="primary" size="sm" disabled={pinSaving}>
-                      {pinSaving ? 'Saving' : 'Update PIN'}
+                      {pinSaving ? 'Saving...' : 'Update PIN'}
                     </Button>
                   </div>
                 </form>
+              </section>
+
+              <section className={`${styles.section} ${styles.sectionDivider}`} aria-label="Sessions">
+                <div className={styles.sectionHeader}>
+                  <LogOut size={16} strokeWidth={1.75} color="var(--muted)" aria-hidden="true" />
+                  <h3 className={styles.sectionTitle}>Sessions</h3>
+                </div>
+                <p className={styles.helperText}>
+                  Sign out of this browser, or revoke every active session across all your devices.
+                </p>
+                <div className={styles.rowActions}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leadingIcon={<LogOut size={15} />}
+                    disabled={sessionBusy}
+                    onClick={handleLogout}
+                  >
+                    Sign out
+                  </Button>
+                  {!confirmLogoutAll ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={sessionBusy}
+                      onClick={() => setConfirmLogoutAll(true)}
+                    >
+                      Sign out all devices
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={sessionBusy}
+                        onClick={handleLogoutAll}
+                      >
+                        {sessionBusy ? 'Signing out...' : 'Confirm sign out all'}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={sessionBusy}
+                        onClick={() => setConfirmLogoutAll(false)}
+                      >
+                        Cancel
+                      </Button>
+                    </>
+                  )}
+                </div>
               </section>
             </>
           ) : null}

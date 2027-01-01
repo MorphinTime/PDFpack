@@ -55,4 +55,39 @@ describe('auth & admin frontend guardrails', () => {
     assert.match(src, /window\.PublicKeyCredential !== 'undefined'/);
     assert.match(src, /navigator\.credentials !== 'undefined'/);
   });
+
+  it('uses design tokens with zero raw hex colors in admin and account CSS modules', () => {
+    const cssFiles = [
+      path.join(SRC_ROOT, 'src/app/admin/admin.module.css'),
+      path.join(SRC_ROOT, 'src/components/AccountSettingsModal.module.css'),
+    ];
+    for (const file of cssFiles) {
+      const content = fs.readFileSync(file, 'utf8');
+      assert.equal(/#[0-9A-Fa-f]{3,8}\b/.test(content), false, `Found raw hex color in ${file}`);
+      assert.match(content, /prefers-reduced-motion:\s*reduce/, `Missing reduced-motion guard in ${file}`);
+    }
+  });
+
+  it('keeps Account modal labeled, responsive, and equipped with session controls', () => {
+    const src = fs.readFileSync(path.join(SRC_ROOT, 'src/components/AccountSettingsModal.tsx'), 'utf8');
+    assert.match(src, /htmlFor="account-current-pin"/);
+    assert.match(src, /htmlFor="account-new-pin"/);
+    assert.match(src, /htmlFor="account-confirm-pin"/);
+    assert.match(src, /logoutAllSessions/);
+    assert.match(src, /logoutWorkstation/);
+    assert.match(src, /e\.key === 'Escape'/);
+    assert.match(src, /useModalFocusTrap/);
+  });
+
+  it('keeps Admin panel equipped with masked WhatsApp settings, role controls, and audit details', () => {
+    const src = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/page.tsx'), 'utf8');
+    assert.match(src, /whatsappNotifyMasked/);
+    assert.match(src, /adminTestNotify/);
+    assert.match(src, /clearWhatsappNotifyNumber/);
+    assert.match(src, /adminSetUserRole/);
+    assert.match(src, /Make admin/);
+    assert.match(src, /Remove admin/);
+    assert.match(src, /formatAuditDetails/);
+    assert.match(src, /role="tablist"/);
+  });
 });

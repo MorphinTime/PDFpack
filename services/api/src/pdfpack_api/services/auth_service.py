@@ -208,10 +208,66 @@ def _b64url_decode(val: str) -> bytes:
     return base64.urlsafe_b64decode(val + pad)
 
 
+_NOTIFY_TICKET_TTL_SECONDS = 86400 * 7
+_TEST_NOTIFY_TICKET_TTL_SECONDS = 300
+_WHATSAPP_COMPACT_RE = re.compile(r"^\+([1-9]\d{7,14})$")
+
+
+def normalize_whatsapp_number(raw: str) -> str:
+    """
+    Validates and normalizes an international WhatsApp number with country code to E.164 (+<digits>).
+    Accepts optional spaces, hyphens, parentheses, and dots as formatting separators.
+    """
+    cleaned = re.sub(r"[\s\-().]+", "", (raw or "").strip())
+    if not _WHATSAPP_COMPACT_RE.match(cleaned):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Enter a valid WhatsApp number with country code, like +15550109999.",
+        )
+    return cleaned
+
+
+def mask_whatsapp_number(raw: Optional[str]) -> Optional[str]:
+    """Returns a masked display string preserving only country prefix and last 4 digits."""
+    digits = "".join(ch for ch in (raw or "") if ch.isdigit())
+    if len(digits) < 8:
+        return None
+    tail = digits[-4:]
+    prefix_len = 2 if len(digits) >= 11 else 1
+    prefix = digits[:prefix_len]
+    masked_count = max(4, len(digits) - prefix_len - 4)
+    return f"+{prefix} {'•' * masked_count} {tail}"
+
+
+def resolve_admin_whatsapp_number() -> Tuple[Optional[str], str]:
+    """
+    Resolves the configured admin WhatsApp number and its source:
+    - ('+<digits>', 'db') when set in app_settings
+    - (None, 'disabled') when explicitly cleared to '' in app_settings (does NOT fall back to env)
+    - ('+<digits>', 'env') when absent in DB and present in ADMIN_WHATSAPP_NUMBER env var
+    - (None, 'none') when not configured anywhere
+    """
+    try:
+        import pdfpack_api.repository as _repo_mod
+        db_val, db_source = _repo_mod.repo.get_admin_whatsapp_number_raw()
+        if db_source == "db":
+            digits = "".join(ch for ch in (db_val or "") if ch.isdigit())
+            if len(digits) >= 8:
+                return f"+{digits}", "db"
+            return None, "disabled"
+    except Exception as e:
+        logger.debug("whatsapp_setting_db_lookup_fallback", error=str(e))
+
+    env_raw = getattr(settings, "ADMIN_WHATSAPP_NUMBER", None) or ""
+    env_digits = "".join(ch for ch in env_raw if ch.isdigit())
+    if len(env_digits) >= 8:
+        return f"+{env_digits}", "env"
+    return None, "none"
+
+
 def is_admin_notify_configured() -> bool:
-    raw = getattr(settings, "ADMIN_WHATSAPP_NUMBER", None) or ""
-    digits = "".join(ch for ch in raw if ch.isdigit())
-    return len(digits) >= 8
+    number, _ = resolve_admin_whatsapp_number()
+    return bool(number)
 
 
 def create_notify_ticket(*, user_id: str, name: str, email: str) -> str:
@@ -245,9 +301,42 @@ def verify_notify_ticket(ticket: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def create_test_notify_ticket(*, admin_id: str, admin_email: str) -> str:
+    payload = {
+        "purpose": "admin_test_notify",
+        "uid": admin_id,
+        "email": admin_email[:254],
+        "exp": int(time.time()) + _TEST_NOTIFY_TICKET_TTL_SECONDS,
+    }
+    body = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(settings.JWT_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
+    return f"{body}.{_b64url_encode(sig)}"
+
+
+def verify_test_notify_ticket(ticket: str) -> Optional[Dict[str, Any]]:
+    try:
+        parts = (ticket or "").strip().split(".")
+        if len(parts) != 2:
+            return None
+        body, sig_b64 = parts
+        expected = hmac.new(settings.JWT_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
+        if not hmac.compare_digest(sig_b64, _b64url_encode(expected)):
+            return None
+        payload = json.loads(_b64url_decode(body).decode("utf-8"))
+        if payload.get("purpose") != "admin_test_notify":
+            return None
+        if int(payload.get("exp") or 0) < int(time.time()):
+            return None
+        if not payload.get("uid"):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
 def build_whatsapp_redirect_url(*, name: str, email: str, review_url: str) -> str:
-    raw = getattr(settings, "ADMIN_WHATSAPP_NUMBER", None) or ""
-    digits = "".join(ch for ch in raw if ch.isdigit())
+    number, _ = resolve_admin_whatsapp_number()
+    digits = "".join(ch for ch in (number or "") if ch.isdigit())
     if len(digits) < 8:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -257,6 +346,22 @@ def build_whatsapp_redirect_url(*, name: str, email: str, review_url: str) -> st
         f"Hello, I requested access to PDFpack.\n"
         f"Name: {name}\n"
         f"Email: {email}\n"
+        f"Review requests: {review_url}"
+    )
+    return f"https://wa.me/{digits}?text={quote(message, safe='')}"
+
+
+def build_whatsapp_test_redirect_url(*, admin_email: str, review_url: str) -> str:
+    number, _ = resolve_admin_whatsapp_number()
+    digits = "".join(ch for ch in (number or "") if ch.isdigit())
+    if len(digits) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Admin notification number is not configured.",
+        )
+    message = (
+        f"Test notification from PDFpack Admin.\n"
+        f"Triggered by: {admin_email}\n"
         f"Review requests: {review_url}"
     )
     return f"https://wa.me/{digits}?text={quote(message, safe='')}"

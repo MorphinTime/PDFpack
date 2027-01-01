@@ -47,6 +47,7 @@ from pdfpack_api.services.auth_service import (
     normalize_email,
     normalize_name,
     resolve_webauthn_rp,
+    revoke_user_sessions_async,
     store_webauthn_challenge,
     validate_pin,
     verify_authentication_payload,
@@ -807,6 +808,42 @@ async def change_pin(
         metadata={"clientIp": _get_client_ip(request)},
     )
     return {"success": True, "message": "PIN updated."}
+
+
+@router.post("/account/logout-all")
+async def logout_all_sessions(
+    request: Request,
+    response: Response,
+    identity: UserIdentity = Depends(get_current_identity),
+):
+    """Revokes all active sessions for the current user across all devices."""
+    enforce_same_origin(request)
+    token = request.cookies.get("pdfpack_session")
+    if not token:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.split(" ", 1)[1].strip()
+    if token:
+        await revoke_session_token_async(token)
+    await revoke_user_sessions_async(identity.user_id)
+    response.delete_cookie(
+        key="pdfpack_session",
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=_is_secure_request(request),
+    )
+    await asyncio.to_thread(
+        repo.record_audit_event,
+        actor_id=identity.user_id,
+        role=identity.role,
+        workstation_id=identity.workstation_id,
+        action="auth.sessions.revoked_all",
+        resource_type="session",
+        resource_id=identity.user_id,
+        metadata={"clientIp": _get_client_ip(request)},
+    )
+    return {"success": True, "message": "Signed out from all devices."}
 
 
 @router.post("/passkey/register/options")

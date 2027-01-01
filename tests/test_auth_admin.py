@@ -492,3 +492,187 @@ def test_setup_login_workspace_logout_revocation_flow(isolated_env):
     assert login.status_code == 200
     assert client.get("/api/v1/auth/status").json()["authenticated"] is True
     assert client.get("/api/v1/admin/users").status_code == 200
+
+
+def test_whatsapp_notify_db_settings_env_fallback_masking_and_test_notify(isolated_env):
+    client, test_repo = isolated_env
+    admin_res = _setup_admin(client)
+    admin_cookie = admin_res.cookies.get("pdfpack_session")
+
+    # 1. Initially DB key is absent -> env fallback active, masked only
+    s0 = client.get("/api/v1/admin/settings", cookies={"pdfpack_session": admin_cookie})
+    assert s0.status_code == 200
+    body0 = s0.json()
+    assert body0["whatsappNotifyConfigured"] is True
+    assert body0["whatsappNotifySource"] == "env"
+    assert body0["whatsappNotifyMasked"] and body0["whatsappNotifyMasked"].endswith("9999")
+    assert "5550199999" not in s0.text
+
+    # Public bootstrap only returns boolean, never masked or full number
+    boot = client.get("/api/v1/auth/bootstrap")
+    assert boot.status_code == 200
+    assert boot.json()["notifyAvailable"] is True
+    assert "9999" not in boot.text
+    assert "whatsappNotifyMasked" not in boot.text
+
+    # 2. Invalid format rejected with 422
+    bad = client.patch(
+        "/api/v1/admin/settings",
+        json={"adminWhatsappNumber": "555-123"},
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert bad.status_code == 422
+
+    # 3. Save DB override number -> source becomes 'db', full number never echoed
+    saved = client.patch(
+        "/api/v1/admin/settings",
+        json={"adminWhatsappNumber": "+44 7700 900123"},
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert saved.status_code == 200
+    b_saved = saved.json()
+    assert b_saved["whatsappNotifyConfigured"] is True
+    assert b_saved["whatsappNotifySource"] == "db"
+    assert b_saved["whatsappNotifyMasked"] and b_saved["whatsappNotifyMasked"].endswith("0123")
+    assert "7700900123" not in saved.text
+
+    # Non-admin denied on settings and test-notify
+    client.patch("/api/v1/admin/settings", json={"requireApproval": False}, cookies={"pdfpack_session": admin_cookie})
+    user_reg = TestClient(app).post(
+        "/api/v1/auth/register",
+        json={"name": "Regular User", "email": "reg@pdfpack.test", "pin": "112233"},
+    )
+    user_cookie = user_reg.cookies.get("pdfpack_session")
+    assert client.get("/api/v1/admin/settings", cookies={"pdfpack_session": user_cookie}).status_code == 403
+    assert client.post("/api/v1/admin/settings/test-notify", cookies={"pdfpack_session": user_cookie}).status_code == 403
+
+    # 4. Test notify returns short-lived redirect URL -> 302 to DB override number
+    tn = client.post("/api/v1/admin/settings/test-notify", cookies={"pdfpack_session": admin_cookie})
+    assert tn.status_code == 200
+    redir_url = tn.json()["redirectUrl"]
+    assert "7700900123" not in tn.text
+    redir = client.get(redir_url, cookies={"pdfpack_session": admin_cookie}, follow_redirects=False)
+    assert redir.status_code == 302
+    assert redir.headers.get("referrer-policy") == "no-referrer"
+    assert redir.headers.get("location", "").startswith("https://wa.me/447700900123?text=")
+
+    # Tampered test ticket rejected
+    bad_tn = client.get(
+        "/api/v1/admin/settings/test-notify/redirect?ticket=tampered.signature",
+        cookies={"pdfpack_session": admin_cookie},
+        follow_redirects=False,
+    )
+    assert bad_tn.status_code == 400
+
+    # 5. Clear / disable explicitly -> source 'disabled', does NOT fall back to env
+    clr = client.patch(
+        "/api/v1/admin/settings",
+        json={"clearWhatsappNotifyNumber": True},
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert clr.status_code == 200
+    b_clr = clr.json()
+    assert b_clr["whatsappNotifyConfigured"] is False
+    assert b_clr["whatsappNotifySource"] == "disabled"
+    assert b_clr["whatsappNotifyMasked"] is None
+
+    assert client.get("/api/v1/auth/bootstrap").json()["notifyAvailable"] is False
+    assert client.post("/api/v1/admin/settings/test-notify", cookies={"pdfpack_session": admin_cookie}).status_code == 503
+
+    # 6. Audit logs record updates/test/clear without phone digits
+    logs_upd, _ = test_repo.list_audit_logs(action="admin.settings.whatsapp_updated")
+    logs_clr, _ = test_repo.list_audit_logs(action="admin.settings.whatsapp_cleared")
+    logs_tst, _ = test_repo.list_audit_logs(action="admin.settings.whatsapp_test_notify")
+    assert len(logs_upd) == 1
+    assert len(logs_clr) == 1
+    assert len(logs_tst) == 1
+    assert "7700900123" not in str(logs_upd[0])
+    assert "5550199999" not in str(logs_clr[0])
+
+
+def test_admin_role_management_and_last_admin_guard(isolated_env):
+    client, test_repo = isolated_env
+    admin_res = _setup_admin(client)
+    admin_id = admin_res.json()["user"]["id"]
+    admin_cookie = admin_res.cookies.get("pdfpack_session")
+
+    # Register pending user -> cannot promote until approved
+    pending_reg = client.post(
+        "/api/v1/auth/register",
+        json={"name": "Pending Person", "email": "pend@pdfpack.test", "pin": "112233"},
+    )
+    pending_id = pending_reg.json()["user"]["id"]
+    bad_promo = client.patch(
+        f"/api/v1/admin/users/{pending_id}/role",
+        json={"role": "admin"},
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert bad_promo.status_code == 409
+
+    # Self-demotion blocked
+    self_demote = client.patch(
+        f"/api/v1/admin/users/{admin_id}/role",
+        json={"role": "user"},
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert self_demote.status_code == 409
+    assert self_demote.json()["error"]["code"] == "CANNOT_DEMOTE_SELF"
+
+    # Approve and promote to admin
+    client.post(f"/api/v1/admin/users/{pending_id}/approve", cookies={"pdfpack_session": admin_cookie})
+    promo = client.patch(
+        f"/api/v1/admin/users/{pending_id}/role",
+        json={"role": "admin"},
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert promo.status_code == 200
+    assert promo.json()["user"]["role"] == "admin"
+    assert promo.json()["idempotent"] is False
+
+    # Idempotent replay
+    promo_again = client.patch(
+        f"/api/v1/admin/users/{pending_id}/role",
+        json={"role": "admin"},
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert promo_again.status_code == 200
+    assert promo_again.json()["idempotent"] is True
+
+    # New admin signs in, then gets demoted -> old session revoked immediately
+    second_login = TestClient(app).post(
+        "/api/v1/auth/login",
+        json={"email": "pend@pdfpack.test", "pin": "112233"},
+    )
+    second_cookie = second_login.cookies.get("pdfpack_session")
+    assert client.get("/api/v1/admin/users", cookies={"pdfpack_session": second_cookie}).status_code == 200
+
+    demote = client.patch(
+        f"/api/v1/admin/users/{pending_id}/role",
+        json={"role": "user"},
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert demote.status_code == 200
+    assert demote.json()["user"]["role"] == "user"
+    assert client.get("/api/v1/admin/users", cookies={"pdfpack_session": second_cookie}).status_code == 401
+
+    role_logs, _ = test_repo.list_audit_logs(action="admin.user.role_changed")
+    assert len(role_logs) == 2
+
+
+def test_account_logout_all_revokes_all_sessions(isolated_env):
+    client, test_repo = isolated_env
+    _setup_admin(client, email="multi@pdfpack.test", pin="246810")
+
+    c1 = TestClient(app)
+    c2 = TestClient(app)
+    tok1 = c1.post("/api/v1/auth/login", json={"email": "multi@pdfpack.test", "pin": "246810"}).cookies.get("pdfpack_session")
+    tok2 = c2.post("/api/v1/auth/login", json={"email": "multi@pdfpack.test", "pin": "246810"}).cookies.get("pdfpack_session")
+    assert tok1 and tok2
+
+    res = c1.post("/api/v1/auth/account/logout-all", cookies={"pdfpack_session": tok1})
+    assert res.status_code == 200
+    assert client.get("/api/v1/auth/account", cookies={"pdfpack_session": tok1}).status_code == 401
+    assert client.get("/api/v1/auth/account", cookies={"pdfpack_session": tok2}).status_code == 401
+
+    logs, _ = test_repo.list_audit_logs(action="auth.sessions.revoked_all")
+    assert len(logs) == 1

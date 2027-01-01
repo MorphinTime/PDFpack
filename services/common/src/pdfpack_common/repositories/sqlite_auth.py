@@ -212,6 +212,68 @@ class SqliteAuthMixin:
             finally:
                 conn.close()
 
+    def get_admin_whatsapp_number_raw(self) -> Tuple[Optional[str], str]:
+        """
+        Returns (stored_value, source).
+        source is 'db' when the setting key exists (empty string means explicitly cleared/disabled),
+        or 'none' when never written to app_settings (eligible for env fallback).
+        """
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = 'admin_whatsapp_number'"
+            ).fetchone()
+            if row is None:
+                return None, "none"
+            val = str(row["value"] or "").strip()
+            return val, "db"
+
+    def set_admin_whatsapp_number(
+        self,
+        normalized: Optional[str],
+        *,
+        actor_id: str,
+        actor_role: str,
+    ) -> bool:
+        """
+        Persists the admin WhatsApp notify number in app_settings (or '' when explicitly cleared).
+        Never logs phone digits in audit_logs. Returns True if configured, False if cleared.
+        """
+        val_str = (normalized or "").strip()
+        configured = bool(val_str)
+        now = _utcnow_iso()
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO app_settings (key, value, updated_by, updated_at)
+                    VALUES ('admin_whatsapp_number', ?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_by = excluded.updated_by,
+                        updated_at = excluded.updated_at
+                    """,
+                    (val_str, actor_id, now),
+                )
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=actor_id,
+                    role=actor_role,
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=None,
+                    action="admin.settings.whatsapp_updated" if configured else "admin.settings.whatsapp_cleared",
+                    resource_type="app_settings",
+                    resource_id="admin_whatsapp_number",
+                    metadata={"configured": configured, "action": "updated" if configured else "cleared"},
+                )
+                conn.execute("COMMIT")
+                return configured
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
+
     def create_initial_admin(
         self,
         *,
@@ -685,6 +747,78 @@ class SqliteAuthMixin:
                     resource_type="user",
                     resource_id=user_id,
                     metadata={"email": row["email"], "workspaceId": ws_id, "previousStatus": cur_status},
+                )
+                updated = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
+                conn.execute("COMMIT")
+                return _row_to_user(updated), False
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
+
+    def set_user_role(
+        self,
+        *,
+        user_id: str,
+        role: str,
+        actor_id: str,
+        actor_role: str,
+    ) -> Tuple[Dict[str, Any], bool]:
+        """
+        Atomically updates a user's role ('admin' | 'user') with self-demotion and last-admin guards.
+        Returns (user_dict, idempotent_replay).
+        """
+        target_role = (role or "").strip().lower()
+        if target_role not in ("admin", "user"):
+            raise AuthDomainError("INVALID_ROLE", "Role must be 'admin' or 'user'.")
+
+        now = _utcnow_iso()
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                row = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
+                if row is None:
+                    raise AuthDomainError("USER_NOT_FOUND", "User not found.")
+
+                cur_role = str(row["role"])
+                cur_status = str(row["status"])
+                if cur_role == target_role:
+                    conn.execute("COMMIT")
+                    return _row_to_user(row), True
+
+                if target_role == "admin" and cur_status != "approved":
+                    raise AuthDomainError(
+                        "INVALID_TRANSITION",
+                        "Only approved users can be made admin.",
+                    )
+
+                if cur_role == "admin" and target_role == "user":
+                    if user_id == actor_id:
+                        raise AuthDomainError("CANNOT_DEMOTE_SELF", "You cannot remove your own admin access.")
+                    active_admins = int(
+                        conn.execute(
+                            "SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND status = 'approved'"
+                        ).fetchone()["cnt"]
+                        or 0
+                    )
+                    if cur_status == "approved" and active_admins <= 1:
+                        raise AuthDomainError("LAST_ADMIN", "Cannot remove the last active admin.")
+
+                conn.execute(
+                    "UPDATE users SET role = ?, updated_at = ? WHERE id = ?",
+                    (target_role, now, user_id),
+                )
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=actor_id,
+                    role=actor_role,
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=row["workspace_id"],
+                    action="admin.user.role_changed",
+                    resource_type="user",
+                    resource_id=user_id,
+                    metadata={"email": row["email"], "previousRole": cur_role, "newRole": target_role},
                 )
                 updated = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
                 conn.execute("COMMIT")
