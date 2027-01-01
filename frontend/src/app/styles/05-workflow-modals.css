@@ -6177,6 +6177,154 @@
   line-height: 1.5;
 }
 
+/* Simplified step card & collapsible Advanced section */
+.tut-action-card {
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tut-action-line {
+  margin: 0;
+  font-size: var(--text-base);
+  color: var(--body);
+  line-height: 1.5;
+}
+
+.tut-action-line strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tut-advanced {
+  border: 1px solid var(--neutral-1);
+  border-radius: var(--radius-sm);
+  background-color: var(--canvas);
+  overflow: hidden;
+}
+
+.tut-advanced-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  min-height: 44px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+.tut-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tut-advanced-summary:hover {
+    background-color: var(--surface-subtle);
+  }
+}
+
+.tut-advanced-summary:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: -2px;
+}
+
+.tut-advanced-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--body);
+}
+
+.tut-advanced-chevron {
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease-standard);
+}
+
+.tut-advanced[open] .tut-advanced-chevron {
+  transform: rotate(180deg);
+}
+
+.tut-advanced-body {
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--neutral-1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background-color: var(--surface-alt);
+}
+
+.tut-simple-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: var(--body);
+  line-height: 1.5;
+}
+
+.tut-simple-list strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tut-simple-tier-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tut-simple-tier-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tut-simple-tier-desc {
+  font-size: var(--text-sm);
+  color: var(--body);
+  line-height: 1.45;
+}
+
+.tut-advanced-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.tut-advanced-note strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tut-shortcuts-block {
+  padding-top: 10px;
+  border-top: 1px solid var(--neutral-1);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tut-shortcuts-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink);
+}
+
 /* Footer */
 .tut-footer {
   padding: 12px 24px;
@@ -6399,7 +6547,9 @@
   .tut-stepper-track-fill,
   .tut-step-tab,
   .tut-step-node,
-  .tut-callout-sample {
+  .tut-callout-sample,
+  .tut-advanced-chevron,
+  .tut-advanced-summary {
     transition: none;
   }
 }
