@@ -344,16 +344,16 @@ export default function AdminPage() {
         const wsLabel = formatWorkspaceName(deleteTarget.workspace.name);
         setWorkspaces((prev) => prev.filter((w) => w.id !== deleteTarget.workspace.id));
         setNotice(
-          `Deleted ${wsLabel === '—' ? 'workspace' : wsLabel} and removed ${res.deletedDocuments} ${
+          `Deleted workspace ${wsLabel === '—' ? 'selected' : wsLabel} (${res.deletedDocuments} ${
             res.deletedDocuments === 1 ? 'file' : 'files'
-          }.`
+          } removed).`
         );
         setDeleteTarget(null);
         await loadUsers(usersMeta.page);
         return;
       } else if (deleteTarget.kind === 'request') {
         await adminDeleteRequest(deleteTarget.user.id, true);
-        setNotice(`Deleted request for ${deleteTarget.user.email}.`);
+        setNotice(`Deleted request for ${deleteTarget.user.name} (${deleteTarget.user.email}).`);
       } else {
         const res = await adminDeleteUser(deleteTarget.user.id, {
           confirm: true,
@@ -361,14 +361,14 @@ export default function AdminPage() {
         });
         if (res.workspaceAction === 'deleted') {
           setNotice(
-            `Deleted ${deleteTarget.user.email} and removed ${res.deletedDocuments} workspace ${
+            `Deleted user ${deleteTarget.user.name} (${deleteTarget.user.email}) and removed ${res.deletedDocuments} workspace ${
               res.deletedDocuments === 1 ? 'file' : 'files'
             }.`
           );
         } else if (res.workspaceAction === 'kept') {
-          setNotice(`Deleted ${deleteTarget.user.email}. Workspace files were kept on the server.`);
+          setNotice(`Deleted user ${deleteTarget.user.name} (${deleteTarget.user.email}). Workspace files were kept.`);
         } else {
-          setNotice(`Deleted ${deleteTarget.user.email}.`);
+          setNotice(`Deleted user ${deleteTarget.user.name} (${deleteTarget.user.email}).`);
         }
       }
       setDeleteTarget(null);
@@ -808,9 +808,10 @@ export default function AdminPage() {
                                   : undefined
                               }
                               onClick={() => setDeleteTarget({ kind: 'workspace', workspace: ws })}
+                              aria-label={`Delete workspace ${formatWorkspaceName(ws.name) === '—' ? ws.ownerName : formatWorkspaceName(ws.name)}`}
                             >
                               <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-                              <span>Delete</span>
+                              <span>Delete workspace</span>
                             </button>
                           </td>
                         </tr>
@@ -858,6 +859,7 @@ export default function AdminPage() {
             logs={logs}
             pagination={logsMeta}
             loading={logsLoading}
+            isSearching={logsLoading || logSearch.trim() !== debouncedLogSearch.trim()}
             actionFilter={logAction}
             searchQuery={logSearch}
             pageSize={logPageSize}

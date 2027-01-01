@@ -8,7 +8,9 @@ import {
   ChevronRight,
   ClipboardList,
   Copy,
+  Loader2,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Select } from '../../components/ui/Select';
@@ -16,7 +18,6 @@ import type { AuditLogItem, PaginationMeta } from '../../lib/apiAuth';
 import {
   AUDIT_ACTION_FILTER_OPTIONS,
   AUDIT_PAGE_SIZE_OPTIONS,
-  formatAuditDetails,
   formatAuditEntry,
   type ActorDirectoryEntry,
   type AuditCategory,
@@ -28,6 +29,7 @@ export interface AuditLogPanelProps {
   logs: AuditLogItem[];
   pagination: PaginationMeta;
   loading: boolean;
+  isSearching?: boolean;
   actionFilter: string;
   searchQuery: string;
   pageSize: number;
@@ -98,19 +100,15 @@ function CopyButton({
 
 function TechnicalDetailsDrawer({
   entry,
-  rawMeta,
   isOpen,
   copiedKey,
   onCopy,
 }: {
   entry: FormattedAuditEntry;
-  rawMeta: Record<string, unknown>;
   isOpen: boolean;
   copiedKey: string | null;
   onCopy: (key: string, value: string) => void;
 }) {
-  const detailSummary = formatAuditDetails(rawMeta);
-
   return (
     <div
       className={`${styles.detailCollapse} ${isOpen ? styles.detailCollapseOpen : ''}`}
@@ -120,12 +118,12 @@ function TechnicalDetailsDrawer({
       <div className={styles.detailCollapseClip}>
         <div className={styles.detailDrawer}>
           <div className={styles.detailHeader}>
-            <span className={styles.detailSectionLabel}>Details</span>
+            <span className={styles.detailSectionLabel}>Event details</span>
             <span className={styles.detailTimestamp}>{entry.time.exactLabel}</span>
           </div>
 
           <dl className={styles.detailGrid}>
-            {entry.technicalDetails.map((field) => {
+            {entry.detailFields.map((field) => {
               const itemKey = `${entry.id}:${field.key}`;
               return (
                 <div key={field.key} className={styles.detailItem}>
@@ -151,27 +149,6 @@ function TechnicalDetailsDrawer({
               );
             })}
           </dl>
-
-          {entry.rawMetadataJson && (
-            <details className={styles.rawDetails}>
-              <summary className={styles.rawSummary}>Raw event data</summary>
-              <div className={styles.rawBlock}>
-                <div className={styles.rawHeader}>
-                  <span className={styles.rawHint}>Original JSON payload</span>
-                  <CopyButton
-                    value={entry.rawMetadataJson}
-                    label="raw event data"
-                    copiedKey={copiedKey}
-                    itemKey={`${entry.id}:raw_json`}
-                    onCopy={onCopy}
-                  />
-                </div>
-                <pre className={styles.rawPre} title={detailSummary}>
-                  {entry.rawMetadataJson}
-                </pre>
-              </div>
-            </details>
-          )}
         </div>
       </div>
     </div>
@@ -220,6 +197,7 @@ export function AuditLogPanel({
   logs,
   pagination,
   loading,
+  isSearching,
   actionFilter,
   searchQuery,
   pageSize,
@@ -235,6 +213,9 @@ export function AuditLogPanel({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const hasFilters = Boolean(actionFilter.trim() || searchQuery.trim());
+  const isBusy = Boolean(loading || isSearching);
+  const showInitialSkeleton = loading && logs.length === 0;
+  const isStale = isBusy && logs.length > 0;
 
   const formattedRows = useMemo(() => {
     const now = new Date();
@@ -302,14 +283,24 @@ export function AuditLogPanel({
             <label htmlFor="audit-search-input" className={styles.label}>
               Search activity
             </label>
-            <input
-              id="audit-search-input"
-              type="search"
-              className={styles.control}
-              placeholder="Name, email, event, or details"
-              value={searchQuery}
-              onChange={(e) => onSearchQueryChange(e.target.value)}
-            />
+            <div className={styles.searchInputWrap}>
+              <span className={styles.searchIconSlot} aria-hidden="true">
+                {isBusy ? (
+                  <Loader2 size={15} strokeWidth={2} className={styles.searchSpinner} />
+                ) : (
+                  <Search size={15} strokeWidth={1.75} />
+                )}
+              </span>
+              <input
+                id="audit-search-input"
+                type="search"
+                className={`${styles.control} ${styles.searchControl}`}
+                placeholder="Name, email, event, or workspace"
+                value={searchQuery}
+                onChange={(e) => onSearchQueryChange(e.target.value)}
+                aria-busy={isBusy}
+              />
+            </div>
           </div>
 
           <Select
@@ -343,14 +334,28 @@ export function AuditLogPanel({
         <div className={styles.summaryBar}>
           <div className={styles.summaryLeft}>
             <span className={styles.resultCount} aria-live="polite">
-              {loading ? 'Loading events' : rangeText}
+              {showInitialSkeleton
+                ? 'Loading events…'
+                : isBusy
+                ? hasFilters
+                  ? 'Searching events…'
+                  : 'Updating events…'
+                : hasFilters && logs.length === 0
+                ? 'No matching events'
+                : rangeText}
             </span>
+            {isStale && (
+              <span className={styles.updatingHint}>
+                <Loader2 size={12} strokeWidth={2} className={styles.searchSpinner} aria-hidden="true" />
+                <span>Refreshing</span>
+              </span>
+            )}
           </div>
           <Button
             size="sm"
             variant="muted"
             leadingIcon={<RefreshCw size={14} />}
-            disabled={loading}
+            disabled={isBusy}
             onClick={onRefresh}
           >
             Refresh
@@ -358,7 +363,11 @@ export function AuditLogPanel({
         </div>
       </div>
 
-      {loading ? (
+      <div className={styles.progressTrack} aria-hidden="true">
+        <div className={`${styles.progressBar} ${isStale ? styles.progressBarActive : ''}`} />
+      </div>
+
+      {showInitialSkeleton ? (
         <div className={styles.skeletonWrap} aria-live="polite" aria-label="Loading audit log">
           <div className={`ui-skeleton ${styles.skeletonRow}`} />
           <div className={`ui-skeleton ${styles.skeletonRow}`} />
@@ -366,7 +375,7 @@ export function AuditLogPanel({
           <div className={`ui-skeleton ${styles.skeletonRow}`} />
           <div className={`ui-skeleton ${styles.skeletonRow}`} />
         </div>
-      ) : formattedRows.length === 0 ? (
+      ) : formattedRows.length === 0 && !isBusy ? (
         <div className={styles.emptyState} role="status">
           <div className={styles.emptyIconWrap}>
             <ClipboardList size={20} strokeWidth={1.75} aria-hidden="true" />
@@ -385,9 +394,20 @@ export function AuditLogPanel({
             </Button>
           )}
         </div>
+      ) : formattedRows.length === 0 ? (
+        <div className={styles.emptyState} role="status" aria-live="polite">
+          <div className={styles.emptyIconWrap}>
+            <Loader2 size={20} strokeWidth={1.75} className={styles.searchSpinner} aria-hidden="true" />
+          </div>
+          <h2 className={styles.emptyTitle}>Searching events…</h2>
+          <p className={styles.emptyDesc}>Checking activity matching your filter.</p>
+        </div>
       ) : (
         <>
-          <div className={styles.tableScroll}>
+          <div
+            className={`${styles.tableScroll} ${isStale ? styles.resultsStale : ''}`}
+            aria-busy={isStale}
+          >
             <table className={styles.table}>
               <colgroup>
                 <col className={styles.colTime} />
@@ -406,7 +426,7 @@ export function AuditLogPanel({
                 </tr>
               </thead>
               <tbody>
-                {formattedRows.map(({ raw, formatted }) => {
+                {formattedRows.map(({ formatted }) => {
                   const isOpen = expandedId === formatted.id;
                   const detailId = `audit-detail-${formatted.id}`;
                   return (
@@ -463,7 +483,6 @@ export function AuditLogPanel({
                         <td colSpan={5}>
                           <TechnicalDetailsDrawer
                             entry={formatted}
-                            rawMeta={raw.metadata || {}}
                             isOpen={isOpen}
                             copiedKey={copiedKey}
                             onCopy={handleCopy}
@@ -477,8 +496,12 @@ export function AuditLogPanel({
             </table>
           </div>
 
-          <div className={styles.cardList} aria-label="Audit events">
-            {formattedRows.map(({ raw, formatted }) => {
+          <div
+            className={`${styles.cardList} ${isStale ? styles.resultsStale : ''}`}
+            aria-label="Audit events"
+            aria-busy={isStale}
+          >
+            {formattedRows.map(({ formatted }) => {
               const isOpen = expandedId === formatted.id;
               const detailId = `audit-card-detail-${formatted.id}`;
               return (
@@ -525,7 +548,6 @@ export function AuditLogPanel({
                   <div id={detailId}>
                     <TechnicalDetailsDrawer
                       entry={formatted}
-                      rawMeta={raw.metadata || {}}
                       isOpen={isOpen}
                       copiedKey={copiedKey}
                       onCopy={handleCopy}

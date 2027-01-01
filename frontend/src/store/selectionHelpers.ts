@@ -218,6 +218,24 @@ export function deriveAllVaultSelectionState(
 }
 
 /**
+ * Drop any WorkPack sheets whose document no longer exists in the current workspace's Vault.
+ * Keeps Vault and WorkPack counts consistent after reloads, deletes, or workspace switches.
+ */
+export function reconcileWorkpackWithVault(
+  sheets: WorkPackSheetItem[],
+  vaultDocuments: SelectionDocRef[]
+): WorkPackSheetItem[] {
+  if (sheets.length === 0) return sheets;
+  const validDocIds = new Set<string>();
+  for (const doc of vaultDocuments) {
+    const key = normalizeDocId(doc.document_id);
+    if (key) validDocIds.add(key);
+  }
+  const filtered = sheets.filter((sheet) => validDocIds.has(normalizeDocId(sheet.documentId)));
+  return filtered.length === sheets.length ? sheets : filtered;
+}
+
+/**
  * Build consistent store state update from candidate WorkPack sheets.
  * `selectedPages` is always derived from `workpackSheets` for `activeDocId`.
  */

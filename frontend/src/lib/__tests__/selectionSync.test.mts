@@ -14,6 +14,7 @@ import {
   makeSheetSelectionKey,
   makeWorkpackSheetId,
   normalizeWorkpackSheets,
+  reconcileWorkpackWithVault,
   removeDocSheetsFromList,
   replaceDocPagesInList,
   toggleSheetInWorkPack,
@@ -270,5 +271,38 @@ describe('cross-surface selection wiring and reduced-motion guards', () => {
     assert.match(panesCss, /\.rail-sheet-check\[aria-checked='true'\]/);
     assert.match(tokensCss, /\.rail-sheet-check/);
     assert.match(panesCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.rail-sheet-check/);
+  });
+
+  it('reconciles orphaned WorkPack sheets against authoritative Vault documents', () => {
+    const staleSheets = normalizeWorkpackSheets([
+      {
+        id: 'doc-stale::1',
+        documentId: 'doc-stale',
+        documentName: 'old.pdf',
+        pageNumber: 1,
+        totalDocumentPages: 5,
+        addedAt: 1,
+      },
+      {
+        id: 'doc-live::2',
+        documentId: 'doc-live',
+        documentName: 'live.pdf',
+        pageNumber: 2,
+        totalDocumentPages: 5,
+        addedAt: 2,
+      },
+    ]);
+
+    // Empty vault clears stale sheets so Vault (0) and WorkPack (0) agree
+    assert.deepEqual(reconcileWorkpackWithVault(staleSheets, []), []);
+
+    // Non-empty vault retains only sheets whose document exists in the current workspace
+    const kept = reconcileWorkpackWithVault(staleSheets, [{ document_id: 'doc-live', total_pages: 5 }]);
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].documentId, 'doc-live');
+
+    // Vault slice calls reconcileWorkpackWithVault inside refreshVaultDocuments
+    const vaultSlice = read('store/slices/vaultAndBatchSlice.ts');
+    assert.match(vaultSlice, /reconcileWorkpackWithVault\(currentSheets, docs\)/);
   });
 });

@@ -84,7 +84,17 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
       : null;
   const hasWorkspace = isWorkspace || Boolean(user?.workspaceId);
 
-  const modalTitle = isWorkspace ? 'Delete workspace?' : isRequest ? 'Delete request?' : 'Delete user?';
+  const workspaceLabel = workspace ? safeWorkspaceLabel(workspace.name) : '—';
+  const hasWorkspaceName = workspaceLabel !== '—';
+  const modalTitle = isWorkspace
+    ? hasWorkspaceName
+      ? `Delete workspace ${workspaceLabel}?`
+      : 'Delete workspace?'
+    : isRequest && user
+    ? `Delete request for ${user.name}?`
+    : user
+    ? `Delete user ${user.name}?`
+    : 'Delete item?';
   const confirmLabel = busy
     ? 'Deleting'
     : isWorkspace
@@ -136,11 +146,11 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
         <div id={descId} className={styles.confirmBody}>
           <p className={styles.confirmText}>
             {isWorkspace && workspace
-              ? `This permanently deletes ${safeWorkspaceLabel(workspace.name) === '—' ? 'this workspace' : safeWorkspaceLabel(workspace.name)} and removes all PDFs and exports inside it. This cannot be undone.`
+              ? `This permanently deletes workspace ${hasWorkspaceName ? workspaceLabel : 'selected here'} and removes all PDFs and exports inside it. This cannot be undone.`
               : isRequest && user
-              ? `This permanently deletes ${user.name}’s ${statusLabel.toLowerCase()} request record. Any active sign-in link or session is revoked right away.`
+              ? `This permanently deletes the ${statusLabel.toLowerCase()} request for ${user.name} (${user.email}). Any active sign-in link or session is revoked right away.`
               : user
-              ? `This permanently deletes ${user.name}’s account and signs them out right away. They will not be able to sign in again.`
+              ? `This permanently deletes user ${user.name} (${user.email}) and signs them out right away. They will not be able to sign in again.`
               : ''}
           </p>
 
