@@ -2,11 +2,10 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import packageJson from '../../package.json';
-import { Menu, Info, Trash2, Lock, Copy, Check, Shield, UserRound } from 'lucide-react';
+import { Menu, Info, Trash2, LogOut, Copy, Check, Shield, UserRound } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { checkAuthStatus, logoutWorkstation } from '../lib/api';
-import { confirmDialog } from './ConfirmModal';
 import { WipeDataModal } from './WipeDataModal';
 import { AccountSettingsModal } from './AccountSettingsModal';
 import { RollingNumber } from './RollingNumber';
@@ -59,6 +58,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
   const [sessionId, setSessionId] = useState<string>('');
   const [sessionStartedLabel, setSessionStartedLabel] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -250,6 +250,16 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
     }
   };
 
+  const handleSignOut = useCallback(async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await logoutWorkstation();
+    } catch {
+      setSigningOut(false);
+    }
+  }, [signingOut]);
+
   const shortSessionId = sessionId ? sessionId.slice(0, 8) : null;
   const vaultCount = vaultDocuments.length;
   const packCount = workpackSheets.length;
@@ -408,23 +418,13 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
               type="button"
               role="menuitem"
               className="header-menu-item header-menu-item--danger"
-              onClick={async () => {
-                closeMenu(false);
-                const confirmed = await confirmDialog({
-                  title: 'Lock workstation?',
-                  message:
-                    'Your files and data will stay right here in your local session. Nothing will be deleted.',
-                  confirmLabel: 'Lock',
-                  variant: 'warning',
-                });
-                if (confirmed) {
-                  logoutWorkstation();
-                }
-              }}
+              disabled={signingOut}
+              aria-busy={signingOut}
+              onClick={handleSignOut}
             >
               <span className="header-menu-item-main">
-                <Lock size={16} aria-hidden="true" />
-                <span>Lock</span>
+                <LogOut size={16} aria-hidden="true" />
+                <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
               </span>
             </button>
           </div>

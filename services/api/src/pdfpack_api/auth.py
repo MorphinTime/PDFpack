@@ -382,7 +382,7 @@ async def get_current_identity(request: Request) -> UserIdentity:
         elif getattr(settings, "REQUIRE_AUTH", True):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Session expired or invalid. Please unlock the workstation.",
+                detail="Session expired or invalid. Please sign in again.",
             )
 
     api_key_header = request.headers.get("X-API-Key")
@@ -400,7 +400,7 @@ async def get_current_identity(request: Request) -> UserIdentity:
     if getattr(settings, "REQUIRE_AUTH", True):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required. Please unlock the workstation.",
+            detail="Authentication required. Please sign in again.",
         )
 
     user_id = request.headers.get("X-User-Id") or f"usr_{uuid4().hex[:8]}"

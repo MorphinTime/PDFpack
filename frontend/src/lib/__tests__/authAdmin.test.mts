@@ -65,7 +65,8 @@ describe('auth & admin frontend guardrails', () => {
     assert.match(src, /htmlFor="account-new-pin"/);
     assert.match(src, /htmlFor="account-confirm-pin"/);
     assert.match(src, /logoutAllSessions/);
-    assert.match(src, /logoutWorkstation/);
+    assert.equal(src.includes('logoutWorkstation'), false, 'Single-browser Sign out lives in HeaderMenu only');
+    assert.equal(/\bSign out\s*</.test(src), false, 'AccountSettingsModal must not duplicate the Sign out button');
     assert.match(src, /e\.key === 'Escape'/);
     assert.match(src, /useModalFocusTrap/);
     assert.match(src, /modal-surface/);
@@ -111,5 +112,40 @@ describe('auth & admin frontend guardrails', () => {
     assert.match(css, /flex-wrap:\s*nowrap;/);
     assert.match(css, /\.actionApprove/);
     assert.match(css, /\.actionDanger/);
+  });
+
+  it('removes Lock completely and places a single Sign out action in HeaderMenu', () => {
+    const headerMenu = fs.readFileSync(path.join(SRC_ROOT, 'src/components/HeaderMenu.tsx'), 'utf8');
+    const accountModal = fs.readFileSync(path.join(SRC_ROOT, 'src/components/AccountSettingsModal.tsx'), 'utf8');
+    const headerCss = fs.readFileSync(path.join(SRC_ROOT, 'src/app/styles/02-header-and-status.css'), 'utf8');
+    const apiSrc = fs.readFileSync(path.join(SRC_ROOT, 'src/lib/api.ts'), 'utf8');
+
+    // Lock completely removed from header menu and styles
+    assert.equal(/\bLock\b/.test(headerMenu), false, 'HeaderMenu must not import or render Lock');
+    assert.equal(/Lock workstation/i.test(headerMenu), false);
+    assert.equal(headerMenu.includes('confirmDialog'), false, 'Unused confirmDialog import must be removed');
+    assert.equal(headerCss.includes('.header-btn-lock'), false, 'Dead .header-btn-lock CSS must be removed');
+
+    // Single icon+label Sign out action in HeaderMenu with loading/disabled handling
+    const signOutMatches = headerMenu.match(/'Sign out'/g) ?? [];
+    assert.equal(signOutMatches.length, 1, 'HeaderMenu must contain exactly one Sign out label');
+    assert.match(headerMenu, /<LogOut\s+size=\{16\}/);
+    assert.match(headerMenu, /disabled=\{signingOut\}/);
+    assert.match(headerMenu, /aria-busy=\{signingOut\}/);
+    assert.match(headerMenu, /Signing out…/);
+    assert.match(headerMenu, /await logoutWorkstation\(\)/);
+
+    // No duplicate standalone Sign out button in Account modal
+    assert.equal(/>\s*Sign out\s*</.test(accountModal), false);
+    assert.match(accountModal, /Sign out all devices/);
+
+    // Disabled menu item styling matches hover/active guards
+    assert.match(headerCss, /\.header-menu-item:disabled/);
+
+    // logoutWorkstation revokes server-side, clears local session key, and redirects to /login in finally
+    assert.match(apiSrc, /\/auth\/logout/);
+    assert.match(apiSrc, /credentials:\s*'include'/);
+    assert.match(apiSrc, /localStorage\.removeItem\('pdfpack_session_started_at'\)/);
+    assert.match(apiSrc, /window\.location\.href\s*=\s*'\/login'/);
   });
 });
