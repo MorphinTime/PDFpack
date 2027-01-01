@@ -31,8 +31,8 @@ export interface ClassifiedAuthError {
 }
 
 /**
- * Only allows same-origin relative redirect URLs served by the backend notify endpoint.
- * Prevents open redirects, javascript: URLs, and ensures any WhatsApp number stays server-side.
+ * Only allows same-origin relative URLs served by the backend notify endpoint.
+ * Prevents open redirects and javascript: URLs.
  */
 export function isSafeNotifyUrl(url: string | null | undefined): url is string {
   if (!url || typeof url !== 'string') return false;

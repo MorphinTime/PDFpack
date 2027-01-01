@@ -321,10 +321,9 @@ def test_last_admin_and_self_lockout_guards(isolated_admin_env):
     assert last_rej.value.code == "LAST_ADMIN"
 
 
-def test_notify_unconfigured_preserves_request_and_hides_whatsapp(isolated_admin_env, monkeypatch):
+def test_notify_in_app_persists_request_and_badge(isolated_admin_env):
     client, test_repo, _ = isolated_admin_env
     _setup_admin(client)
-    monkeypatch.setattr(settings, "ADMIN_WHATSAPP_NUMBER", "")
 
     idem_key = f"req_{uuid4().hex}"
     r1 = client.post(
@@ -335,10 +334,8 @@ def test_notify_unconfigured_preserves_request_and_hides_whatsapp(isolated_admin
     assert r1.status_code == 201
     b1 = r1.json()
     assert b1["status"] == "pending"
-    assert b1["notifyAvailable"] is False
-    assert b1["notifyUrl"] is None
-    assert "whatsapp" not in r1.text.lower()
-    assert "wa.me" not in r1.text.lower()
+    assert b1["notifyAvailable"] is True
+    assert b1["notifyUrl"] and b1["notifyUrl"].startswith("/api/v1/auth/notify-admin?ticket=")
 
     # Duplicate submit with same Idempotency-Key replays cleanly without creating a second row
     r2 = client.post(
@@ -350,12 +347,11 @@ def test_notify_unconfigured_preserves_request_and_hides_whatsapp(isolated_admin
     assert r2.json()["user"]["id"] == b1["user"]["id"]
     assert test_repo.get_user_by_email("nonotify@pdfpack.test") is not None
 
-    # Invalid notify ticket returns generic message without mentioning WhatsApp
-    bad = client.get("/api/v1/auth/notify-admin?ticket=invalid_ticket_value")
+    # Invalid notify ticket returns generic 400 error
+    bad = client.post("/api/v1/auth/notify-admin", json={"ticket": "invalid_ticket_value"})
     assert bad.status_code == 400
-    assert "whatsapp" not in bad.text.lower()
 
-    # POST /api/v1/auth/notify-admin works persistently in-app even when external provider is not configured
+    # POST /api/v1/auth/notify-admin works persistently in-app
     ticket = auth_service.create_notify_ticket(
         user_id=b1["user"]["id"],
         name=b1["user"]["name"],
@@ -366,9 +362,6 @@ def test_notify_unconfigured_preserves_request_and_hides_whatsapp(isolated_admin
     nb = n_res.json()
     assert nb["ok"] is True
     assert nb["channel"] == "in_app"
-    assert nb["externalSent"] is False
-    assert "whatsapp" not in n_res.text.lower()
-    assert "wa.me" not in n_res.text.lower()
 
     # User record now has notifiedAt persisted for Admin panel badge
     refreshed = test_repo.get_user_by_id(b1["user"]["id"])
@@ -379,6 +372,5 @@ def test_notify_unconfigured_preserves_request_and_hides_whatsapp(isolated_admin
     logs, _ = test_repo.list_audit_logs(action="auth.notify_admin")
     assert len(logs) >= 1
     assert logs[0]["metadata"]["channel"] == "in_app"
-    assert logs[0]["metadata"]["externalSent"] is False
 
 

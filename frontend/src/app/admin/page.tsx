@@ -6,7 +6,6 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  ExternalLink,
   RefreshCw,
   Shield,
   Trash2,
@@ -18,7 +17,6 @@ import {
   adminDeleteRequest,
   adminDeleteUser,
   adminSetUserRole,
-  adminTestNotify,
   adminUserAction,
   fetchAccount,
   fetchAdminAuditLogs,
@@ -56,15 +54,6 @@ const STATUS_OPTIONS = [
   { key: 'approved', label: 'Approved', countKey: 'approved' as const },
   { key: 'rejected', label: 'Rejected', countKey: 'rejected' as const },
 ];
-
-const WHATSAPP_FORMAT_RE = /^\+[1-9]\d{7,14}$/;
-
-function sourceLabel(source: AdminSettings['whatsappNotifySource']): string {
-  if (source === 'db') return 'Saved in settings';
-  if (source === 'env') return 'Server default';
-  if (source === 'disabled') return 'Turned off';
-  return 'Not set';
-}
 
 export default function AdminPage() {
   const [tab, setTab] = useState<AdminTab>(() => {
@@ -109,17 +98,9 @@ export default function AdminPage() {
   // Settings
   const [settingsData, setSettingsData] = useState<AdminSettings>({
     requireApproval: true,
-    whatsappNotifyConfigured: false,
-    whatsappNotifyMasked: null,
-    whatsappNotifySource: 'none',
   });
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
-  const [whatsappInput, setWhatsappInput] = useState('');
-  const [whatsappError, setWhatsappError] = useState<string | null>(null);
-  const [whatsappBusy, setWhatsappBusy] = useState(false);
-  const [confirmClearWhatsapp, setConfirmClearWhatsapp] = useState(false);
-  const [testNotifyBusy, setTestNotifyBusy] = useState(false);
 
   // Audit logs
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
@@ -302,7 +283,6 @@ export default function AdminPage() {
     if (next === tab) return;
     setError(null);
     setNotice(null);
-    setConfirmClearWhatsapp(false);
     setTab(next);
   };
 
@@ -415,66 +395,6 @@ export default function AdminPage() {
       setError(err instanceof Error ? err.message : 'Could not update approval setting.');
     } finally {
       setSettingsSaving(false);
-    }
-  };
-
-  const handleSaveWhatsapp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setWhatsappError(null);
-    setError(null);
-    setNotice(null);
-    setConfirmClearWhatsapp(false);
-
-    const compact = whatsappInput.trim().replace(/[\s\-().]+/g, '');
-    if (!WHATSAPP_FORMAT_RE.test(compact)) {
-      setWhatsappError('Include the country code and 8 to 15 digits, like +15550109999.');
-      return;
-    }
-
-    setWhatsappBusy(true);
-    try {
-      const res = await updateAdminSettings({ adminWhatsappNumber: compact });
-      setSettingsData(res);
-      setWhatsappInput('');
-      setNotice('WhatsApp notification number saved.');
-    } catch (err: unknown) {
-      setWhatsappError(err instanceof Error ? err.message : 'Could not save WhatsApp number.');
-    } finally {
-      setWhatsappBusy(false);
-    }
-  };
-
-  const handleClearWhatsapp = async () => {
-    setWhatsappError(null);
-    setError(null);
-    setNotice(null);
-    setWhatsappBusy(true);
-    try {
-      const res = await updateAdminSettings({ clearWhatsappNotifyNumber: true });
-      setSettingsData(res);
-      setWhatsappInput('');
-      setConfirmClearWhatsapp(false);
-      setNotice('WhatsApp notifications turned off.');
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not turn off WhatsApp notifications.');
-    } finally {
-      setWhatsappBusy(false);
-    }
-  };
-
-  const handleTestNotify = async () => {
-    setError(null);
-    setNotice(null);
-    setWhatsappError(null);
-    setTestNotifyBusy(true);
-    try {
-      const res = await adminTestNotify();
-      window.open(res.redirectUrl, '_blank', 'noopener,noreferrer');
-      setNotice('Opened WhatsApp test link in a new tab.');
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not prepare test notification.');
-    } finally {
-      setTestNotifyBusy(false);
     }
   };
 
@@ -892,120 +812,6 @@ export default function AdminPage() {
                 onLabel="On"
                 offLabel="Off"
               />
-            </div>
-
-            <div className={styles.settingBlock}>
-              <div className={styles.settingHeader}>
-                <div>
-                  <h2 className={styles.settingTitle} id="whatsapp-settings-label">
-                    WhatsApp notification number
-                  </h2>
-                  <p className={styles.settingDesc}>
-                    When a waiting user clicks Notify Admin, the server opens WhatsApp using this number. The number stays hidden from public pages and other users.
-                  </p>
-                </div>
-                <span
-                  className={`${styles.statusPill} ${
-                    settingsData.whatsappNotifyConfigured ? styles.statusApproved : styles.statusNeutral
-                  }`}
-                >
-                  {sourceLabel(settingsData.whatsappNotifySource)}
-                </span>
-              </div>
-
-              <div className={styles.maskedBox}>
-                <span className={styles.fieldLabel}>Current number:</span>
-                <span className={styles.mono}>
-                  {settingsLoading
-                    ? 'Loading...'
-                    : settingsData.whatsappNotifyMasked || 'None configured'}
-                </span>
-              </div>
-
-              <form onSubmit={handleSaveWhatsapp} className={styles.fieldGroup} noValidate>
-                <label htmlFor="admin-whatsapp-input" className={styles.fieldLabel}>
-                  New WhatsApp number (with country code)
-                </label>
-                <div className={styles.inputRow}>
-                  <input
-                    id="admin-whatsapp-input"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="off"
-                    className={styles.telInput}
-                    placeholder="+1 555 010 9999"
-                    value={whatsappInput}
-                    onChange={(e) => {
-                      setWhatsappInput(e.target.value);
-                      if (whatsappError) setWhatsappError(null);
-                    }}
-                    aria-invalid={whatsappError ? 'true' : undefined}
-                    aria-describedby={whatsappError ? 'admin-whatsapp-error' : 'admin-whatsapp-hint'}
-                    disabled={settingsLoading || whatsappBusy}
-                  />
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={settingsLoading || whatsappBusy || !whatsappInput.trim()}
-                  >
-                    {whatsappBusy ? 'Saving...' : 'Save'}
-                  </Button>
-                </div>
-                {whatsappError ? (
-                  <p id="admin-whatsapp-error" className={styles.fieldError} role="alert">
-                    {whatsappError}
-                  </p>
-                ) : (
-                  <p id="admin-whatsapp-hint" className={styles.fieldHint}>
-                    Saved in the database and logged in the audit log without exposing the digits.
-                  </p>
-                )}
-              </form>
-
-              <div className={styles.actions}>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  trailingIcon={<ExternalLink size={14} />}
-                  disabled={settingsLoading || !settingsData.whatsappNotifyConfigured || testNotifyBusy}
-                  onClick={handleTestNotify}
-                >
-                  {testNotifyBusy ? 'Preparing...' : 'Test notify'}
-                </Button>
-
-                {settingsData.whatsappNotifyConfigured && !confirmClearWhatsapp && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    leadingIcon={<Trash2 size={14} />}
-                    disabled={settingsLoading || whatsappBusy}
-                    onClick={() => setConfirmClearWhatsapp(true)}
-                  >
-                    Clear / disable
-                  </Button>
-                )}
-
-                {confirmClearWhatsapp && (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      disabled={whatsappBusy}
-                      onClick={handleClearWhatsapp}
-                    >
-                      {whatsappBusy ? 'Disabling...' : 'Confirm disable'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={whatsappBusy}
-                      onClick={() => setConfirmClearWhatsapp(false)}
-                    >
-                      Cancel
-                    </Button>
-                  </>
-                )}
-              </div>
             </div>
           </section>
         )}

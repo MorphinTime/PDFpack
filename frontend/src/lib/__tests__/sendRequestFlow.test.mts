@@ -45,7 +45,7 @@ describe('sendRequestFlow helpers', () => {
     assert.equal(isSafeNotifyUrl(null), false);
     assert.equal(isSafeNotifyUrl(undefined), false);
     assert.equal(isSafeNotifyUrl(''), false);
-    assert.equal(isSafeNotifyUrl('https://wa.me/15550199999?text=hi'), false);
+    assert.equal(isSafeNotifyUrl('https://example.com/notify?text=hi'), false);
     assert.equal(isSafeNotifyUrl('javascript:alert(1)'), false);
     assert.equal(isSafeNotifyUrl('/api/v1/auth/notify-admin?ticket=short'), false);
     assert.equal(isSafeNotifyUrl('/api/v1/auth/notify-admin?ticket=abcdef123456&next=evil'), false);
@@ -94,7 +94,7 @@ describe('sendRequestFlow helpers', () => {
       {
         name: 'Test User',
         email: 'test@example.com',
-        notifyUrl: 'https://wa.me/15550199999?text=leak',
+        notifyUrl: 'https://example.com/notify?text=leak',
         status: 'pending',
         submittedAt,
         notifiedAt: null,

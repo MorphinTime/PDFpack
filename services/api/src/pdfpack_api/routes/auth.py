@@ -3,7 +3,7 @@ PDFpack Authentication Router.
 Supports:
 - First-run atomic Admin setup (permanently closed once an Admin exists)
 - User registration with approval-required toggle (ON = pending, OFF = auto-approved)
-- Hidden server-side WhatsApp "Notify Admin" redirect (number never exposed to client)
+- In-app "Notify Admin" alert using signed ticket (persisted in database for Admin Waiting badge)
 - Email + Argon2id PIN sign-in with per-IP Redis + per-account exponential lockout
 - WebAuthn / Passkey registration, listing, removal, and sign-in
 - Account profile and PIN change
@@ -22,8 +22,8 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 import structlog
 
@@ -41,18 +41,15 @@ from pdfpack_api.repository import repo
 from pdfpack_api.services.auth_service import (
     build_authentication_options,
     build_registration_options,
-    build_whatsapp_redirect_url,
     consume_webauthn_challenge,
     create_notify_ticket,
     enforce_same_origin,
     hash_pin,
-    is_admin_notify_configured,
     needs_rehash_pin,
     normalize_email,
     normalize_name,
     resolve_webauthn_rp,
     revoke_user_sessions_async,
-    send_whatsapp_cloud_notification,
     store_webauthn_challenge,
     validate_pin,
     verify_authentication_payload,
@@ -462,7 +459,7 @@ async def auth_bootstrap():
         needsSetup=needs_setup,
         requireApproval=require_approval,
         passkeySupported=True,
-        notifyAvailable=is_admin_notify_configured(),
+        notifyAvailable=True,
     )
 
 
@@ -516,7 +513,7 @@ async def initial_setup(req: SetupRequest, request: Request, response: Response)
     )
 
 
-# ---- Registration & Hidden WhatsApp Notify ----
+# ---- Registration & In-App Notify Admin ----
 
 _IDEM_KEY_RE = re.compile(r"^[A-Za-z0-9\-_.:]{8,128}$")
 
@@ -614,7 +611,7 @@ async def register(req: RegisterRequest, request: Request, response: Response):
             await _call_repo_idempotency("release_idempotency_key", idem_scope_key)
         raise
 
-    notify_available = is_admin_notify_configured()
+    notify_available = True
     notify_url: Optional[str] = None
     if auto_approved:
         _set_session_cookie(
@@ -628,9 +625,8 @@ async def register(req: RegisterRequest, request: Request, response: Response):
         )
         msg = "Account created and ready to use."
     else:
-        if notify_available:
-            ticket = create_notify_ticket(user_id=user["id"], name=user["name"], email=user["email"])
-            notify_url = f"/api/v1/auth/notify-admin?ticket={ticket}"
+        ticket = create_notify_ticket(user_id=user["id"], name=user["name"], email=user["email"])
+        notify_url = f"/api/v1/auth/notify-admin?ticket={ticket}"
         msg = "Request submitted. An admin needs to approve your account before you can sign in."
 
     result = RegisterResponse(
@@ -664,7 +660,6 @@ class NotifyAdminResponse(BaseModel):
     ok: bool
     notifiedAt: str
     channel: str
-    externalSent: bool
     message: str
 
 
@@ -674,10 +669,8 @@ async def notify_admin_post(
     body: NotifyAdminPostRequest,
 ):
     """
-    Persistent in-app notification for Admins (never exposes WhatsApp or phone numbers to callers).
-    Marks users.notified_at so the waiting request stands out in Admin immediately, records an audit event,
-    and sends a server-side WhatsApp Cloud API message if provider credentials are configured.
-    External delivery failures never lose the request or the in-app notification.
+    Persistent in-app notification for Admins.
+    Marks users.notified_at so the waiting request stands out in Admin immediately and records an audit event.
     """
     from datetime import datetime, timezone
 
@@ -689,32 +682,10 @@ async def notify_admin_post(
         )
 
     user_id = str(payload["uid"])
-    name = str(payload.get("name") or "")
     email = str(payload["email"])
-    review_url = f"{_public_review_base_url(request)}/admin?tab=users&status=pending"
 
     await asyncio.to_thread(repo.mark_user_notified, user_id)
     now_iso = datetime.now(timezone.utc).isoformat()
-
-    ext_result = await asyncio.to_thread(
-        send_whatsapp_cloud_notification,
-        name=name,
-        email=email,
-        review_url=review_url,
-    )
-    ext_sent = bool(ext_result.get("sent"))
-    channel = "in_app+external" if ext_sent else "in_app"
-
-    audit_meta: Dict[str, Any] = {
-        "email": email,
-        "channel": channel,
-        "externalSent": ext_sent,
-        "clientIp": _get_client_ip(request),
-    }
-    if ext_result.get("messageId"):
-        audit_meta["providerMessageId"] = str(ext_result["messageId"])
-    if not ext_sent and ext_result.get("reason"):
-        audit_meta["externalReason"] = str(ext_result["reason"])
 
     await asyncio.to_thread(
         repo.record_audit_event,
@@ -723,58 +694,18 @@ async def notify_admin_post(
         action="auth.notify_admin",
         resource_type="user",
         resource_id=user_id,
-        metadata=audit_meta,
+        metadata={
+            "email": email,
+            "channel": "in_app",
+            "clientIp": _get_client_ip(request),
+        },
     )
 
     return NotifyAdminResponse(
         ok=True,
         notifiedAt=now_iso,
-        channel=channel,
-        externalSent=ext_sent,
+        channel="in_app",
         message="Admin notified. Sign in once your account is approved.",
-    )
-
-
-@router.get("/notify-admin")
-async def notify_admin(
-    request: Request,
-    ticket: str = Query(..., min_length=10, max_length=1024),
-):
-    """
-    Server-side 302 redirect to WhatsApp using a hidden server-side ADMIN_WHATSAPP_NUMBER env var.
-    The phone number is never exposed in frontend code, page source, API JSON, or logs.
-    """
-    payload = verify_notify_ticket(ticket)
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This notification link is invalid or expired.",
-        )
-
-    user_id = str(payload["uid"])
-    name = str(payload.get("name") or "")
-    email = str(payload["email"])
-    review_url = f"{_public_review_base_url(request)}/admin?tab=users&status=pending"
-    redirect_url = build_whatsapp_redirect_url(name=name, email=email, review_url=review_url)
-
-    await asyncio.to_thread(repo.mark_user_notified, user_id)
-    await asyncio.to_thread(
-        repo.record_audit_event,
-        actor_id=user_id,
-        role="user",
-        action="auth.notify_admin",
-        resource_type="user",
-        resource_id=user_id,
-        metadata={"email": email, "clientIp": _get_client_ip(request)},
-    )
-
-    return RedirectResponse(
-        url=redirect_url,
-        status_code=status.HTTP_302_FOUND,
-        headers={
-            "Cache-Control": "private, no-store",
-            "Referrer-Policy": "no-referrer",
-        },
     )
 
 
@@ -857,12 +788,13 @@ async def login(req: LoginRequest, request: Request, response: Response):
         # Enforce account status BEFORE granting access
         user_status = user["status"]
         if user_status == "pending":
-            notify_available = is_admin_notify_configured()
-            details: Dict[str, Any] = {"code": "ACCOUNT_PENDING", "message": "Your account is awaiting admin approval."}
-            if notify_available:
-                ticket = create_notify_ticket(user_id=user["id"], name=user["name"], email=user["email"])
-                details["notifyUrl"] = f"/api/v1/auth/notify-admin?ticket={ticket}"
-                details["notifyAvailable"] = True
+            ticket = create_notify_ticket(user_id=user["id"], name=user["name"], email=user["email"])
+            details: Dict[str, Any] = {
+                "code": "ACCOUNT_PENDING",
+                "message": "Your account is awaiting admin approval.",
+                "notifyUrl": f"/api/v1/auth/notify-admin?ticket={ticket}",
+                "notifyAvailable": True,
+            }
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=details)
         if user_status == "rejected":
             raise HTTPException(

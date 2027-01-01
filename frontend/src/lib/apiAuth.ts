@@ -99,15 +99,10 @@ export interface WorkspaceSummary {
 
 export interface AdminSettings {
   requireApproval: boolean;
-  whatsappNotifyConfigured: boolean;
-  whatsappNotifyMasked: string | null;
-  whatsappNotifySource: 'db' | 'env' | 'disabled' | 'none';
 }
 
 export interface AdminSettingsPatch {
   requireApproval?: boolean;
-  adminWhatsappNumber?: string;
-  clearWhatsappNotifyNumber?: boolean;
 }
 
 export interface PaginationMeta {
@@ -525,14 +520,6 @@ export async function updateAdminSettings(
     body: JSON.stringify(payload),
   });
   if (!res.ok) throw await parseError(res, 'Could not save setting.');
-  return res.json();
-}
-
-export async function adminTestNotify(): Promise<{ ok: boolean; redirectUrl: string; message: string }> {
-  const res = await apiFetch(`${API_BASE}/admin/settings/test-notify`, {
-    method: 'POST',
-  });
-  if (!res.ok) throw await parseError(res, 'Could not prepare test notification.');
   return res.json();
 }
 
