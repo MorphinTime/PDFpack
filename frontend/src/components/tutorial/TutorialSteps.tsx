@@ -13,6 +13,7 @@ import {
   Keyboard,
   Layers,
   PanelLeftClose,
+  RotateCw,
   ScanSearch,
   Search,
   ShieldCheck,
@@ -23,10 +24,8 @@ import { SpringWidth } from '../SpringWidth';
 import { SlidingPill } from '../SlidingIndicator';
 import {
   MATCH_TIERS,
-  OVERVIEW_PANES,
   SEARCH_MODE_ROWS,
   SHORTCUT_ITEMS,
-  type OverviewPaneInfo,
 } from '../tutorialContent';
 import {
   classifyQueryClient,
@@ -35,204 +34,126 @@ import {
 } from '../searchGuide';
 
 /* ==========================================================================
-   Step 1: Overview — Interactive 4-Pane Drafting-Table Explorer
+   Step 1: Upload PDF — Value Cards + Local-First Facts
    ========================================================================== */
 
-export const OverviewStep: React.FC = () => {
-  const [selectedPaneId, setSelectedPaneId] = useState<OverviewPaneInfo['id']>('viewport');
-  const activePane =
-    OVERVIEW_PANES.find((p) => p.id === selectedPaneId) ?? OVERVIEW_PANES[2];
-
-  const headerPane = OVERVIEW_PANES[0];
-  const bodyPanes = OVERVIEW_PANES.slice(1);
-
-  return (
-    <div className="tut-stack-lg">
-      <div className="tut-overview-shell" aria-label="Interactive workstation layout">
-        <button
-          type="button"
-          className="tut-overview-bar"
-          data-selected={selectedPaneId === headerPane.id ? 'true' : undefined}
-          onClick={() => setSelectedPaneId(headerPane.id)}
-          aria-pressed={selectedPaneId === headerPane.id}
-        >
-          <span className="tut-overview-bar-title">
-            <Search size={16} strokeWidth={1.75} aria-hidden="true" />
-            <span>Header: Active PDF switcher, search bar, scope toggle, and Vault</span>
-          </span>
-          <kbd className="tut-kbd tut-kbd--sm">V</kbd>
-        </button>
-
-        <div className="tut-overview-panes">
-          {bodyPanes.map((pane) => {
-            const active = selectedPaneId === pane.id;
-            return (
-              <button
-                key={pane.id}
-                type="button"
-                className={`tut-pane-btn tut-pane-btn--${pane.id}`}
-                data-selected={active ? 'true' : undefined}
-                aria-pressed={active}
-                onClick={() => setSelectedPaneId(pane.id)}
-              >
-                <span className="tut-pane-btn-top">
-                  <span className="tut-pane-tag">{pane.tag}</span>
-                  {pane.shortcut && (
-                    <kbd className="tut-kbd tut-kbd--xs">{pane.shortcut}</kbd>
-                  )}
-                </span>
-                <span className="tut-pane-btn-wire" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
-                <span className="tut-pane-btn-label">{pane.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="tut-pane-inspector" role="region" aria-live="polite" aria-label="Selected pane details">
-          <div className="tut-pane-inspector-head">
-            <span className="tut-pane-inspector-tag">{activePane.tag}</span>
-            <h4 className="tut-pane-inspector-title">{activePane.label}</h4>
-            {activePane.shortcut && (
-              <span className="tut-pane-inspector-key">
-                Shortcut <kbd className="tut-kbd tut-kbd--sm">{activePane.shortcut}</kbd>
-              </span>
-            )}
-          </div>
-          <p className="tut-pane-inspector-summary">{activePane.summary}</p>
-          <p className="tut-pane-inspector-detail">{activePane.detail}</p>
-        </div>
-      </div>
-
-      <div className="tut-fact-grid">
-        <div className="tut-fact-item">
-          <ShieldCheck size={16} strokeWidth={1.6} color="var(--success-text)" aria-hidden="true" />
-          <div>
-            <div className="tut-fact-title">Runs locally</div>
-            <p className="tut-fact-body">PDFs, OCR, and exports stay on your machine with no cloud calls.</p>
-          </div>
-        </div>
-        <div className="tut-fact-item">
-          <PanelLeftClose size={16} strokeWidth={1.6} color="var(--muted)" aria-hidden="true" />
-          <div>
-            <div className="tut-fact-title">Collapsible panes</div>
-            <p className="tut-fact-body">Fold Pages, Matches, or WorkPack when inspecting wide drawings.</p>
-          </div>
-        </div>
-        <div className="tut-fact-item">
-          <FileCheck2 size={16} strokeWidth={1.6} color="var(--primary)" aria-hidden="true" />
-          <div>
-            <div className="tut-fact-title">Lossless output</div>
-            <p className="tut-fact-body">Exports slice original PDF bytes and verify SHA-256 hashes.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-/* ==========================================================================
-   Step 2: Vault — Numbered Flow + Quick Mode / Offload Comparisons
-   ========================================================================== */
-
-const VAULT_STEPS = [
+const UPLOAD_HIGHLIGHTS = [
   {
-    num: '1',
     icon: FolderOpen,
-    iconColor: 'var(--primary)',
-    title: 'Upload single or batch PDFs',
-    body: 'Open the Vault (V) to drop one drawing or queue several at once. Large files upload in resumable 5 MB chunks.',
+    iconTone: 'primary' as const,
+    title: 'Single or batch upload',
+    body: 'Open the Vault (V) to drop one PDF or queue several together. Large files upload in resumable 5 MB chunks.',
   },
   {
-    num: '2',
-    icon: ScanSearch,
-    iconColor: 'var(--tier-2-ocr)',
+    icon: RotateCw,
+    iconTone: 'info' as const,
     title: 'Check Page 1 orientation',
-    body: 'Rotate Page 1 upright in the preview dialog before indexing starts so scanned text reads cleanly.',
+    body: 'Rotate Page 1 upright in the preview dialog before indexing starts so scanned callouts read accurately.',
   },
   {
-    num: '3',
-    icon: Zap,
-    iconColor: 'var(--status-warning)',
-    title: 'Choose Quick Mode or Full OCR',
-    body: 'Open a file immediately in Quick Mode, then run Index now from the search bar or footer when you need search.',
-  },
-  {
-    num: '4',
     icon: Database,
-    iconColor: 'var(--muted)',
-    title: 'Offload or delete cleanly',
-    body: 'Offload frees active memory while keeping the file saved. Delete removes the PDF permanently from disk.',
+    iconTone: 'neutral' as const,
+    title: 'Keep your vault tidy',
+    body: 'Offload clears active memory while keeping the PDF saved. Delete permanently removes it and its index from disk.',
   },
 ];
 
-export const VaultStep: React.FC = () => (
-  <div className="tut-split-grid">
-    <ol className="tut-timeline" aria-label="Vault workflow steps">
-      {VAULT_STEPS.map((item) => {
+export const UploadStep: React.FC = () => (
+  <div className="tut-stack-md">
+    <div className="tut-value-grid">
+      {UPLOAD_HIGHLIGHTS.map((item) => {
         const Icon = item.icon;
         return (
-          <li key={item.num} className="tut-timeline-item">
-            <div className="tut-timeline-marker" aria-hidden="true">
-              <Icon size={15} strokeWidth={1.6} color={item.iconColor} />
+          <div key={item.title} className="tut-value-card">
+            <div className={`tut-value-icon tut-value-icon--${item.iconTone}`} aria-hidden="true">
+              <Icon size={17} strokeWidth={1.75} />
             </div>
-            <div className="tut-timeline-copy">
-              <div className="tut-timeline-title">
-                <span className="tut-step-num">{item.num}</span>
-                <span>{item.title}</span>
-              </div>
-              <p className="tut-timeline-body">{item.body}</p>
-            </div>
-          </li>
+            <h4 className="tut-value-title">{item.title}</h4>
+            <p className="tut-value-body">{item.body}</p>
+          </div>
         );
       })}
-    </ol>
+    </div>
 
-    <div className="tut-compare-stack">
-      <section className="tut-compare-card" aria-label="Opening modes comparison">
-        <h4 className="tut-compare-heading">Opening a PDF</h4>
-        <div className="tut-compare-row">
-          <span className="tut-compare-pill tut-compare-pill--warn">
-            <Zap size={12} aria-hidden="true" />
-            <span>Quick Mode</span>
-          </span>
-          <p>Skips OCR so pages render right away. Browsing and manual page picks work immediately; search waits until indexed.</p>
+    <div className="tut-fact-grid">
+      <div className="tut-fact-item">
+        <ShieldCheck size={16} strokeWidth={1.7} color="var(--success-text)" aria-hidden="true" />
+        <div>
+          <div className="tut-fact-title">Runs locally</div>
+          <p className="tut-fact-body">PDFs, OCR, and exports stay inside your environment.</p>
         </div>
-        <div className="tut-compare-row">
-          <span className="tut-compare-pill tut-compare-pill--ok">
-            <ScanSearch size={12} aria-hidden="true" />
-            <span>Full OCR</span>
-          </span>
-          <p>Indexes digital vector text and scanned regions in the background so every search mode and match tier is ready.</p>
+      </div>
+      <div className="tut-fact-item">
+        <PanelLeftClose size={16} strokeWidth={1.7} color="var(--muted)" aria-hidden="true" />
+        <div>
+          <div className="tut-fact-title">Collapsible panes</div>
+          <p className="tut-fact-body">Fold Pages, Matches, or WorkPack to inspect wide drawings.</p>
         </div>
-      </section>
-
-      <section className="tut-compare-card" aria-label="Vault storage actions comparison">
-        <h4 className="tut-compare-heading">Managing saved files</h4>
-        <div className="tut-compare-row">
-          <span className="tut-compare-pill tut-compare-pill--neutral">
-            <HardDrive size={12} aria-hidden="true" />
-            <span>Offload</span>
-          </span>
-          <p>Clears the active document from memory. The PDF and its index stay inside your vault to reopen anytime.</p>
+      </div>
+      <div className="tut-fact-item">
+        <FileCheck2 size={16} strokeWidth={1.7} color="var(--primary)" aria-hidden="true" />
+        <div>
+          <div className="tut-fact-title">Lossless output</div>
+          <p className="tut-fact-body">Exports slice original PDF bytes and check SHA-256 hashes.</p>
         </div>
-        <div className="tut-compare-row">
-          <span className="tut-compare-pill tut-compare-pill--danger">
-            <Trash2 size={12} aria-hidden="true" />
-            <span>Delete</span>
-          </span>
-          <p>Removes the PDF and stored index from disk. Use this only when you no longer need the drawing in PDFpack.</p>
-        </div>
-      </section>
+      </div>
     </div>
   </div>
 );
 
 /* ==========================================================================
-   Step 3: Search — Live tester + compact Goal → Syntax → Matches table
+   Step 2: Index — Quick Mode vs Full OCR + Storage Actions
+   ========================================================================== */
+
+export const IndexStep: React.FC = () => (
+  <div className="tut-stack-md">
+    <div className="tut-mode-grid">
+      <section className="tut-mode-card" aria-label="Quick Mode">
+        <span className="tut-compare-pill tut-compare-pill--warn">
+          <Zap size={12} aria-hidden="true" />
+          <span>Quick Mode</span>
+        </span>
+        <h4 className="tut-mode-title">Open immediately</h4>
+        <p className="tut-mode-body">
+          Skips OCR so pages render right away. Browsing and manual page picks work immediately, and search waits until you index.
+        </p>
+      </section>
+
+      <section className="tut-mode-card tut-mode-card--highlight" aria-label="Full OCR">
+        <span className="tut-compare-pill tut-compare-pill--ok">
+          <ScanSearch size={12} aria-hidden="true" />
+          <span>Full OCR</span>
+        </span>
+        <h4 className="tut-mode-title">Search every word and scan</h4>
+        <p className="tut-mode-body">
+          Indexes digital vector text and scanned regions in the background so all {SEARCH_MODES.length} search modes and five confidence tiers work.
+        </p>
+      </section>
+    </div>
+
+    <div className="tut-storage-strip" aria-label="Managing saved files">
+      <div className="tut-storage-item">
+        <HardDrive size={15} strokeWidth={1.7} color="var(--muted)" aria-hidden="true" />
+        <span>
+          <strong>Offload</strong> frees active memory while keeping the PDF and index in your vault.
+        </span>
+      </div>
+      <div className="tut-storage-item">
+        <Trash2 size={15} strokeWidth={1.7} color="var(--danger-text)" aria-hidden="true" />
+        <span>
+          <strong>Delete</strong> removes the PDF and stored index permanently from disk.
+        </span>
+      </div>
+    </div>
+
+    <div className="tut-tip-bar">
+      Already opened a file in Quick Mode? Click <strong>Index now</strong> from the search bar or footer anytime to run Full OCR.
+    </div>
+  </div>
+);
+
+/* ==========================================================================
+   Step 3: Search by tag — Live tester + compact Goal → Syntax → Matches table
    ========================================================================== */
 
 interface SearchStepProps {
@@ -391,12 +312,12 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
                   <span className="tut-cheat-action-pill" data-copied={isCopied ? 'true' : undefined}>
                     {isCopied ? (
                       <>
-                        <Check size={16} className="motion-pop-check" aria-hidden="true" />
+                        <Check size={14} className="motion-pop-check" aria-hidden="true" />
                         <span>Copied</span>
                       </>
                     ) : (
                       <>
-                        <Copy size={16} aria-hidden="true" />
+                        <Copy size={14} aria-hidden="true" />
                         <span>Try</span>
                       </>
                     )}
@@ -411,17 +332,17 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
       <div className="tut-inline-notes">
         <span>Ignores case by default</span>
         <span>Checks OCR lookalikes automatically</span>
-        <span>Fuzzy &amp; scope toggles live in header</span>
+        <span>Switch Active PDF vs All vault scope in the header</span>
       </div>
     </div>
   );
 };
 
 /* ==========================================================================
-   Step 4: Match Tiers — Selectable Tier List + Drafting Callout Preview
+   Step 4: Verify the page — Match Tiers + Drafting Callout Preview
    ========================================================================== */
 
-export const TiersStep: React.FC = () => {
+export const VerifyStep: React.FC = () => {
   const [selectedTierNum, setSelectedTierNum] = useState(1);
   const activeTier =
     MATCH_TIERS.find((t) => t.tier === selectedTierNum) ?? MATCH_TIERS[0];
@@ -508,7 +429,7 @@ export const TiersStep: React.FC = () => {
               <code className="tut-tier-meta-val">{activeTier.sampleHit}</code>
             </div>
             <div className="tut-tier-meta-row">
-              <span className="tut-tier-meta-label">Label</span>
+              <span className="tut-tier-meta-label">Confidence</span>
               <span className="tut-tier-meta-text">Tier {activeTier.tier} ({activeTier.label})</span>
             </div>
           </div>
@@ -516,15 +437,17 @@ export const TiersStep: React.FC = () => {
       </div>
 
       <div className="tut-tip-bar">
-        Uncheck any hit in the Matches pane to leave it out of exported markup boxes. Press{' '}
-        <kbd className="tut-kbd tut-kbd--sm">H</kbd> to hide or show highlight boxes while inspecting a drawing.
+        <span>
+          Uncheck any hit in the Matches pane to leave it out of exported markup boxes. Press{' '}
+          <kbd className="tut-kbd tut-kbd--sm">H</kbd> to hide or show highlight boxes while inspecting a drawing.
+        </span>
       </div>
     </div>
   );
 };
 
 /* ==========================================================================
-   Step 5: WorkPack — Workflow + Packet Assembly Schematic
+   Step 5: Select sheets — Workflow + Packet Assembly Schematic
    ========================================================================== */
 
 const WORKPACK_STEPS = [
@@ -533,20 +456,20 @@ const WORKPACK_STEPS = [
     icon: Layers,
     iconColor: 'var(--primary)',
     title: 'Select pages across PDFs',
-    body: 'Use the Pages rail checkboxes or press Space on the active sheet. Switch files in the Vault and keep adding sheets into one combined WorkPack.',
+    body: 'Check pages in the left rail or press Space on the active sheet. Switch files in the Vault to combine sheets from multiple PDFs.',
   },
   {
     num: '2',
     icon: FileText,
     iconColor: 'var(--muted)',
     title: 'Reorder and sort sheets',
-    body: 'Drag rows in the WorkPack pane to set your export order, or use the quick sort and reverse buttons.',
+    body: 'Drag rows in the WorkPack pane to set the export order, or use the quick sort and reverse buttons.',
   },
   {
     num: '3',
     icon: FileCheck2,
     iconColor: 'var(--success-text)',
-    title: 'Design a cover page',
+    title: 'Add a cover page',
     body: 'Open Cover Page Studio from the WorkPack pane to edit headers, sign-off boxes, and audit tables. Save layouts as reusable templates.',
   },
 ];
@@ -566,7 +489,7 @@ export const WorkPackStep: React.FC = () => (
         return (
           <li key={item.num} className="tut-timeline-item">
             <div className="tut-timeline-marker" aria-hidden="true">
-              <Icon size={15} strokeWidth={1.6} color={item.iconColor} />
+              <Icon size={15} strokeWidth={1.7} color={item.iconColor} />
             </div>
             <div className="tut-timeline-copy">
               <div className="tut-timeline-title">
@@ -612,7 +535,7 @@ export const WorkPackStep: React.FC = () => (
 );
 
 /* ==========================================================================
-   Step 6: Export & Shortcuts — Integrity Flow + Keyboard Sheet
+   Step 6: Export WorkPack — Integrity Flow + Keyboard Sheet
    ========================================================================== */
 
 export const ExportStep: React.FC = () => (
@@ -632,14 +555,14 @@ export const ExportStep: React.FC = () => (
             <span className="tut-step-num">2</span>
             <div>
               <div className="tut-export-flow-title">SHA-256 verification</div>
-              <p>Source hashes are checked before and after slicing so you know the exported file matches.</p>
+              <p>Source hashes are checked before and after slicing so you know the output matches.</p>
             </div>
           </li>
           <li className="tut-export-flow-item">
             <span className="tut-step-num">3</span>
             <div>
-              <div className="tut-export-flow-title">Safety gate for unindexed pages</div>
-              <p>If a picked page has no search index yet, export pauses with a warning. Admins and safety officers can override with a logged reason.</p>
+              <div className="tut-export-flow-title">Unindexed-page check</div>
+              <p>If a selected page has no search index yet, export pauses with a warning until indexed or overridden by an admin or safety officer with a logged reason.</p>
             </div>
           </li>
         </ol>
@@ -653,7 +576,7 @@ export const ExportStep: React.FC = () => (
 
     <section className="tut-compare-card" aria-label="Keyboard shortcuts">
       <div className="tut-shortcuts-head">
-        <Keyboard size={15} strokeWidth={1.6} color="var(--primary)" aria-hidden="true" />
+        <Keyboard size={15} strokeWidth={1.7} color="var(--primary)" aria-hidden="true" />
         <h4 className="tut-compare-heading">Keyboard shortcuts</h4>
       </div>
 
