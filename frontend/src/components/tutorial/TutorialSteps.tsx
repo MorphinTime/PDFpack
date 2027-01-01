@@ -9,7 +9,6 @@ import {
   FileText,
   FolderOpen,
   GripVertical,
-  HardDrive,
   Keyboard,
   Layers,
   PanelLeftClose,
@@ -41,20 +40,20 @@ const UPLOAD_HIGHLIGHTS = [
   {
     icon: FolderOpen,
     iconTone: 'primary' as const,
-    title: 'Single or batch upload',
-    body: 'Open the Vault (V) to drop one PDF or queue several together. Large files upload in resumable 5 MB chunks.',
+    title: 'Click Upload PDF or Batch Upload',
+    body: 'Both buttons sit on the left side of the top bar. Upload PDF adds one file. Batch Upload adds several files at once in 5 MB parts.',
   },
   {
     icon: RotateCw,
     iconTone: 'info' as const,
-    title: 'Check Page 1 orientation',
-    body: 'Rotate Page 1 upright in the preview dialog before indexing starts so scanned callouts read accurately.',
+    title: 'Rotate sideways pages first',
+    body: 'For a single PDF, the Check page orientation window opens right away. Turn page 1 upright so scans read cleanly.',
   },
   {
     icon: Database,
     iconTone: 'neutral' as const,
-    title: 'Keep your vault tidy',
-    body: 'Offload clears active memory while keeping the PDF saved. Delete permanently removes it and its index from disk.',
+    title: 'Find it in the Vault panel',
+    body: 'After upload finishes, your file shows up in the Vault list on the left. Open it anytime, or delete it from its menu.',
   },
 ];
 
@@ -79,22 +78,22 @@ export const UploadStep: React.FC = () => (
       <div className="tut-fact-item">
         <ShieldCheck size={16} strokeWidth={1.7} color="var(--success-text)" aria-hidden="true" />
         <div>
-          <div className="tut-fact-title">Runs locally</div>
-          <p className="tut-fact-body">PDFs, OCR, and exports stay inside your environment.</p>
+          <div className="tut-fact-title">Where your file goes</div>
+          <p className="tut-fact-body">Uploaded PDFs are stored and processed on this PDFpack server, not sent to outside cloud services.</p>
         </div>
       </div>
       <div className="tut-fact-item">
         <PanelLeftClose size={16} strokeWidth={1.7} color="var(--muted)" aria-hidden="true" />
         <div>
-          <div className="tut-fact-title">Collapsible panes</div>
-          <p className="tut-fact-body">Fold Pages, Matches, or WorkPack to inspect wide drawings.</p>
+          <div className="tut-fact-title">Make room for wide sheets</div>
+          <p className="tut-fact-body">Collapse the Vault, Pages, Matches, or WorkPack panels anytime to see more of a drawing.</p>
         </div>
       </div>
       <div className="tut-fact-item">
         <FileCheck2 size={16} strokeWidth={1.7} color="var(--primary)" aria-hidden="true" />
         <div>
-          <div className="tut-fact-title">Lossless output</div>
-          <p className="tut-fact-body">Exports slice original PDF bytes and check SHA-256 hashes.</p>
+          <div className="tut-fact-title">Original pages stay intact</div>
+          <p className="tut-fact-body">Exports copy your original PDF pages without re-encoding them.</p>
         </div>
       </div>
     </div>
@@ -102,52 +101,52 @@ export const UploadStep: React.FC = () => (
 );
 
 /* ==========================================================================
-   Step 2: Index — Quick Mode vs Full OCR + Storage Actions
+   Step 2: Index — Quick open vs Confirm & index
    ========================================================================== */
 
 export const IndexStep: React.FC = () => (
   <div className="tut-stack-md">
     <div className="tut-mode-grid">
-      <section className="tut-mode-card" aria-label="Quick Mode">
+      <section className="tut-mode-card" aria-label="Quick open">
         <span className="tut-compare-pill tut-compare-pill--warn">
           <Zap size={12} aria-hidden="true" />
-          <span>Quick Mode</span>
+          <span>Quick open</span>
         </span>
-        <h4 className="tut-mode-title">Open immediately</h4>
+        <h4 className="tut-mode-title">Browse without search</h4>
         <p className="tut-mode-body">
-          Skips OCR so pages render right away. Browsing and manual page picks work immediately, and search waits until you index.
+          Bottom-right of Check page orientation, left of Confirm &amp; index. Pick this only when you want to view pages or pick sheets by eye. Search stays paused until you index.
         </p>
       </section>
 
-      <section className="tut-mode-card tut-mode-card--highlight" aria-label="Full OCR">
+      <section className="tut-mode-card tut-mode-card--highlight" aria-label="Confirm & index">
         <span className="tut-compare-pill tut-compare-pill--ok">
           <ScanSearch size={12} aria-hidden="true" />
-          <span>Full OCR</span>
+          <span>Confirm &amp; index</span>
         </span>
-        <h4 className="tut-mode-title">Search every word and scan</h4>
+        <h4 className="tut-mode-title">Make the whole PDF searchable</h4>
         <p className="tut-mode-body">
-          Indexes digital vector text and scanned regions in the background so all {SEARCH_MODES.length} search modes and five confidence tiers work.
+          Main button at the bottom-right of Check page orientation. Pick this when you want to search text or scans. Turn on Engineering drawing (0° &amp; 90°) first if the sheet has sideways labels.
         </p>
       </section>
     </div>
 
-    <div className="tut-storage-strip" aria-label="Managing saved files">
+    <div className="tut-storage-strip" aria-label="When to pick each option">
       <div className="tut-storage-item">
-        <HardDrive size={15} strokeWidth={1.7} color="var(--muted)" aria-hidden="true" />
+        <ScanSearch size={15} strokeWidth={1.7} color="var(--success-text)" aria-hidden="true" />
         <span>
-          <strong>Offload</strong> frees active memory while keeping the PDF and index in your vault.
+          <strong>New here?</strong> Start with <strong>Confirm &amp; index</strong> so search works right away.
         </span>
       </div>
       <div className="tut-storage-item">
         <Trash2 size={15} strokeWidth={1.7} color="var(--danger-text)" aria-hidden="true" />
         <span>
-          <strong>Delete</strong> removes the PDF and stored index permanently from disk.
+          Deleting a file from your Vault removes the PDF and its search index permanently.
         </span>
       </div>
     </div>
 
     <div className="tut-tip-bar">
-      Already opened a file in Quick Mode? Click <strong>Index now</strong> from the search bar or footer anytime to run Full OCR.
+      Picked <strong>Quick open</strong> by mistake? Click <strong>Index now</strong> inside the search box in the top bar anytime.
     </div>
   </div>
 );
@@ -330,9 +329,10 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
       </div>
 
       <div className="tut-inline-notes">
-        <span>Ignores case by default</span>
-        <span>Checks OCR lookalikes automatically</span>
-        <span>Switch Active PDF vs All vault scope in the header</span>
+        <span>Try PT-001A for a tag</span>
+        <span>Try VALVE for one word</span>
+        <span>Try &quot;FEEDWATER CONTROL&quot; for a phrase</span>
+        <span>Switch Active PDF or All vault next to the Search box</span>
       </div>
     </div>
   );
@@ -429,8 +429,14 @@ export const VerifyStep: React.FC = () => {
               <code className="tut-tier-meta-val">{activeTier.sampleHit}</code>
             </div>
             <div className="tut-tier-meta-row">
-              <span className="tut-tier-meta-label">Confidence</span>
-              <span className="tut-tier-meta-text">Tier {activeTier.tier} ({activeTier.label})</span>
+              <span className="tut-tier-meta-label">What to do</span>
+              <span className="tut-tier-meta-text">
+                {activeTier.tier <= 2
+                  ? 'Trust after a quick glance'
+                  : activeTier.tier === 3
+                    ? 'Check carefully before using'
+                    : 'Do not rely on it alone'}
+              </span>
             </div>
           </div>
         </aside>
@@ -438,8 +444,8 @@ export const VerifyStep: React.FC = () => {
 
       <div className="tut-tip-bar">
         <span>
-          Uncheck any hit in the Matches pane to leave it out of exported markup boxes. Press{' '}
-          <kbd className="tut-kbd tut-kbd--sm">H</kbd> to hide or show highlight boxes while inspecting a drawing.
+          On an open hit card in <strong>Matches</strong>, check <strong>Found in</strong>, <strong>Source</strong> (Native or OCR), and the percentage score. Click <strong>CAD Box</strong> or <strong>Highlight</strong> on the card to turn export markup on or off, or press{' '}
+          <kbd className="tut-kbd tut-kbd--sm">H</kbd> to hide or show boxes on the drawing.
         </span>
       </div>
     </div>
@@ -455,22 +461,22 @@ const WORKPACK_STEPS = [
     num: '1',
     icon: Layers,
     iconColor: 'var(--primary)',
-    title: 'Select pages across PDFs',
-    body: 'Check pages in the left rail or press Space on the active sheet. Switch files in the Vault to combine sheets from multiple PDFs.',
+    title: 'Pick pages in the Pages rail',
+    body: 'Look on the left side of the viewer. Click the checkbox on any page thumbnail to add or remove it, or press Space on the page you are viewing. You can also click Add to WorkPack on an open hit card.',
   },
   {
     num: '2',
     icon: FileText,
     iconColor: 'var(--muted)',
-    title: 'Reorder and sort sheets',
-    body: 'Drag rows in the WorkPack pane to set the export order, or use the quick sort and reverse buttons.',
+    title: 'Put pages in order',
+    body: 'Every checked page appears in the WorkPack panel on the right. Drag cards up or down to reorder them, or click Sort 1-9 or Reverse.',
   },
   {
     num: '3',
     icon: FileCheck2,
     iconColor: 'var(--success-text)',
-    title: 'Add a cover page',
-    body: 'Open Cover Page Studio from the WorkPack pane to edit headers, sign-off boxes, and audit tables. Save layouts as reusable templates.',
+    title: 'Cover page is optional',
+    body: 'Above Export WorkPack is the Cover page button and its switch. Turn it ON when you want a title or sign-off sheet in front for review. Leave it OFF when you only want the selected PDF pages.',
   },
 ];
 
@@ -541,28 +547,28 @@ export const WorkPackStep: React.FC = () => (
 export const ExportStep: React.FC = () => (
   <div className="tut-split-grid">
     <div className="tut-stack-md">
-      <section className="tut-compare-card" aria-label="Export safety checks">
-        <h4 className="tut-compare-heading">How exports stay reliable</h4>
+      <section className="tut-compare-card" aria-label="Export steps and troubleshooting">
+        <h4 className="tut-compare-heading">What you get and what to do if it fails</h4>
         <ol className="tut-export-flow">
           <li className="tut-export-flow-item">
             <span className="tut-step-num">1</span>
             <div>
-              <div className="tut-export-flow-title">Lossless byte slicing</div>
-              <p>Selected pages are copied straight from source PDFs without re-encoding drawings.</p>
+              <div className="tut-export-flow-title">Download your PDF</div>
+              <p>WorkPack ready opens with one combined PDF containing your pages (plus the cover page if turned on). Rename it if needed, click Preview to open it in a new tab, or click Download PDF to save it.</p>
             </div>
           </li>
           <li className="tut-export-flow-item">
             <span className="tut-step-num">2</span>
             <div>
-              <div className="tut-export-flow-title">SHA-256 verification</div>
-              <p>Source hashes are checked before and after slicing so you know the output matches.</p>
+              <div className="tut-export-flow-title">If Unindexed pages found appears</div>
+              <p>Export pauses when a selected page has no search index yet. Click Inspect Sheet to check that page, index the PDF first, or type an Override reason (at least 8 characters) and click Export with warning banner.</p>
             </div>
           </li>
           <li className="tut-export-flow-item">
             <span className="tut-step-num">3</span>
             <div>
-              <div className="tut-export-flow-title">Unindexed-page check</div>
-              <p>If a selected page has no search index yet, export pauses with a warning until indexed or overridden by an admin or safety officer with a logged reason.</p>
+              <div className="tut-export-flow-title">If download or preview fails</div>
+              <p>Read the error banner at the bottom of WorkPack ready and click Download PDF again to retry. If Preview says pop-ups are blocked, allow pop-ups or use Download PDF instead.</p>
             </div>
           </li>
         </ol>
@@ -570,7 +576,7 @@ export const ExportStep: React.FC = () => (
 
       <div className="tut-tip-bar">
         <ShieldCheck size={15} color="var(--success-text)" className="tut-tip-icon" aria-hidden="true" />
-        <span>Nothing leaves your environment. Exports download straight to your machine.</span>
+        <span>Expand Verification and details in WorkPack ready anytime to copy the SHA-256 checksum.</span>
       </div>
     </div>
 
