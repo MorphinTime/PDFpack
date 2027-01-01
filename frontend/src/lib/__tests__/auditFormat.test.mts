@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { AuditLogItem } from '../apiAuth.ts';
 import {
   formatAuditActionLabel,
+  formatAuditAreaLabel,
   formatAuditEntry,
   formatAuditTime,
   isRawTechnicalId,
@@ -210,13 +211,43 @@ describe('audit log plain-language formatting', () => {
     assert.equal(invalid.shortLabel, 'Unknown time');
   });
 
-  it('uses design tokens, fixed table layout, labeled filters, and reduced-motion guard in AuditLogPanel', () => {
+  it('maps actions to plain-language area labels separate from event labels', () => {
+    assert.equal(formatAuditAreaLabel('auth.login.pin.succeeded', 'user'), 'Sign-in');
+    assert.equal(formatAuditAreaLabel('auth.login.pin.failed', 'user'), 'Sign-in');
+    assert.equal(formatAuditAreaLabel('admin.user.approved', 'user'), 'Users');
+    assert.equal(formatAuditAreaLabel('admin.workspace.deleted', 'workspace'), 'Workspaces');
+    assert.equal(formatAuditAreaLabel('admin.settings.approval_toggle', 'app_settings'), 'Settings');
+    assert.equal(formatAuditAreaLabel('document.deleted', 'document'), 'Documents');
+    assert.equal(formatAuditAreaLabel('vault.empty', 'workspace'), 'Workspaces');
+    assert.equal(formatAuditAreaLabel('search.hit_verified', 'document'), 'Search');
+    assert.equal(formatAuditAreaLabel('export.safety_override', 'export'), 'Exports');
+  });
+
+  it('deduplicates repeated role and identical actor/resource IDs from technical details', () => {
+    const sameIdEntry = formatAuditEntry(
+      makeEntry({
+        actorId: 'usr_9f8e7d6c5b4a3210',
+        resourceId: 'usr_9f8e7d6c5b4a3210',
+      }),
+      actorMap
+    );
+    assert.equal(sameIdEntry.areaLabel, 'Sign-in');
+    assert.equal(sameIdEntry.technicalDetails.some((f) => f.key === 'role'), false);
+    assert.equal(sameIdEntry.technicalDetails.some((f) => f.key === 'resource_id'), false);
+    assert.equal(sameIdEntry.technicalDetails.some((f) => f.key === 'actor_id'), true);
+  });
+
+  it('uses design tokens, fixed table layout, labeled filters, single pagination, and reduced-motion guard in AuditLogPanel', () => {
     const css = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AuditLogPanel.module.css'), 'utf8');
     const tsx = fs.readFileSync(path.join(SRC_ROOT, 'src/app/admin/AuditLogPanel.tsx'), 'utf8');
 
     assert.equal(/#[0-9A-Fa-f]{3,8}\b/.test(css), false, 'Found raw hex color in AuditLogPanel.module.css');
     assert.match(css, /table-layout:\s*fixed;/);
+    assert.match(css, /border-collapse:\s*separate;/);
     assert.match(css, /position:\s*sticky;/);
+    assert.match(css, /grid-template-rows:\s*0fr;/);
+    assert.match(css, /grid-template-rows:\s*1fr;/);
+    assert.match(css, /text-overflow:\s*ellipsis;/);
     assert.match(css, /prefers-reduced-motion:\s*reduce/);
     assert.match(css, /@media \(hover:\s*hover\) and \(pointer:\s*fine\)/);
     assert.match(tsx, /id="audit-action-filter"/);
@@ -224,5 +255,14 @@ describe('audit log plain-language formatting', () => {
     assert.match(tsx, /id="audit-page-size"/);
     assert.match(tsx, /Clear filters/);
     assert.match(tsx, /aria-expanded=\{isOpen\}/);
+    // Area pill uses areaLabel (not actionLabel)
+    assert.equal(tsx.includes('formatted.actionLabel'), false, 'Area pill should render areaLabel instead of actionLabel');
+    assert.match(tsx, /formatted\.areaLabel/);
+    // Explicit Role: copy in desktop row and mobile card
+    assert.equal((tsx.match(/Role:\s*\{formatted\.actorRoleLabel\}/g) || []).length, 2);
+    // Exactly one PaginationControls usage (bottom footer only)
+    assert.equal((tsx.match(/<PaginationControls\b/g) || []).length, 1);
+    // Expanded drawer does not repeat entry.summary title
+    assert.equal(tsx.includes('entry.summary'), false, 'TechnicalDetailsDrawer must not repeat row summary');
   });
 });

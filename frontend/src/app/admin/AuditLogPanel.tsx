@@ -99,67 +99,81 @@ function CopyButton({
 function TechnicalDetailsDrawer({
   entry,
   rawMeta,
+  isOpen,
   copiedKey,
   onCopy,
 }: {
   entry: FormattedAuditEntry;
   rawMeta: Record<string, unknown>;
+  isOpen: boolean;
   copiedKey: string | null;
   onCopy: (key: string, value: string) => void;
 }) {
   const detailSummary = formatAuditDetails(rawMeta);
 
   return (
-    <div className={styles.detailDrawer}>
-      <div className={styles.detailHeader}>
-        <h3 className={styles.detailTitle}>{entry.summary}</h3>
-        <span className={styles.detailTimestamp}>{entry.time.exactLabel}</span>
-      </div>
+    <div
+      className={`${styles.detailCollapse} ${isOpen ? styles.detailCollapseOpen : ''}`}
+      aria-hidden={!isOpen}
+      inert={!isOpen || undefined}
+    >
+      <div className={styles.detailCollapseClip}>
+        <div className={styles.detailDrawer}>
+          <div className={styles.detailHeader}>
+            <span className={styles.detailSectionLabel}>Details</span>
+            <span className={styles.detailTimestamp}>{entry.time.exactLabel}</span>
+          </div>
 
-      <p className={styles.detailSectionLabel}>Technical details</p>
+          <dl className={styles.detailGrid}>
+            {entry.technicalDetails.map((field) => {
+              const itemKey = `${entry.id}:${field.key}`;
+              return (
+                <div key={field.key} className={styles.detailItem}>
+                  <div className={styles.detailKeyRow}>
+                    <dt className={styles.detailKey}>{field.label}</dt>
+                    {field.copyable && (
+                      <CopyButton
+                        value={field.value}
+                        label={field.label}
+                        copiedKey={copiedKey}
+                        itemKey={itemKey}
+                        onCopy={onCopy}
+                      />
+                    )}
+                  </div>
+                  <dd
+                    className={`${styles.detailValue} ${field.mono ? styles.detailValueMono : ''}`}
+                    title={field.value}
+                  >
+                    {field.value}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
 
-      <dl className={styles.detailGrid}>
-        {entry.technicalDetails.map((field) => {
-          const itemKey = `${entry.id}:${field.key}`;
-          return (
-            <div key={field.key} className={styles.detailItem}>
-              <div className={styles.detailKeyRow}>
-                <dt className={styles.detailKey}>{field.label}</dt>
-                {field.copyable && (
+          {entry.rawMetadataJson && (
+            <details className={styles.rawDetails}>
+              <summary className={styles.rawSummary}>Raw event data</summary>
+              <div className={styles.rawBlock}>
+                <div className={styles.rawHeader}>
+                  <span className={styles.rawHint}>Original JSON payload</span>
                   <CopyButton
-                    value={field.value}
-                    label={field.label}
+                    value={entry.rawMetadataJson}
+                    label="raw event data"
                     copiedKey={copiedKey}
-                    itemKey={itemKey}
+                    itemKey={`${entry.id}:raw_json`}
                     onCopy={onCopy}
                   />
-                )}
+                </div>
+                <pre className={styles.rawPre} title={detailSummary}>
+                  {entry.rawMetadataJson}
+                </pre>
               </div>
-              <dd className={`${styles.detailValue} ${field.mono ? styles.detailValueMono : ''}`}>
-                {field.value}
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
-
-      {entry.rawMetadataJson && (
-        <div className={styles.rawBlock}>
-          <div className={styles.rawHeader}>
-            <span className={styles.detailSectionLabel}>Raw event data</span>
-            <CopyButton
-              value={entry.rawMetadataJson}
-              label="raw event data"
-              copiedKey={copiedKey}
-              itemKey={`${entry.id}:raw_json`}
-              onCopy={onCopy}
-            />
-          </div>
-          <pre className={styles.rawPre} title={detailSummary}>
-            {entry.rawMetadataJson}
-          </pre>
+            </details>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -168,12 +182,10 @@ function PaginationControls({
   pagination,
   loading,
   onPageChange,
-  compact = false,
 }: {
   pagination: PaginationMeta;
   loading: boolean;
   onPageChange: (page: number) => void;
-  compact?: boolean;
 }) {
   return (
     <div className={styles.paginationControls}>
@@ -185,7 +197,7 @@ function PaginationControls({
         variant="secondary"
         leadingIcon={<ChevronLeft size={14} />}
         disabled={loading || pagination.page <= 1}
-        aria-label={compact ? 'Previous page' : undefined}
+        aria-label="Previous page"
         onClick={() => onPageChange(pagination.page - 1)}
       >
         Previous
@@ -195,7 +207,7 @@ function PaginationControls({
         variant="secondary"
         trailingIcon={<ChevronRight size={14} />}
         disabled={loading || pagination.page >= pagination.totalPages}
-        aria-label={compact ? 'Next page' : undefined}
+        aria-label="Next page"
         onClick={() => onPageChange(pagination.page + 1)}
       >
         Next
@@ -333,22 +345,16 @@ export function AuditLogPanel({
             <span className={styles.resultCount} aria-live="polite">
               {loading ? 'Loading events' : rangeText}
             </span>
-            <Button
-              size="sm"
-              variant="muted"
-              leadingIcon={<RefreshCw size={14} />}
-              disabled={loading}
-              onClick={onRefresh}
-            >
-              Refresh
-            </Button>
           </div>
-          <PaginationControls
-            pagination={pagination}
-            loading={loading}
-            onPageChange={onPageChange}
-            compact
-          />
+          <Button
+            size="sm"
+            variant="muted"
+            leadingIcon={<RefreshCw size={14} />}
+            disabled={loading}
+            onClick={onRefresh}
+          >
+            Refresh
+          </Button>
         </div>
       </div>
 
@@ -424,12 +430,12 @@ export function AuditLogPanel({
                             <span className={styles.actorName} title={formatted.actorDisplay}>
                               {formatted.actorDisplay}
                             </span>
-                            <span className={styles.actorRole}>{formatted.actorRoleLabel}</span>
+                            <span className={styles.actorRole}>Role: {formatted.actorRoleLabel}</span>
                           </div>
                         </td>
                         <td>
                           <span className={pillClassName(formatted.category)}>
-                            {formatted.actionLabel}
+                            {formatted.areaLabel}
                           </span>
                         </td>
                         <td className={styles.detailsActionCell}>
@@ -450,18 +456,20 @@ export function AuditLogPanel({
                           </button>
                         </td>
                       </tr>
-                      {isOpen && (
-                        <tr id={detailId} className={styles.detailRow}>
-                          <td colSpan={5}>
-                            <TechnicalDetailsDrawer
-                              entry={formatted}
-                              rawMeta={raw.metadata || {}}
-                              copiedKey={copiedKey}
-                              onCopy={handleCopy}
-                            />
-                          </td>
-                        </tr>
-                      )}
+                      <tr
+                        id={detailId}
+                        className={`${styles.detailRow} ${isOpen ? styles.detailRowOpen : styles.detailRowClosed}`}
+                      >
+                        <td colSpan={5}>
+                          <TechnicalDetailsDrawer
+                            entry={formatted}
+                            rawMeta={raw.metadata || {}}
+                            isOpen={isOpen}
+                            copiedKey={copiedKey}
+                            onCopy={handleCopy}
+                          />
+                        </td>
+                      </tr>
                     </React.Fragment>
                   );
                 })}
@@ -477,7 +485,7 @@ export function AuditLogPanel({
                 <article key={formatted.id} className={styles.mobileCard}>
                   <div className={styles.mobileCardTop}>
                     <span className={pillClassName(formatted.category)}>
-                      {formatted.actionLabel}
+                      {formatted.areaLabel}
                     </span>
                     <time
                       dateTime={formatted.time.iso || undefined}
@@ -494,10 +502,8 @@ export function AuditLogPanel({
                   </div>
 
                   <div className={styles.mobileMetaRow}>
-                    <span className={styles.mobileActor}>
-                      {formatted.actorDisplay} ({formatted.actorRoleLabel})
-                    </span>
-                    <span className={styles.actorRole}>{formatted.resourceLabel}</span>
+                    <span className={styles.mobileActor}>{formatted.actorDisplay}</span>
+                    <span className={styles.actorRole}>Role: {formatted.actorRoleLabel}</span>
                   </div>
 
                   <button
@@ -507,7 +513,7 @@ export function AuditLogPanel({
                     aria-controls={detailId}
                     onClick={() => toggleRow(formatted.id)}
                   >
-                    <span>{isOpen ? 'Hide technical details' : 'View technical details'}</span>
+                    <span>{isOpen ? 'Hide details' : 'Details'}</span>
                     <ChevronDown
                       size={14}
                       strokeWidth={1.75}
@@ -516,16 +522,15 @@ export function AuditLogPanel({
                     />
                   </button>
 
-                  {isOpen && (
-                    <div id={detailId}>
-                      <TechnicalDetailsDrawer
-                        entry={formatted}
-                        rawMeta={raw.metadata || {}}
-                        copiedKey={copiedKey}
-                        onCopy={handleCopy}
-                      />
-                    </div>
-                  )}
+                  <div id={detailId}>
+                    <TechnicalDetailsDrawer
+                      entry={formatted}
+                      rawMeta={raw.metadata || {}}
+                      isOpen={isOpen}
+                      copiedKey={copiedKey}
+                      onCopy={handleCopy}
+                    />
+                  </div>
                 </article>
               );
             })}
