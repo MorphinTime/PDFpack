@@ -10,7 +10,6 @@ import {
   ArrowRight,
   AlertCircle,
   ShieldCheck,
-  Fingerprint,
   MessageCircle,
   Clock,
   CheckCircle2,
@@ -20,8 +19,6 @@ import { ButtonProgressFill } from '../../components/ui/InteractiveEffects';
 import { createIdempotencyKey } from '../../lib/apiClient';
 import {
   fetchAuthBootstrap,
-  isPasskeySupported,
-  loginWithPasskey,
   loginWithPin,
   registerUser,
   setupInitialAdmin,
@@ -57,7 +54,6 @@ function sanitizeReturnUrl(from: string | null): string {
 export default function LoginPage() {
   const [mode, setMode] = useState<AuthMode>('loading');
   const [requireApproval, setRequireApproval] = useState(true);
-  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -68,7 +64,6 @@ export default function LoginPage() {
   const [capsLockOn, setCapsLockOn] = useState(false);
 
   const [loading, setLoading] = useState(false);
-  const [passkeyLoading, setPasskeyLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<AuthErrorKind | null>(null);
   const [errorRetryable, setErrorRetryable] = useState(false);
@@ -94,7 +89,6 @@ export default function LoginPage() {
     fetchAuthBootstrap()
       .then((state) => {
         if (!active) return;
-        setPasskeyAvailable(isPasskeySupported());
         setRequireApproval(state.requireApproval);
         if (state.needsSetup) {
           clearPendingRequest();
@@ -119,7 +113,6 @@ export default function LoginPage() {
       })
       .catch(() => {
         if (!active) return;
-        setPasskeyAvailable(isPasskeySupported());
         const saved = loadPendingRequest();
         if (saved) {
           setPendingSummary({ name: saved.name, email: saved.email });
@@ -145,7 +138,6 @@ export default function LoginPage() {
       submitLockRef.current = false;
       notifyLockRef.current = false;
       setLoading(false);
-      setPasskeyLoading(false);
       const saved = loadPendingRequest();
       if (saved) {
         setPendingSummary({ name: saved.name, email: saved.email });
@@ -234,7 +226,6 @@ export default function LoginPage() {
     setStatusAnnouncement(message);
     setShakeCount((c) => c + 1);
     setLoading(false);
-    setPasskeyLoading(false);
     if (curtainTimerRef.current !== null) {
       window.clearTimeout(curtainTimerRef.current);
     }
@@ -270,7 +261,6 @@ export default function LoginPage() {
     submitLockRef.current = false;
     notifyLockRef.current = false;
     setLoading(false);
-    setPasskeyLoading(false);
     setMode(next);
   };
 
@@ -281,7 +271,7 @@ export default function LoginPage() {
   };
 
   const submitCurrentForm = async () => {
-    if (submitLockRef.current || loading || passkeyLoading || mode === 'loading' || mode === 'pending') {
+    if (submitLockRef.current || loading || mode === 'loading' || mode === 'pending') {
       return;
     }
 
@@ -536,24 +526,7 @@ export default function LoginPage() {
     }
   };
 
-  const handlePasskeySignIn = async () => {
-    if (submitLockRef.current || loading || passkeyLoading) return;
-    submitLockRef.current = true;
-    setPasskeyLoading(true);
-    clearError();
-    setPendingNotifyUrl(null);
-    setStatusAnnouncement('Waiting for passkey.');
-    try {
-      await loginWithPasskey(email.trim() || undefined, rememberMe);
-      clearPendingRequest();
-      openWorkspaceWithCurtain();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Passkey sign-in failed. Use your PIN instead.';
-      triggerErrorFeedback(msg, null, { kind: 'unknown', retryable: true });
-    }
-  };
-
-  const busy = loading || passkeyLoading;
+  const busy = loading;
   const isMaskedWithValue = !showPin && pin.length > 0;
   const describedByIds = [error ? 'login-error' : null, capsLockOn ? 'capslock-hint' : null]
     .filter(Boolean)
@@ -581,7 +554,7 @@ export default function LoginPage() {
           ? notifyStatus === 'notified'
             ? 'Request sent to the admin. Sign in once your account is approved.'
             : 'Your request is saved. Notify the admin if you want faster approval.'
-          : 'Sign in with your email and PIN, or use a passkey.';
+          : 'Sign in with your email and PIN.';
 
   return (
     <div className={styles.shell}>
@@ -996,18 +969,6 @@ export default function LoginPage() {
                         </>
                       )}
                     </button>
-
-                    {mode === 'signin' && passkeyAvailable && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={handlePasskeySignIn}
-                        className={styles.passkeyBtn}
-                      >
-                        <Fingerprint size={16} strokeWidth={1.75} aria-hidden="true" />
-                        <span>{passkeyLoading ? 'Waiting for passkey' : 'Sign in with passkey'}</span>
-                      </button>
-                    )}
                   </form>
                 </>
               )}

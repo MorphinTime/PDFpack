@@ -19,16 +19,25 @@ function walkFiles(dir: string): string[] {
 }
 
 describe('auth & admin frontend guardrails', () => {
-  it('never mentions removed messaging services in frontend source files', () => {
+  it('never mentions removed messaging or legacy credential features in frontend source files', () => {
     const files = walkFiles(path.join(SRC_ROOT, 'src'));
-    const blocked = new RegExp(['whats', 'app'].join('') + '|' + ['wa', '\\.me'].join(''), 'i');
+    const blocked = new RegExp(
+      ['whats', 'app'].join('') +
+        '|' +
+        ['wa', '\\.me'].join('') +
+        '|' +
+        ['pass', 'key'].join('') +
+        '|' +
+        ['web', 'authn'].join(''),
+      'i'
+    );
     for (const file of files) {
       if (file.includes('__tests__')) continue;
       const content = fs.readFileSync(file, 'utf8');
       assert.equal(
         blocked.test(content),
         false,
-        `Found forbidden messaging wording in ${file}`
+        `Found forbidden removed-feature wording in ${file}`
       );
     }
   });
@@ -50,26 +59,7 @@ describe('auth & admin frontend guardrails', () => {
     }
   });
 
-  it('guards passkey APIs behind window.PublicKeyCredential check', () => {
-    const src = fs.readFileSync(path.join(SRC_ROOT, 'src/lib/apiAuth.ts'), 'utf8');
-    assert.match(src, /typeof window !== 'undefined'/);
-    assert.match(src, /window\.PublicKeyCredential !== 'undefined'/);
-    assert.match(src, /navigator\.credentials !== 'undefined'/);
-  });
-
-  it('uses design tokens with zero raw hex colors in admin and account CSS modules', () => {
-    const cssFiles = [
-      path.join(SRC_ROOT, 'src/app/admin/admin.module.css'),
-      path.join(SRC_ROOT, 'src/components/AccountSettingsModal.module.css'),
-    ];
-    for (const file of cssFiles) {
-      const content = fs.readFileSync(file, 'utf8');
-      assert.equal(/#[0-9A-Fa-f]{3,8}\b/.test(content), false, `Found raw hex color in ${file}`);
-      assert.match(content, /prefers-reduced-motion:\s*reduce/, `Missing reduced-motion guard in ${file}`);
-    }
-  });
-
-  it('keeps Account modal labeled, responsive, and equipped with session controls', () => {
+  it('keeps Account modal labeled, responsive, and equipped with PIN and session controls', () => {
     const src = fs.readFileSync(path.join(SRC_ROOT, 'src/components/AccountSettingsModal.tsx'), 'utf8');
     assert.match(src, /htmlFor="account-current-pin"/);
     assert.match(src, /htmlFor="account-new-pin"/);

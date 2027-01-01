@@ -5,7 +5,6 @@ Supports:
 - User registration with approval-required toggle (ON = pending, OFF = auto-approved)
 - In-app "Notify Admin" alert using signed ticket (persisted in database for Admin Waiting badge)
 - Email + Argon2id PIN sign-in with per-IP Redis + per-account exponential lockout
-- WebAuthn / Passkey registration, listing, removal, and sign-in
 - Account profile and PIN change
 - Secure HttpOnly/SameSite/Secure cookie sessions, revocation on logout, CSRF origin checks
 """
@@ -19,8 +18,7 @@ import inspect
 import ipaddress
 import re
 import time
-from typing import Any, Callable, Dict, List, Optional
-from uuid import uuid4
+from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -39,23 +37,16 @@ from pdfpack_api.config import settings
 from pdfpack_api.idempotency import hash_request_payload
 from pdfpack_api.repository import repo
 from pdfpack_api.services.auth_service import (
-    build_authentication_options,
-    build_registration_options,
-    consume_webauthn_challenge,
     create_notify_ticket,
     enforce_same_origin,
     hash_pin,
     needs_rehash_pin,
     normalize_email,
     normalize_name,
-    resolve_webauthn_rp,
     revoke_user_sessions_async,
-    store_webauthn_challenge,
     validate_pin,
-    verify_authentication_payload,
     verify_notify_ticket,
     verify_pin,
-    verify_registration_payload,
 )
 from pdfpack_common.redis_pool import get_async_redis
 from pdfpack_common.repositories.sqlite_auth import AuthDomainError
@@ -70,7 +61,6 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 class BootstrapResponse(BaseModel):
     needsSetup: bool
     requireApproval: bool
-    passkeySupported: bool = True
     notifyAvailable: bool = False
 
 
@@ -129,32 +119,12 @@ class AuthStatusResponse(BaseModel):
 
 class AccountResponse(BaseModel):
     user: Dict[str, Any]
-    passkeys: List[Dict[str, Any]]
 
 
 class ChangePinRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     currentPin: str = Field(..., min_length=1, max_length=64)
     newPin: str = Field(..., min_length=6, max_length=64)
-
-
-class PasskeyOptionsRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    email: Optional[str] = Field(default=None, max_length=254)
-
-
-class PasskeyRegisterVerifyRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    challengeId: str = Field(..., min_length=8, max_length=128)
-    label: Optional[str] = Field(default="Passkey", max_length=80)
-    credential: Dict[str, Any]
-
-
-class PasskeyLoginVerifyRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    challengeId: str = Field(..., min_length=8, max_length=128)
-    credential: Dict[str, Any]
-    rememberMe: bool = True
 
 
 # ---- Proxy / Cookie / Rate Limit Helpers ----
@@ -458,7 +428,6 @@ async def auth_bootstrap():
     return BootstrapResponse(
         needsSetup=needs_setup,
         requireApproval=require_approval,
-        passkeySupported=True,
         notifyAvailable=True,
     )
 
@@ -855,7 +824,7 @@ async def login(req: LoginRequest, request: Request, response: Response):
         )
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Please sign in with your email and PIN or passkey.",
+        detail="Please sign in with your email and PIN.",
     )
 
 
@@ -937,15 +906,14 @@ async def auth_status(request: Request):
     return AuthStatusResponse(authenticated=False, needsSetup=needs_setup)
 
 
-# ---- Account Settings (PIN & Passkeys) ----
+# ---- Account Settings (PIN & Sessions) ----
 
 @router.get("/account", response_model=AccountResponse)
 async def get_account(identity: UserIdentity = Depends(get_current_identity)):
     user = await asyncio.to_thread(repo.get_user_by_id, identity.user_id)
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
-    passkeys = await asyncio.to_thread(repo.list_webauthn_credentials, identity.user_id)
-    return AccountResponse(user=user, passkeys=passkeys)
+    return AccountResponse(user=user)
 
 
 @router.patch("/account/pin")
@@ -1035,229 +1003,3 @@ async def logout_all_sessions(
         metadata={"clientIp": _get_client_ip(request)},
     )
     return {"success": True, "message": "Signed out from all devices."}
-
-
-@router.post("/passkey/register/options")
-async def passkey_register_options(
-    request: Request,
-    identity: UserIdentity = Depends(get_current_identity),
-):
-    enforce_same_origin(request)
-    user = await asyncio.to_thread(repo.get_user_by_id, identity.user_id)
-    if not user or user["status"] != "approved":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is not active.")
-    existing = await asyncio.to_thread(repo.list_webauthn_credentials, identity.user_id)
-    rp_id, rp_name, expected_origins = resolve_webauthn_rp(request)
-    options_json, challenge_b64 = build_registration_options(
-        rp_id=rp_id,
-        rp_name=rp_name,
-        user_id=user["id"],
-        user_email=user["email"],
-        user_name=user["name"],
-        existing_credentials=existing,
-    )
-    challenge_id = uuid4().hex
-    await store_webauthn_challenge(
-        challenge_id,
-        {
-            "purpose": "register",
-            "userId": user["id"],
-            "challenge": challenge_b64,
-            "rpId": rp_id,
-            "origins": expected_origins,
-        },
-    )
-    return {"challengeId": challenge_id, "options": options_json}
-
-
-@router.post("/passkey/register/verify", status_code=status.HTTP_201_CREATED)
-async def passkey_register_verify(
-    req: PasskeyRegisterVerifyRequest,
-    request: Request,
-    identity: UserIdentity = Depends(get_current_identity),
-):
-    enforce_same_origin(request)
-    ch = await consume_webauthn_challenge(req.challengeId)
-    if not ch or ch.get("purpose") != "register" or ch.get("userId") != identity.user_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Passkey challenge expired or invalid.")
-    try:
-        verified = verify_registration_payload(
-            credential=req.credential,
-            expected_challenge_b64=ch["challenge"],
-            expected_rp_id=ch["rpId"],
-            expected_origins=ch["origins"],
-        )
-    except Exception as exc:
-        logger.warning("webauthn_register_verify_failed", user_id=identity.user_id, error=str(exc))
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Could not verify passkey registration.")
-
-    saved = await asyncio.to_thread(
-        repo.add_webauthn_credential,
-        credential_id=verified["credential_id"],
-        user_id=identity.user_id,
-        public_key_b64=verified["public_key_b64"],
-        sign_count=verified["sign_count"],
-        transports=verified["transports"],
-        label=req.label or "Passkey",
-    )
-    await asyncio.to_thread(
-        repo.record_audit_event,
-        actor_id=identity.user_id,
-        role=identity.role,
-        workstation_id=identity.workstation_id,
-        action="auth.passkey.added",
-        resource_type="webauthn_credential",
-        resource_id=saved["id"][:16],
-        metadata={"label": saved["label"], "clientIp": _get_client_ip(request)},
-    )
-    return {"passkey": saved}
-
-
-@router.delete("/passkey/{credential_id}")
-async def passkey_delete(
-    credential_id: str,
-    request: Request,
-    identity: UserIdentity = Depends(get_current_identity),
-):
-    enforce_same_origin(request)
-    removed = await asyncio.to_thread(repo.delete_webauthn_credential, credential_id, identity.user_id)
-    if not removed:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Passkey not found.")
-    await asyncio.to_thread(
-        repo.record_audit_event,
-        actor_id=identity.user_id,
-        role=identity.role,
-        workstation_id=identity.workstation_id,
-        action="auth.passkey.removed",
-        resource_type="webauthn_credential",
-        resource_id=credential_id[:16],
-        metadata={"clientIp": _get_client_ip(request)},
-    )
-    return {"success": True}
-
-
-# ---- Passkey Sign-In ----
-
-@router.post("/passkey/login/options")
-async def passkey_login_options(req: PasskeyOptionsRequest, request: Request):
-    enforce_same_origin(request)
-    creds: Optional[List[Dict[str, Any]]] = None
-    if req.email and req.email.strip():
-        norm_email = normalize_email(req.email)
-        user = await asyncio.to_thread(repo.get_user_by_email, norm_email)
-        if user:
-            creds = await asyncio.to_thread(repo.list_webauthn_credentials, user["id"])
-    rp_id, _, expected_origins = resolve_webauthn_rp(request)
-    options_json, challenge_b64 = build_authentication_options(rp_id=rp_id, credentials=creds)
-    challenge_id = uuid4().hex
-    await store_webauthn_challenge(
-        challenge_id,
-        {
-            "purpose": "login",
-            "challenge": challenge_b64,
-            "rpId": rp_id,
-            "origins": expected_origins,
-        },
-    )
-    return {"challengeId": challenge_id, "options": options_json}
-
-
-@router.post("/passkey/login/verify", response_model=LoginResponse)
-async def passkey_login_verify(
-    req: PasskeyLoginVerifyRequest,
-    request: Request,
-    response: Response,
-):
-    enforce_same_origin(request)
-    await _check_rate_limit(request)
-    client_ip = _get_client_ip(request)
-
-    ch = await consume_webauthn_challenge(req.challengeId)
-    if not ch or ch.get("purpose") != "login":
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Passkey challenge expired or invalid.")
-
-    cred_id = str(req.credential.get("id") or "")
-    stored = await asyncio.to_thread(repo.get_webauthn_credential, cred_id)
-    if not stored:
-        await _record_failed_attempt(request)
-        await asyncio.to_thread(
-            repo.record_audit_event,
-            actor_id="anonymous",
-            role="anonymous",
-            action="auth.login.passkey.failed",
-            resource_type="webauthn_credential",
-            resource_id=cred_id[:16] if cred_id else None,
-            metadata={"reason": "unknown_credential", "clientIp": client_ip},
-        )
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Passkey not recognized.")
-
-    user = await asyncio.to_thread(repo.get_user_by_id, stored["userId"])
-    if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Passkey account not found.")
-
-    if user["status"] != "approved":
-        await asyncio.to_thread(
-            repo.record_audit_event,
-            actor_id=user["id"],
-            role=user["role"],
-            action="auth.login.passkey.failed",
-            resource_type="user",
-            resource_id=user["id"],
-            metadata={"reason": f"status_{user['status']}", "clientIp": client_ip},
-        )
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": f"ACCOUNT_{user['status'].upper()}", "message": f"Account is {user['status']}."},
-        )
-
-    try:
-        new_sign_count = verify_authentication_payload(
-            credential=req.credential,
-            expected_challenge_b64=ch["challenge"],
-            expected_rp_id=ch["rpId"],
-            expected_origins=ch["origins"],
-            stored_public_key_b64=stored["public_key"],
-            stored_sign_count=stored["signCount"],
-        )
-    except Exception as exc:
-        await _record_failed_attempt(request)
-        await asyncio.to_thread(
-            repo.record_audit_event,
-            actor_id=user["id"],
-            role=user["role"],
-            action="auth.login.passkey.failed",
-            resource_type="user",
-            resource_id=user["id"],
-            metadata={"reason": "verification_failed", "clientIp": client_ip},
-        )
-        logger.warning("webauthn_login_verify_failed", user_id=user["id"], error=str(exc))
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Passkey verification failed.")
-
-    await _reset_rate_limit(request)
-    await asyncio.to_thread(repo.update_webauthn_sign_count, cred_id, new_sign_count)
-    await asyncio.to_thread(repo.record_login_success, user["id"])
-    _set_session_cookie(
-        response,
-        request,
-        user_id=user["id"],
-        role=user["role"],
-        email=user["email"],
-        workspace_id=user["workspaceId"],
-        remember_me=req.rememberMe,
-    )
-    await asyncio.to_thread(
-        repo.record_audit_event,
-        actor_id=user["id"],
-        role=user["role"],
-        workstation_id=user["workspaceId"],
-        action="auth.login.passkey.succeeded",
-        resource_type="user",
-        resource_id=user["id"],
-        metadata={"email": user["email"], "clientIp": client_ip},
-    )
-    return LoginResponse(
-        success=True,
-        role=user["role"],
-        message="Signed in with passkey.",
-        user=user,
-    )

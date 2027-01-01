@@ -49,7 +49,7 @@ Open the workstation:
 | **Workstation UI** | http://localhost (or http://localhost:3000) |
 | **API Docs (OpenAPI, dev/test)** | http://localhost:8000/docs |
 
-> **Secrets & passkey:** `ENVIRONMENT=production` blocks startup if `JWT_SECRET` is still a placeholder or shorter than 32 characters, or if `APP_ACCESS_PASSWORD` is a known default (`pdfpack2026`, `password`, `admin`) or shorter than 8 characters. Update `JWT_SECRET` and `APP_ACCESS_PASSWORD` (and all `CHANGE_ME_*` passwords) in `.env` before starting.
+> **Secrets & PIN:** `ENVIRONMENT=production` blocks startup if `JWT_SECRET` is still a placeholder or shorter than 32 characters, or if `APP_ACCESS_PASSWORD` is a known default (`pdfpack2026`, `password`, `admin`) or shorter than 8 characters. Update `JWT_SECRET` and `APP_ACCESS_PASSWORD` (and all `CHANGE_ME_*` passwords) in `.env` before starting.
 >
 > **Optional remote access (Cloudflare Tunnel):** `cloudflared` is disabled by default for air-gapped deployments. To enable it, set `CLOUDFLARE_TUNNEL_TOKEN` in `.env` and run `docker compose --profile tunnel up -d`.
 
@@ -144,8 +144,8 @@ Copy `.env.example` to `.env`. Key settings:
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `AIRGAP_STRICT_MODE` | `true` | Disables outbound network calls |
-| `REQUIRE_AUTH` | `true` | Enables passkey authentication on UI and API |
-| `APP_ACCESS_PASSWORD` | `CHANGE_ME_STRONG_ACCESS_PASSKEY` (`.env.example`) | Workstation login passkey (min 8 chars; change before deploying) |
+| `REQUIRE_AUTH` | `true` | Enables PIN authentication on UI and API |
+| `APP_ACCESS_PASSWORD` | `CHANGE_ME_STRONG_ACCESS_PIN` (`.env.example`) | Workstation access secret (min 8 chars; change before deploying) |
 | `DEFAULT_USER_ROLE` | `engineer` | Role issued on login (`engineer` owns & can delete its own isolated session; `safety_officer`/`admin` can override safety gates) |
 | `JWT_SECRET` | `CHANGE_ME_...` | Secret for signing HS256 session tokens |
 | `JWT_PREVIOUS_SECRET` | unset | Optional prior secret accepted during rotation across API and Next.js `proxy.ts` |
@@ -165,7 +165,7 @@ See [`.env.example`](.env.example) for database, Redis, MinIO, and networking va
 
 - **Network segmentation:** `pdfpack_worker_net` is marked `internal: true`, so OCR and processing workers have no outbound internet access.
 - **Hardened containers:** Containers run as non-root with `cap_drop: ALL`, `no-new-privileges`, and read-only filesystems where supported.
-- **Auth and RBAC:** Constant-time passkey checks, HMAC-SHA256 sessions, Redis-backed login rate limiting, and server-side audit logs for safety overrides and hit verifications.
+- **Auth and RBAC:** Argon2id PIN hashing with constant-time checks, HMAC-SHA256 sessions, Redis-backed login rate limiting, and server-side audit logs for safety overrides and hit verifications.
 - **Upload validation:** Binary `%PDF-` magic-byte checks on both direct and chunked uploads.
 
 ## Documentation

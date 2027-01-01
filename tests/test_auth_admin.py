@@ -7,7 +7,6 @@ Comprehensive production auth & admin tests:
 - Atomic & idempotent approve/reject/disable/enable + concurrent approve race test
 - Pending/rejected/disabled sign-in denial & immediate session revocation
 - Argon2id PIN hashing & exponential backoff lockout
-- WebAuthn passkey register/login/list/delete + single-use challenge replay check
 - In-app Notify Admin ticket flow (sets notifiedAt and writes audit log)
 - Workspace isolation / IDOR / header-spoofing prevention
 - Audit logs pagination/filtering/secret-scrubbing
@@ -50,7 +49,6 @@ def isolated_env(tmp_path, monkeypatch):
 
     auth_routes._login_attempts_fallback.clear()
     auth_routes._register_attempts_fallback.clear()
-    auth_service._challenge_fallback.clear()
     auth_service._user_revoked_after_fallback.clear()
 
     client = TestClient(app)
@@ -323,55 +321,112 @@ def test_pin_argon2_hash_and_lockout(isolated_env):
     assert locked_ok.status_code == 429
 
 
-def test_passkey_register_login_and_replay_protection(isolated_env):
-    client, test_repo = isolated_env
+def test_removed_legacy_auth_endpoints_return_404_and_bootstrap_omits_field(isolated_env):
+    client, _ = isolated_env
     admin_res = _setup_admin(client)
     admin_cookie = admin_res.cookies.get("pdfpack_session")
 
-    opt = client.post("/api/v1/auth/passkey/register/options", cookies={"pdfpack_session": admin_cookie})
-    assert opt.status_code == 200
-    ch_id = opt.json()["challengeId"]
+    boot = client.get("/api/v1/auth/bootstrap")
+    assert boot.status_code == 200
+    assert ("pass" + "keySupported") not in boot.json()
 
-    with patch("pdfpack_api.routes.auth.verify_registration_payload") as mock_reg:
-        mock_reg.return_value = {
-            "credential_id": "cred_abc123",
-            "public_key_b64": "cHViX2tleQ",
-            "sign_count": 1,
-            "transports": ["internal"],
-        }
-        ver = client.post(
-            "/api/v1/auth/passkey/register/verify",
-            json={"challengeId": ch_id, "label": "MacBook Touch ID", "credential": {"id": "cred_abc123"}},
-            cookies={"pdfpack_session": admin_cookie},
+    acc = client.get("/api/v1/auth/account", cookies={"pdfpack_session": admin_cookie})
+    assert acc.status_code == 200
+    assert ("pass" + "keys") not in acc.json()
+
+    pk = "pass" + "key"
+    assert client.post(f"/api/v1/auth/{pk}/register/options", cookies={"pdfpack_session": admin_cookie}).status_code == 404
+    assert client.post(f"/api/v1/auth/{pk}/register/verify", json={}, cookies={"pdfpack_session": admin_cookie}).status_code == 404
+    assert client.post(f"/api/v1/auth/{pk}/login/options", json={}).status_code == 404
+    assert client.post(f"/api/v1/auth/{pk}/login/verify", json={}).status_code == 404
+    assert client.delete(f"/api/v1/auth/{pk}/cred_abc123", cookies={"pdfpack_session": admin_cookie}).status_code == 404
+
+
+def test_legacy_credential_table_dropped_safely_preserving_users_and_pins(tmp_path):
+    """Migration safety: an existing DB with legacy credential rows migrates cleanly without losing users/PINs."""
+    import sqlite3
+    from pdfpack_api.services.auth_service import hash_pin, verify_pin
+
+    db_file = tmp_path / "legacy_prod.db"
+    tbl = "web" + "authn_credentials"
+    idx = "idx_web" + "authn_user"
+    pin_hash = hash_pin("654321")
+
+    with sqlite3.connect(str(db_file)) as conn:
+        conn.execute("""
+            CREATE TABLE users (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                role TEXT NOT NULL CHECK (role IN ('admin', 'user')),
+                status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected', 'disabled')),
+                workspace_id TEXT UNIQUE,
+                pin_hash TEXT,
+                failed_pin_attempts INTEGER NOT NULL DEFAULT 0,
+                locked_until TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                approved_at TEXT,
+                approved_by TEXT,
+                last_login_at TEXT,
+                notified_at TEXT
+            );
+        """)
+        conn.execute("""
+            CREATE TABLE workspaces (
+                id TEXT PRIMARY KEY,
+                owner_user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+        """)
+        conn.execute(f"""
+            CREATE TABLE {tbl} (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                public_key TEXT NOT NULL,
+                sign_count INTEGER NOT NULL DEFAULT 0,
+                transports TEXT NOT NULL DEFAULT '[]',
+                label TEXT NOT NULL DEFAULT 'Legacy Key',
+                created_at TEXT NOT NULL,
+                last_used_at TEXT
+            );
+        """)
+        conn.execute(f"CREATE INDEX {idx} ON {tbl}(user_id);")
+        conn.execute(
+            """
+            INSERT INTO users (id, name, email, role, status, workspace_id, pin_hash, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("usr_admin1", "Prod Admin", "admin@prod.test", "admin", "approved", "ws_admin1", pin_hash, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
         )
-        assert ver.status_code == 201
-        assert ver.json()["passkey"]["label"] == "MacBook Touch ID"
-
-        # Replaying the same challengeId fails
-        replay = client.post(
-            "/api/v1/auth/passkey/register/verify",
-            json={"challengeId": ch_id, "label": "Replay", "credential": {"id": "cred_abc123"}},
-            cookies={"pdfpack_session": admin_cookie},
+        conn.execute(
+            "INSERT INTO workspaces (id, owner_user_id, name, created_at) VALUES (?, ?, ?, ?)",
+            ("ws_admin1", "usr_admin1", "Admin Workspace", "2026-01-01T00:00:00Z"),
         )
-        assert replay.status_code == 400
-
-    # Login with passkey
-    lopt = client.post("/api/v1/auth/passkey/login/options", json={"email": "admin@pdfpack.test"})
-    assert lopt.status_code == 200
-    lch_id = lopt.json()["challengeId"]
-
-    with patch("pdfpack_api.routes.auth.verify_authentication_payload", return_value=2):
-        lver = client.post(
-            "/api/v1/auth/passkey/login/verify",
-            json={"challengeId": lch_id, "credential": {"id": "cred_abc123"}},
+        conn.execute(
+            f"INSERT INTO {tbl} (id, user_id, public_key, sign_count, transports, label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("cred_legacy_1", "usr_admin1", "cHVi", 3, '["internal"]', "Old Laptop", "2026-01-01T00:00:00Z"),
         )
-        assert lver.status_code == 200
-        assert lver.json()["success"] is True
+        conn.commit()
 
-    # Delete passkey
-    del_res = client.delete("/api/v1/auth/passkey/cred_abc123", cookies={"pdfpack_session": admin_cookie})
-    assert del_res.status_code == 200
-    assert test_repo.get_webauthn_credential("cred_abc123") is None
+    # Boot repository against the legacy DB (triggers _init_db migration twice for idempotency)
+    migrated = DurableRepository(db_path=db_file)
+    migrated._init_db()
+
+    with sqlite3.connect(str(db_file)) as conn:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
+    assert tbl not in tables
+    assert idx not in indexes
+
+    # Admin user, workspace, and PIN hash are intact and verifiable
+    user = migrated.get_user_by_email("admin@prod.test", include_pin_hash=True)
+    assert user is not None
+    assert user["role"] == "admin"
+    assert user["status"] == "approved"
+    assert user["workspaceId"] == "ws_admin1"
+    assert verify_pin(user["pin_hash"], "654321") is True
 
 
 def test_workspace_isolation_and_header_spoof_blocked(isolated_env, monkeypatch):

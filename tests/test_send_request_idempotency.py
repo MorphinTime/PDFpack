@@ -32,7 +32,6 @@ def isolated_env(tmp_path, monkeypatch):
     auth_routes._login_attempts_fallback.clear()
     auth_routes._register_attempts_fallback.clear()
     auth_routes.set_redis_client_override(None)
-    auth_service._challenge_fallback.clear()
     auth_service._user_revoked_after_fallback.clear()
 
     client = TestClient(app)

@@ -830,7 +830,7 @@
 }
 
 /* ==========================================================================
-   AUTH MODE TABS, PASSKEY, AND PENDING APPROVAL STATES
+   AUTH MODE TABS AND PENDING APPROVAL STATES
    ========================================================================== */
 
 .loadingBlock {
@@ -875,39 +875,6 @@
   background-color: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-sm);
-}
-
-.passkeyBtn {
-  width: 100%;
-  min-height: 44px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-control);
-  background-color: var(--surface);
-  color: var(--ink);
-  font-family: var(--font-sans);
-  font-size: var(--text-md);
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
-}
-
-.passkeyBtn:hover:not(:disabled) {
-  background-color: var(--bg-surface-hover);
-  border-color: var(--border-control-hover);
-}
-
-.passkeyBtn:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-.passkeyBtn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
 }
 
 .pendingCard {
