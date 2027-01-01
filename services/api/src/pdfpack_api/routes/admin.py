@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from pdfpack_api.auth import UserIdentity, require_role
 from pdfpack_api.repository import repo
@@ -78,9 +78,20 @@ class UserRolePatchRequest(BaseModel):
     role: Literal["admin", "user"]
 
 
+class AuditLogFacets(BaseModel):
+    all: int
+    auth: int
+    users: int
+    documents: int
+    workspaces: int
+    admin: int
+
+
 class AuditLogListResponse(BaseModel):
     data: List[Dict[str, Any]]
     pagination: PaginationMeta
+    facets: Optional[AuditLogFacets] = None
+    dayCounts: Dict[str, int] = Field(default_factory=dict)
 
 
 class WorkspacesResponse(BaseModel):
@@ -330,27 +341,34 @@ async def update_settings(
 @router.get("/audit-logs", response_model=AuditLogListResponse)
 async def list_audit_logs(
     action: Optional[str] = Query(default=None, max_length=120),
+    area: Optional[str] = Query(default=None, max_length=40),
     actorId: Optional[str] = Query(default=None, max_length=128),
     search: Optional[str] = Query(default=None, max_length=120),
+    tzOffsetMinutes: Optional[int] = Query(default=None, ge=-840, le=840),
     page: int = Query(default=1, ge=1),
     pageSize: int = Query(default=50, ge=1, le=100),
 ):
-    rows, total = await asyncio.to_thread(
-        repo.list_audit_logs,
+    result = await asyncio.to_thread(
+        repo.list_audit_logs_page,
         action=action,
+        area=area,
         actor_id=actorId,
         search=search,
         page=page,
         page_size=pageSize,
+        tz_offset_minutes=tzOffsetMinutes,
     )
+    total = int(result["total"])
     return AuditLogListResponse(
-        data=rows,
+        data=result["data"],
         pagination=PaginationMeta(
             page=page,
             pageSize=pageSize,
             totalItems=total,
             totalPages=max(1, math.ceil(total / pageSize)) if total else 1,
         ),
+        facets=AuditLogFacets(**result["facets"]),
+        dayCounts=result["dayCounts"],
     )
 
 

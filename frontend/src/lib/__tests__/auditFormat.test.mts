@@ -227,7 +227,7 @@ describe('audit log plain-language formatting', () => {
     assert.equal(entry.summary.includes('usr_'), false);
     assert.equal(entry.summary.includes('ws_'), false);
     assert.ok(entry.detailFields.some((f) => f.label === 'Workspace' && f.value === "Priya's workspace"));
-    assert.ok(entry.detailFields.some((f) => f.label === 'Affected' && f.value === 'Sam Lee'));
+    assert.ok(entry.detailFields.some((f) => f.label === 'User' && f.value === 'Sam Lee'));
     assert.ok(entry.detailFields.some((f) => f.label === 'Previous status' && f.value === 'Waiting'));
     assert.ok(entry.detailFields.some((f) => f.label === 'IP address' && f.value === '192.168.1.42'));
     for (const field of entry.detailFields) {
@@ -289,24 +289,77 @@ describe('audit log plain-language formatting', () => {
       AUDIT_FILTER_CHIPS.map((c) => ({ label: c.label, value: c.value })),
       [
         { label: 'All', value: '' },
-        { label: 'Sign-ins', value: 'auth.login' },
-        { label: 'Users', value: 'admin.user' },
-        { label: 'Workspaces', value: 'vault.,admin.workspace.' },
-        { label: 'Admin', value: 'admin.' },
+        { label: 'Sign-ins', value: 'auth' },
+        { label: 'Users', value: 'users' },
+        { label: 'Documents', value: 'documents' },
+        { label: 'Workspaces', value: 'workspaces' },
+        { label: 'Admin', value: 'admin' },
       ]
     );
   });
 
-  it('maps actions to plain-language area labels separate from event labels', () => {
-    assert.equal(formatAuditAreaLabel('auth.login.pin.succeeded', 'user'), 'Sign-in');
-    assert.equal(formatAuditAreaLabel('auth.login.pin.failed', 'user'), 'Sign-in');
+  it('maps actions to exact mutually-exclusive chip area labels', () => {
+    assert.equal(formatAuditAreaLabel('auth.login.pin.succeeded', 'user'), 'Sign-ins');
+    assert.equal(formatAuditAreaLabel('auth.login.pin.failed', 'user'), 'Sign-ins');
+    assert.equal(formatAuditAreaLabel('auth.register.pending', 'user'), 'Sign-ins');
+    assert.equal(formatAuditAreaLabel('auth.notify_admin', 'user'), 'Sign-ins');
     assert.equal(formatAuditAreaLabel('admin.user.approved', 'user'), 'Users');
+    assert.equal(formatAuditAreaLabel('admin.request.deleted', 'request'), 'Users');
     assert.equal(formatAuditAreaLabel('admin.workspace.deleted', 'workspace'), 'Workspaces');
-    assert.equal(formatAuditAreaLabel('admin.settings.approval_toggle', 'app_settings'), 'Settings');
-    assert.equal(formatAuditAreaLabel('document.deleted', 'document'), 'Documents');
     assert.equal(formatAuditAreaLabel('vault.empty', 'workspace'), 'Workspaces');
-    assert.equal(formatAuditAreaLabel('search.hit_verified', 'document'), 'Search');
-    assert.equal(formatAuditAreaLabel('export.safety_override', 'export'), 'Exports');
+    assert.equal(formatAuditAreaLabel('admin.settings.approval_toggle', 'app_settings'), 'Admin');
+    assert.equal(formatAuditAreaLabel('document.deleted', 'document'), 'Documents');
+    assert.equal(formatAuditAreaLabel('search.hit_verified', 'document'), 'Documents');
+    assert.equal(formatAuditAreaLabel('export.safety_override', 'export'), 'Documents');
+    // Every area label matches a chip label exactly
+    const chipLabels = new Set(AUDIT_FILTER_CHIPS.map((c) => c.label));
+    for (const action of [
+      'auth.login.pin.succeeded',
+      'auth.login.pin.failed',
+      'auth.notify_admin',
+      'admin.user.approved',
+      'admin.request.deleted',
+      'admin.workspace.deleted',
+      'vault.bulk_delete',
+      'admin.settings.approval_toggle',
+      'document.deleted',
+      'search.hit_verified',
+      'export.safety_override',
+    ]) {
+      assert.ok(chipLabels.has(formatAuditAreaLabel(action)), `Missing chip for ${action}`);
+    }
+  });
+
+  it('deduplicates row fields and omits nonsense workspaceAction=none / documentCount=0 in details', () => {
+    const reqEntry = formatAuditEntry(
+      makeEntry({
+        action: 'admin.request.deleted',
+        resourceType: 'request',
+        resourceId: 'usr_purged_999999',
+        targetName: null,
+        metadata: { previousStatus: 'pending', workspaceAction: 'none', documentCount: 0 },
+      }),
+      new Map()
+    );
+    assert.equal(reqEntry.detailFields.some((f) => f.label === 'Who'), false);
+    assert.equal(reqEntry.detailFields.some((f) => f.label === 'Area'), false);
+    assert.equal(reqEntry.detailFields.some((f) => f.label === 'Role'), false);
+    assert.equal(reqEntry.detailFields.some((f) => f.label === 'Workspace files' && f.value === 'None'), false);
+    assert.equal(reqEntry.detailFields.some((f) => f.label === 'Files in workspace' && f.value === '0'), false);
+    assert.ok(reqEntry.detailFields.some((f) => f.label === 'Request owner' && f.value === 'Removed after deletion'));
+
+    const docEntry = formatAuditEntry(
+      makeEntry({
+        action: 'document.deleted',
+        resourceType: 'document',
+        resourceId: 'doc_1234567890abcdef',
+        targetName: 'HVAC_Plan_2027.pdf',
+        metadata: { purged_file: true },
+      }),
+      actorMap
+    );
+    assert.ok(docEntry.detailFields.some((f) => f.label === 'Document' && f.value === 'HVAC_Plan_2027.pdf'));
+    assert.ok(docEntry.detailFields.some((f) => f.label === 'Removed permanently' && f.value === 'Yes'));
   });
 
   it('deduplicates repeated role and identical actor/resource IDs from technical details', () => {
@@ -317,7 +370,7 @@ describe('audit log plain-language formatting', () => {
       }),
       actorMap
     );
-    assert.equal(sameIdEntry.areaLabel, 'Sign-in');
+    assert.equal(sameIdEntry.areaLabel, 'Sign-ins');
     assert.equal(sameIdEntry.technicalDetails.some((f) => f.key === 'role'), false);
     assert.equal(sameIdEntry.technicalDetails.some((f) => f.key === 'resource_id'), false);
     assert.equal(sameIdEntry.technicalDetails.some((f) => f.key === 'actor_id'), true);
@@ -342,8 +395,8 @@ describe('audit log plain-language formatting', () => {
     assert.match(tsx, /placeholder="Search name, email or activity"/);
     assert.match(tsx, /aria-label="Search name, email or activity"/);
     assert.match(tsx, /aria-label="Refresh activity"/);
-    // Inline Clear button only when filters are active
-    assert.match(tsx, /hasFilters && \(\s*<button/);
+    // Inline Clear button only when filters are active and results are non-empty
+    assert.match(tsx, /hasFilters && !showEmptyClearOnly && \(\s*<button/);
     // Per-page selector lives in footer alongside pagination
     assert.match(tsx, /id="audit-page-size"/);
     assert.match(tsx, /\/ page/);
@@ -367,11 +420,28 @@ describe('audit log plain-language formatting', () => {
     assert.match(tsx, /entry\.detailFields\.map/);
     assert.equal(tsx.includes('entry.rawMetadataJson'), false, 'Raw JSON must not be rendered by default');
     assert.equal(tsx.includes('entry.technicalDetails'), false, 'Raw technical IDs must not be rendered by default');
-    // Search indicator and stale-result state exist without layout jump
+    // Search indicator, inline clear button, sticky group header, scroll reset, expand scroll-into-view
+    assert.match(tsx, /aria-label="Clear search"/);
+    assert.match(tsx, /title="Refresh activity"/);
+    assert.match(tsx, /on this page/);
+    assert.match(tsx, /scrollTop = 0/);
+    assert.match(tsx, /scrollIntoView/);
+    assert.match(tsx, /showEmptyClearOnly/);
+    assert.match(tsx, /disabled=\{busy \|\| isEmpty\}/);
+    assert.match(tsx, /Page 0 of 0/);
+    assert.match(tsx, /<th scope="col" className=\{styles\.thRight\}>\s*Details\s*<\/th>/);
+    // Refresh spinner stays on refresh icon, NOT inside search icon slot
+    assert.equal(tsx.includes('<Loader2 size={15} strokeWidth={2} className={styles.spinner} />'), false);
     assert.match(tsx, /Searching events…/);
     assert.match(tsx, /resultsStale/);
     assert.match(css, /\.resultsStale/);
     assert.match(css, /\.spinner/);
+    assert.match(css, /\.groupCell\s*\{[^}]*position:\s*sticky;/);
+    assert.match(css, /\.groupCell\s*\{[^}]*top:\s*38px;/);
+    assert.match(css, /\.paginationBtn:disabled/);
+    assert.match(css, /\.searchClearBtn/);
+    assert.match(css, /\.emptyState\s*\{[^}]*flex:\s*0 0 auto;/);
+    assert.match(css, /\.colActivity\s*\{[^}]*width:\s*46%;/);
   });
 
   it('hides raw workspace ID on Account page and uses consistent delete naming in Admin', () => {

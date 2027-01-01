@@ -61,6 +61,15 @@ export interface AuthBootstrap {
   requireApproval: boolean;
 }
 
+export interface AuditLogFacets {
+  all: number;
+  auth: number;
+  users: number;
+  documents: number;
+  workspaces: number;
+  admin: number;
+}
+
 export interface AuditLogItem {
   id: string;
   actorId: string;
@@ -378,13 +387,24 @@ export async function updateAdminSettings(
 
 export async function fetchAdminAuditLogs(params: {
   action?: string;
+  area?: string;
   search?: string;
+  tzOffsetMinutes?: number;
   page?: number;
   pageSize?: number;
-}): Promise<{ data: AuditLogItem[]; pagination: PaginationMeta }> {
+}): Promise<{
+  data: AuditLogItem[];
+  pagination: PaginationMeta;
+  facets?: AuditLogFacets;
+  dayCounts?: Record<string, number>;
+}> {
   const qs = new URLSearchParams();
-  if (params.action?.trim()) qs.set('action', params.action.trim());
+  if (params.area?.trim()) qs.set('area', params.area.trim());
+  else if (params.action?.trim()) qs.set('action', params.action.trim());
   if (params.search?.trim()) qs.set('search', params.search.trim());
+  if (typeof params.tzOffsetMinutes === 'number' && Number.isFinite(params.tzOffsetMinutes)) {
+    qs.set('tzOffsetMinutes', String(Math.round(params.tzOffsetMinutes)));
+  }
   qs.set('page', String(params.page ?? 1));
   qs.set('pageSize', String(params.pageSize ?? 50));
   const res = await apiFetch(`${API_BASE}/admin/audit-logs?${qs.toString()}`, { method: 'GET' });

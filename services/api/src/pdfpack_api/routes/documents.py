@@ -1603,7 +1603,7 @@ async def upload_document_as_copy(
             "document",
             str(new_doc_id),
             identity.workstation_id,
-            {"source_document_id": str(source_id)},
+            {"source_document_id": str(source_id), "filename": payload.filename},
         )
         return {
             "document_id": str(new_doc_id),
@@ -2059,7 +2059,7 @@ async def delete_document_from_vault(
         "document",
         str(document_id),
         identity.workstation_id,
-        {"purged_file": result.get("purged_file", False)},
+        {"purged_file": result.get("purged_file", False), "filename": doc.get("filename")},
     )
     return result
 
