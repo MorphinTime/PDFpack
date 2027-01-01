@@ -17,10 +17,10 @@ export interface TutorialStepMeta {
 }
 
 export const TUTORIAL_STEPS: TutorialStepMeta[] = [
-  { id: 'upload', text: 'Upload your PDF.' },
-  { id: 'index', text: 'Wait until it shows Indexed.' },
-  { id: 'search', text: 'Type what you want to search for.' },
-  { id: 'match', text: 'Click the checkbox next to a match.' },
+  { id: 'upload', text: 'Click “Upload PDF” and choose your PDF.' },
+  { id: 'index', text: 'Wait until it shows “Indexed in Vault”.' },
+  { id: 'search', text: 'Open the PDF, type what you are looking for, and press Enter.' },
+  { id: 'match', text: 'Click a match to check that page.' },
   { id: 'pages', text: 'Tick the pages you want to keep.' },
-  { id: 'export', text: 'Click Export, then Download.' },
+  { id: 'export', text: 'Click “Export WorkPack”, then “Download PDF”.' },
 ];
