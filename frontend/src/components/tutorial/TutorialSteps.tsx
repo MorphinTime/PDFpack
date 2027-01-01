@@ -11,15 +11,10 @@ import {
 } from 'lucide-react';
 import { SpringWidth } from '../SpringWidth';
 import {
-  MATCH_TIERS,
-  SCORE_BANDS,
-  SEARCH_MODE_ROWS,
+  GUIDE_SEARCH_EXAMPLES,
   SHORTCUT_ITEMS,
 } from '../tutorialContent';
-import {
-  classifyQueryClient,
-  SEARCH_MODES,
-} from '../searchGuide';
+import { classifyQueryClient } from '../searchGuide';
 
 interface AdvancedSectionProps {
   title?: string;
@@ -27,7 +22,7 @@ interface AdvancedSectionProps {
 }
 
 const AdvancedSection: React.FC<AdvancedSectionProps> = ({
-  title = 'Advanced',
+  title = 'More options',
   children,
 }) => (
   <details className="tut-advanced">
@@ -59,13 +54,17 @@ export const UploadStep: React.FC = () => (
 
 export const IndexStep: React.FC = () => (
   <div className="tut-stack-md">
+    <p className="tut-action-line">
+      Sideways or landscape pages stay viewable and searchable. Use the rotate button in the top toolbar to turn a page upright while reading.
+    </p>
+
     <AdvancedSection title="More options">
       <ul className="tut-simple-list">
         <li>
-          <strong>Quick open:</strong> Opens the PDF right away without OCR. Click <strong>Index now</strong> in the search box later if you want to search it.
+          <strong>Quick open:</strong> Opens the PDF right away without OCR. Click <strong>Index now</strong> in the search box later to search it.
         </li>
         <li>
-          <strong>Engineering drawing:</strong> Turn this on to run OCR for sideways labels (0° and 90°). It takes longer.
+          <strong>Engineering drawing:</strong> Turn this on when uploading drawings with sideways labels (0° and 90°). It takes longer.
         </li>
       </ul>
     </AdvancedSection>
@@ -78,81 +77,29 @@ interface SearchStepProps {
 }
 
 export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery }) => {
-  const [testerQuery, setTesterQuery] = useState('PT-001A');
-  const [selectedModeId, setSelectedModeId] = useState<string>('tag');
+  const [testerQuery, setTesterQuery] = useState('sample');
+  const [selectedExampleId, setSelectedExampleId] = useState<string>('word');
 
   const detected = useMemo(() => classifyQueryClient(testerQuery), [testerQuery]);
-  const activeRuleId = testerQuery.trim() ? detected.modeId : selectedModeId;
-  const activeRule =
-    SEARCH_MODE_ROWS[activeRuleId as keyof typeof SEARCH_MODE_ROWS] ?? SEARCH_MODE_ROWS.word;
+  const selectedExample = useMemo(
+    () => GUIDE_SEARCH_EXAMPLES.find((item) => item.id === selectedExampleId),
+    [selectedExampleId]
+  );
 
-  const basicModes = useMemo(
-    () => SEARCH_MODES.filter((m) => m.group === 'basic'),
-    []
-  );
-  const advancedModes = useMemo(
-    () => SEARCH_MODES.filter((m) => m.group === 'advanced'),
-    []
-  );
+  const activeRule = useMemo(() => {
+    const trimmed = testerQuery.trim();
+    if (!trimmed) return selectedExample?.rule ?? GUIDE_SEARCH_EXAMPLES[0].rule;
+    const match = GUIDE_SEARCH_EXAMPLES.find(
+      (item) => item.example.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (match) return match.rule;
+    if (detected.modeId === 'tag') return 'Matches different spaces, hyphens, or underscores.';
+    if (detected.modeId === 'wildcard') return '* matches many characters; ? matches one.';
+    if (detected.modeId === 'phrase') return 'Matches words in order.';
+    return 'Matches whole words.';
+  }, [testerQuery, detected.modeId, selectedExample]);
 
   const isTesterCopied = testerQuery.trim().length > 0 && copiedQuery === testerQuery.trim();
-
-  const renderModeTable = (modes: typeof SEARCH_MODES, label: string) => (
-    <div className="tut-cheat-table" role="table" aria-label={label}>
-      <div className="tut-cheat-head" role="row">
-        <span role="columnheader">Find</span>
-        <span role="columnheader">Type</span>
-        <span role="columnheader">Matches</span>
-        <span role="columnheader" className="tut-cheat-col-action">Copy</span>
-      </div>
-      <div className="tut-cheat-body" role="rowgroup">
-        {modes.map((mode) => {
-          const copy = SEARCH_MODE_ROWS[mode.id];
-          const isActive = detected.modeId === mode.id && testerQuery.trim().length > 0;
-          const isCopied = copiedQuery === mode.example;
-          return (
-            <button
-              key={mode.id}
-              type="button"
-              role="row"
-              className="tut-cheat-row"
-              data-active={isActive ? 'true' : undefined}
-              onClick={() => {
-                setSelectedModeId(mode.id);
-                setTesterQuery(mode.example);
-                onCopyQuery(mode.example);
-              }}
-            >
-              <span role="cell" className="tut-cheat-goal">
-                <span className="tut-cheat-goal-label">{copy.goal}</span>
-              </span>
-              <span role="cell" className="tut-cheat-syntax">
-                <code>{mode.example}</code>
-              </span>
-              <span role="cell" className="tut-cheat-finds">
-                {copy.finds}
-              </span>
-              <span role="cell" className="tut-cheat-col-action">
-                <span className="tut-cheat-action-pill" data-copied={isCopied ? 'true' : undefined}>
-                  {isCopied ? (
-                    <>
-                      <Check size={14} className="motion-pop-check" aria-hidden="true" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={14} aria-hidden="true" />
-                      <span>Try</span>
-                    </>
-                  )}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
 
   return (
     <div className="tut-stack-sm">
@@ -166,7 +113,7 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
             className="tut-search-input"
             value={testerQuery}
             onChange={(e) => setTesterQuery(e.target.value)}
-            placeholder="Try PT-001A, VALVE, or a phrase"
+            placeholder="Type a word or tag"
             spellCheck={false}
           />
           {testerQuery.trim() && (
@@ -195,15 +142,66 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
       </div>
 
       <p className="tut-search-rule-line" aria-live="polite">
-        {activeRule.rule}
+        {activeRule}
       </p>
 
-      {renderModeTable(basicModes, 'Basic search examples')}
+      <div className="tut-cheat-table" role="table" aria-label="Search examples">
+        <div className="tut-cheat-head tut-cheat-head--simple" role="row">
+          <span role="columnheader">Type</span>
+          <span role="columnheader">Example</span>
+          <span role="columnheader" className="tut-cheat-col-action">Action</span>
+        </div>
+        <div className="tut-cheat-body" role="rowgroup">
+          {GUIDE_SEARCH_EXAMPLES.map((item) => {
+            const isActive = testerQuery.trim().toLowerCase() === item.example.toLowerCase();
+            const isCopied = copiedQuery === item.example;
+            return (
+              <div
+                key={item.id}
+                role="row"
+                className="tut-cheat-row tut-cheat-row--simple"
+                data-active={isActive ? 'true' : undefined}
+              >
+                <span role="cell" className="tut-cheat-goal">
+                  <span className="tut-cheat-goal-label">{item.label}</span>
+                </span>
+                <span role="cell" className="tut-cheat-syntax">
+                  <code>{item.example}</code>
+                </span>
+                <span role="cell" className="tut-cheat-col-action tut-cheat-actions">
+                  <button
+                    type="button"
+                    className="tut-cheat-action-pill"
+                    onClick={() => {
+                      setSelectedExampleId(item.id);
+                      setTesterQuery(item.example);
+                    }}
+                  >
+                    Try
+                  </button>
+                  <button
+                    type="button"
+                    className="tut-cheat-action-pill"
+                    data-copied={isCopied ? 'true' : undefined}
+                    onClick={() => onCopyQuery(item.example)}
+                  >
+                    {isCopied ? (
+                      <Check size={13} className="motion-pop-check" aria-hidden="true" />
+                    ) : (
+                      <Copy size={13} aria-hidden="true" />
+                    )}
+                    <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                  </button>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
-      <AdvancedSection title="More search modes">
-        {renderModeTable(advancedModes, 'Advanced search examples')}
+      <AdvancedSection title="More options">
         <p className="tut-advanced-note">
-          Use <strong>Active PDF</strong> or <strong>All vault</strong> beside the search box to choose scope.
+          Use quotes (&ldquo;&hellip;&rdquo;) to match words in order, or AND, OR, and NOT to combine words on the same page.
         </p>
       </AdvancedSection>
     </div>
@@ -212,38 +210,12 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
 
 export const VerifyStep: React.FC = () => (
   <div className="tut-stack-md">
-    <div className="tut-score-guide" aria-label="Score scale summary">
-      {SCORE_BANDS.map((band) => (
-        <div key={band.range} className="tut-score-row" data-tone={band.tone}>
-          <span className="tut-score-range">
-            {band.range} · {band.label}
-          </span>
-          <span className="tut-score-action">{band.action}</span>
-        </div>
-      ))}
+    <div className="tut-score-rule" role="note" aria-label="Score rule">
+      Higher score = closer match. Trust the top results first, and check the highlighted box on the page.
     </div>
-
-    <div className="tut-simple-tier-list" aria-label="Match types">
-      {MATCH_TIERS.map((item) => (
-        <div key={item.tier} className="tut-simple-tier-row">
-          <span
-            className="tut-tier-badge"
-            style={{
-              backgroundColor: item.glowVar,
-              borderColor: item.colorVar,
-            }}
-          >
-            <span
-              className="tut-tier-dot"
-              style={{ backgroundColor: item.colorVar }}
-              aria-hidden="true"
-            />
-            {item.label} ({item.score})
-          </span>
-          <span className="tut-simple-tier-desc">{item.description}</span>
-        </div>
-      ))}
-    </div>
+    <p className="tut-action-line">
+      Native means digital text inside the PDF. OCR means text read from a scanned image, so double-check blurry or sideways text.
+    </p>
   </div>
 );
 
@@ -259,7 +231,7 @@ export const WorkPackStep: React.FC = () => (
           <strong>Space in the viewer:</strong> Adds or removes the current page when no text box, button, or list item has focus.
         </li>
         <li>
-          <strong>Space in Pages:</strong> When a page card in the left <strong>Pages</strong> list has focus, <strong>Space</strong> or <strong>Enter</strong> opens that page.
+          <strong>Space in Pages:</strong> When a page card in <strong>Pages</strong> has focus, <strong>Space</strong> or <strong>Enter</strong> opens that page.
         </li>
         <li>
           <strong>Cover edits:</strong> Unsaved Cover page edits stay only while this tab is open. Save a template to keep them.

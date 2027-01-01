@@ -5582,24 +5582,68 @@
   justify-content: flex-end;
 }
 
+.tut-cheat-head--simple {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+
+.tut-cheat-row--simple {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  cursor: default;
+}
+
+.tut-cheat-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .tut-cheat-action-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 5px 10px;
+  min-height: 32px;
   border-radius: var(--radius-xs);
   border: 1px solid var(--neutral-1);
   background-color: var(--surface-alt);
   color: var(--muted);
+  font-family: var(--font-sans);
   font-size: var(--text-micro);
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+.tut-cheat-action-pill:hover {
+  border-color: var(--border-hover);
+  color: var(--ink);
+  background-color: var(--surface-subtle);
+}
+
+.tut-cheat-action-pill:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
 }
 
 .tut-cheat-action-pill[data-copied='true'] {
   border-color: var(--success-border);
   background-color: var(--success-surface);
   color: var(--success-text);
+}
+
+.tut-score-rule {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-size: var(--text-base);
+  font-weight: 500;
+  line-height: 1.5;
 }
 
 .tut-inline-notes {
@@ -6487,6 +6531,24 @@
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 4px 10px;
     padding: 10px 12px;
+  }
+
+  .tut-cheat-row--simple {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .tut-cheat-row--simple .tut-cheat-actions {
+    grid-column: auto;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .tut-cheat-action-pill {
+    min-height: 36px;
+    padding: 6px 10px;
   }
 
   .tut-cheat-finds {
