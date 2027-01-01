@@ -1,17 +1,13 @@
 """
-Authentication, PIN hashing (Argon2id), signed in-app notify tickets,
+Authentication, PIN hashing (Argon2id),
 session revocation watermarks, and input validation helpers.
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
-import json
 import re
 import time
-from typing import Any, Dict, Optional
+from typing import Dict
 from urllib.parse import urlparse
 
 from argon2 import PasswordHasher
@@ -27,7 +23,6 @@ logger = structlog.get_logger("pdfpack_api.auth_service")
 _ph = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2, hash_len=32, salt_len=16)
 
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
-_NOTIFY_TICKET_TTL_SECONDS = 86400 * 7
 
 # In-memory fallback for per-user session revocation
 _user_revoked_after_fallback: Dict[str, int] = {}
@@ -188,48 +183,3 @@ async def is_user_session_revoked_async(user_id: str, iat: float) -> bool:
             if settings.is_production_like:
                 return True
     return False
-
-
-# ---- Signed In-App Notify Ticket ----
-
-def _b64url_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
-
-
-def _b64url_decode(val: str) -> bytes:
-    pad = "=" * ((4 - len(val) % 4) % 4)
-    return base64.urlsafe_b64decode(val + pad)
-
-
-_NOTIFY_TICKET_TTL_SECONDS = 86400 * 7
-
-
-def create_notify_ticket(*, user_id: str, name: str, email: str) -> str:
-    payload = {
-        "uid": user_id,
-        "name": name[:100],
-        "email": email[:254],
-        "exp": int(time.time()) + _NOTIFY_TICKET_TTL_SECONDS,
-    }
-    body = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    sig = hmac.new(settings.JWT_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
-    return f"{body}.{_b64url_encode(sig)}"
-
-
-def verify_notify_ticket(ticket: str) -> Optional[Dict[str, Any]]:
-    try:
-        parts = (ticket or "").strip().split(".")
-        if len(parts) != 2:
-            return None
-        body, sig_b64 = parts
-        expected = hmac.new(settings.JWT_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
-        if not hmac.compare_digest(sig_b64, _b64url_encode(expected)):
-            return None
-        payload = json.loads(_b64url_decode(body).decode("utf-8"))
-        if int(payload.get("exp") or 0) < int(time.time()):
-            return None
-        if not payload.get("uid") or not payload.get("email"):
-            return None
-        return payload
-    except Exception:
-        return None

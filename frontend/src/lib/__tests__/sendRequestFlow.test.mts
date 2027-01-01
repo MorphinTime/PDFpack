@@ -7,9 +7,7 @@ import {
   PENDING_REQUEST_TTL_MS,
   classifyAuthError,
   clearPendingRequest,
-  isSafeNotifyUrl,
   loadPendingRequest,
-  markPendingRequestNotified,
   savePendingRequest,
 } from '../sendRequestFlow.ts';
 
@@ -40,32 +38,16 @@ function createMemoryStorage(): Storage {
 }
 
 describe('sendRequestFlow helpers', () => {
-  it('validates notify URLs strictly as relative server-side ticket links', () => {
-    assert.equal(isSafeNotifyUrl('/api/v1/auth/notify-admin?ticket=abcdef123456.sig'), true);
-    assert.equal(isSafeNotifyUrl(null), false);
-    assert.equal(isSafeNotifyUrl(undefined), false);
-    assert.equal(isSafeNotifyUrl(''), false);
-    assert.equal(isSafeNotifyUrl('https://example.com/notify?text=hi'), false);
-    assert.equal(isSafeNotifyUrl('javascript:alert(1)'), false);
-    assert.equal(isSafeNotifyUrl('/api/v1/auth/notify-admin?ticket=short'), false);
-    assert.equal(isSafeNotifyUrl('/api/v1/auth/notify-admin?ticket=abcdef123456&next=evil'), false);
-    assert.equal(isSafeNotifyUrl('/api/v1/auth/notify-admin?ticket=abcdef123456\n'), false);
-    assert.equal(isSafeNotifyUrl('/api/v1/auth/notify-admin?ticket=abcdef123456#hash'), false);
-  });
-
-  it('persists, restores, updates notified state, and clears pending snapshots', () => {
+  it('persists, restores, and clears pending snapshots', () => {
     const storage = createMemoryStorage();
     const submittedAt = '2027-01-01T08:00:00.000Z';
-    const notifyUrl = '/api/v1/auth/notify-admin?ticket=payload123456.signature789';
 
     savePendingRequest(
       {
         name: 'Test User',
         email: 'test@example.com',
-        notifyUrl,
         status: 'pending',
         submittedAt,
-        notifiedAt: null,
       },
       storage
     );
@@ -74,19 +56,13 @@ describe('sendRequestFlow helpers', () => {
     assert.ok(loaded);
     assert.equal(loaded.name, 'Test User');
     assert.equal(loaded.email, 'test@example.com');
-    assert.equal(loaded.notifyUrl, notifyUrl);
     assert.equal(loaded.status, 'pending');
-
-    const notified = markPendingRequestNotified('2027-01-01T08:01:00.000Z', storage);
-    assert.ok(notified);
-    assert.equal(notified.status, 'notified');
-    assert.equal(notified.notifiedAt, '2027-01-01T08:01:00.000Z');
 
     clearPendingRequest(storage);
     assert.equal(loadPendingRequest(Date.now(), storage), null);
   });
 
-  it('strips unsafe notify URLs and expires stale snapshots', () => {
+  it('expires stale snapshots', () => {
     const storage = createMemoryStorage();
     const submittedAt = new Date(Date.now() - 1000).toISOString();
 
@@ -94,17 +70,14 @@ describe('sendRequestFlow helpers', () => {
       {
         name: 'Test User',
         email: 'test@example.com',
-        notifyUrl: 'https://example.com/notify?text=leak',
         status: 'pending',
         submittedAt,
-        notifiedAt: null,
       },
       storage
     );
 
     const loaded = loadPendingRequest(Date.now(), storage);
     assert.ok(loaded);
-    assert.equal(loaded.notifyUrl, null);
 
     // Expired entry is automatically purged
     const expired = loadPendingRequest(Date.parse(submittedAt) + PENDING_REQUEST_TTL_MS + 1, storage);
@@ -167,15 +140,14 @@ describe('sendRequestFlow helpers', () => {
   });
 });
 
-describe('login Send Request & Notify Admin guardrails', () => {
-  it('never opens an extra tab or uses window.open on Submit or Notify Admin', () => {
+describe('login Send Request guardrails', () => {
+  it('never opens an extra tab or uses window.open on Submit', () => {
     const loginSrc = fs.readFileSync(path.join(SRC_ROOT, 'src/app/login/page.tsx'), 'utf8');
-    assert.equal(loginSrc.includes('target="_blank"'), false, 'Notify Admin must not open a blank/extra tab');
+    assert.equal(loginSrc.includes('target="_blank"'), false, 'Login page must not open a blank/extra tab');
     assert.equal(loginSrc.includes('window.open('), false, 'Login page must not call window.open');
     assert.match(loginSrc, /submitLockRef\.current = true/);
-    assert.match(loginSrc, /notifyLockRef\.current = true/);
     assert.match(loginSrc, /registerIntentKeyRef\.current = createIdempotencyKey\('reg'\)/);
-    assert.match(loginSrc, /isSafeNotifyUrl\(pendingNotifyUrl\)/);
+    assert.equal(loginSrc.includes('notify-admin'), false, 'Removed notify-admin endpoint must not be referenced');
     assert.match(loginSrc, /window\.addEventListener\('pageshow'/);
     assert.match(loginSrc, /pendingHeadingRef\.current\?\.focus\(\)/);
     assert.match(loginSrc, /aria-live="polite"/);

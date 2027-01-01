@@ -1,15 +1,11 @@
 export const PENDING_REQUEST_STORAGE_KEY = 'pdfpack_pending_access_request_v1';
 export const PENDING_REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
-export type PendingNotifyStatus = 'idle' | 'opening' | 'notified';
-
 export interface PendingRequestSnapshot {
   name: string;
   email: string;
-  notifyUrl: string | null;
-  status: 'pending' | 'notified';
+  status: 'pending';
   submittedAt: string;
-  notifiedAt: string | null;
 }
 
 export type AuthErrorKind =
@@ -28,18 +24,6 @@ export interface ClassifiedAuthError {
   kind: AuthErrorKind;
   message: string;
   retryable: boolean;
-}
-
-/**
- * Only allows same-origin relative URLs served by the backend notify endpoint.
- * Prevents open redirects and javascript: URLs.
- */
-export function isSafeNotifyUrl(url: string | null | undefined): url is string {
-  if (!url || typeof url !== 'string') return false;
-  if (url.includes('\\') || /[\x00-\x1f\x7f\s]/.test(url)) return false;
-  if (!url.startsWith('/api/v1/auth/notify-admin?ticket=')) return false;
-  const ticket = url.slice('/api/v1/auth/notify-admin?ticket='.length);
-  return ticket.length >= 10 && !ticket.includes('&') && !ticket.includes('#');
 }
 
 function getStorage(storage?: Storage | null): Storage | null {
@@ -62,10 +46,8 @@ export function savePendingRequest(
     const safeSnapshot: PendingRequestSnapshot = {
       name: snapshot.name.slice(0, 120),
       email: snapshot.email.slice(0, 254),
-      notifyUrl: isSafeNotifyUrl(snapshot.notifyUrl) ? snapshot.notifyUrl : null,
-      status: snapshot.status === 'notified' ? 'notified' : 'pending',
+      status: 'pending',
       submittedAt: snapshot.submittedAt,
-      notifiedAt: snapshot.notifiedAt,
     };
     target.setItem(PENDING_REQUEST_STORAGE_KEY, JSON.stringify(safeSnapshot));
   } catch {
@@ -99,10 +81,8 @@ export function loadPendingRequest(
     return {
       name: parsed.name,
       email: parsed.email,
-      notifyUrl: isSafeNotifyUrl(parsed.notifyUrl) ? parsed.notifyUrl : null,
-      status: parsed.status === 'notified' ? 'notified' : 'pending',
+      status: 'pending',
       submittedAt: parsed.submittedAt,
-      notifiedAt: typeof parsed.notifiedAt === 'string' ? parsed.notifiedAt : null,
     };
   } catch {
     try {
@@ -112,21 +92,6 @@ export function loadPendingRequest(
     }
     return null;
   }
-}
-
-export function markPendingRequestNotified(
-  nowIso: string = new Date().toISOString(),
-  storage?: Storage | null
-): PendingRequestSnapshot | null {
-  const current = loadPendingRequest(Date.now(), storage);
-  if (!current) return null;
-  const updated: PendingRequestSnapshot = {
-    ...current,
-    status: 'notified',
-    notifiedAt: nowIso,
-  };
-  savePendingRequest(updated, storage);
-  return updated;
 }
 
 export function clearPendingRequest(storage?: Storage | null): void {

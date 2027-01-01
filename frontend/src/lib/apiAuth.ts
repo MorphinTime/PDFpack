@@ -46,6 +46,7 @@ export interface AuthUser {
   role: UserRole;
   status: UserStatus;
   workspaceId: string | null;
+  workspaceName?: string | null;
   failedPinAttempts: number;
   lockedUntil: string | null;
   createdAt: string;
@@ -53,13 +54,11 @@ export interface AuthUser {
   approvedAt: string | null;
   approvedBy: string | null;
   lastLoginAt: string | null;
-  notifiedAt: string | null;
 }
 
 export interface AuthBootstrap {
   needsSetup: boolean;
   requireApproval: boolean;
-  notifyAvailable: boolean;
 }
 
 export interface AuditLogItem {
@@ -105,8 +104,6 @@ export interface PaginationMeta {
 export interface ApiAuthError extends Error {
   code?: string;
   status?: number;
-  notifyUrl?: string;
-  notifyAvailable?: boolean;
 }
 
 function createAuthError(message: string, code: string, status?: number): ApiAuthError {
@@ -144,12 +141,10 @@ async function parseError(res: Response, fallback: string): Promise<ApiAuthError
   err.status = res.status;
   if (raw && typeof raw === 'object') {
     const obj = raw as {
-      error?: { code?: string; details?: { notifyUrl?: string; notifyAvailable?: boolean } };
-      detail?: { code?: string; notifyUrl?: string; notifyAvailable?: boolean };
+      error?: { code?: string };
+      detail?: { code?: string };
     };
     err.code = obj.error?.code || obj.detail?.code;
-    err.notifyUrl = obj.error?.details?.notifyUrl || obj.detail?.notifyUrl;
-    err.notifyAvailable = Boolean(obj.error?.details?.notifyAvailable || obj.detail?.notifyAvailable);
   }
   if (!err.code) {
     if (res.status === 401) err.code = 'AUTH_EXPIRED';
@@ -208,8 +203,6 @@ export async function registerUser(
   status: 'pending' | 'approved';
   user: AuthUser;
   autoApproved: boolean;
-  notifyAvailable: boolean;
-  notifyUrl: string | null;
   message: string;
 }> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };

@@ -7,7 +7,7 @@ Comprehensive production auth & admin tests:
 - Atomic & idempotent approve/reject/disable/enable + concurrent approve race test
 - Pending/rejected/disabled sign-in denial & immediate session revocation
 - Argon2id PIN hashing & exponential backoff lockout
-- In-app Notify Admin ticket flow (sets notifiedAt and writes audit log)
+- Removed Notify Admin endpoint returns 404 and notified_at column is migrated away
 - Workspace isolation / IDOR / header-spoofing prevention
 - Audit logs pagination/filtering/secret-scrubbing
 """
@@ -157,7 +157,7 @@ def test_registration_validation_and_role_escalation_blocked(isolated_env):
     assert dup.json()["error"]["code"] == "EMAIL_EXISTS"
 
 
-def test_notify_admin_in_app_ticket(isolated_env):
+def test_notify_admin_endpoint_removed(isolated_env):
     client, test_repo = isolated_env
     _setup_admin(client)
 
@@ -167,34 +167,18 @@ def test_notify_admin_in_app_ticket(isolated_env):
     )
     assert reg.status_code == 201
     body = reg.json()
-    assert body["notifyAvailable"] is True
-    notify_url = body["notifyUrl"]
-    assert notify_url and notify_url.startswith("/api/v1/auth/notify-admin?ticket=")
-    ticket = notify_url.split("ticket=", 1)[1]
+    assert "notifyAvailable" not in body
+    assert "notifyUrl" not in body
+    assert "notifiedAt" not in body["user"]
 
-    # POST marks the waiting user as notified in-app
-    res = client.post("/api/v1/auth/notify-admin", json={"ticket": ticket})
-    assert res.status_code == 200
-    assert res.json()["ok"] is True
-    assert res.json()["channel"] == "in_app"
+    # Both POST and GET notify endpoints are removed
+    assert client.post("/api/v1/auth/notify-admin", json={"ticket": "tampered.signature"}).status_code == 404
+    assert client.get("/api/v1/auth/notify-admin?ticket=tampered.signature", follow_redirects=False).status_code == 404
 
-    # GET redirect endpoint is removed
-    get_res = client.get(notify_url, follow_redirects=False)
-    assert get_res.status_code == 405
-
-    # Tampered ticket rejected
-    bad = client.post("/api/v1/auth/notify-admin", json={"ticket": "tampered.signature"})
-    assert bad.status_code == 400
-
-    # User has notifiedAt set for Admin waiting badge/row indicator
     bob = test_repo.get_user_by_email("bob@pdfpack.test")
-    assert bob is not None and bob["notifiedAt"] is not None
-
-    # Audit log recorded in-app without ticket
-    logs, _ = test_repo.list_audit_logs(action="auth.notify_admin")
-    assert len(logs) == 1
-    assert logs[0]["metadata"]["channel"] == "in_app"
-    assert ticket not in str(logs[0])
+    assert bob is not None
+    assert "notifiedAt" not in bob
+    assert bob["workspaceName"] is None
 
 
 def test_approval_toggle_both_modes_and_rbac(isolated_env):
@@ -417,8 +401,10 @@ def test_legacy_credential_table_dropped_safely_preserving_users_and_pins(tmp_pa
     with sqlite3.connect(str(db_file)) as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         indexes = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
+        user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
     assert tbl not in tables
     assert idx not in indexes
+    assert "notified_at" not in user_cols
 
     # Admin user, workspace, and PIN hash are intact and verifiable
     user = migrated.get_user_by_email("admin@prod.test", include_pin_hash=True)
@@ -426,6 +412,7 @@ def test_legacy_credential_table_dropped_safely_preserving_users_and_pins(tmp_pa
     assert user["role"] == "admin"
     assert user["status"] == "approved"
     assert user["workspaceId"] == "ws_admin1"
+    assert user["workspaceName"] == "Admin Workspace"
     assert verify_pin(user["pin_hash"], "654321") is True
 
 
@@ -567,7 +554,7 @@ def test_admin_settings_only_exposes_require_approval(isolated_env):
 
     boot = client.get("/api/v1/auth/bootstrap")
     assert boot.status_code == 200
-    assert boot.json()["notifyAvailable"] is True
+    assert "notifyAvailable" not in boot.json()
 
     # Non-admin denied on settings
     client.patch("/api/v1/admin/settings", json={"requireApproval": False}, cookies={"pdfpack_session": admin_cookie})

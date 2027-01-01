@@ -3,7 +3,6 @@ PDFpack Authentication Router.
 Supports:
 - First-run atomic Admin setup (permanently closed once an Admin exists)
 - User registration with approval-required toggle (ON = pending, OFF = auto-approved)
-- In-app "Notify Admin" alert using signed ticket (persisted in database for Admin Waiting badge)
 - Email + Argon2id PIN sign-in with per-IP Redis + per-account exponential lockout
 - Account profile and PIN change
 - Secure HttpOnly/SameSite/Secure cookie sessions, revocation on logout, CSRF origin checks
@@ -37,7 +36,6 @@ from pdfpack_api.config import settings
 from pdfpack_api.idempotency import hash_request_payload
 from pdfpack_api.repository import repo
 from pdfpack_api.services.auth_service import (
-    create_notify_ticket,
     enforce_same_origin,
     hash_pin,
     needs_rehash_pin,
@@ -45,7 +43,6 @@ from pdfpack_api.services.auth_service import (
     normalize_name,
     revoke_user_sessions_async,
     validate_pin,
-    verify_notify_ticket,
     verify_pin,
 )
 from pdfpack_common.redis_pool import get_async_redis
@@ -61,7 +58,6 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 class BootstrapResponse(BaseModel):
     needsSetup: bool
     requireApproval: bool
-    notifyAvailable: bool = False
 
 
 class SetupRequest(BaseModel):
@@ -84,8 +80,6 @@ class RegisterResponse(BaseModel):
     status: str  # 'pending' | 'approved'
     user: Dict[str, Any]
     autoApproved: bool
-    notifyAvailable: bool = False
-    notifyUrl: Optional[str] = None
     message: str
 
 
@@ -428,7 +422,6 @@ async def auth_bootstrap():
     return BootstrapResponse(
         needsSetup=needs_setup,
         requireApproval=require_approval,
-        notifyAvailable=True,
     )
 
 
@@ -482,7 +475,7 @@ async def initial_setup(req: SetupRequest, request: Request, response: Response)
     )
 
 
-# ---- Registration & In-App Notify Admin ----
+# ---- Registration ----
 
 _IDEM_KEY_RE = re.compile(r"^[A-Za-z0-9\-_.:]{8,128}$")
 
@@ -580,8 +573,6 @@ async def register(req: RegisterRequest, request: Request, response: Response):
             await _call_repo_idempotency("release_idempotency_key", idem_scope_key)
         raise
 
-    notify_available = True
-    notify_url: Optional[str] = None
     if auto_approved:
         _set_session_cookie(
             response,
@@ -594,16 +585,12 @@ async def register(req: RegisterRequest, request: Request, response: Response):
         )
         msg = "Account created and ready to use."
     else:
-        ticket = create_notify_ticket(user_id=user["id"], name=user["name"], email=user["email"])
-        notify_url = f"/api/v1/auth/notify-admin?ticket={ticket}"
-        msg = "Request submitted. An admin needs to approve your account before you can sign in."
+        msg = "Request sent. An admin needs to approve your account before you can sign in."
 
     result = RegisterResponse(
         status=user["status"],
         user=user,
         autoApproved=auto_approved,
-        notifyAvailable=notify_available,
-        notifyUrl=notify_url,
         message=msg,
     )
     if idem_scope_key:
@@ -618,64 +605,6 @@ async def register(req: RegisterRequest, request: Request, response: Response):
                 result.model_dump(mode="json"),
             )
     return result
-
-
-class NotifyAdminPostRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    ticket: str = Field(..., min_length=10, max_length=1024)
-
-
-class NotifyAdminResponse(BaseModel):
-    ok: bool
-    notifiedAt: str
-    channel: str
-    message: str
-
-
-@router.post("/notify-admin", response_model=NotifyAdminResponse)
-async def notify_admin_post(
-    request: Request,
-    body: NotifyAdminPostRequest,
-):
-    """
-    Persistent in-app notification for Admins.
-    Marks users.notified_at so the waiting request stands out in Admin immediately and records an audit event.
-    """
-    from datetime import datetime, timezone
-
-    payload = verify_notify_ticket(body.ticket)
-    if not payload:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This notification link is invalid or expired.",
-        )
-
-    user_id = str(payload["uid"])
-    email = str(payload["email"])
-
-    await asyncio.to_thread(repo.mark_user_notified, user_id)
-    now_iso = datetime.now(timezone.utc).isoformat()
-
-    await asyncio.to_thread(
-        repo.record_audit_event,
-        actor_id=user_id,
-        role="user",
-        action="auth.notify_admin",
-        resource_type="user",
-        resource_id=user_id,
-        metadata={
-            "email": email,
-            "channel": "in_app",
-            "clientIp": _get_client_ip(request),
-        },
-    )
-
-    return NotifyAdminResponse(
-        ok=True,
-        notifiedAt=now_iso,
-        channel="in_app",
-        message="Admin notified. Sign in once your account is approved.",
-    )
 
 
 # ---- PIN Sign-In (plus legacy password ONLY before first Admin setup) ----
@@ -757,14 +686,13 @@ async def login(req: LoginRequest, request: Request, response: Response):
         # Enforce account status BEFORE granting access
         user_status = user["status"]
         if user_status == "pending":
-            ticket = create_notify_ticket(user_id=user["id"], name=user["name"], email=user["email"])
-            details: Dict[str, Any] = {
-                "code": "ACCOUNT_PENDING",
-                "message": "Your account is awaiting admin approval.",
-                "notifyUrl": f"/api/v1/auth/notify-admin?ticket={ticket}",
-                "notifyAvailable": True,
-            }
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=details)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "ACCOUNT_PENDING",
+                    "message": "Your account is waiting for admin approval.",
+                },
+            )
         if user_status == "rejected":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

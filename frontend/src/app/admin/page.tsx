@@ -37,8 +37,16 @@ import {
 } from '../../lib/apiAuth';
 import { AdminDeleteModal, type DeleteTarget } from './AdminDeleteModal';
 import { AuditLogPanel } from './AuditLogPanel';
-import { type ActorDirectoryEntry } from '../../lib/auditFormat';
+import { isRawTechnicalId, type ActorDirectoryEntry } from '../../lib/auditFormat';
 import styles from './admin.module.css';
+
+function formatWorkspaceName(name: string | null | undefined): string {
+  const trimmed = (name || '').trim();
+  if (!trimmed || /^ws_/i.test(trimmed) || isRawTechnicalId(trimmed)) {
+    return '—';
+  }
+  return trimmed;
+}
 
 type AdminTab = 'users' | 'workspaces' | 'settings' | 'audit';
 
@@ -333,9 +341,10 @@ export default function AdminPage() {
     try {
       if (deleteTarget.kind === 'workspace') {
         const res = await adminDeleteWorkspace(deleteTarget.workspace.id, true);
+        const wsLabel = formatWorkspaceName(deleteTarget.workspace.name);
         setWorkspaces((prev) => prev.filter((w) => w.id !== deleteTarget.workspace.id));
         setNotice(
-          `Deleted workspace ${deleteTarget.workspace.id} and removed ${res.deletedDocuments} ${
+          `Deleted ${wsLabel === '—' ? 'workspace' : wsLabel} and removed ${res.deletedDocuments} ${
             res.deletedDocuments === 1 ? 'file' : 'files'
           }.`
         );
@@ -590,74 +599,66 @@ export default function AdminPage() {
                               <span className={statusClass(normStatus)}>
                                 {formatUserStatusLabel(normStatus)}
                               </span>
-                              {normStatus === 'pending' && u.notifiedAt && (
-                                <span
-                                  className={styles.notifiedHint}
-                                  title={`Admin notified at ${new Date(u.notifiedAt).toLocaleString()}`}
-                                >
-                                  Notified
-                                </span>
-                              )}
                             </td>
-                            <td className={styles.mono}>{u.workspaceId || '—'}</td>
+                            <td>{formatWorkspaceName(u.workspaceName)}</td>
                             <td>
                               <div className={styles.actions}>
                                 {normStatus === 'pending' && (
                                   <>
-                                    <Button
-                                      size="sm"
-                                      variant="primary"
+                                    <button
+                                      type="button"
+                                      className={`${styles.actionBtn} ${styles.actionApprove}`}
                                       disabled={busyUserId === u.id}
                                       onClick={() => handleUserAction(u.id, 'approve')}
                                     >
                                       Approve
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="secondary"
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={styles.actionBtn}
                                       disabled={busyUserId === u.id}
                                       onClick={() => handleUserAction(u.id, 'reject')}
                                     >
                                       Reject
-                                    </Button>
+                                    </button>
                                     <button
                                       type="button"
-                                      className={styles.dangerGhostBtn}
+                                      className={`${styles.actionBtn} ${styles.actionDanger}`}
                                       disabled={busyUserId === u.id}
                                       onClick={() => setDeleteTarget({ kind: 'request', user: u })}
                                     >
-                                      <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+                                      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
                                       <span>Delete request</span>
                                     </button>
                                   </>
                                 )}
                                 {normStatus === 'approved' && u.role === 'user' && (
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    leadingIcon={<Shield size={14} />}
+                                  <button
+                                    type="button"
+                                    className={styles.actionBtn}
                                     disabled={busyUserId === u.id}
                                     onClick={() => handleRoleChange(u.id, 'admin')}
                                   >
-                                    Make admin
-                                  </Button>
+                                    <Shield size={14} strokeWidth={1.75} aria-hidden="true" />
+                                    <span>Make admin</span>
+                                  </button>
                                 )}
                                 {normStatus === 'approved' && u.role === 'admin' && !isSelf && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
+                                  <button
+                                    type="button"
+                                    className={styles.actionBtn}
                                     disabled={busyUserId === u.id || isLastAdmin}
                                     title={isLastAdmin ? 'Cannot remove the last active admin' : undefined}
                                     onClick={() => handleRoleChange(u.id, 'user')}
                                   >
                                     Remove admin
-                                  </Button>
+                                  </button>
                                 )}
                                 {normStatus === 'approved' && (
                                   <>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
+                                    <button
+                                      type="button"
+                                      className={styles.actionBtn}
                                       disabled={busyUserId === u.id || isSelf || isLastAdmin}
                                       title={
                                         isSelf
@@ -669,10 +670,10 @@ export default function AdminPage() {
                                       onClick={() => handleUserAction(u.id, 'reject')}
                                     >
                                       Reject
-                                    </Button>
+                                    </button>
                                     <button
                                       type="button"
-                                      className={styles.dangerGhostBtn}
+                                      className={`${styles.actionBtn} ${styles.actionDanger}`}
                                       disabled={busyUserId === u.id || isSelf || isLastAdmin}
                                       title={
                                         isSelf
@@ -683,28 +684,28 @@ export default function AdminPage() {
                                       }
                                       onClick={() => openDeleteUserModal(u)}
                                     >
-                                      <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+                                      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
                                       <span>Delete user</span>
                                     </button>
                                   </>
                                 )}
                                 {normStatus === 'rejected' && (
                                   <>
-                                    <Button
-                                      size="sm"
-                                      variant="secondary"
+                                    <button
+                                      type="button"
+                                      className={`${styles.actionBtn} ${styles.actionApprove}`}
                                       disabled={busyUserId === u.id}
                                       onClick={() => handleUserAction(u.id, 'approve')}
                                     >
                                       Approve
-                                    </Button>
+                                    </button>
                                     <button
                                       type="button"
-                                      className={styles.dangerGhostBtn}
+                                      className={`${styles.actionBtn} ${styles.actionDanger}`}
                                       disabled={busyUserId === u.id}
                                       onClick={() => setDeleteTarget({ kind: 'request', user: u })}
                                     >
-                                      <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+                                      <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
                                       <span>Delete request</span>
                                     </button>
                                   </>
@@ -781,7 +782,7 @@ export default function AdminPage() {
                       const cannotDelete = isSelfWs || isAdminWs;
                       return (
                         <tr key={ws.id}>
-                          <td className={styles.mono}>{ws.id}</td>
+                          <td>{formatWorkspaceName(ws.name)}</td>
                           <td>
                             <div>{ws.ownerName}</div>
                             <div className={`${styles.mono} ${styles.ownerEmail}`}>{ws.ownerEmail}</div>
@@ -797,7 +798,7 @@ export default function AdminPage() {
                           <td>
                             <button
                               type="button"
-                              className={styles.dangerGhostBtn}
+                              className={`${styles.actionBtn} ${styles.actionDanger}`}
                               disabled={cannotDelete || deleteBusy}
                               title={
                                 isSelfWs
@@ -808,7 +809,7 @@ export default function AdminPage() {
                               }
                               onClick={() => setDeleteTarget({ kind: 'workspace', workspace: ws })}
                             >
-                              <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
+                              <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
                               <span>Delete</span>
                             </button>
                           </td>

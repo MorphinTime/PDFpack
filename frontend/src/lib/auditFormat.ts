@@ -51,7 +51,6 @@ export const AUDIT_ACTION_FILTER_OPTIONS: ReadonlyArray<AuditActionFilterOption>
   { value: 'auth.pin', label: 'PIN changes' },
   { value: 'auth.sessions', label: 'Device sign-outs' },
   { value: 'auth.register', label: 'New registrations' },
-  { value: 'auth.notify_admin', label: 'Approval reminders' },
   { value: 'admin.user', label: 'User & role changes' },
   { value: 'admin.settings', label: 'App settings' },
   { value: 'document.', label: 'Document changes' },
@@ -290,8 +289,6 @@ export function formatAuditActionLabel(action: string): string {
       return 'New account';
     case 'auth.setup.completed':
       return 'Setup finished';
-    case 'auth.notify_admin':
-      return 'Reminder sent';
     case 'admin.user.approved':
     case 'admin.user.enabled':
       return 'Approved';
@@ -362,8 +359,6 @@ function formatSummaryAndNote(
       return { summary: `${actor} requested a new account`, note: 'Waiting for admin approval' };
     case 'auth.setup.completed':
       return { summary: `${actor} finished setting up the admin account`, note: null };
-    case 'auth.notify_admin':
-      return { summary: `${actor} reminded the admin to review their account`, note: null };
     case 'admin.user.approved':
       return { summary: `${actor} approved ${targetPossessive}`, note: null };
     case 'admin.user.rejected':

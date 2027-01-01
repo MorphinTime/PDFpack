@@ -175,12 +175,21 @@ class SqliteSchemaMixin:
                     updated_at TEXT NOT NULL,
                     approved_at TEXT,
                     approved_by TEXT,
-                    last_login_at TEXT,
-                    notified_at TEXT
+                    last_login_at TEXT
                 );
                 """)
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at DESC);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);")
+                # Safe migration: drop retired notified_at column from existing databases.
+                # Ignore OperationalError when another worker process drops the column concurrently.
+                cursor.execute("PRAGMA table_info(users);")
+                user_cols = {col["name"] if isinstance(col, sqlite3.Row) else col[1] for col in cursor.fetchall()}
+                if "notified_at" in user_cols:
+                    try:
+                        cursor.execute("ALTER TABLE users DROP COLUMN notified_at;")
+                    except sqlite3.OperationalError as exc:
+                        if "no such column" not in str(exc).lower():
+                            raise
                 # Safe migration: collapse legacy 'disabled' rows into 'rejected' (3 visible states: Waiting/Approved/Rejected).
                 # The CHECK constraint still allows 'disabled' so rolling upgrades remain non-breaking for old readers/writers.
                 cursor.execute(

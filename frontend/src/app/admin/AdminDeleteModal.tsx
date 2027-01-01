@@ -6,7 +6,16 @@ import { Button } from '../../components/ui/Button';
 import { useModalFocusTrap } from '../../components/useModalFocusTrap';
 import { useModalPresence } from '../../components/useModalPresence';
 import { formatUserStatusLabel, type AuthUser, type WorkspaceSummary } from '../../lib/apiAuth';
+import { isRawTechnicalId } from '../../lib/auditFormat';
 import styles from './admin.module.css';
+
+function safeWorkspaceLabel(name: string | null | undefined): string {
+  const trimmed = (name || '').trim();
+  if (!trimmed || /^ws_/i.test(trimmed) || isRawTechnicalId(trimmed)) {
+    return '—';
+  }
+  return trimmed;
+}
 
 export type DeleteTarget =
   | { kind: 'request'; user: AuthUser }
@@ -127,7 +136,7 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
         <div id={descId} className={styles.confirmBody}>
           <p className={styles.confirmText}>
             {isWorkspace && workspace
-              ? `This permanently deletes workspace ${workspace.id} and removes all PDFs and exports inside it. This cannot be undone.`
+              ? `This permanently deletes ${safeWorkspaceLabel(workspace.name) === '—' ? 'this workspace' : safeWorkspaceLabel(workspace.name)} and removes all PDFs and exports inside it. This cannot be undone.`
               : isRequest && user
               ? `This permanently deletes ${user.name}’s ${statusLabel.toLowerCase()} request record. Any active sign-in link or session is revoked right away.`
               : user
@@ -143,7 +152,7 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
                 </span>
                 <span className={styles.mono}>{workspace.ownerEmail}</span>
                 <span>
-                  Workspace: <span className={styles.mono}>{workspace.id}</span> (
+                  Workspace: {safeWorkspaceLabel(workspace.name)} (
                   {workspace.documentCount} {workspace.documentCount === 1 ? 'file' : 'files'})
                 </span>
               </>
@@ -156,7 +165,7 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
                 <span className={styles.mono}>{user.email}</span>
                 {!isRequest && hasWorkspace && (
                   <span>
-                    Workspace: <span className={styles.mono}>{user.workspaceId}</span>
+                    Workspace: {safeWorkspaceLabel(user.workspaceName)}
                     {docCount !== null ? ` (${docCount} ${docCount === 1 ? 'file' : 'files'})` : ''}
                   </span>
                 )}

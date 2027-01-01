@@ -133,20 +133,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.notifiedHint {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  background-color: var(--primary-surface);
-  border: 1px solid var(--primary-border);
-  color: var(--primary);
-  font-size: var(--text-micro);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .card {
   background-color: var(--surface);
   border: 1px solid var(--neutral-1);
@@ -273,6 +259,7 @@
 
 .table {
   width: 100%;
+  min-width: 820px;
   border-collapse: collapse;
   font-size: var(--text-base);
 }
@@ -289,10 +276,12 @@
 }
 
 .table td {
-  padding: 12px 16px;
+  height: 56px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--neutral-1);
   color: var(--body);
   vertical-align: middle;
+  white-space: nowrap;
 }
 
 .table tbody tr {
@@ -371,50 +360,84 @@
   opacity: 0.85;
 }
 
-.dangerGhostBtn {
+.actionBtn {
   appearance: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  height: 34px;
   min-height: 34px;
   padding: 0 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background-color: transparent;
-  color: var(--danger-text);
+  border-radius: var(--btn-radius);
+  border: 1px solid var(--btn-border);
+  background-color: var(--surface);
+  color: var(--ink);
   font-family: var(--font-sans);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease-standard),
     border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
     scale var(--dur-normal) var(--ease-standard);
 }
 
+.actionBtn svg {
+  flex-shrink: 0;
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .dangerGhostBtn:hover:not(:disabled) {
-    background-color: var(--danger-surface);
-    border-color: var(--danger-border);
+  .actionBtn:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+    border-color: var(--btn-border-hover);
   }
 }
 
-.dangerGhostBtn:active:not(:disabled) {
+.actionBtn:active:not(:disabled) {
   scale: var(--press-scale);
   transition-duration: var(--dur-instant);
   transition-timing-function: var(--ease-press);
 }
 
-.dangerGhostBtn:disabled {
+.actionBtn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.dangerGhostBtn:focus-visible {
+.actionBtn:focus-visible {
   outline: 2px solid var(--focus-outline-color);
   outline-offset: 2px;
+}
+
+.actionApprove {
+  border-color: var(--success-border);
+  background-color: var(--success-surface);
+  color: var(--success-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .actionApprove:hover:not(:disabled) {
+    background-color: var(--success-surface-hover);
+    border-color: var(--success-text);
+  }
+}
+
+.actionDanger {
+  border-color: var(--danger-border);
+  background-color: var(--surface);
+  color: var(--danger-text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .actionDanger:hover:not(:disabled) {
+    background-color: var(--danger-surface);
+    border-color: var(--danger-border-strong);
+  }
 }
 
 .confirmDialog {
@@ -571,10 +594,11 @@
 }
 
 .actions {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
 .settingRow {
@@ -711,11 +735,12 @@
   .backLink {
     min-height: 44px;
   }
-  .dangerGhostBtn {
-    min-height: 44px;
+  .actionBtn {
+    height: 40px;
+    min-height: 40px;
   }
   .actions button {
-    min-height: 44px;
+    min-height: 40px;
   }
 }
 
@@ -724,7 +749,7 @@
   .filterChip,
   .searchInput,
   .table tbody tr,
-  .dangerGhostBtn,
+  .actionBtn,
   .confirmChoice,
   .card,
   .alert,

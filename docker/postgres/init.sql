@@ -289,8 +289,7 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     approved_at TIMESTAMPTZ,
     approved_by VARCHAR(128),
-    last_login_at TIMESTAMPTZ,
-    notified_at TIMESTAMPTZ
+    last_login_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);

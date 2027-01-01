@@ -100,5 +100,16 @@ describe('auth & admin frontend guardrails', () => {
     assert.match(modal, /Delete workspace files/);
     assert.match(modal, /Delete workspace\?/);
     assert.match(modal, /role="alertdialog"/);
+    // Ghost Notified feature removed & raw workspace IDs never rendered
+    assert.equal(src.includes('Notified'), false);
+    assert.equal(src.includes('notifiedAt'), false);
+    assert.equal(css.includes('notifiedHint'), false);
+    assert.equal(src.includes('{u.workspaceId'), false);
+    assert.equal(src.includes('>{ws.id}<'), false);
+    assert.equal(modal.includes('{user.workspaceId}'), false);
+    assert.equal(modal.includes('{workspace.id}'), false);
+    assert.match(css, /flex-wrap:\s*nowrap;/);
+    assert.match(css, /\.actionApprove/);
+    assert.match(css, /\.actionDanger/);
   });
 });
