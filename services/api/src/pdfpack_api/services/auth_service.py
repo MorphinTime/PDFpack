@@ -1,6 +1,6 @@
 """
-Authentication, PIN hashing (Argon2id), WebAuthn passkeys, signed in-app notify tickets,
-challenge storage, session revocation watermarks, and input validation helpers.
+Authentication, PIN hashing (Argon2id), signed in-app notify tickets,
+session revocation watermarks, and input validation helpers.
 """
 
 from __future__ import annotations
@@ -11,28 +11,13 @@ import hmac
 import json
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from fastapi import HTTPException, Request, status
 import structlog
-from webauthn import (
-    generate_authentication_options,
-    generate_registration_options,
-    options_to_json,
-    verify_authentication_response,
-    verify_registration_response,
-)
-from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
-from webauthn.helpers.structs import (
-    AuthenticatorSelectionCriteria,
-    AuthenticatorTransport,
-    PublicKeyCredentialDescriptor,
-    ResidentKeyRequirement,
-    UserVerificationRequirement,
-)
 
 from pdfpack_api.config import settings
 from pdfpack_common.redis_pool import get_async_redis, get_sync_redis
@@ -43,11 +28,8 @@ _ph = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=2, hash_len=32,
 
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 _NOTIFY_TICKET_TTL_SECONDS = 86400 * 7
-_CHALLENGE_TTL_SECONDS = 300
-_CHALLENGE_FALLBACK_MAX = 2048
 
-# Bounded in-memory fallback for WebAuthn challenges and per-user session revocation
-_challenge_fallback: Dict[str, Tuple[str, float]] = {}
+# In-memory fallback for per-user session revocation
 _user_revoked_after_fallback: Dict[str, int] = {}
 
 
@@ -119,7 +101,6 @@ def enforce_same_origin(request: Request) -> None:
 
     req_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip().lower()
     allowed = {o.rstrip("/").lower() for o in (getattr(settings, "ALLOWED_CORS_ORIGINS", []) or [])}
-    allowed.update({o.rstrip("/").lower() for o in (getattr(settings, "WEBAUTHN_ORIGINS", []) or [])})
 
     if origin.rstrip("/").lower() in allowed:
         return
@@ -252,212 +233,3 @@ def verify_notify_ticket(ticket: str) -> Optional[Dict[str, Any]]:
         return payload
     except Exception:
         return None
-
-
-# ---- WebAuthn RP ID / Origin & Single-Use Challenges ----
-
-def resolve_webauthn_rp(request: Request) -> Tuple[str, str, List[str]]:
-    """
-    Resolves (rp_id, rp_name, expected_origins) safely for both local dev and live HTTPS tunnel.
-    """
-    rp_name = getattr(settings, "WEBAUTHN_RP_NAME", "PDFpack") or "PDFpack"
-    configured_rp_id = getattr(settings, "WEBAUTHN_RP_ID", None)
-    configured_origins = list(getattr(settings, "WEBAUTHN_ORIGINS", []) or [])
-
-    forwarded_host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "localhost"
-    host_only = forwarded_host.split(",")[0].strip().split(":")[0].lower()
-
-    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "http").split(",")[0].strip().lower()
-    origin_header = request.headers.get("origin")
-    derived_origin = f"{proto}://{forwarded_host.split(',')[0].strip()}"
-
-    rp_id = (configured_rp_id or host_only or "localhost").strip().lower()
-    expected_origins: List[str] = [o.rstrip("/") for o in configured_origins if o]
-    if not expected_origins:
-        public_base = getattr(settings, "PUBLIC_BASE_URL", None)
-        if public_base:
-            expected_origins.append(public_base.rstrip("/"))
-        # In production-like envs with PUBLIC_BASE_URL set, do NOT dynamically trust
-        # request-supplied Host / X-Forwarded-Host / Origin headers (prevents http:// downgrade
-        # and header-spoofed origins).
-        if not (settings.is_production_like and public_base):
-            expected_origins.append(derived_origin.rstrip("/"))
-            if origin_header:
-                parsed = urlparse(origin_header)
-                if parsed.hostname and parsed.hostname.lower() == rp_id:
-                    expected_origins.append(origin_header.rstrip("/"))
-    # Deduplicate preserving order
-    deduped = list(dict.fromkeys(expected_origins))
-    return rp_id, rp_name, deduped
-
-
-def _prune_challenges(now: Optional[float] = None) -> None:
-    ts = now if now is not None else time.monotonic()
-    expired = [k for k, (_, exp) in _challenge_fallback.items() if exp <= ts]
-    for k in expired:
-        _challenge_fallback.pop(k, None)
-    if len(_challenge_fallback) > _CHALLENGE_FALLBACK_MAX:
-        excess = len(_challenge_fallback) - _CHALLENGE_FALLBACK_MAX
-        for k, _ in sorted(_challenge_fallback.items(), key=lambda kv: kv[1][1])[:excess]:
-            _challenge_fallback.pop(k, None)
-
-
-async def store_webauthn_challenge(key: str, data: Dict[str, Any]) -> None:
-    raw = json.dumps(data, separators=(",", ":"))
-    redis_url = getattr(settings, "REDIS_URL", None)
-    if redis_url:
-        client = get_async_redis(redis_url, socket_timeout=1.0)
-        if client is not None:
-            try:
-                await client.set(f"pdfpack:webauthn:ch:{key}", raw, ex=_CHALLENGE_TTL_SECONDS)
-                return
-            except Exception as e:
-                logger.warning("webauthn_challenge_redis_fallback", error=str(e))
-    _prune_challenges()
-    _challenge_fallback[key] = (raw, time.monotonic() + _CHALLENGE_TTL_SECONDS)
-
-
-async def consume_webauthn_challenge(key: str) -> Optional[Dict[str, Any]]:
-    """Atomically reads and deletes a stored WebAuthn challenge (single-use, prevents replay)."""
-    raw: Optional[str] = None
-    redis_url = getattr(settings, "REDIS_URL", None)
-    if redis_url:
-        client = get_async_redis(redis_url, socket_timeout=1.0)
-        if client is not None:
-            try:
-                redis_key = f"pdfpack:webauthn:ch:{key}"
-                if hasattr(client, "getdel"):
-                    raw = await client.getdel(redis_key)
-                else:
-                    pipe = client.pipeline()
-                    pipe.get(redis_key)
-                    pipe.delete(redis_key)
-                    res = await pipe.execute()
-                    raw = res[0] if res else None
-            except Exception as e:
-                logger.warning("webauthn_challenge_consume_redis_fallback", error=str(e))
-
-    if raw is None:
-        _prune_challenges()
-        entry = _challenge_fallback.pop(key, None)
-        if entry and entry[1] > time.monotonic():
-            raw = entry[0]
-
-    if not raw:
-        return None
-    try:
-        return json.loads(raw)
-    except Exception:
-        return None
-
-
-def _parse_transports(transports: List[str]) -> List[AuthenticatorTransport]:
-    out: List[AuthenticatorTransport] = []
-    for t in transports or []:
-        try:
-            out.append(AuthenticatorTransport(t))
-        except Exception:
-            continue
-    return out
-
-
-def build_registration_options(
-    *,
-    rp_id: str,
-    rp_name: str,
-    user_id: str,
-    user_email: str,
-    user_name: str,
-    existing_credentials: List[Dict[str, Any]],
-) -> Tuple[Dict[str, Any], str]:
-    exclude = [
-        PublicKeyCredentialDescriptor(
-            id=base64url_to_bytes(c["id"]),
-            transports=_parse_transports(c.get("transports") or []),
-        )
-        for c in existing_credentials
-    ]
-    opts = generate_registration_options(
-        rp_id=rp_id,
-        rp_name=rp_name,
-        user_id=user_id.encode("utf-8"),
-        user_name=user_email,
-        user_display_name=user_name,
-        exclude_credentials=exclude,
-        authenticator_selection=AuthenticatorSelectionCriteria(
-            resident_key=ResidentKeyRequirement.PREFERRED,
-            user_verification=UserVerificationRequirement.PREFERRED,
-        ),
-    )
-    challenge_b64 = bytes_to_base64url(opts.challenge)
-    return json.loads(options_to_json(opts)), challenge_b64
-
-
-def verify_registration_payload(
-    *,
-    credential: Dict[str, Any],
-    expected_challenge_b64: str,
-    expected_rp_id: str,
-    expected_origins: List[str],
-) -> Dict[str, Any]:
-    verified = verify_registration_response(
-        credential=credential,
-        expected_challenge=base64url_to_bytes(expected_challenge_b64),
-        expected_origin=expected_origins,
-        expected_rp_id=expected_rp_id,
-        require_user_verification=False,
-    )
-    transports = []
-    resp = credential.get("response") or {}
-    if isinstance(resp.get("transports"), list):
-        transports = [str(t) for t in resp["transports"]][:10]
-    return {
-        "credential_id": bytes_to_base64url(verified.credential_id),
-        "public_key_b64": bytes_to_base64url(verified.credential_public_key),
-        "sign_count": int(verified.sign_count or 0),
-        "transports": transports,
-    }
-
-
-def build_authentication_options(
-    *,
-    rp_id: str,
-    credentials: Optional[List[Dict[str, Any]]] = None,
-) -> Tuple[Dict[str, Any], str]:
-    allow = None
-    if credentials:
-        allow = [
-            PublicKeyCredentialDescriptor(
-                id=base64url_to_bytes(c["id"]),
-                transports=_parse_transports(c.get("transports") or []),
-            )
-            for c in credentials
-        ]
-    opts = generate_authentication_options(
-        rp_id=rp_id,
-        allow_credentials=allow,
-        user_verification=UserVerificationRequirement.PREFERRED,
-    )
-    challenge_b64 = bytes_to_base64url(opts.challenge)
-    return json.loads(options_to_json(opts)), challenge_b64
-
-
-def verify_authentication_payload(
-    *,
-    credential: Dict[str, Any],
-    expected_challenge_b64: str,
-    expected_rp_id: str,
-    expected_origins: List[str],
-    stored_public_key_b64: str,
-    stored_sign_count: int,
-) -> int:
-    verified = verify_authentication_response(
-        credential=credential,
-        expected_challenge=base64url_to_bytes(expected_challenge_b64),
-        expected_origin=expected_origins,
-        expected_rp_id=expected_rp_id,
-        credential_public_key=base64url_to_bytes(stored_public_key_b64),
-        credential_current_sign_count=int(stored_sign_count or 0),
-        require_user_verification=False,
-    )
-    return int(verified.new_sign_count or 0)

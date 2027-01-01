@@ -1,14 +1,11 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  Fingerprint,
   KeyRound,
   LogOut,
-  Plus,
-  Trash2,
   X,
 } from 'lucide-react';
 import { Button } from './ui/Button';
@@ -17,13 +14,9 @@ import { useModalFocusTrap } from './useModalFocusTrap';
 import { logoutWorkstation } from '../lib/api';
 import {
   changePin,
-  deletePasskey,
   fetchAccount,
-  isPasskeySupported,
   logoutAllSessions,
-  registerPasskey,
   type AuthUser,
-  type PasskeyItem,
 } from '../lib/apiAuth';
 import styles from './AccountSettingsModal.module.css';
 
@@ -39,7 +32,6 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
 
   const [loading, setLoading] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [passkeys, setPasskeys] = useState<PasskeyItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -48,19 +40,8 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
   const [confirmPin, setConfirmPin] = useState('');
   const [pinSaving, setPinSaving] = useState(false);
 
-  const [passkeyLabel, setPasskeyLabel] = useState('');
-  const [addingPasskey, setAddingPasskey] = useState(false);
-  const [removingPasskeyId, setRemovingPasskeyId] = useState<string | null>(null);
-  const [confirmRemovePasskeyId, setConfirmRemovePasskeyId] = useState<string | null>(null);
-
   const [sessionBusy, setSessionBusy] = useState(false);
   const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
-
-  const passkeySupported = useSyncExternalStore(
-    () => () => {},
-    () => isPasskeySupported(),
-    () => false
-  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -72,14 +53,12 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
       setCurrentPin('');
       setNewPin('');
       setConfirmPin('');
-      setConfirmRemovePasskeyId(null);
       setConfirmLogoutAll(false);
       setLoading(true);
       fetchAccount()
         .then((res) => {
           if (!active) return;
           setUser(res.user);
-          setPasskeys(res.passkeys);
         })
         .catch((err: unknown) => {
           if (!active) return;
@@ -143,38 +122,6 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
       setError(err instanceof Error ? err.message : 'Could not update PIN.');
     } finally {
       setPinSaving(false);
-    }
-  };
-
-  const handleAddPasskey = async () => {
-    setError(null);
-    setNotice(null);
-    setAddingPasskey(true);
-    try {
-      const created = await registerPasskey(passkeyLabel.trim() || 'This device');
-      setPasskeys((prev) => [created, ...prev]);
-      setPasskeyLabel('');
-      setNotice('Passkey added.');
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not add passkey.');
-    } finally {
-      setAddingPasskey(false);
-    }
-  };
-
-  const handleRemovePasskey = async (id: string) => {
-    setError(null);
-    setNotice(null);
-    setRemovingPasskeyId(id);
-    try {
-      await deletePasskey(id);
-      setPasskeys((prev) => prev.filter((p) => p.id !== id));
-      setConfirmRemovePasskeyId(null);
-      setNotice('Passkey removed.');
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not remove passkey.');
-    } finally {
-      setRemovingPasskeyId(null);
     }
   };
 
@@ -272,100 +219,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
                 )}
               </section>
 
-              <section className={styles.section} aria-label="Passkeys">
-                <div className={styles.sectionHeader}>
-                  <Fingerprint size={16} strokeWidth={1.75} color="var(--muted)" aria-hidden="true" />
-                  <h3 className={styles.sectionTitle}>Passkeys</h3>
-                </div>
-
-                {!passkeySupported ? (
-                  <p className={styles.helperText}>
-                    This browser does not support passkeys. You can keep signing in with your PIN.
-                  </p>
-                ) : (
-                  <div className={styles.inlineRow}>
-                    <div className={`${styles.fieldGroup} ${styles.growField}`}>
-                      <label htmlFor="account-passkey-label" className={styles.fieldLabel}>
-                        Device label
-                      </label>
-                      <input
-                        id="account-passkey-label"
-                        type="text"
-                        className={styles.input}
-                        value={passkeyLabel}
-                        onChange={(e) => setPasskeyLabel(e.target.value)}
-                        placeholder="Work laptop"
-                        maxLength={80}
-                        disabled={addingPasskey}
-                      />
-                    </div>
-                    <Button
-                      variant="secondary"
-                      leadingIcon={<Plus size={15} />}
-                      disabled={addingPasskey}
-                      onClick={handleAddPasskey}
-                    >
-                      {addingPasskey ? 'Adding' : 'Add passkey'}
-                    </Button>
-                  </div>
-                )}
-
-                {passkeys.length === 0 ? (
-                  <p className={styles.emptyText}>No passkeys saved yet.</p>
-                ) : (
-                  <ul className={styles.passkeyList}>
-                    {passkeys.map((pk) => {
-                      const isRemoving = removingPasskeyId === pk.id;
-                      const confirming = confirmRemovePasskeyId === pk.id;
-                      return (
-                        <li key={pk.id} className={styles.passkeyItem}>
-                          <div className={styles.passkeyMeta}>
-                            <div className={styles.passkeyLabel}>{pk.label}</div>
-                            <div className={styles.metaFaint}>
-                              Added {new Date(pk.createdAt).toLocaleDateString()}
-                            </div>
-                          </div>
-                          <div className={styles.rowActions}>
-                            {confirming ? (
-                              <>
-                                <Button
-                                  variant="primary"
-                                  size="sm"
-                                  disabled={isRemoving}
-                                  onClick={() => handleRemovePasskey(pk.id)}
-                                >
-                                  {isRemoving ? 'Removing' : 'Confirm'}
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  disabled={isRemoving}
-                                  onClick={() => setConfirmRemovePasskeyId(null)}
-                                >
-                                  Cancel
-                                </Button>
-                              </>
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={isRemoving}
-                                leadingIcon={<Trash2 size={15} />}
-                                onClick={() => setConfirmRemovePasskeyId(pk.id)}
-                                aria-label={`Remove passkey ${pk.label}`}
-                              >
-                                Remove
-                              </Button>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-
-              <section className={`${styles.section} ${styles.sectionDivider}`} aria-label="Change PIN">
+              <section className={styles.section} aria-label="Change PIN">
                 <div className={styles.sectionHeader}>
                   <KeyRound size={16} strokeWidth={1.75} color="var(--muted)" aria-hidden="true" />
                   <h3 className={styles.sectionTitle}>Change PIN</h3>

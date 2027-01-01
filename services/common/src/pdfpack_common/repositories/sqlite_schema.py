@@ -159,7 +159,7 @@ class SqliteSchemaMixin:
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_action_created ON audit_logs(action, created_at DESC);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor_created ON audit_logs(actor_id, created_at DESC);")
 
-                # Auth, 2-role RBAC, workspaces, passkeys, and app settings (strictly additive)
+                # Auth, 2-role RBAC, workspaces, and app settings (strictly additive)
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS users (
                     id TEXT PRIMARY KEY,
@@ -195,19 +195,19 @@ class SqliteSchemaMixin:
                     created_at TEXT NOT NULL
                 );
                 """)
-                cursor.execute("""
-                CREATE TABLE IF NOT EXISTS webauthn_credentials (
-                    id TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    public_key TEXT NOT NULL,
-                    sign_count INTEGER NOT NULL DEFAULT 0,
-                    transports TEXT NOT NULL DEFAULT '[]',
-                    label TEXT NOT NULL DEFAULT 'Passkey',
-                    created_at TEXT NOT NULL,
-                    last_used_at TEXT
-                );
-                """)
-                cursor.execute("CREATE INDEX IF NOT EXISTS idx_webauthn_user ON webauthn_credentials(user_id);")
+                # Remove retired legacy credential table without affecting users, PINs, or workspaces.
+                legacy_cred_indexes = cursor.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_web%_user';"
+                ).fetchall()
+                for idx_row in legacy_cred_indexes:
+                    idx_name = idx_row["name"] if isinstance(idx_row, sqlite3.Row) else idx_row[0]
+                    cursor.execute(f'DROP INDEX IF EXISTS "{idx_name}";')
+                legacy_cred_tables = cursor.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'web%_credentials';"
+                ).fetchall()
+                for tbl_row in legacy_cred_tables:
+                    tbl_name = tbl_row["name"] if isinstance(tbl_row, sqlite3.Row) else tbl_row[0]
+                    cursor.execute(f'DROP TABLE IF EXISTS "{tbl_name}";')
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS app_settings (
                     key TEXT PRIMARY KEY,

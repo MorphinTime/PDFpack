@@ -9,13 +9,10 @@ annotated-types==0.8.0
 anyio==4.16.0
 argon2-cffi==25.1.0
 argon2-cffi-bindings==26.2.0
-asn1crypto==1.5.1
 asyncpg==0.32.0
-cbor2==6.4.0
 certifi==2026.11.20
 cffi==2.1.1
 click==8.5.1
-cryptography==51.0.1
 fastapi==0.168.5
 flatbuffers==26.12.11
 google-re2==1.1.20261208
@@ -33,7 +30,6 @@ packaging==26.4
 pillow==13.0.0
 protobuf==7.37.1
 psutil==7.2.2
-pyOpenSSL==26.5.1
 pyclipper==1.4.0
 pycparser==3.12
 pydantic-settings==2.16.4
@@ -56,4 +52,3 @@ tesserocr==2.13.0
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 uvicorn==0.58.0
-webauthn==3.1.0

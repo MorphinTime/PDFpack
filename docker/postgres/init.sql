@@ -303,20 +303,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 14. WebAuthn Passkey Credentials
-CREATE TABLE IF NOT EXISTS webauthn_credentials (
-    id VARCHAR(512) PRIMARY KEY,
-    user_id VARCHAR(128) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    public_key TEXT NOT NULL,
-    sign_count BIGINT NOT NULL DEFAULT 0,
-    transports JSONB NOT NULL DEFAULT '[]'::jsonb,
-    label VARCHAR(120) NOT NULL DEFAULT 'Passkey',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    last_used_at TIMESTAMPTZ
-);
-CREATE INDEX IF NOT EXISTS idx_webauthn_user ON webauthn_credentials(user_id);
-
--- 15. Application Settings (approval toggle, setup sentinel)
+-- 14. Application Settings (approval toggle, setup sentinel)
 CREATE TABLE IF NOT EXISTS app_settings (
     key VARCHAR(128) PRIMARY KEY,
     value TEXT NOT NULL,

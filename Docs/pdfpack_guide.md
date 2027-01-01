@@ -668,7 +668,7 @@ Exports support end-to-end cover page customization through an extensible config
   - Direct host port mapping for the API container (`8000:8000`) is eliminated (`expose: - "8000"`). All public traffic must enter through the Caddy / Nginx reverse proxy on standard HTTPS/HTTP endpoints.
   - CORS origins are restricted to configured values (`ALLOWED_CORS_ORIGINS`), explicitly disallowing open wildcard origins in production environments, with restricted HTTP method allowances (`GET, POST, PUT, DELETE, OPTIONS, HEAD`).
 * **Production Startup Cryptographic Verification & Secure Cookies (`main.py` & `routes/auth.py`)**:
-  - During lifespan startup in production (`ENVIRONMENT=production`), the application halts immediately with a fatal configuration error if `JWT_SECRET` is unset, default, or weak (< 32 chars), or if `APP_ACCESS_PASSWORD` uses trivial development passkeys.
+  - During lifespan startup in production (`ENVIRONMENT=production`), the application halts immediately with a fatal configuration error if `JWT_SECRET` is unset, default, or weak (< 32 chars), or if `APP_ACCESS_PASSWORD` uses trivial development secrets.
   - The `pdfpack_session` cookie dynamically enforces `Secure=True` when running behind TLS / HTTPS connections with `SameSite=Lax` and `HttpOnly=True`.
 * **Server-Verified Reviewer Identity (`routes/search.py`)**:
   - Tag lookalike and fuzzy hit verifications (`POST /api/v1/search/verify-hit`) bind reviewer identity directly to the authenticated session context (`f"{identity.user_id} ({identity.role})"`), discarding untrusted client-supplied identity strings to guarantee untampered audit logs.

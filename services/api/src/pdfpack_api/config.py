@@ -27,9 +27,6 @@ class Settings(BaseSettings):
     REQUIRE_AUTH: bool = True
     APP_ACCESS_PASSWORD: str = "pdfpack2026"
     DEFAULT_USER_ROLE: str = "user"
-    WEBAUTHN_RP_ID: Optional[str] = None
-    WEBAUTHN_RP_NAME: str = "PDFpack"
-    WEBAUTHN_ORIGINS: List[str] = []
     PUBLIC_BASE_URL: Optional[str] = None
     SERVICE_API_KEY: Optional[str] = None
     ALLOWED_CORS_ORIGINS: List[str] = ["http://localhost", "http://127.0.0.1", "http://localhost:3000"]

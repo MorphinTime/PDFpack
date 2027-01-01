@@ -48,7 +48,6 @@ export const AUDIT_ACTION_FILTER_OPTIONS: ReadonlyArray<AuditActionFilterOption>
   { value: 'succeeded', label: 'Successful sign-ins' },
   { value: 'failed', label: 'Failed sign-ins' },
   { value: 'auth.logout', label: 'Sign-outs' },
-  { value: 'auth.passkey', label: 'Passkey changes' },
   { value: 'auth.pin', label: 'PIN changes' },
   { value: 'auth.sessions', label: 'Device sign-outs' },
   { value: 'auth.register', label: 'New registrations' },
@@ -144,9 +143,6 @@ function friendlyResourceNoun(resourceType: string | null | undefined): string {
     case 'session':
     case 'sessions':
       return 'Session';
-    case 'webauthn_credential':
-    case 'passkey':
-      return 'Passkey';
     case 'app_settings':
     case 'settings':
       return 'Settings';
@@ -191,10 +187,6 @@ function formatFailureReason(reason: unknown): string | null {
     case 'locked':
     case 'account_locked':
       return 'Account temporarily locked';
-    case 'unknown_credential':
-      return 'Passkey was not recognized';
-    case 'verification_failed':
-      return 'Passkey check failed';
     default:
       if (r.startsWith('status_')) {
         const status = r.slice('status_'.length).replace(/_/g, ' ');
@@ -284,10 +276,8 @@ export function formatAuditActionLabel(action: string): string {
   const a = (action || '').toLowerCase();
   switch (a) {
     case 'auth.login.pin.succeeded':
-    case 'auth.login.passkey.succeeded':
       return 'Signed in';
     case 'auth.login.pin.failed':
-    case 'auth.login.passkey.failed':
       return 'Failed sign-in';
     case 'auth.logout':
       return 'Signed out';
@@ -295,10 +285,6 @@ export function formatAuditActionLabel(action: string): string {
       return 'Signed out everywhere';
     case 'auth.pin.changed':
       return 'PIN updated';
-    case 'auth.passkey.added':
-      return 'Passkey added';
-    case 'auth.passkey.removed':
-      return 'Passkey removed';
     case 'auth.register.approved':
     case 'auth.register.pending':
       return 'New account';
@@ -357,20 +343,11 @@ function formatSummaryAndNote(
   switch (action) {
     case 'auth.login.pin.succeeded':
       return { summary: `${actor} signed in with a PIN`, note: null };
-    case 'auth.login.passkey.succeeded':
-      return { summary: `${actor} signed in with a passkey`, note: null };
     case 'auth.login.pin.failed':
       return {
         summary: actor === 'Someone (not signed in)'
           ? 'Failed PIN sign-in attempt'
           : `${actor} had a failed PIN sign-in attempt`,
-        note: formatFailureReason(meta.reason),
-      };
-    case 'auth.login.passkey.failed':
-      return {
-        summary: actor === 'Someone (not signed in)'
-          ? 'Failed passkey sign-in attempt'
-          : `${actor} had a failed passkey sign-in attempt`,
         note: formatFailureReason(meta.reason),
       };
     case 'auth.logout':
@@ -379,15 +356,6 @@ function formatSummaryAndNote(
       return { summary: `${actor} signed out from all devices`, note: null };
     case 'auth.pin.changed':
       return { summary: `${actor} changed their PIN`, note: null };
-    case 'auth.passkey.added': {
-      const label = typeof meta.label === 'string' && meta.label.trim() ? meta.label.trim() : null;
-      return {
-        summary: label ? `${actor} added passkey "${label}"` : `${actor} added a passkey`,
-        note: null,
-      };
-    }
-    case 'auth.passkey.removed':
-      return { summary: `${actor} removed a passkey`, note: null };
     case 'auth.register.approved':
       return { summary: `${actor} created an account and got access`, note: null };
     case 'auth.register.pending':
@@ -547,7 +515,6 @@ function buildTechnicalDetails(entry: AuditLogItem): AuditDetailField[] {
     user_agent: 'User agent',
     email: 'Email',
     reason: 'Reason',
-    label: 'Passkey label',
     attempt: 'Attempt',
     accountAttempts: 'Account attempts',
     source_document_id: 'Source document ID',

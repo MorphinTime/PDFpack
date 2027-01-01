@@ -151,19 +151,6 @@ describe('audit log plain-language formatting', () => {
     assert.equal(failed.note, 'Wrong PIN');
     assert.equal(failed.category, 'warning');
 
-    const passkey = formatAuditEntry(
-      makeEntry({
-        action: 'auth.passkey.added',
-        resourceType: 'webauthn_credential',
-        resourceId: 'abcdef0123456789abcdef0123456789',
-        metadata: { label: 'MacBook Touch ID' },
-      }),
-      actorMap,
-      now
-    );
-    assert.equal(passkey.summary, 'Janak Rathod added passkey "MacBook Touch ID"');
-    assert.equal(passkey.summary.includes('abcdef0123'), false);
-
     const bulk = formatAuditEntry(
       makeEntry({
         action: 'vault.bulk_delete',
