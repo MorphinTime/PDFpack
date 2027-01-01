@@ -126,6 +126,93 @@
   border-color: var(--ink) !important;
 }
 
+.header-btn-upload {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-btn-primary);
+  transition:
+    translate var(--dur-emphasis) var(--ease-spring-punch),
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring-punch);
+}
+
+.header-btn-upload svg,
+.header-btn-batch svg {
+  flex-shrink: 0;
+  transition:
+    translate var(--dur-normal) var(--ease-spring),
+    scale var(--dur-normal) var(--ease-spring),
+    color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .header-btn-upload:hover:not(:disabled) {
+    background-color: var(--primary-hover);
+    border-color: var(--primary-hover);
+    color: var(--on-primary);
+    box-shadow: var(--shadow-btn-primary-hover);
+  }
+
+  .header-btn-upload:hover:not(:disabled) svg {
+    translate: 0 -1.5px;
+  }
+
+  .header-btn-batch:hover:not(:disabled) svg {
+    translate: 0 -1px;
+    scale: 1.06;
+  }
+}
+
+.header-btn-upload:active:not(:disabled) {
+  background-color: var(--primary-active);
+  border-color: var(--primary-active);
+  color: var(--on-primary);
+  box-shadow: var(--shadow-btn-primary-press);
+  scale: var(--press-scale);
+  transition-duration: var(--dur-press-in);
+  transition-timing-function: var(--ease-press);
+}
+
+.header-btn-upload:focus-visible {
+  outline: 2px solid var(--focus-outline-on-primary);
+  outline-offset: 2px;
+  box-shadow: var(--shadow-btn-primary);
+}
+
+.header-btn-upload:disabled {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  opacity: 0.72;
+  cursor: wait;
+  box-shadow: var(--shadow-btn-primary);
+}
+
+.header-btn-batch {
+  color: var(--muted);
+  transition:
+    translate var(--dur-emphasis) var(--ease-spring-punch),
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    box-shadow var(--dur-fast) var(--ease-standard),
+    scale var(--dur-normal) var(--ease-spring-punch);
+}
+
+.header-btn-batch:active:not(:disabled) {
+  scale: var(--press-scale);
+  box-shadow: none;
+  transition-duration: var(--dur-press-in);
+  transition-timing-function: var(--ease-press);
+}
+
 /* ==========================================================================
    HEADER SEARCH CLUSTER (3 Clean Siblings: Input | Scope Toggle | Core CTA)
    ========================================================================== */

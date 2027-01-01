@@ -29,7 +29,7 @@ import { subscribeSheetReturned } from './SheetFlightOverlay';
 import { SpringWidth } from './SpringWidth';
 import { HeaderMenu } from './HeaderMenu';
 import { RollingNumber } from './RollingNumber';
-import { MagneticButton } from './ui/InteractiveEffects';
+import { ButtonProgressFill, MagneticButton } from './ui/InteractiveEffects';
 import { fetchSearchSuggestions } from '../lib/api';
 import { countActiveSearchFilters, extractExplicitNearDistance } from '../lib/searchOptions';
 import { classifyQueryClient } from './searchGuide';
@@ -549,33 +549,29 @@ export const Header: React.FC = () => {
               if (files.length > 0) await batchUploadFiles(files);
             }}
           />
-          <button
+          <MagneticButton
             type="button"
             onClick={() => window.document.getElementById('header-upload-pdf-input')?.click()}
             disabled={isUploading}
-            className="header-btn ui-btn-press"
-            style={{
-              backgroundColor: 'var(--primary)',
-              color: '#ffffff',
-              border: '1px solid var(--primary)',
-              fontWeight: 600,
-              whiteSpace: 'nowrap',
-            }}
+            aria-busy={isUploading}
+            className="header-btn header-btn-upload"
             title="Upload PDF to Vault"
           >
+            <ButtonProgressFill active={isUploading} />
             <Upload size={16} strokeWidth={2} aria-hidden="true" />
             <span>{isUploading ? 'Uploading…' : 'Upload PDF'}</span>
-          </button>
-          <button
+          </MagneticButton>
+          <MagneticButton
             type="button"
+            strength={4}
+            innerFactor={0.5}
             onClick={() => window.document.getElementById('header-batch-upload-input')?.click()}
-            className="header-btn"
-            style={{ whiteSpace: 'nowrap' }}
+            className="header-btn header-btn-batch"
             title="Open Batch Upload"
           >
-            <FolderPlus size={16} strokeWidth={1.8} color="var(--muted)" aria-hidden="true" />
+            <FolderPlus size={16} strokeWidth={1.8} aria-hidden="true" />
             <span>Batch Upload</span>
-          </button>
+          </MagneticButton>
         </div>
       </div>
 
