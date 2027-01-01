@@ -5,12 +5,13 @@ import { Trash2, X } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { useModalFocusTrap } from '../../components/useModalFocusTrap';
 import { useModalPresence } from '../../components/useModalPresence';
-import { formatUserStatusLabel, type AuthUser } from '../../lib/apiAuth';
+import { formatUserStatusLabel, type AuthUser, type WorkspaceSummary } from '../../lib/apiAuth';
 import styles from './admin.module.css';
 
 export type DeleteTarget =
   | { kind: 'request'; user: AuthUser }
-  | { kind: 'user'; user: AuthUser; documentCount: number | null };
+  | { kind: 'user'; user: AuthUser; documentCount: number | null }
+  | { kind: 'workspace'; workspace: WorkspaceSummary };
 
 interface AdminDeleteModalProps {
   target: DeleteTarget | null;
@@ -57,11 +58,33 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
 
   if (!shouldRender || !retainedTarget) return null;
 
-  const { user, kind } = retainedTarget;
-  const isRequest = kind === 'request';
-  const statusLabel = formatUserStatusLabel(user.status);
-  const docCount = retainedTarget.kind === 'user' ? retainedTarget.documentCount : null;
-  const hasWorkspace = Boolean(user.workspaceId);
+  const isWorkspace = retainedTarget.kind === 'workspace';
+  const isRequest = retainedTarget.kind === 'request';
+  const user = retainedTarget.kind === 'workspace' ? null : retainedTarget.user;
+  const workspace = retainedTarget.kind === 'workspace' ? retainedTarget.workspace : null;
+  const statusLabel = user
+    ? formatUserStatusLabel(user.status)
+    : workspace
+    ? formatUserStatusLabel(workspace.ownerStatus)
+    : 'Waiting';
+  const docCount =
+    retainedTarget.kind === 'user'
+      ? retainedTarget.documentCount
+      : workspace
+      ? workspace.documentCount
+      : null;
+  const hasWorkspace = isWorkspace || Boolean(user?.workspaceId);
+
+  const modalTitle = isWorkspace ? 'Delete workspace?' : isRequest ? 'Delete request?' : 'Delete user?';
+  const confirmLabel = busy
+    ? 'Deleting'
+    : isWorkspace
+    ? 'Delete workspace'
+    : isRequest
+    ? 'Delete request'
+    : workspaceAction === 'delete' && hasWorkspace
+    ? 'Delete user and files'
+    : 'Delete user';
 
   return (
     <div
@@ -87,7 +110,7 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
               <Trash2 size={17} strokeWidth={1.75} />
             </div>
             <h2 id={titleId} className={styles.confirmTitle}>
-              {isRequest ? 'Delete request?' : 'Delete user?'}
+              {modalTitle}
             </h2>
           </div>
           <button
@@ -103,27 +126,49 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
 
         <div id={descId} className={styles.confirmBody}>
           <p className={styles.confirmText}>
-            {isRequest
+            {isWorkspace && workspace
+              ? `This permanently deletes workspace ${workspace.id} and removes all PDFs and exports inside it. This cannot be undone.`
+              : isRequest && user
               ? `This permanently deletes ${user.name}’s ${statusLabel.toLowerCase()} request record. Any active sign-in link or session is revoked right away.`
-              : `This permanently deletes ${user.name}’s account and signs them out right away. They will not be able to sign in again.`}
+              : user
+              ? `This permanently deletes ${user.name}’s account and signs them out right away. They will not be able to sign in again.`
+              : ''}
           </p>
 
           <div className={styles.confirmMeta}>
-            <span>
-              <strong>{user.name}</strong> · {isRequest ? statusLabel : user.role === 'admin' ? 'Admin' : 'User'}
-            </span>
-            <span className={styles.mono}>{user.email}</span>
-            {!isRequest && hasWorkspace && (
-              <span>
-                Workspace: <span className={styles.mono}>{user.workspaceId}</span>
-                {docCount !== null ? ` (${docCount} ${docCount === 1 ? 'file' : 'files'})` : ''}
-              </span>
-            )}
+            {workspace ? (
+              <>
+                <span>
+                  <strong>{workspace.ownerName}</strong> · {statusLabel}
+                </span>
+                <span className={styles.mono}>{workspace.ownerEmail}</span>
+                <span>
+                  Workspace: <span className={styles.mono}>{workspace.id}</span> (
+                  {workspace.documentCount} {workspace.documentCount === 1 ? 'file' : 'files'})
+                </span>
+              </>
+            ) : user ? (
+              <>
+                <span>
+                  <strong>{user.name}</strong> ·{' '}
+                  {isRequest ? statusLabel : user.role === 'admin' ? 'Admin' : 'User'}
+                </span>
+                <span className={styles.mono}>{user.email}</span>
+                {!isRequest && hasWorkspace && (
+                  <span>
+                    Workspace: <span className={styles.mono}>{user.workspaceId}</span>
+                    {docCount !== null ? ` (${docCount} ${docCount === 1 ? 'file' : 'files'})` : ''}
+                  </span>
+                )}
+              </>
+            ) : null}
           </div>
 
-          {!isRequest && hasWorkspace && (
+          {!isWorkspace && !isRequest && hasWorkspace && (
             <fieldset className={styles.confirmChoiceGroup}>
-              <legend className={styles.confirmChoiceLegend}>What should happen to their workspace files?</legend>
+              <legend className={styles.confirmChoiceLegend}>
+                What should happen to their workspace files?
+              </legend>
               <label
                 className={`${styles.confirmChoice} ${workspaceAction === 'keep' ? styles.confirmChoiceActive : ''}`}
               >
@@ -137,7 +182,7 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
                   disabled={busy}
                 />
                 <span>
-                  <span className={styles.confirmChoiceLabel}>Keep workspace files (safer)</span>
+                  <span className={styles.confirmChoiceLabel}>Keep workspace files</span>
                   <span className={styles.confirmChoiceDesc}>
                     Removes the account only. Existing PDFs and exports stay stored on the server.
                   </span>
@@ -167,26 +212,18 @@ export function AdminDeleteModal({ target, busy, onCancel, onConfirm }: AdminDel
         </div>
 
         <div className={styles.confirmFooter}>
-          <Button ref={cancelBtnRef} variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
+          <Button ref={cancelBtnRef} variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
-          <button
-            type="button"
-            className={styles.dangerBtn}
-            onClick={() => onConfirm(isRequest ? 'keep' : workspaceAction)}
+          <Button
+            variant="primary"
+            size="sm"
+            leadingIcon={<Trash2 size={14} strokeWidth={1.75} />}
+            onClick={() => onConfirm(isWorkspace ? 'delete' : isRequest ? 'keep' : workspaceAction)}
             disabled={busy}
           >
-            <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>
-              {busy
-                ? 'Deleting...'
-                : isRequest
-                ? 'Delete request'
-                : workspaceAction === 'delete' && hasWorkspace
-                ? 'Delete user and files'
-                : 'Delete user'}
-            </span>
-          </button>
+            {confirmLabel}
+          </Button>
         </div>
       </div>
     </div>

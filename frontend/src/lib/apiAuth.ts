@@ -31,7 +31,7 @@ export interface UserStatusCounts {
 export interface DeleteRecordResponse {
   deleted: boolean;
   id: string;
-  kind: 'request' | 'user';
+  kind: 'request' | 'user' | 'workspace';
   previousStatus: string;
   workspaceAction: 'kept' | 'deleted' | 'none';
   workspaceId: string | null;
@@ -488,6 +488,18 @@ export async function adminDeleteUser(
     method: 'DELETE',
   });
   if (!res.ok) throw await parseError(res, 'Could not delete user.');
+  return res.json();
+}
+
+export async function adminDeleteWorkspace(
+  workspaceId: string,
+  confirm = true
+): Promise<DeleteRecordResponse> {
+  const qs = new URLSearchParams({ confirm: confirm ? 'true' : 'false' });
+  const res = await apiFetch(`${API_BASE}/admin/workspaces/${encodeURIComponent(workspaceId)}?${qs.toString()}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw await parseError(res, 'Could not delete workspace.');
   return res.json();
 }
 

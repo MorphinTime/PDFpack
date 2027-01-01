@@ -316,6 +316,8 @@ export function formatAuditActionLabel(action: string): string {
       return 'Request deleted';
     case 'admin.user.deleted':
       return 'User deleted';
+    case 'admin.workspace.deleted':
+      return 'Workspace deleted';
     case 'admin.user.role_changed':
       return 'Role changed';
     case 'admin.settings.approval_toggle':
@@ -424,6 +426,12 @@ function formatSummaryAndNote(
             : 'Workspace files kept';
       }
       return { summary: `${actor} deleted a user account`, note };
+    }
+    case 'admin.workspace.deleted': {
+      const docCount = typeof meta.documentCount === 'number' ? meta.documentCount : 0;
+      const note =
+        docCount > 0 ? `Deleted ${pluralize(docCount, 'file', 'files')} inside` : 'No files inside';
+      return { summary: `${actor} deleted a workspace`, note };
     }
     case 'admin.user.role_changed': {
       const newRole = typeof meta.newRole === 'string' ? meta.newRole : typeof meta.role === 'string' ? meta.role : '';

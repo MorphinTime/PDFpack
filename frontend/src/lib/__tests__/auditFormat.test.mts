@@ -123,6 +123,20 @@ describe('audit log plain-language formatting', () => {
     assert.equal(deletedUser.summary, 'Janak Rathod deleted a user account');
     assert.equal(deletedUser.note, 'Workspace files deleted (2 files)');
 
+    const deletedWs = formatAuditEntry(
+      makeEntry({
+        action: 'admin.workspace.deleted',
+        resourceType: 'workspace',
+        resourceId: 'ws_1234567890abcdef',
+        metadata: { ownerRole: 'user', ownerStatus: 'approved', workspaceAction: 'deleted', documentCount: 3 },
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(deletedWs.actionLabel, 'Workspace deleted');
+    assert.equal(deletedWs.summary, 'Janak Rathod deleted a workspace');
+    assert.equal(deletedWs.note, 'Deleted 3 files inside');
+
     const failed = formatAuditEntry(
       makeEntry({
         actorId: 'anonymous',
@@ -218,9 +232,9 @@ describe('audit log plain-language formatting', () => {
     assert.match(css, /position:\s*sticky;/);
     assert.match(css, /prefers-reduced-motion:\s*reduce/);
     assert.match(css, /@media \(hover:\s*hover\) and \(pointer:\s*fine\)/);
-    assert.match(tsx, /htmlFor="audit-action-filter"/);
+    assert.match(tsx, /id="audit-action-filter"/);
     assert.match(tsx, /htmlFor="audit-search-input"/);
-    assert.match(tsx, /htmlFor="audit-page-size"/);
+    assert.match(tsx, /id="audit-page-size"/);
     assert.match(tsx, /Clear filters/);
     assert.match(tsx, /aria-expanded=\{isOpen\}/);
   });

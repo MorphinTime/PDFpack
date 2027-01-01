@@ -178,7 +178,7 @@
 
 .input {
   width: 100%;
-  min-height: 40px;
+  min-height: 38px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-control);
@@ -186,11 +186,25 @@
   font-size: var(--text-base);
   color: var(--ink);
   background-color: var(--surface);
-  transition: border-color 150ms ease-out;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .input:hover:not(:disabled) {
+    border-color: var(--border-control-hover);
+  }
+}
+
+.input:disabled {
+  background-color: var(--bg-disabled);
+  border-color: var(--border-disabled);
+  color: var(--text-disabled);
+  opacity: 0.72;
+  cursor: not-allowed;
 }
 
 .input:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--focus-outline-color);
   outline-offset: 2px;
 }
 

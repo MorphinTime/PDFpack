@@ -56,7 +56,7 @@ class UserActionResponse(BaseModel):
 class DeleteRecordResponse(BaseModel):
     deleted: bool
     id: str
-    kind: Literal["request", "user"]
+    kind: Literal["request", "user", "workspace"]
     previousStatus: str
     workspaceAction: Literal["kept", "deleted", "none"]
     workspaceId: Optional[str] = None
@@ -88,7 +88,7 @@ class WorkspacesResponse(BaseModel):
 
 
 def _map_domain_error(exc: AuthDomainError) -> HTTPException:
-    if exc.code == "USER_NOT_FOUND":
+    if exc.code in ("USER_NOT_FOUND", "WORKSPACE_NOT_FOUND"):
         return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=exc.message)
     return HTTPException(
         status_code=status.HTTP_409_CONFLICT,
@@ -358,3 +358,41 @@ async def list_audit_logs(
 async def list_workspaces():
     rows = await asyncio.to_thread(repo.list_workspaces_summary)
     return WorkspacesResponse(data=rows)
+
+
+@router.delete("/workspaces/{workspace_id}", response_model=DeleteRecordResponse)
+async def delete_workspace(
+    workspace_id: str,
+    request: Request,
+    confirm: bool = Query(default=False),
+    identity: UserIdentity = Depends(require_role(["admin"])),
+):
+    enforce_same_origin(request)
+    if not confirm:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "CONFIRMATION_REQUIRED",
+                "message": "Confirm deletion before removing this workspace.",
+            },
+        )
+    try:
+        target = await asyncio.to_thread(
+            repo.check_can_delete_workspace,
+            workspace_id=workspace_id,
+            actor_id=identity.user_id,
+        )
+        owner_id = target.get("ownerUserId")
+        if owner_id:
+            await revoke_user_sessions_async(str(owner_id))
+        deleted_docs = await asyncio.to_thread(_delete_workspace_documents_sync, workspace_id)
+        result = await asyncio.to_thread(
+            repo.delete_workspace_record,
+            workspace_id=workspace_id,
+            actor_id=identity.user_id,
+            actor_role=identity.role,
+            deleted_documents=deleted_docs,
+        )
+        return DeleteRecordResponse(**result)
+    except AuthDomainError as exc:
+        raise _map_domain_error(exc)

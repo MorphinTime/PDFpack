@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { Select } from '../../components/ui/Select';
 import type { AuditLogItem, PaginationMeta } from '../../lib/apiAuth';
 import {
   AUDIT_ACTION_FILTER_OPTIONS,
@@ -271,23 +272,19 @@ export function AuditLogPanel({
     >
       <div className={styles.filterBar}>
         <div className={styles.filterGrid}>
-          <div className={styles.field}>
-            <label htmlFor="audit-action-filter" className={styles.label}>
-              Event type
-            </label>
-            <select
-              id="audit-action-filter"
-              className={styles.select}
-              value={actionFilter}
-              onChange={(e) => onActionFilterChange(e.target.value)}
-            >
-              {AUDIT_ACTION_FILTER_OPTIONS.map((opt) => (
-                <option key={opt.value || 'all'} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <Select
+            id="audit-action-filter"
+            label="Event type"
+            value={actionFilter}
+            onChange={(e) => onActionFilterChange(e.target.value)}
+            wrapClassName={styles.field}
+          >
+            {AUDIT_ACTION_FILTER_OPTIONS.map((opt) => (
+              <option key={opt.value || 'all'} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </Select>
 
           <div className={styles.field}>
             <label htmlFor="audit-search-input" className={styles.label}>
@@ -303,23 +300,19 @@ export function AuditLogPanel({
             />
           </div>
 
-          <div className={styles.field}>
-            <label htmlFor="audit-page-size" className={styles.label}>
-              Per page
-            </label>
-            <select
-              id="audit-page-size"
-              className={styles.select}
-              value={String(pageSize)}
-              onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            >
-              {AUDIT_PAGE_SIZE_OPTIONS.map((size) => (
-                <option key={size} value={String(size)}>
-                  {size} rows
-                </option>
-              ))}
-            </select>
-          </div>
+          <Select
+            id="audit-page-size"
+            label="Per page"
+            value={String(pageSize)}
+            onChange={(e) => onPageSizeChange(Number(e.target.value))}
+            wrapClassName={styles.field}
+          >
+            {AUDIT_PAGE_SIZE_OPTIONS.map((size) => (
+              <option key={size} value={String(size)}>
+                {size} rows
+              </option>
+            ))}
+          </Select>
 
           <div className={styles.clearSlot}>
             <Button
@@ -338,7 +331,7 @@ export function AuditLogPanel({
         <div className={styles.summaryBar}>
           <div className={styles.summaryLeft}>
             <span className={styles.resultCount} aria-live="polite">
-              {loading ? 'Loading events…' : rangeText}
+              {loading ? 'Loading events' : rangeText}
             </span>
             <Button
               size="sm"
@@ -403,7 +396,7 @@ export function AuditLogPanel({
                   <th scope="col">What happened</th>
                   <th scope="col">Who</th>
                   <th scope="col">Area</th>
-                  <th scope="col" className={styles.thRight}>Details</th>
+                  <th scope="col" className={styles.thRight}>Action</th>
                 </tr>
               </thead>
               <tbody>
