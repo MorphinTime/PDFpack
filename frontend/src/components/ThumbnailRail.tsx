@@ -427,6 +427,7 @@ export const ThumbnailRail: React.FC = () => {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
+                      e.stopPropagation();
                       setActivePage(pg.page_number);
                     }
                   }}
