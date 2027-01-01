@@ -6,6 +6,7 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  LogOut,
   RefreshCw,
   Shield,
   Trash2,
@@ -13,6 +14,7 @@ import {
 import { BrandMark } from '../login/BrandMark';
 import { Button } from '../../components/ui/Button';
 import { Switch } from '../../components/ui/Switch';
+import { logoutWorkstation } from '../../lib/api';
 import {
   adminDeleteRequest,
   adminDeleteUser,
@@ -71,6 +73,7 @@ export default function AdminPage() {
     return t === 'users' || t === 'workspaces' || t === 'settings' || t === 'audit' ? t : 'users';
   });
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -428,6 +431,16 @@ export default function AdminPage() {
 
   const activeAdminCount = users.filter((u) => u.role === 'admin' && normalizeUserStatus(u.status) === 'approved').length;
 
+  const handleSignOut = useCallback(async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await logoutWorkstation();
+    } catch {
+      setSigningOut(false);
+    }
+  }, [signingOut]);
+
   return (
     <div className={styles.page}>
       <header className={styles.topbar}>
@@ -436,10 +449,22 @@ export default function AdminPage() {
           <h1 className={styles.title}>PDFpack</h1>
           <span className={styles.badge}>Admin</span>
         </div>
-        <Link href="/" className={`btn-ghost btn-sm ${styles.backLink}`}>
-          <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
-          <span>Back to workspace</span>
-        </Link>
+        <div className={styles.topbarActions}>
+          <Link href="/" className={`btn-ghost btn-sm ${styles.backLink}`}>
+            <ArrowLeft size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>Back to workspace</span>
+          </Link>
+          <button
+            type="button"
+            className="btn-ghost btn-sm btn-danger-icon"
+            disabled={signingOut}
+            aria-busy={signingOut}
+            onClick={() => void handleSignOut()}
+          >
+            <LogOut size={15} strokeWidth={1.75} aria-hidden="true" />
+            <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
+          </button>
+        </div>
       </header>
 
       <main className={styles.main}>

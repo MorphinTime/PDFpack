@@ -110,9 +110,22 @@ describe('auth & admin frontend guardrails', () => {
     assert.equal(src.includes('>{ws.id}<'), false);
     assert.equal(modal.includes('{user.workspaceId}'), false);
     assert.equal(modal.includes('{workspace.id}'), false);
+    assert.match(src, /logoutWorkstation/);
+    assert.match(src, /Sign out/);
     assert.match(css, /flex-wrap:\s*nowrap;/);
     assert.match(css, /\.actionApprove/);
     assert.match(css, /\.actionDanger/);
+  });
+
+  it('hides raw ws_ session ID in HeaderMenu and gates WorkPack counts until Vault sync finishes', () => {
+    const headerMenu = fs.readFileSync(path.join(SRC_ROOT, 'src/components/HeaderMenu.tsx'), 'utf8');
+    const workpack = fs.readFileSync(path.join(SRC_ROOT, 'src/components/WorkPackManifest.tsx'), 'utf8');
+    assert.equal(headerMenu.includes('pdfpack_workstation_session_id'), false, 'HeaderMenu must not show raw ws_ session ID');
+    assert.equal(headerMenu.includes('shortSessionId'), false, 'HeaderMenu must not render sliced ws_ ID');
+    assert.match(headerMenu, /hasLoadedVault/);
+    assert.match(workpack, /isSyncingWorkpack = !hasLoadedVault/);
+    assert.match(workpack, /!isSyncingWorkpack && workpackSheets\.length > 0/);
+    assert.match(workpack, /Syncing WorkPack/);
   });
 
   it('removes Lock completely and places a single Sign out action in HeaderMenu', () => {
