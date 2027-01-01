@@ -81,7 +81,47 @@ describe('audit log plain-language formatting', () => {
       now
     );
     assert.equal(approved.summary, 'Janak Rathod approved Alex Rivera’s account');
-    assert.equal(approved.actionLabel, 'User approved');
+    assert.equal(approved.actionLabel, 'Approved');
+
+    const legacyDisabled = formatAuditEntry(
+      makeEntry({
+        action: 'admin.user.disabled',
+        resourceType: 'user',
+        resourceId: 'usr_2222333344445555',
+        metadata: {},
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(legacyDisabled.actionLabel, 'Rejected');
+    assert.equal(legacyDisabled.summary, 'Janak Rathod rejected Alex Rivera’s account');
+
+    const deletedReq = formatAuditEntry(
+      makeEntry({
+        action: 'admin.request.deleted',
+        resourceType: 'request',
+        resourceId: 'usr_2222333344445555',
+        metadata: { previousStatus: 'pending', workspaceAction: 'none', documentCount: 0 },
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(deletedReq.actionLabel, 'Request deleted');
+    assert.equal(deletedReq.summary, 'Janak Rathod deleted a waiting request');
+
+    const deletedUser = formatAuditEntry(
+      makeEntry({
+        action: 'admin.user.deleted',
+        resourceType: 'user',
+        resourceId: 'usr_2222333344445555',
+        metadata: { previousStatus: 'approved', workspaceAction: 'deleted', documentCount: 2 },
+      }),
+      actorMap,
+      now
+    );
+    assert.equal(deletedUser.actionLabel, 'User deleted');
+    assert.equal(deletedUser.summary, 'Janak Rathod deleted a user account');
+    assert.equal(deletedUser.note, 'Workspace files deleted (2 files)');
 
     const failed = formatAuditEntry(
       makeEntry({

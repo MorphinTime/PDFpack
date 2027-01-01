@@ -50,6 +50,7 @@ def isolated_env(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://pdfpack.test")
 
     auth_routes._login_attempts_fallback.clear()
+    auth_routes._register_attempts_fallback.clear()
     auth_service._challenge_fallback.clear()
     auth_service._user_revoked_after_fallback.clear()
 
@@ -273,24 +274,26 @@ def test_atomic_idempotent_approve_and_state_transitions(isolated_env):
     assert len(ws_ids) == 1 and None not in ws_ids
     assert [r.json()["idempotent"] for r in results].count(False) == 1
 
-    # Rejecting an approved user fails with 409 INVALID_TRANSITION
-    bad_reject = client.post(f"/api/v1/admin/users/{uid}/reject", cookies={"pdfpack_session": admin_cookie})
-    assert bad_reject.status_code == 409
-
-    # Self-disable & last-admin disable blocked
+    # Self-reject & last-admin reject blocked (legacy /disable alias maps to /reject)
     self_dis = client.post(f"/api/v1/admin/users/{admin_id}/disable", cookies={"pdfpack_session": admin_cookie})
     assert self_dis.status_code == 409
 
-    # Disable approved user revokes existing session immediately
+    # Rejecting an approved user revokes existing session immediately (3-status model: Waiting/Approved/Rejected)
     login_ok = client.post("/api/v1/auth/login", json={"email": "pending@pdfpack.test", "pin": "445566"})
     assert login_ok.status_code == 200
     user_cookie = login_ok.cookies.get("pdfpack_session")
 
+    rej = client.post(f"/api/v1/admin/users/{uid}/reject", cookies={"pdfpack_session": admin_cookie})
+    assert rej.status_code == 200
+    assert rej.json()["user"]["status"] == "rejected"
+
+    # Legacy /disable alias also yields 'rejected' idempotently
     dis = client.post(f"/api/v1/admin/users/{uid}/disable", cookies={"pdfpack_session": admin_cookie})
     assert dis.status_code == 200
-    assert dis.json()["user"]["status"] == "disabled"
+    assert dis.json()["user"]["status"] == "rejected"
+    assert dis.json()["idempotent"] is True
 
-    # Disabled user's existing cookie is rejected on protected endpoint & login
+    # Rejected user's existing cookie is rejected on protected endpoint & login
     assert client.get("/api/v1/auth/account", cookies={"pdfpack_session": user_cookie}).status_code == 401
     assert client.post("/api/v1/auth/login", json={"email": "pending@pdfpack.test", "pin": "445566"}).status_code == 403
 

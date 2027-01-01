@@ -1,0 +1,384 @@
+"""
+Tests for the simplified 3-status Admin model (Waiting / Approved / Rejected) and full Admin control:
+- Legacy 'disabled' row migration & safe read normalization
+- Global status counts in GET /api/v1/admin/users
+- Delete request record (confirmation required, session revocation, audit without PII)
+- Delete user record (confirmation required, keep vs delete workspace files, session revocation, audit without PII)
+- Safety guards: last-admin guard and self-delete / self-reject lockout guard
+- Authorization: non-admin cannot delete requests or users
+- Legacy /disable and /enable aliases map cleanly to rejected / approved
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pdfpack_api.config import settings
+from pdfpack_api.main import app
+from pdfpack_api.routes import admin as admin_routes
+from pdfpack_api.routes import auth as auth_routes
+from pdfpack_api.services import auth_service
+from pdfpack_common.repository import DurableRepository
+
+
+@pytest.fixture()
+def isolated_admin_env(tmp_path, monkeypatch):
+    test_db = tmp_path / "test_admin_3status.db"
+    test_repo = DurableRepository(db_path=test_db)
+
+    import pdfpack_api.repository as repo_mod
+
+    monkeypatch.setattr(repo_mod, "repo", test_repo)
+    monkeypatch.setattr(auth_routes, "repo", test_repo)
+    monkeypatch.setattr(admin_routes, "repo", test_repo)
+    monkeypatch.setattr(settings, "REQUIRE_AUTH", True)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "test")
+    monkeypatch.setattr(settings, "REDIS_URL", "")
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://pdfpack.test")
+
+    auth_routes._login_attempts_fallback.clear()
+    auth_routes._register_attempts_fallback.clear()
+    auth_service._challenge_fallback.clear()
+    auth_service._user_revoked_after_fallback.clear()
+
+    client = TestClient(app)
+    yield client, test_repo, tmp_path
+
+
+def _setup_admin(client: TestClient, email: str = "admin@pdfpack.test", pin: str = "123456"):
+    res = client.post(
+        "/api/v1/auth/setup",
+        json={"name": "Main Admin", "email": email, "pin": pin, "rememberMe": True},
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["user"], res.cookies.get("pdfpack_session")
+
+
+def _register_user(client: TestClient, name: str, email: str, pin: str = "246810"):
+    res = client.post(
+        "/api/v1/auth/register",
+        json={"name": name, "email": email, "pin": pin, "rememberMe": True},
+    )
+    assert res.status_code == 201, res.text
+    return res.json()["user"]
+
+
+def test_legacy_disabled_migration_and_read_normalization(isolated_admin_env):
+    client, test_repo, _ = isolated_admin_env
+    _, admin_cookie = _setup_admin(client)
+
+    legacy_id = f"usr_legacy_{uuid4().hex[:8]}"
+    now = datetime.now(timezone.utc).isoformat()
+    with sqlite3.connect(str(test_repo.db_path)) as conn:
+        conn.execute(
+            """
+            INSERT INTO users (
+                id, name, email, role, status, workspace_id, pin_hash,
+                failed_pin_attempts, locked_until, created_at, updated_at
+            ) VALUES (?, ?, ?, 'user', 'disabled', NULL, NULL, 0, NULL, ?, ?)
+            """,
+            (legacy_id, "Legacy User", "legacy@pdfpack.test", now, now),
+        )
+        conn.commit()
+
+    # Before re-init migration, reads and filters still treat 'disabled' as 'rejected'
+    before = client.get("/api/v1/admin/users?status=rejected", cookies={"pdfpack_session": admin_cookie})
+    assert before.status_code == 200
+    body_before = before.json()
+    assert any(u["id"] == legacy_id and u["status"] == "rejected" for u in body_before["data"])
+    assert body_before["counts"]["rejected"] == 1
+
+    # Re-running _init_db() migrates legacy 'disabled' rows to 'rejected' safely with no data loss
+    test_repo._init_db()
+    with sqlite3.connect(str(test_repo.db_path)) as conn:
+        row = conn.execute("SELECT status, email FROM users WHERE id = ?", (legacy_id,)).fetchone()
+    assert row is not None
+    assert row[0] == "rejected"
+    assert row[1] == "legacy@pdfpack.test"
+
+    # Filtering by legacy ?status=disabled still works and returns the rejected row
+    by_legacy = client.get("/api/v1/admin/users?status=disabled", cookies={"pdfpack_session": admin_cookie})
+    assert by_legacy.status_code == 200
+    assert any(u["id"] == legacy_id and u["status"] == "rejected" for u in by_legacy.json()["data"])
+
+    # Admin can approve a migrated rejected user cleanly via /approve or legacy /enable
+    enabled = client.post(f"/api/v1/admin/users/{legacy_id}/enable", cookies={"pdfpack_session": admin_cookie})
+    assert enabled.status_code == 200
+    assert enabled.json()["user"]["status"] == "approved"
+    assert enabled.json()["user"]["workspaceId"] is not None
+
+
+def test_delete_request_confirmation_audit_and_authz(isolated_admin_env):
+    client, test_repo, _ = isolated_admin_env
+    _, admin_cookie = _setup_admin(client)
+    req_user = _register_user(client, "Waiting Req", "waiting@pdfpack.test")
+
+    # Approve another user to test non-admin authorization
+    regular = _register_user(client, "Regular User", "regular@pdfpack.test")
+    assert client.post(
+        f"/api/v1/admin/users/{regular['id']}/approve",
+        cookies={"pdfpack_session": admin_cookie},
+    ).status_code == 200
+    user_login = client.post("/api/v1/auth/login", json={"email": "regular@pdfpack.test", "pin": "246810"})
+    assert user_login.status_code == 200
+    user_cookie = user_login.cookies.get("pdfpack_session")
+
+    # Non-admin cannot delete request or user
+    assert client.delete(
+        f"/api/v1/admin/requests/{req_user['id']}?confirm=true",
+        cookies={"pdfpack_session": user_cookie},
+    ).status_code == 403
+    assert client.delete(
+        f"/api/v1/admin/users/{regular['id']}?confirm=true&workspaceAction=keep",
+        cookies={"pdfpack_session": user_cookie},
+    ).status_code == 403
+
+    # Confirmation required
+    no_confirm = client.delete(
+        f"/api/v1/admin/requests/{req_user['id']}",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert no_confirm.status_code == 400
+    assert no_confirm.json()["error"]["code"] == "CONFIRMATION_REQUIRED"
+
+    # Cannot delete approved user via /requests/{id}
+    wrong_kind = client.delete(
+        f"/api/v1/admin/requests/{regular['id']}?confirm=true",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert wrong_kind.status_code == 409
+    assert wrong_kind.json()["error"]["code"] == "NOT_A_REQUEST"
+
+    # Delete waiting request succeeds
+    deleted = client.delete(
+        f"/api/v1/admin/requests/{req_user['id']}?confirm=true",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True
+    assert deleted.json()["kind"] == "request"
+    assert test_repo.get_user_by_id(req_user["id"]) is None
+
+    # Audit log contains admin.request.deleted with NO email/name/PII
+    logs, _ = test_repo.list_audit_logs(action="admin.request.deleted")
+    assert len(logs) == 1
+    meta = logs[0]["metadata"]
+    assert meta["previousStatus"] == "pending"
+    assert "email" not in meta
+    assert "name" not in meta
+
+
+def test_delete_user_workspace_keep_vs_delete_and_session_revocation(isolated_admin_env):
+    client, test_repo, tmp_path = isolated_admin_env
+    _, admin_cookie = _setup_admin(client)
+
+    # User A: delete with workspaceAction=keep
+    user_a = _register_user(client, "Keep Files", "keep@pdfpack.test")
+    app_a = client.post(
+        f"/api/v1/admin/users/{user_a['id']}/approve",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    ws_a = app_a.json()["user"]["workspaceId"]
+    login_a = client.post("/api/v1/auth/login", json={"email": "keep@pdfpack.test", "pin": "246810"})
+    cookie_a = login_a.cookies.get("pdfpack_session")
+
+    pdf_a = tmp_path / "doc_a.pdf"
+    pdf_a.write_bytes(b"%PDF-1.4\n%test\n")
+    doc_a_id = uuid4()
+    test_repo.create_document(
+        doc_id=doc_a_id,
+        filename="doc_a.pdf",
+        storage_path=str(pdf_a),
+        sha256="a" * 64,
+        file_size=pdf_a.stat().st_size,
+        organization_id="pdfpack_engineering_vault",
+        uploaded_by=user_a["id"],
+        workstation_id=ws_a,
+    )
+
+    # Confirmation required
+    assert client.delete(
+        f"/api/v1/admin/users/{user_a['id']}?workspaceAction=keep",
+        cookies={"pdfpack_session": admin_cookie},
+    ).status_code == 400
+
+    res_keep = client.delete(
+        f"/api/v1/admin/users/{user_a['id']}?confirm=true&workspaceAction=keep",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res_keep.status_code == 200
+    assert res_keep.json()["workspaceAction"] == "kept"
+    assert res_keep.json()["deletedDocuments"] == 0
+    assert res_keep.json()["documentCount"] == 1
+    assert test_repo.get_user_by_id(user_a["id"]) is None
+    assert test_repo.get_document(doc_a_id) is not None
+    assert pdf_a.exists()
+    # Session revoked immediately
+    assert client.get("/api/v1/auth/account", cookies={"pdfpack_session": cookie_a}).status_code == 401
+
+    # User B: delete with workspaceAction=delete
+    user_b = _register_user(client, "Delete Files", "del@pdfpack.test")
+    app_b = client.post(
+        f"/api/v1/admin/users/{user_b['id']}/approve",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    ws_b = app_b.json()["user"]["workspaceId"]
+    pdf_b = tmp_path / "doc_b.pdf"
+    pdf_b.write_bytes(b"%PDF-1.4\n%test-b\n")
+    doc_b_id = uuid4()
+    test_repo.create_document(
+        doc_id=doc_b_id,
+        filename="doc_b.pdf",
+        storage_path=str(pdf_b),
+        sha256="b" * 64,
+        file_size=pdf_b.stat().st_size,
+        organization_id="pdfpack_engineering_vault",
+        uploaded_by=user_b["id"],
+        workstation_id=ws_b,
+    )
+
+    res_del = client.delete(
+        f"/api/v1/admin/users/{user_b['id']}?confirm=true&workspaceAction=delete",
+        cookies={"pdfpack_session": admin_cookie},
+    )
+    assert res_del.status_code == 200
+    assert res_del.json()["workspaceAction"] == "deleted"
+    assert res_del.json()["deletedDocuments"] == 1
+    assert test_repo.get_user_by_id(user_b["id"]) is None
+    assert test_repo.get_document(doc_b_id) is None
+
+    # Audit entries contain no email/name/PII
+    logs, _ = test_repo.list_audit_logs(action="admin.user.deleted")
+    assert len(logs) == 2
+    for entry in logs:
+        assert "email" not in entry["metadata"]
+        assert "name" not in entry["metadata"]
+        assert entry["metadata"]["workspaceAction"] in ("kept", "deleted")
+
+
+def test_last_admin_and_self_lockout_guards(isolated_admin_env):
+    client, test_repo, _ = isolated_admin_env
+    admin1, admin1_cookie = _setup_admin(client)
+
+    # Cannot delete self
+    self_del = client.delete(
+        f"/api/v1/admin/users/{admin1['id']}?confirm=true&workspaceAction=keep",
+        cookies={"pdfpack_session": admin1_cookie},
+    )
+    assert self_del.status_code == 409
+    assert self_del.json()["error"]["code"] == "CANNOT_DELETE_SELF"
+
+    # Cannot reject self
+    self_rej = client.post(
+        f"/api/v1/admin/users/{admin1['id']}/reject",
+        cookies={"pdfpack_session": admin1_cookie},
+    )
+    assert self_rej.status_code == 409
+    assert self_rej.json()["error"]["code"] == "CANNOT_REJECT_SELF"
+
+    # Promote a second admin; now admin1 can delete admin2, then admin1 is blocked again as last admin
+    admin2 = _register_user(client, "Second Admin", "admin2@pdfpack.test")
+    assert client.post(
+        f"/api/v1/admin/users/{admin2['id']}/approve",
+        cookies={"pdfpack_session": admin1_cookie},
+    ).status_code == 200
+    assert client.patch(
+        f"/api/v1/admin/users/{admin2['id']}/role",
+        json={"role": "admin"},
+        cookies={"pdfpack_session": admin1_cookie},
+    ).status_code == 200
+
+    # Delete second admin succeeds (2 admins exist)
+    del2 = client.delete(
+        f"/api/v1/admin/users/{admin2['id']}?confirm=true&workspaceAction=keep",
+        cookies={"pdfpack_session": admin1_cookie},
+    )
+    assert del2.status_code == 200
+
+    # Now only 1 admin remains; even a different actor ID cannot delete the last active admin
+    from pdfpack_common.repositories.sqlite_auth import AuthDomainError
+
+    with pytest.raises(AuthDomainError) as last_err:
+        test_repo.delete_user_record(
+            user_id=admin1["id"],
+            actor_id="usr_external_admin",
+            actor_role="admin",
+            workspace_action="keep",
+        )
+    assert last_err.value.code == "LAST_ADMIN"
+
+    with pytest.raises(AuthDomainError) as last_rej:
+        test_repo.reject_user(
+            user_id=admin1["id"],
+            actor_id="usr_external_admin",
+            actor_role="admin",
+        )
+    assert last_rej.value.code == "LAST_ADMIN"
+
+
+def test_notify_unconfigured_preserves_request_and_hides_whatsapp(isolated_admin_env, monkeypatch):
+    client, test_repo, _ = isolated_admin_env
+    _setup_admin(client)
+    monkeypatch.setattr(settings, "ADMIN_WHATSAPP_NUMBER", "")
+
+    idem_key = f"req_{uuid4().hex}"
+    r1 = client.post(
+        "/api/v1/auth/register",
+        headers={"Idempotency-Key": idem_key},
+        json={"name": "No Notify User", "email": "nonotify@pdfpack.test", "pin": "135790"},
+    )
+    assert r1.status_code == 201
+    b1 = r1.json()
+    assert b1["status"] == "pending"
+    assert b1["notifyAvailable"] is False
+    assert b1["notifyUrl"] is None
+    assert "whatsapp" not in r1.text.lower()
+    assert "wa.me" not in r1.text.lower()
+
+    # Duplicate submit with same Idempotency-Key replays cleanly without creating a second row
+    r2 = client.post(
+        "/api/v1/auth/register",
+        headers={"Idempotency-Key": idem_key},
+        json={"name": "No Notify User", "email": "nonotify@pdfpack.test", "pin": "135790"},
+    )
+    assert r2.status_code == 201
+    assert r2.json()["user"]["id"] == b1["user"]["id"]
+    assert test_repo.get_user_by_email("nonotify@pdfpack.test") is not None
+
+    # Invalid notify ticket returns generic message without mentioning WhatsApp
+    bad = client.get("/api/v1/auth/notify-admin?ticket=invalid_ticket_value")
+    assert bad.status_code == 400
+    assert "whatsapp" not in bad.text.lower()
+
+    # POST /api/v1/auth/notify-admin works persistently in-app even when external provider is not configured
+    ticket = auth_service.create_notify_ticket(
+        user_id=b1["user"]["id"],
+        name=b1["user"]["name"],
+        email=b1["user"]["email"],
+    )
+    n_res = client.post("/api/v1/auth/notify-admin", json={"ticket": ticket})
+    assert n_res.status_code == 200
+    nb = n_res.json()
+    assert nb["ok"] is True
+    assert nb["channel"] == "in_app"
+    assert nb["externalSent"] is False
+    assert "whatsapp" not in n_res.text.lower()
+    assert "wa.me" not in n_res.text.lower()
+
+    # User record now has notifiedAt persisted for Admin panel badge
+    refreshed = test_repo.get_user_by_id(b1["user"]["id"])
+    assert refreshed is not None
+    assert refreshed["notifiedAt"] is not None
+
+    # Audit log records in_app channel with no secrets
+    logs, _ = test_repo.list_audit_logs(action="auth.notify_admin")
+    assert len(logs) >= 1
+    assert logs[0]["metadata"]["channel"] == "in_app"
+    assert logs[0]["metadata"]["externalSent"] is False
+
+

@@ -181,6 +181,12 @@ class SqliteSchemaMixin:
                 """)
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_status_created ON users(status, created_at DESC);")
                 cursor.execute("CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);")
+                # Safe migration: collapse legacy 'disabled' rows into 'rejected' (3 visible states: Waiting/Approved/Rejected).
+                # The CHECK constraint still allows 'disabled' so rolling upgrades remain non-breaking for old readers/writers.
+                cursor.execute(
+                    "UPDATE users SET status = 'rejected', updated_at = ? WHERE status = 'disabled'",
+                    (datetime.now(timezone.utc).isoformat(),),
+                )
                 cursor.execute("""
                 CREATE TABLE IF NOT EXISTS workspaces (
                     id TEXT PRIMARY KEY,

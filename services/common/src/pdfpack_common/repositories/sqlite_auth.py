@@ -48,13 +48,27 @@ def _parse_iso(val: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def _normalize_user_status(raw: Optional[str]) -> str:
+    """
+    Maps legacy status strings into the 3 canonical states:
+    pending (Waiting), approved (Approved), rejected (Rejected).
+    Legacy 'disabled' rows read safely as 'rejected'.
+    """
+    val = (raw or "").strip().lower()
+    if val == "disabled":
+        return "rejected"
+    if val == "waiting":
+        return "pending"
+    return val or "pending"
+
+
 def _row_to_user(row: sqlite3.Row, *, include_pin_hash: bool = False) -> Dict[str, Any]:
     data: Dict[str, Any] = {
         "id": row["id"],
         "name": row["name"],
         "email": row["email"],
         "role": row["role"],
-        "status": row["status"],
+        "status": _normalize_user_status(row["status"]),
         "workspaceId": row["workspace_id"],
         "failedPinAttempts": int(row["failed_pin_attempts"] or 0),
         "lockedUntil": row["locked_until"],
@@ -473,9 +487,14 @@ class SqliteAuthMixin:
         page_size = max(1, min(100, page_size))
         clauses: List[str] = []
         params: List[Any] = []
-        if status_filter and status_filter in ("pending", "approved", "rejected", "disabled"):
-            clauses.append("status = ?")
-            params.append(status_filter)
+        if status_filter:
+            norm_filter = _normalize_user_status(status_filter)
+            if norm_filter == "rejected":
+                # Include any unmigrated legacy 'disabled' rows under Rejected
+                clauses.append("status IN ('rejected', 'disabled')")
+            elif norm_filter in ("pending", "approved"):
+                clauses.append("status = ?")
+                params.append(norm_filter)
         if search and search.strip():
             escaped = _escape_like_sql(search.strip().lower())
             like_val = f"%{escaped}%"
@@ -497,8 +516,7 @@ class SqliteAuthMixin:
                     CASE status
                         WHEN 'pending' THEN 0
                         WHEN 'approved' THEN 1
-                        WHEN 'disabled' THEN 2
-                        ELSE 3
+                        ELSE 2
                     END,
                     created_at DESC
                 LIMIT ? OFFSET ?
@@ -506,6 +524,40 @@ class SqliteAuthMixin:
                 tuple(params) + (page_size, offset),
             ).fetchall()
             return [_row_to_user(r) for r in rows], total
+
+    def get_user_status_counts(self, *, search: Optional[str] = None) -> Dict[str, int]:
+        """Returns global counts for the 3 canonical states (legacy 'disabled' counted under 'rejected')."""
+        clauses: List[str] = []
+        params: List[Any] = []
+        if search and search.strip():
+            escaped = _escape_like_sql(search.strip().lower())
+            like_val = f"%{escaped}%"
+            clauses.append("(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(email) LIKE ? ESCAPE '\\')")
+            params.extend([like_val, like_val])
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                f"SELECT status, COUNT(*) AS cnt FROM users {where_sql} GROUP BY status",
+                tuple(params),
+            ).fetchall()
+            waiting = 0
+            approved = 0
+            rejected = 0
+            for r in rows:
+                st = _normalize_user_status(r["status"])
+                cnt = int(r["cnt"] or 0)
+                if st == "pending":
+                    waiting += cnt
+                elif st == "approved":
+                    approved += cnt
+                else:
+                    rejected += cnt
+            return {
+                "waiting": waiting,
+                "approved": approved,
+                "rejected": rejected,
+                "total": waiting + approved + rejected,
+            }
 
     def _ensure_workspace_with_conn(self, conn: sqlite3.Connection, user_row: sqlite3.Row, now: str) -> str:
         ws_row = conn.execute(
@@ -536,7 +588,8 @@ class SqliteAuthMixin:
 
     def approve_user(self, *, user_id: str, actor_id: str, actor_role: str) -> Tuple[Dict[str, Any], bool]:
         """
-        Atomically and idempotently approves a pending user and creates their isolated workspace.
+        Atomically and idempotently approves a waiting, rejected, or legacy-disabled user
+        and ensures their isolated workspace exists.
         Returns (user_dict, idempotent_replay).
         """
         now = _utcnow_iso()
@@ -547,7 +600,8 @@ class SqliteAuthMixin:
                 if row is None:
                     raise AuthDomainError("USER_NOT_FOUND", "User not found.")
 
-                cur_status = row["status"]
+                raw_status = str(row["status"])
+                cur_status = _normalize_user_status(raw_status)
                 if cur_status == "approved":
                     ws_id = self._ensure_workspace_with_conn(conn, row, now)
                     if not row["workspace_id"]:
@@ -559,22 +613,18 @@ class SqliteAuthMixin:
                     conn.execute("COMMIT")
                     return _row_to_user(updated), True
 
-                if cur_status != "pending":
-                    raise AuthDomainError(
-                        "INVALID_TRANSITION",
-                        f"Cannot approve user with status '{cur_status}'. Only pending users can be approved.",
-                    )
-
                 ws_id = self._ensure_workspace_with_conn(conn, row, now)
                 conn.execute(
                     """
                     UPDATE users
                     SET status = 'approved',
                         workspace_id = ?,
-                        approved_at = ?,
+                        approved_at = COALESCE(approved_at, ?),
                         approved_by = ?,
+                        failed_pin_attempts = 0,
+                        locked_until = NULL,
                         updated_at = ?
-                    WHERE id = ? AND status = 'pending'
+                    WHERE id = ?
                     """,
                     (ws_id, now, actor_id, now, user_id),
                 )
@@ -599,7 +649,10 @@ class SqliteAuthMixin:
                 conn.close()
 
     def reject_user(self, *, user_id: str, actor_id: str, actor_role: str) -> Tuple[Dict[str, Any], bool]:
-        """Atomically and idempotently rejects a pending user."""
+        """
+        Atomically and idempotently rejects a waiting or approved user.
+        Protects against self-rejection lockout and removing the last active admin.
+        """
         now = _utcnow_iso()
         with self._write_lock:
             conn = self._begin_immediate_tx()
@@ -608,19 +661,34 @@ class SqliteAuthMixin:
                 if row is None:
                     raise AuthDomainError("USER_NOT_FOUND", "User not found.")
 
-                cur_status = row["status"]
+                raw_status = str(row["status"])
+                cur_status = _normalize_user_status(raw_status)
                 if cur_status == "rejected":
+                    # Normalize unmigrated legacy 'disabled' row in place on touch
+                    if raw_status != "rejected":
+                        conn.execute(
+                            "UPDATE users SET status = 'rejected', updated_at = ? WHERE id = ?",
+                            (now, user_id),
+                        )
+                    updated = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
                     conn.execute("COMMIT")
-                    return _row_to_user(row), True
+                    return _row_to_user(updated), True
 
-                if cur_status != "pending":
-                    raise AuthDomainError(
-                        "INVALID_TRANSITION",
-                        f"Cannot reject user with status '{cur_status}'. Only pending users can be rejected.",
+                if user_id == actor_id:
+                    raise AuthDomainError("CANNOT_REJECT_SELF", "You cannot reject your own account.")
+
+                if row["role"] == "admin" and cur_status == "approved":
+                    active_admins = int(
+                        conn.execute(
+                            "SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND status = 'approved'"
+                        ).fetchone()["cnt"]
+                        or 0
                     )
+                    if active_admins <= 1:
+                        raise AuthDomainError("LAST_ADMIN", "You cannot reject the last active admin.")
 
                 conn.execute(
-                    "UPDATE users SET status = 'rejected', updated_at = ? WHERE id = ? AND status = 'pending'",
+                    "UPDATE users SET status = 'rejected', updated_at = ? WHERE id = ?",
                     (now, user_id),
                 )
                 self._insert_audit_with_conn(
@@ -628,7 +696,7 @@ class SqliteAuthMixin:
                     actor_id=actor_id,
                     role=actor_role,
                     organization_id="pdfpack_engineering_vault",
-                    workstation_id=None,
+                    workstation_id=row["workspace_id"],
                     action="admin.user.rejected",
                     resource_type="user",
                     resource_id=user_id,
@@ -644,30 +712,124 @@ class SqliteAuthMixin:
                 conn.close()
 
     def disable_user(self, *, user_id: str, actor_id: str, actor_role: str) -> Tuple[Dict[str, Any], bool]:
-        """Atomically and idempotently disables an approved user."""
-        now = _utcnow_iso()
+        """Legacy compatibility alias: 'disabled' now maps directly to 'rejected'."""
+        return self.reject_user(user_id=user_id, actor_id=actor_id, actor_role=actor_role)
+
+    def enable_user(self, *, user_id: str, actor_id: str, actor_role: str) -> Tuple[Dict[str, Any], bool]:
+        """Legacy compatibility alias: re-enabling now maps directly to 'approved'."""
+        return self.approve_user(user_id=user_id, actor_id=actor_id, actor_role=actor_role)
+
+    def check_can_delete_user(self, *, user_id: str, actor_id: str) -> Dict[str, Any]:
+        """Checks existence, self-delete, and last-admin guards before destructive cleanup."""
+        with self._get_connection() as conn:
+            row = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
+            if row is None:
+                raise AuthDomainError("USER_NOT_FOUND", "User not found.")
+            if user_id == actor_id:
+                raise AuthDomainError("CANNOT_DELETE_SELF", "You cannot delete your own account.")
+            cur_status = _normalize_user_status(row["status"])
+            if row["role"] == "admin" and cur_status == "approved":
+                active_admins = int(
+                    conn.execute(
+                        "SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND status = 'approved'"
+                    ).fetchone()["cnt"]
+                    or 0
+                )
+                if active_admins <= 1:
+                    raise AuthDomainError("LAST_ADMIN", "You cannot delete the last active admin.")
+            return _row_to_user(row)
+
+    def delete_request(self, *, user_id: str, actor_id: str, actor_role: str) -> Dict[str, Any]:
+        """
+        Atomically deletes a waiting or rejected request record (no active workspace files).
+        Avoids retaining personal data (email/name/phone) in the deletion audit log.
+        """
+        with self._write_lock:
+            conn = self._begin_immediate_tx()
+            try:
+                row = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
+                if row is None:
+                    raise AuthDomainError("USER_NOT_FOUND", "Request not found.")
+                if user_id == actor_id:
+                    raise AuthDomainError("CANNOT_DELETE_SELF", "You cannot delete your own account.")
+                cur_status = _normalize_user_status(row["status"])
+                if cur_status not in ("pending", "rejected"):
+                    raise AuthDomainError(
+                        "NOT_A_REQUEST",
+                        "Only waiting or rejected requests can be deleted here. Use delete user instead.",
+                    )
+                ws_id = row["workspace_id"]
+                if ws_id:
+                    doc_cnt = int(
+                        conn.execute(
+                            "SELECT COUNT(*) AS cnt FROM documents WHERE workstation_id = ?",
+                            (ws_id,),
+                        ).fetchone()["cnt"]
+                        or 0
+                    )
+                    if doc_cnt > 0:
+                        raise AuthDomainError(
+                            "HAS_WORKSPACE_FILES",
+                            "This record has workspace files. Use delete user to choose whether to keep or delete those files.",
+                        )
+
+                conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+                self._insert_audit_with_conn(
+                    conn,
+                    actor_id=actor_id,
+                    role=actor_role,
+                    organization_id="pdfpack_engineering_vault",
+                    workstation_id=None,
+                    action="admin.request.deleted",
+                    resource_type="request",
+                    resource_id=user_id,
+                    metadata={"previousStatus": cur_status, "workspaceAction": "none", "documentCount": 0},
+                )
+                conn.execute("COMMIT")
+                return {
+                    "deleted": True,
+                    "id": user_id,
+                    "kind": "request",
+                    "previousStatus": cur_status,
+                    "workspaceAction": "none",
+                    "workspaceId": None,
+                    "documentCount": 0,
+                    "deletedDocuments": 0,
+                }
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
+
+    def delete_user_record(
+        self,
+        *,
+        user_id: str,
+        actor_id: str,
+        actor_role: str,
+        workspace_action: str = "keep",
+        deleted_documents: int = 0,
+    ) -> Dict[str, Any]:
+        """
+        Atomically deletes a user account with self-delete and last-admin guards.
+        Records a minimal audit event with no secrets or personal data retained.
+        """
+        if workspace_action not in ("keep", "delete"):
+            raise AuthDomainError("INVALID_WORKSPACE_ACTION", "Workspace choice must be 'keep' or 'delete'.")
+
         with self._write_lock:
             conn = self._begin_immediate_tx()
             try:
                 row = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
                 if row is None:
                     raise AuthDomainError("USER_NOT_FOUND", "User not found.")
-
                 if user_id == actor_id:
-                    raise AuthDomainError("CANNOT_DISABLE_SELF", "You cannot disable your own account.")
+                    raise AuthDomainError("CANNOT_DELETE_SELF", "You cannot delete your own account.")
 
-                cur_status = row["status"]
-                if cur_status == "disabled":
-                    conn.execute("COMMIT")
-                    return _row_to_user(row), True
-
-                if cur_status != "approved":
-                    raise AuthDomainError(
-                        "INVALID_TRANSITION",
-                        f"Cannot disable user with status '{cur_status}'. Only approved users can be disabled.",
-                    )
-
-                if row["role"] == "admin":
+                cur_status = _normalize_user_status(row["status"])
+                cur_role = str(row["role"])
+                if cur_role == "admin" and cur_status == "approved":
                     active_admins = int(
                         conn.execute(
                             "SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin' AND status = 'approved'"
@@ -675,82 +837,53 @@ class SqliteAuthMixin:
                         or 0
                     )
                     if active_admins <= 1:
-                        raise AuthDomainError("LAST_ADMIN", "Cannot disable the last active admin.")
+                        raise AuthDomainError("LAST_ADMIN", "You cannot delete the last active admin.")
 
-                conn.execute(
-                    "UPDATE users SET status = 'disabled', updated_at = ? WHERE id = ? AND status = 'approved'",
-                    (now, user_id),
-                )
-                self._insert_audit_with_conn(
-                    conn,
-                    actor_id=actor_id,
-                    role=actor_role,
-                    organization_id="pdfpack_engineering_vault",
-                    workstation_id=row["workspace_id"],
-                    action="admin.user.disabled",
-                    resource_type="user",
-                    resource_id=user_id,
-                    metadata={"email": row["email"], "previousStatus": cur_status},
-                )
-                updated = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
-                conn.execute("COMMIT")
-                return _row_to_user(updated), False
-            except Exception:
-                conn.execute("ROLLBACK")
-                raise
-            finally:
-                conn.close()
-
-    def enable_user(self, *, user_id: str, actor_id: str, actor_role: str) -> Tuple[Dict[str, Any], bool]:
-        """Atomically and idempotently re-enables a disabled or rejected user."""
-        now = _utcnow_iso()
-        with self._write_lock:
-            conn = self._begin_immediate_tx()
-            try:
-                row = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
-                if row is None:
-                    raise AuthDomainError("USER_NOT_FOUND", "User not found.")
-
-                cur_status = row["status"]
-                if cur_status == "approved":
-                    conn.execute("COMMIT")
-                    return _row_to_user(row), True
-
-                if cur_status not in ("disabled", "rejected"):
-                    raise AuthDomainError(
-                        "INVALID_TRANSITION",
-                        f"Cannot enable user with status '{cur_status}'.",
+                ws_id = row["workspace_id"]
+                remaining_docs = 0
+                if ws_id:
+                    remaining_docs = int(
+                        conn.execute(
+                            "SELECT COUNT(*) AS cnt FROM documents WHERE workstation_id = ?",
+                            (ws_id,),
+                        ).fetchone()["cnt"]
+                        or 0
                     )
 
-                ws_id = self._ensure_workspace_with_conn(conn, row, now)
-                conn.execute(
-                    """
-                    UPDATE users
-                    SET status = 'approved',
-                        workspace_id = ?,
-                        approved_at = COALESCE(approved_at, ?),
-                        approved_by = ?,
-                        failed_pin_attempts = 0,
-                        locked_until = NULL,
-                        updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (ws_id, now, actor_id, now, user_id),
-                )
+                effective_ws_action = "none"
+                if ws_id or deleted_documents > 0:
+                    effective_ws_action = "deleted" if workspace_action == "delete" else "kept"
+
+                total_doc_count = deleted_documents if workspace_action == "delete" else remaining_docs
+
+                conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
                 self._insert_audit_with_conn(
                     conn,
                     actor_id=actor_id,
                     role=actor_role,
                     organization_id="pdfpack_engineering_vault",
-                    workstation_id=ws_id,
-                    action="admin.user.enabled",
+                    workstation_id=None,
+                    action="admin.user.deleted",
                     resource_type="user",
                     resource_id=user_id,
-                    metadata={"email": row["email"], "workspaceId": ws_id, "previousStatus": cur_status},
+                    metadata={
+                        "previousRole": cur_role,
+                        "previousStatus": cur_status,
+                        "workspaceAction": effective_ws_action,
+                        "documentCount": total_doc_count,
+                    },
                 )
-                updated = conn.execute(f"SELECT {AUTH_USER_COLUMNS} FROM users WHERE id = ?", (user_id,)).fetchone()
                 conn.execute("COMMIT")
-                return _row_to_user(updated), False
+                return {
+                    "deleted": True,
+                    "id": user_id,
+                    "kind": "user",
+                    "previousStatus": cur_status,
+                    "workspaceAction": effective_ws_action,
+                    "workspaceId": ws_id,
+                    "documentCount": total_doc_count,
+                    "deletedDocuments": deleted_documents,
+                }
             except Exception:
                 conn.execute("ROLLBACK")
                 raise

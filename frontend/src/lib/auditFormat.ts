@@ -262,7 +262,13 @@ export function formatAuditTime(isoString: string, now: Date = new Date()): Form
 
 export function getAuditCategory(action: string): AuditCategory {
   const a = (action || '').toLowerCase();
-  if (a.includes('failed') || a.includes('rejected') || a.includes('disabled') || a.includes('override')) {
+  if (
+    a.includes('failed') ||
+    a.includes('rejected') ||
+    a.includes('disabled') ||
+    a.includes('deleted') ||
+    a.includes('override')
+  ) {
     return 'warning';
   }
   if (a.startsWith('admin.settings')) return 'settings';
@@ -301,13 +307,15 @@ export function formatAuditActionLabel(action: string): string {
     case 'auth.notify_admin':
       return 'Reminder sent';
     case 'admin.user.approved':
-      return 'User approved';
-    case 'admin.user.rejected':
-      return 'User rejected';
-    case 'admin.user.disabled':
-      return 'User disabled';
     case 'admin.user.enabled':
-      return 'User enabled';
+      return 'Approved';
+    case 'admin.user.rejected':
+    case 'admin.user.disabled':
+      return 'Rejected';
+    case 'admin.request.deleted':
+      return 'Request deleted';
+    case 'admin.user.deleted':
+      return 'User deleted';
     case 'admin.user.role_changed':
       return 'Role changed';
     case 'admin.settings.approval_toggle':
@@ -395,9 +403,32 @@ function formatSummaryAndNote(
     case 'admin.user.rejected':
       return { summary: `${actor} rejected ${targetPossessive}`, note: null };
     case 'admin.user.disabled':
-      return { summary: `${actor} disabled ${targetPossessive}`, note: null };
+      // Legacy historical audit events: displayed as Rejected to match the 3-status model.
+      return { summary: `${actor} rejected ${targetPossessive}`, note: 'Previous status change' };
     case 'admin.user.enabled':
-      return { summary: `${actor} re-enabled ${targetPossessive}`, note: null };
+      return { summary: `${actor} approved ${targetPossessive}`, note: 'Previous status change' };
+    case 'admin.request.deleted': {
+      const prev = typeof meta.previousStatus === 'string' ? meta.previousStatus.toLowerCase() : '';
+      const statusWord = prev === 'rejected' || prev === 'disabled' ? 'rejected' : 'waiting';
+      return { summary: `${actor} deleted a ${statusWord} request`, note: null };
+    }
+    case 'admin.user.deleted': {
+      const wsAction = typeof meta.workspaceAction === 'string' ? meta.workspaceAction : 'none';
+      const docCount = typeof meta.documentCount === 'number' ? meta.documentCount : 0;
+      let note: string | null = null;
+      if (wsAction === 'deleted') {
+        note =
+          docCount > 0
+            ? `Workspace files deleted (${pluralize(docCount, 'file', 'files')})`
+            : 'Workspace files deleted';
+      } else if (wsAction === 'kept') {
+        note =
+          docCount > 0
+            ? `Workspace files kept (${pluralize(docCount, 'file', 'files')})`
+            : 'Workspace files kept';
+      }
+      return { summary: `${actor} deleted a user account`, note };
+    }
     case 'admin.user.role_changed': {
       const newRole = typeof meta.newRole === 'string' ? meta.newRole : typeof meta.role === 'string' ? meta.role : '';
       if (newRole.toLowerCase() === 'admin') {

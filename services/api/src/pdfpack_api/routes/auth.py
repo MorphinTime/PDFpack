@@ -52,6 +52,7 @@ from pdfpack_api.services.auth_service import (
     normalize_name,
     resolve_webauthn_rp,
     revoke_user_sessions_async,
+    send_whatsapp_cloud_notification,
     store_webauthn_challenge,
     validate_pin,
     verify_authentication_payload,
@@ -652,6 +653,86 @@ async def register(req: RegisterRequest, request: Request, response: Response):
                 result.model_dump(mode="json"),
             )
     return result
+
+
+class NotifyAdminPostRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ticket: str = Field(..., min_length=10, max_length=1024)
+
+
+class NotifyAdminResponse(BaseModel):
+    ok: bool
+    notifiedAt: str
+    channel: str
+    externalSent: bool
+    message: str
+
+
+@router.post("/notify-admin", response_model=NotifyAdminResponse)
+async def notify_admin_post(
+    request: Request,
+    body: NotifyAdminPostRequest,
+):
+    """
+    Persistent in-app notification for Admins (never exposes WhatsApp or phone numbers to callers).
+    Marks users.notified_at so the waiting request stands out in Admin immediately, records an audit event,
+    and sends a server-side WhatsApp Cloud API message if provider credentials are configured.
+    External delivery failures never lose the request or the in-app notification.
+    """
+    from datetime import datetime, timezone
+
+    payload = verify_notify_ticket(body.ticket)
+    if not payload:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This notification link is invalid or expired.",
+        )
+
+    user_id = str(payload["uid"])
+    name = str(payload.get("name") or "")
+    email = str(payload["email"])
+    review_url = f"{_public_review_base_url(request)}/admin?tab=users&status=pending"
+
+    await asyncio.to_thread(repo.mark_user_notified, user_id)
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    ext_result = await asyncio.to_thread(
+        send_whatsapp_cloud_notification,
+        name=name,
+        email=email,
+        review_url=review_url,
+    )
+    ext_sent = bool(ext_result.get("sent"))
+    channel = "in_app+external" if ext_sent else "in_app"
+
+    audit_meta: Dict[str, Any] = {
+        "email": email,
+        "channel": channel,
+        "externalSent": ext_sent,
+        "clientIp": _get_client_ip(request),
+    }
+    if ext_result.get("messageId"):
+        audit_meta["providerMessageId"] = str(ext_result["messageId"])
+    if not ext_sent and ext_result.get("reason"):
+        audit_meta["externalReason"] = str(ext_result["reason"])
+
+    await asyncio.to_thread(
+        repo.record_audit_event,
+        actor_id=user_id,
+        role="user",
+        action="auth.notify_admin",
+        resource_type="user",
+        resource_id=user_id,
+        metadata=audit_meta,
+    )
+
+    return NotifyAdminResponse(
+        ok=True,
+        notifiedAt=now_iso,
+        channel=channel,
+        externalSent=ext_sent,
+        message="Admin notified. Sign in once your account is approved.",
+    )
 
 
 @router.get("/notify-admin")
