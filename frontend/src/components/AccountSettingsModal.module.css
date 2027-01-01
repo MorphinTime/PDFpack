@@ -693,6 +693,294 @@
   color: var(--danger-text);
 }
 
+/* ── Grouped Security Tab & Inline Disclosures ──────────────────────────── */
+
+.secStack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.secGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.secGroupLabel {
+  margin: 0;
+  padding: 0 2px;
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.secGroupLabelDanger {
+  color: var(--danger-text);
+}
+
+.secCard {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  overflow: hidden;
+  transition: border-color var(--dur-fast) var(--ease-standard);
+}
+
+.secDangerCard {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger-border);
+  background-color: var(--surface);
+  overflow: hidden;
+}
+
+.secDangerDivider {
+  height: 1px;
+  background-color: var(--danger-border);
+  opacity: 0.55;
+}
+
+.secRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 14px;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .secCard .secRow:hover {
+    background-color: var(--surface-subtle);
+  }
+  .secDangerCard .secRow:hover {
+    background-color: var(--danger-surface-tint);
+  }
+}
+
+.secRowMain {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.secIconBadge {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--canvas);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.secIconDanger {
+  border-color: var(--danger-border);
+  background-color: var(--danger-surface);
+  color: var(--danger-text);
+}
+
+.secRowCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.secTitleInline {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.secRowTitle {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.secRowDesc {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.secStatusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  background-color: var(--success-surface);
+  border: 1px solid var(--success-border);
+  color: var(--success-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.secStatusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background-color: var(--status-success);
+}
+
+.secActionBtn {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--neutral-1);
+  background-color: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-press);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .secActionBtn:hover:not(:disabled) {
+    background-color: var(--bg-surface-hover);
+    border-color: var(--border-control);
+  }
+}
+
+.secActionBtnOpen {
+  background-color: var(--bg-surface-hover);
+  border-color: var(--border-control);
+}
+
+.secActionBtnDanger {
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+  background-color: var(--surface);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .secActionBtnDanger:hover:not(:disabled) {
+    background-color: var(--danger-surface);
+    border-color: var(--danger-border-strong);
+  }
+}
+
+.secActionBtnDangerOpen {
+  background-color: var(--danger-surface);
+  border-color: var(--danger-border-strong);
+}
+
+.secActionBtn:active:not(:disabled) {
+  scale: var(--press-scale-soft);
+}
+
+.secActionBtn:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
+.secActionBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.secChevron {
+  transition: transform 200ms var(--ease-standard);
+}
+
+.secActionBtnOpen .secChevron {
+  transform: rotate(180deg);
+}
+
+/* Smooth CSS grid accordion */
+.secCollapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms var(--ease-standard),
+    opacity 180ms var(--ease-standard);
+}
+
+.secCollapseOpen {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.secCollapseInner {
+  overflow: hidden;
+}
+
+.secDisclosureBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-top: 1px solid var(--neutral-1);
+  background-color: var(--surface-subtle);
+}
+
+.secDisclosureDanger {
+  border-top-color: var(--danger-border);
+  background-color: var(--danger-surface-tint);
+}
+
+.secConfirmBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.secHoldHint {
+  font-size: var(--text-micro);
+  color: var(--muted);
+}
+
+.secCancelLink {
+  margin-left: auto;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease-standard),
+    background-color var(--dur-fast) var(--ease-standard);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .secCancelLink:hover {
+    color: var(--ink);
+    background-color: var(--bg-surface-hover);
+  }
+}
+
+.secCancelLink:focus-visible {
+  outline: 2px solid var(--focus-outline-color);
+  outline-offset: 2px;
+}
+
 /* ── Activity Feed ──────────────────────────────────────────────────────── */
 
 .activityList {
@@ -851,7 +1139,13 @@
   .copyBtn,
   .strengthFill,
   .ruleItem,
-  .holdBtn {
+  .holdBtn,
+  .secCard,
+  .secRow,
+  .secActionBtn,
+  .secChevron,
+  .secCollapse,
+  .secCancelLink {
     transition: none;
   }
 }

@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   Eye,
@@ -13,6 +14,7 @@ import {
   KeyRound,
   Loader2,
   LogOut,
+  MonitorSmartphone,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -43,6 +45,7 @@ import { isRawTechnicalId } from '../lib/auditFormat';
 import styles from './AccountSettingsModal.module.css';
 
 type AccountTab = 'profile' | 'security' | 'activity';
+type SecuritySection = 'pin' | 'sessions' | 'empty' | 'delete' | null;
 
 const TAB_ORDER: AccountTab[] = ['profile', 'security', 'activity'];
 
@@ -160,6 +163,9 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
   const [deleteAccountPin, setDeleteAccountPin] = useState('');
   const [showDeleteAccountPin, setShowDeleteAccountPin] = useState(false);
   const [deleteAccountBusy, setDeleteAccountBusy] = useState(false);
+  const [openSecuritySection, setOpenSecuritySection] = useState<SecuritySection>(null);
+  const currentPinInputRef = useRef<HTMLInputElement>(null);
+  const deletePinInputRef = useRef<HTMLInputElement>(null);
 
   // Activity state
   const [activityItems, setActivityItems] = useState<AccountActivityItem[]>([]);
@@ -227,6 +233,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
       setDeleteAccountPin('');
       setShowDeleteAccountPin(false);
       setDeleteAccountBusy(false);
+      setOpenSecuritySection(null);
       setActivityLoadedOnce(false);
       setActivityItems([]);
       setActivityPage(1);
@@ -257,12 +264,31 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (activeTab === 'security' && openSecuritySection !== null) {
+          setOpenSecuritySection(null);
+          setError(null);
+          return;
+        }
         onClose(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, activeTab, openSecuritySection]);
+
+  const toggleSecuritySection = useCallback((section: Exclude<SecuritySection, null>) => {
+    setError(null);
+    setNotice(null);
+    setOpenSecuritySection((prev) => {
+      const next = prev === section ? null : section;
+      if (next === 'pin') {
+        window.setTimeout(() => currentPinInputRef.current?.focus(), 140);
+      } else if (next === 'delete') {
+        window.setTimeout(() => deletePinInputRef.current?.focus(), 140);
+      }
+      return next;
+    });
+  }, []);
 
   const initials = useMemo(
     () => getInitials(user?.name, user?.email),
@@ -408,6 +434,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
       setPinSubmitted(false);
       setPinSaved(true);
       setNotice(res.message || 'PIN updated.');
+      setOpenSecuritySection(null);
       setActivityLoadedOnce(false);
       if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
       savedTimerRef.current = window.setTimeout(() => setPinSaved(false), 2200);
@@ -436,6 +463,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
     try {
       await emptyEntireVault();
       setNotice('Your vault is now empty.');
+      setOpenSecuritySection(null);
       setActivityLoadedOnce(false);
     } catch (err: unknown) {
       showError(err instanceof Error ? err.message : 'Could not empty your vault.');
@@ -746,328 +774,537 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({
                   id="account-panel-security"
                   role="tabpanel"
                   aria-labelledby="account-tab-security"
-                  className={`${styles.panelStack} ${panelAnimClass}`}
+                  className={`${styles.secStack} ${panelAnimClass}`}
                 >
-                  <section className={styles.card} aria-label="Change PIN">
-                    <div className={styles.sectionHeader}>
-                      <div className={styles.sectionHeading}>
-                        <KeyRound size={15} strokeWidth={1.85} color="var(--muted)" aria-hidden="true" />
-                        <h3 className={styles.sectionTitle}>Change PIN</h3>
-                      </div>
-                      {pinStrength.label && (
-                        <span
-                          className={styles.metaLabel}
-                          style={{
-                            color:
-                              pinStrength.tone === 'strong'
-                                ? 'var(--status-success)'
-                                : pinStrength.tone === 'fair'
-                                  ? 'var(--tier-3-text)'
-                                  : 'var(--status-danger)',
-                          }}
-                        >
-                          {pinStrength.label}
-                        </span>
-                      )}
-                    </div>
-
-                    <form onSubmit={handleChangePin} className={styles.form} noValidate>
-                      <div className={styles.fieldGroup}>
-                        <label htmlFor="account-current-pin" className={styles.fieldLabel}>
-                          Current PIN
-                        </label>
-                        <div className={styles.inputWrap}>
-                          <input
-                            id="account-current-pin"
-                            type={showCurrentPin ? 'text' : 'password'}
-                            autoComplete="current-password"
-                            className={`${styles.input} ${styles.inputWithAction}${
-                              pinSubmitted && !currentPin.trim() ? ` ${styles.inputInvalid}` : ''
-                            }`}
-                            required
-                            value={currentPin}
-                            onChange={(e) => setCurrentPin(e.target.value)}
-                            disabled={pinSaving}
-                            aria-invalid={pinSubmitted && !currentPin.trim()}
-                          />
-                          <button
-                            type="button"
-                            className={styles.inputActionBtn}
-                            onClick={() => setShowCurrentPin((v) => !v)}
-                            aria-label={showCurrentPin ? 'Hide current PIN' : 'Show current PIN'}
-                            aria-pressed={showCurrentPin}
-                          >
-                            {showCurrentPin ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className={styles.pinGrid}>
-                        <div className={styles.fieldGroup}>
-                          <label htmlFor="account-new-pin" className={styles.fieldLabel}>
-                            New PIN
-                          </label>
-                          <div className={styles.inputWrap}>
-                            <input
-                              id="account-new-pin"
-                              type={showNewPin ? 'text' : 'password'}
-                              autoComplete="new-password"
-                              className={`${styles.input} ${styles.inputWithAction}${
-                                pinSubmitted && (!pinLenMet || !pinDiffMet) ? ` ${styles.inputInvalid}` : ''
-                              }`}
-                              placeholder="At least 6 characters"
-                              required
-                              minLength={6}
-                              value={newPin}
-                              onChange={(e) => setNewPin(e.target.value)}
-                              disabled={pinSaving}
-                              aria-invalid={pinSubmitted && (!pinLenMet || !pinDiffMet)}
-                            />
-                            <button
-                              type="button"
-                              className={styles.inputActionBtn}
-                              onClick={() => setShowNewPin((v) => !v)}
-                              aria-label={showNewPin ? 'Hide new PIN' : 'Show new PIN'}
-                              aria-pressed={showNewPin}
-                            >
-                              {showNewPin ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className={styles.fieldGroup}>
-                          <label htmlFor="account-confirm-pin" className={styles.fieldLabel}>
-                            Confirm new PIN
-                          </label>
-                          <div className={styles.inputWrap}>
-                            <input
-                              id="account-confirm-pin"
-                              type={showConfirmPin ? 'text' : 'password'}
-                              autoComplete="new-password"
-                              className={`${styles.input} ${styles.inputWithAction}${
-                                (confirmPin.length > 0 && !pinMatchMet) || (pinSubmitted && !pinMatchMet)
-                                  ? ` ${styles.inputInvalid}`
-                                  : ''
-                              }`}
-                              required
-                              minLength={6}
-                              value={confirmPin}
-                              onChange={(e) => setConfirmPin(e.target.value)}
-                              disabled={pinSaving}
-                              aria-invalid={(confirmPin.length > 0 && !pinMatchMet) || (pinSubmitted && !pinMatchMet)}
-                            />
-                            <button
-                              type="button"
-                              className={styles.inputActionBtn}
-                              onClick={() => setShowConfirmPin((v) => !v)}
-                              aria-label={showConfirmPin ? 'Hide confirm PIN' : 'Show confirm PIN'}
-                              aria-pressed={showConfirmPin}
-                            >
-                              {showConfirmPin ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-
-                      {newPin.length > 0 && (
-                        <div className={styles.strengthWrap} aria-live="polite">
-                          <div className={styles.strengthTrack}>
-                            <div
-                              className={`${styles.strengthFill} ${
-                                pinStrength.tone === 'strong'
-                                  ? styles.strengthStrong
-                                  : pinStrength.tone === 'fair'
-                                    ? styles.strengthFair
-                                    : styles.strengthWeak
-                              }`}
-                              style={{ transform: `scaleX(${pinStrength.score})` }}
-                            />
-                          </div>
-                          <ul className={styles.ruleList}>
-                            <li className={`${styles.ruleItem}${pinLenMet ? ` ${styles.ruleItemMet}` : ''}`}>
-                              <Check size={12} strokeWidth={2.2} aria-hidden="true" />
-                              <span>6+ characters</span>
-                            </li>
-                            <li className={`${styles.ruleItem}${pinDiffMet ? ` ${styles.ruleItemMet}` : ''}`}>
-                              <Check size={12} strokeWidth={2.2} aria-hidden="true" />
-                              <span>Different from current</span>
-                            </li>
-                            <li className={`${styles.ruleItem}${pinMatchMet ? ` ${styles.ruleItemMet}` : ''}`}>
-                              <Check size={12} strokeWidth={2.2} aria-hidden="true" />
-                              <span>Matches confirmation</span>
-                            </li>
-                          </ul>
-                        </div>
-                      )}
-
-                      <div className={styles.toggleRow}>
-                        <div className={styles.toggleCopy}>
-                          <span className={styles.toggleLabel}>Sign out other devices</span>
-                          <span className={styles.toggleHint}>
-                            Keep this browser signed in and close all other sessions after updating.
+                  {/* Group 1: Sign-in */}
+                  <section className={styles.secGroup} aria-label="Sign-in">
+                    <h3 className={styles.secGroupLabel}>Sign-in</h3>
+                    <div className={styles.secCard}>
+                      <div className={styles.secRow}>
+                        <div className={styles.secRowMain}>
+                          <span className={styles.secIconBadge} aria-hidden="true">
+                            <KeyRound size={15} strokeWidth={1.85} />
                           </span>
+                          <div className={styles.secRowCopy}>
+                            <span className={styles.secRowTitle}>Account PIN</span>
+                            <span className={styles.secRowDesc}>
+                              Used to sign in to your account.
+                            </span>
+                          </div>
                         </div>
-                        <Switch
-                          checked={signOutOthers}
-                          onToggle={() => setSignOutOthers((v) => !v)}
-                          disabled={pinSaving}
-                          ariaLabel="Sign out other devices after updating PIN"
-                        />
-                      </div>
-
-                      <div className={styles.formFooter}>
-                        <Button
-                          type="submit"
-                          variant="primary"
-                          size="sm"
-                          disabled={pinSaving}
-                          leadingIcon={
-                            pinSaving ? (
-                              <Loader2 size={14} className="spin-slow" />
-                            ) : pinSaved ? (
-                              <Check size={14} />
-                            ) : undefined
-                          }
-                        >
-                          {pinSaving ? 'Updating…' : pinSaved ? 'PIN updated' : 'Update PIN'}
-                        </Button>
-                      </div>
-                    </form>
-                  </section>
-
-                  {sessionMeta && (
-                    <div className={styles.sessionMetaRow} aria-label="Current session">
-                      <div className={styles.metaItem}>
-                        <span className={styles.metaLabel}>This session started</span>
-                        <span className={styles.metaValue}>{formatDateTime(sessionMeta.signedInAt)}</span>
-                      </div>
-                      <div className={styles.metaItem}>
-                        <span className={styles.metaLabel}>Session expires</span>
-                        <span className={styles.metaValue}>{formatDateTime(sessionMeta.expiresAt)}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  <section className={styles.dangerCard} aria-label="Sessions">
-                    <div className={styles.sectionHeading}>
-                      <LogOut size={15} strokeWidth={1.85} color="var(--danger-text)" aria-hidden="true" />
-                      <h3 className={styles.dangerTitle}>Sessions</h3>
-                    </div>
-                    <p className={styles.helperText}>
-                      Sign out from every active browser and device, including this one.
-                    </p>
-                    <div className={styles.dangerActions}>
-                      <HoldToConfirmButton
-                        className={styles.holdBtn}
-                        holdMs={1200}
-                        disabled={sessionBusy || deleteAccountBusy}
-                        ariaBusy={sessionBusy}
-                        ariaLabel="Hold to sign out all devices"
-                        onConfirm={handleLogoutAll}
-                      >
-                        {sessionBusy ? (
-                          <Loader2 size={14} className="spin-slow" aria-hidden="true" />
-                        ) : (
-                          <LogOut size={14} strokeWidth={1.85} aria-hidden="true" />
-                        )}
-                        <span>{sessionBusy ? 'Signing out…' : 'Sign out all devices'}</span>
-                      </HoldToConfirmButton>
-                      <span className={styles.holdHint}>Hold for 1.2s to confirm</span>
-                    </div>
-                  </section>
-
-                  <section className={styles.dangerCard} aria-label="Empty vault">
-                    <div className={styles.sectionHeading}>
-                      <Trash2 size={15} strokeWidth={1.85} color="var(--danger-text)" aria-hidden="true" />
-                      <h3 className={styles.dangerTitle}>Empty vault</h3>
-                    </div>
-                    <p className={styles.helperText}>
-                      Delete all PDFs in your vault. Your account stays active and you stay signed in.
-                      {vaultCount > 0 ? ` (${vaultCount} ${vaultCount === 1 ? 'file' : 'files'} currently stored)` : ''}
-                    </p>
-                    <div className={styles.dangerActions}>
-                      <HoldToConfirmButton
-                        className={styles.holdBtn}
-                        holdMs={1200}
-                        disabled={emptyVaultBusy || vaultCount === 0 || deleteAccountBusy}
-                        ariaBusy={emptyVaultBusy}
-                        ariaLabel="Hold to empty vault"
-                        onConfirm={handleEmptyVault}
-                      >
-                        {emptyVaultBusy ? (
-                          <Loader2 size={14} className="spin-slow" aria-hidden="true" />
-                        ) : (
-                          <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
-                        )}
-                        <span>
-                          {emptyVaultBusy
-                            ? 'Emptying…'
-                            : vaultCount === 0
-                              ? 'Vault is empty'
-                              : 'Empty vault'}
-                        </span>
-                      </HoldToConfirmButton>
-                      {vaultCount > 0 && (
-                        <span className={styles.holdHint}>Hold for 1.2s to confirm</span>
-                      )}
-                    </div>
-                  </section>
-
-                  <section className={styles.dangerCard} aria-label="Delete account">
-                    <div className={styles.sectionHeading}>
-                      <Trash2 size={15} strokeWidth={1.85} color="var(--danger-text)" aria-hidden="true" />
-                      <h3 className={styles.dangerTitle}>Delete account</h3>
-                    </div>
-                    <p className={styles.helperText}>
-                      Delete your account, active sessions, and all PDFs in your vault. This cannot be undone.
-                    </p>
-                    <div className={styles.fieldGroup}>
-                      <label htmlFor="account-delete-pin" className={styles.fieldLabel}>
-                        Current PIN
-                      </label>
-                      <div className={styles.inputWrap}>
-                        <input
-                          id="account-delete-pin"
-                          type={showDeleteAccountPin ? 'text' : 'password'}
-                          autoComplete="current-password"
-                          className={`${styles.input} ${styles.inputWithAction}`}
-                          value={deleteAccountPin}
-                          onChange={(e) => setDeleteAccountPin(e.target.value)}
-                          disabled={deleteAccountBusy}
-                          placeholder="Enter current PIN to unlock"
-                        />
                         <button
                           type="button"
-                          className={styles.inputActionBtn}
-                          onClick={() => setShowDeleteAccountPin((v) => !v)}
-                          aria-label={showDeleteAccountPin ? 'Hide current PIN' : 'Show current PIN'}
-                          aria-pressed={showDeleteAccountPin}
+                          className={`${styles.secActionBtn}${
+                            openSecuritySection === 'pin' ? ` ${styles.secActionBtnOpen}` : ''
+                          }`}
+                          aria-expanded={openSecuritySection === 'pin'}
+                          aria-controls="sec-disclosure-pin"
+                          onClick={() => toggleSecuritySection('pin')}
                         >
-                          {showDeleteAccountPin ? (
-                            <EyeOff size={15} aria-hidden="true" />
-                          ) : (
-                            <Eye size={15} aria-hidden="true" />
-                          )}
+                          <span>{openSecuritySection === 'pin' ? 'Close' : 'Change'}</span>
+                          <ChevronDown
+                            size={14}
+                            strokeWidth={1.85}
+                            className={styles.secChevron}
+                            aria-hidden="true"
+                          />
                         </button>
                       </div>
-                    </div>
-                    <div className={styles.dangerActions}>
-                      <HoldToConfirmButton
-                        className={styles.holdBtn}
-                        holdMs={1200}
-                        disabled={deleteAccountBusy || !deleteAccountPin.trim()}
-                        ariaBusy={deleteAccountBusy}
-                        ariaLabel="Hold to delete account"
-                        onConfirm={handleDeleteAccount}
+
+                      <div
+                        id="sec-disclosure-pin"
+                        className={`${styles.secCollapse}${
+                          openSecuritySection === 'pin' ? ` ${styles.secCollapseOpen}` : ''
+                        }`}
+                        aria-hidden={openSecuritySection !== 'pin'}
                       >
-                        {deleteAccountBusy ? (
-                          <Loader2 size={14} className="spin-slow" aria-hidden="true" />
-                        ) : (
-                          <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
-                        )}
-                        <span>{deleteAccountBusy ? 'Deleting…' : 'Delete account'}</span>
-                      </HoldToConfirmButton>
-                      <span className={styles.holdHint}>Hold for 1.2s to confirm</span>
+                        <div className={styles.secCollapseInner}>
+                          <form
+                            className={styles.secDisclosureBody}
+                            onSubmit={handleChangePin}
+                            noValidate
+                          >
+                            <div className={styles.fieldGroup}>
+                              <div className={styles.sectionHeader}>
+                                <label htmlFor="account-current-pin" className={styles.fieldLabel}>
+                                  Current PIN
+                                </label>
+                                {pinStrength.label && (
+                                  <span
+                                    className={styles.metaLabel}
+                                    style={{
+                                      color:
+                                        pinStrength.tone === 'strong'
+                                          ? 'var(--status-success)'
+                                          : pinStrength.tone === 'fair'
+                                            ? 'var(--tier-3-text)'
+                                            : 'var(--status-danger)',
+                                    }}
+                                  >
+                                    {pinStrength.label}
+                                  </span>
+                                )}
+                              </div>
+                              <div className={styles.inputWrap}>
+                                <input
+                                  ref={currentPinInputRef}
+                                  id="account-current-pin"
+                                  type={showCurrentPin ? 'text' : 'password'}
+                                  autoComplete="current-password"
+                                  className={`${styles.input} ${styles.inputWithAction}${
+                                    pinSubmitted && !currentPin.trim() ? ` ${styles.inputInvalid}` : ''
+                                  }`}
+                                  required
+                                  value={currentPin}
+                                  onChange={(e) => setCurrentPin(e.target.value)}
+                                  disabled={pinSaving}
+                                  tabIndex={openSecuritySection === 'pin' ? 0 : -1}
+                                  aria-invalid={pinSubmitted && !currentPin.trim()}
+                                />
+                                <button
+                                  type="button"
+                                  className={styles.inputActionBtn}
+                                  onClick={() => setShowCurrentPin((v) => !v)}
+                                  tabIndex={openSecuritySection === 'pin' ? 0 : -1}
+                                  aria-label={showCurrentPin ? 'Hide current PIN' : 'Show current PIN'}
+                                  aria-pressed={showCurrentPin}
+                                >
+                                  {showCurrentPin ? (
+                                    <EyeOff size={15} aria-hidden="true" />
+                                  ) : (
+                                    <Eye size={15} aria-hidden="true" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className={styles.pinGrid}>
+                              <div className={styles.fieldGroup}>
+                                <label htmlFor="account-new-pin" className={styles.fieldLabel}>
+                                  New PIN
+                                </label>
+                                <div className={styles.inputWrap}>
+                                  <input
+                                    id="account-new-pin"
+                                    type={showNewPin ? 'text' : 'password'}
+                                    autoComplete="new-password"
+                                    className={`${styles.input} ${styles.inputWithAction}${
+                                      pinSubmitted && (!pinLenMet || !pinDiffMet) ? ` ${styles.inputInvalid}` : ''
+                                    }`}
+                                    placeholder="6+ characters"
+                                    required
+                                    minLength={6}
+                                    value={newPin}
+                                    onChange={(e) => setNewPin(e.target.value)}
+                                    disabled={pinSaving}
+                                    tabIndex={openSecuritySection === 'pin' ? 0 : -1}
+                                    aria-invalid={pinSubmitted && (!pinLenMet || !pinDiffMet)}
+                                  />
+                                  <button
+                                    type="button"
+                                    className={styles.inputActionBtn}
+                                    onClick={() => setShowNewPin((v) => !v)}
+                                    tabIndex={openSecuritySection === 'pin' ? 0 : -1}
+                                    aria-label={showNewPin ? 'Hide new PIN' : 'Show new PIN'}
+                                    aria-pressed={showNewPin}
+                                  >
+                                    {showNewPin ? (
+                                      <EyeOff size={15} aria-hidden="true" />
+                                    ) : (
+                                      <Eye size={15} aria-hidden="true" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className={styles.fieldGroup}>
+                                <label htmlFor="account-confirm-pin" className={styles.fieldLabel}>
+                                  Confirm new PIN
+                                </label>
+                                <div className={styles.inputWrap}>
+                                  <input
+                                    id="account-confirm-pin"
+                                    type={showConfirmPin ? 'text' : 'password'}
+                                    autoComplete="new-password"
+                                    className={`${styles.input} ${styles.inputWithAction}${
+                                      (confirmPin.length > 0 && !pinMatchMet) || (pinSubmitted && !pinMatchMet)
+                                        ? ` ${styles.inputInvalid}`
+                                        : ''
+                                    }`}
+                                    required
+                                    minLength={6}
+                                    value={confirmPin}
+                                    onChange={(e) => setConfirmPin(e.target.value)}
+                                    disabled={pinSaving}
+                                    tabIndex={openSecuritySection === 'pin' ? 0 : -1}
+                                    aria-invalid={
+                                      (confirmPin.length > 0 && !pinMatchMet) ||
+                                      (pinSubmitted && !pinMatchMet)
+                                    }
+                                  />
+                                  <button
+                                    type="button"
+                                    className={styles.inputActionBtn}
+                                    onClick={() => setShowConfirmPin((v) => !v)}
+                                    tabIndex={openSecuritySection === 'pin' ? 0 : -1}
+                                    aria-label={showConfirmPin ? 'Hide confirm PIN' : 'Show confirm PIN'}
+                                    aria-pressed={showConfirmPin}
+                                  >
+                                    {showConfirmPin ? (
+                                      <EyeOff size={15} aria-hidden="true" />
+                                    ) : (
+                                      <Eye size={15} aria-hidden="true" />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+
+                            {newPin.length > 0 && (
+                              <div className={styles.strengthWrap} aria-live="polite">
+                                <div className={styles.strengthTrack}>
+                                  <div
+                                    className={`${styles.strengthFill} ${
+                                      pinStrength.tone === 'strong'
+                                        ? styles.strengthStrong
+                                        : pinStrength.tone === 'fair'
+                                          ? styles.strengthFair
+                                          : styles.strengthWeak
+                                    }`}
+                                    style={{ transform: `scaleX(${pinStrength.score})` }}
+                                  />
+                                </div>
+                                <ul className={styles.ruleList}>
+                                  <li className={`${styles.ruleItem}${pinLenMet ? ` ${styles.ruleItemMet}` : ''}`}>
+                                    <Check size={12} strokeWidth={2.2} aria-hidden="true" />
+                                    <span>6+ characters</span>
+                                  </li>
+                                  <li className={`${styles.ruleItem}${pinDiffMet ? ` ${styles.ruleItemMet}` : ''}`}>
+                                    <Check size={12} strokeWidth={2.2} aria-hidden="true" />
+                                    <span>Different from current</span>
+                                  </li>
+                                  <li className={`${styles.ruleItem}${pinMatchMet ? ` ${styles.ruleItemMet}` : ''}`}>
+                                    <Check size={12} strokeWidth={2.2} aria-hidden="true" />
+                                    <span>Matches confirmation</span>
+                                  </li>
+                                </ul>
+                              </div>
+                            )}
+
+                            <div className={styles.toggleRow}>
+                              <div className={styles.toggleCopy}>
+                                <span className={styles.toggleLabel}>Sign out other devices</span>
+                                <span className={styles.toggleHint}>
+                                  Keep this browser signed in and close all other sessions.
+                                </span>
+                              </div>
+                              <Switch
+                                checked={signOutOthers}
+                                onToggle={() => setSignOutOthers((v) => !v)}
+                                disabled={pinSaving || openSecuritySection !== 'pin'}
+                                ariaLabel="Sign out other devices after updating PIN"
+                              />
+                            </div>
+
+                            <div className={styles.formFooter}>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={pinSaving}
+                                tabIndex={openSecuritySection === 'pin' ? 0 : -1}
+                                onClick={() => setOpenSecuritySection(null)}
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="submit"
+                                variant="primary"
+                                size="sm"
+                                disabled={pinSaving || openSecuritySection !== 'pin'}
+                                leadingIcon={
+                                  pinSaving ? (
+                                    <Loader2 size={14} className="spin-slow" />
+                                  ) : pinSaved ? (
+                                    <Check size={14} />
+                                  ) : undefined
+                                }
+                              >
+                                {pinSaving ? 'Updating…' : pinSaved ? 'PIN updated' : 'Update PIN'}
+                              </Button>
+                            </div>
+                          </form>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Group 2: Active session */}
+                  <section className={styles.secGroup} aria-label="Active session">
+                    <h3 className={styles.secGroupLabel}>Active session</h3>
+                    <div className={styles.secCard}>
+                      <div className={styles.secRow}>
+                        <div className={styles.secRowMain}>
+                          <span className={styles.secIconBadge} aria-hidden="true">
+                            <MonitorSmartphone size={15} strokeWidth={1.85} />
+                          </span>
+                          <div className={styles.secRowCopy}>
+                            <div className={styles.secTitleInline}>
+                              <span className={styles.secRowTitle}>This browser</span>
+                              <span className={styles.secStatusBadge}>
+                                <span className={styles.secStatusDot} aria-hidden="true" />
+                                Active
+                              </span>
+                            </div>
+                            <span className={styles.secRowDesc}>
+                              {sessionMeta
+                                ? `Started ${formatDateTime(sessionMeta.signedInAt)} · Expires ${formatDateTime(sessionMeta.expiresAt)}`
+                                : 'Active on this device.'}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={`${styles.secActionBtn}${
+                            openSecuritySection === 'sessions' ? ` ${styles.secActionBtnOpen}` : ''
+                          }`}
+                          aria-expanded={openSecuritySection === 'sessions'}
+                          aria-controls="sec-disclosure-sessions"
+                          onClick={() => toggleSecuritySection('sessions')}
+                        >
+                          <span>{openSecuritySection === 'sessions' ? 'Close' : 'Sign out all'}</span>
+                        </button>
+                      </div>
+
+                      <div
+                        id="sec-disclosure-sessions"
+                        className={`${styles.secCollapse}${
+                          openSecuritySection === 'sessions' ? ` ${styles.secCollapseOpen}` : ''
+                        }`}
+                        aria-hidden={openSecuritySection !== 'sessions'}
+                      >
+                        <div className={styles.secCollapseInner}>
+                          <div className={styles.secDisclosureBody}>
+                            <p className={styles.helperText}>
+                              Sign out from every active browser and device, including this one.
+                            </p>
+                            <div className={styles.secConfirmBar}>
+                              <HoldToConfirmButton
+                                className={styles.holdBtn}
+                                holdMs={1200}
+                                disabled={sessionBusy || deleteAccountBusy || openSecuritySection !== 'sessions'}
+                                ariaBusy={sessionBusy}
+                                ariaLabel="Hold to sign out all devices"
+                                onConfirm={handleLogoutAll}
+                              >
+                                {sessionBusy ? (
+                                  <Loader2 size={14} className="spin-slow" aria-hidden="true" />
+                                ) : (
+                                  <LogOut size={14} strokeWidth={1.85} aria-hidden="true" />
+                                )}
+                                <span>{sessionBusy ? 'Signing out…' : 'Sign out all devices'}</span>
+                              </HoldToConfirmButton>
+                              <span className={styles.secHoldHint}>Hold 1.2s</span>
+                              <button
+                                type="button"
+                                className={styles.secCancelLink}
+                                tabIndex={openSecuritySection === 'sessions' ? 0 : -1}
+                                onClick={() => setOpenSecuritySection(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Group 3: Danger zone */}
+                  <section className={styles.secGroup} aria-label="Danger zone">
+                    <h3 className={`${styles.secGroupLabel} ${styles.secGroupLabelDanger}`}>
+                      Danger zone
+                    </h3>
+                    <div className={styles.secDangerCard}>
+                      {/* Row: Empty vault */}
+                      <div className={styles.secRow}>
+                        <div className={styles.secRowMain}>
+                          <span className={`${styles.secIconBadge} ${styles.secIconDanger}`} aria-hidden="true">
+                            <Trash2 size={15} strokeWidth={1.85} />
+                          </span>
+                          <div className={styles.secRowCopy}>
+                            <span className={styles.secRowTitle}>Empty vault</span>
+                            <span className={styles.secRowDesc}>
+                              {vaultCount > 0
+                                ? `Delete all ${vaultCount} ${vaultCount === 1 ? 'PDF' : 'PDFs'}. Your account stays active.`
+                                : 'Your vault has no PDFs.'}
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={`${styles.secActionBtn} ${styles.secActionBtnDanger}${
+                            openSecuritySection === 'empty' ? ` ${styles.secActionBtnDangerOpen}` : ''
+                          }`}
+                          disabled={vaultCount === 0 || deleteAccountBusy}
+                          aria-expanded={openSecuritySection === 'empty'}
+                          aria-controls="sec-disclosure-empty"
+                          onClick={() => toggleSecuritySection('empty')}
+                        >
+                          <span>{openSecuritySection === 'empty' ? 'Close' : 'Empty'}</span>
+                        </button>
+                      </div>
+
+                      <div
+                        id="sec-disclosure-empty"
+                        className={`${styles.secCollapse}${
+                          openSecuritySection === 'empty' ? ` ${styles.secCollapseOpen}` : ''
+                        }`}
+                        aria-hidden={openSecuritySection !== 'empty'}
+                      >
+                        <div className={styles.secCollapseInner}>
+                          <div className={`${styles.secDisclosureBody} ${styles.secDisclosureDanger}`}>
+                            <p className={styles.helperText}>
+                              Permanently delete every PDF in your vault. You will stay signed in.
+                            </p>
+                            <div className={styles.secConfirmBar}>
+                              <HoldToConfirmButton
+                                className={styles.holdBtn}
+                                holdMs={1200}
+                                disabled={
+                                  emptyVaultBusy ||
+                                  vaultCount === 0 ||
+                                  deleteAccountBusy ||
+                                  openSecuritySection !== 'empty'
+                                }
+                                ariaBusy={emptyVaultBusy}
+                                ariaLabel="Hold to empty vault"
+                                onConfirm={handleEmptyVault}
+                              >
+                                {emptyVaultBusy ? (
+                                  <Loader2 size={14} className="spin-slow" aria-hidden="true" />
+                                ) : (
+                                  <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
+                                )}
+                                <span>{emptyVaultBusy ? 'Emptying…' : 'Hold to empty vault'}</span>
+                              </HoldToConfirmButton>
+                              <span className={styles.holdHint}>Hold 1.2s</span>
+                              <button
+                                type="button"
+                                className={styles.secCancelLink}
+                                tabIndex={openSecuritySection === 'empty' ? 0 : -1}
+                                onClick={() => setOpenSecuritySection(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className={styles.secDangerDivider} role="separator" />
+
+                      {/* Row: Delete account */}
+                      <div className={styles.secRow}>
+                        <div className={styles.secRowMain}>
+                          <span className={`${styles.secIconBadge} ${styles.secIconDanger}`} aria-hidden="true">
+                            <Trash2 size={15} strokeWidth={1.85} />
+                          </span>
+                          <div className={styles.secRowCopy}>
+                            <span className={styles.secRowTitle}>Delete account</span>
+                            <span className={styles.secRowDesc}>
+                              Remove your account, sessions, and vault PDFs permanently.
+                            </span>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className={`${styles.secActionBtn} ${styles.secActionBtnDanger}${
+                            openSecuritySection === 'delete' ? ` ${styles.secActionBtnDangerOpen}` : ''
+                          }`}
+                          aria-expanded={openSecuritySection === 'delete'}
+                          aria-controls="sec-disclosure-delete"
+                          onClick={() => toggleSecuritySection('delete')}
+                        >
+                          <span>{openSecuritySection === 'delete' ? 'Close' : 'Delete'}</span>
+                        </button>
+                      </div>
+
+                      <div
+                        id="sec-disclosure-delete"
+                        className={`${styles.secCollapse}${
+                          openSecuritySection === 'delete' ? ` ${styles.secCollapseOpen}` : ''
+                        }`}
+                        aria-hidden={openSecuritySection !== 'delete'}
+                      >
+                        <div className={styles.secCollapseInner}>
+                          <div className={`${styles.secDisclosureBody} ${styles.secDisclosureDanger}`}>
+                            <div className={styles.fieldGroup}>
+                              <label htmlFor="account-delete-pin" className={styles.fieldLabel}>
+                                Confirm with your current PIN
+                              </label>
+                              <div className={styles.inputWrap}>
+                                <input
+                                  ref={deletePinInputRef}
+                                  id="account-delete-pin"
+                                  type={showDeleteAccountPin ? 'text' : 'password'}
+                                  autoComplete="current-password"
+                                  className={`${styles.input} ${styles.inputWithAction}`}
+                                  value={deleteAccountPin}
+                                  onChange={(e) => setDeleteAccountPin(e.target.value)}
+                                  disabled={deleteAccountBusy}
+                                  tabIndex={openSecuritySection === 'delete' ? 0 : -1}
+                                  placeholder="Enter current PIN"
+                                />
+                                <button
+                                  type="button"
+                                  className={styles.inputActionBtn}
+                                  onClick={() => setShowDeleteAccountPin((v) => !v)}
+                                  tabIndex={openSecuritySection === 'delete' ? 0 : -1}
+                                  aria-label={showDeleteAccountPin ? 'Hide current PIN' : 'Show current PIN'}
+                                  aria-pressed={showDeleteAccountPin}
+                                >
+                                  {showDeleteAccountPin ? (
+                                    <EyeOff size={15} aria-hidden="true" />
+                                  ) : (
+                                    <Eye size={15} aria-hidden="true" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                            <div className={styles.secConfirmBar}>
+                              <HoldToConfirmButton
+                                className={styles.holdBtn}
+                                holdMs={1200}
+                                disabled={
+                                  deleteAccountBusy ||
+                                  !deleteAccountPin.trim() ||
+                                  openSecuritySection !== 'delete'
+                                }
+                                ariaBusy={deleteAccountBusy}
+                                ariaLabel="Hold to delete account"
+                                onConfirm={handleDeleteAccount}
+                              >
+                                {deleteAccountBusy ? (
+                                  <Loader2 size={14} className="spin-slow" aria-hidden="true" />
+                                ) : (
+                                  <Trash2 size={14} strokeWidth={1.85} aria-hidden="true" />
+                                )}
+                                <span>{deleteAccountBusy ? 'Deleting…' : 'Hold to delete account'}</span>
+                              </HoldToConfirmButton>
+                              <span className={styles.holdHint}>Hold 1.2s</span>
+                              <button
+                                type="button"
+                                className={styles.secCancelLink}
+                                tabIndex={openSecuritySection === 'delete' ? 0 : -1}
+                                onClick={() => setOpenSecuritySection(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </section>
                 </div>
