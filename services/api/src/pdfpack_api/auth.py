@@ -39,6 +39,7 @@ class UserIdentity(BaseModel):
     organization_id: str
     role: str  # 'admin' | 'user'
     email: Optional[str] = None
+    name: Optional[str] = None
     is_authenticated: bool = True
     workstation_id: Optional[str] = None
 
@@ -377,11 +378,13 @@ async def get_current_identity(request: Request) -> UserIdentity:
                     detail="Your account is locked. Contact an admin to unlock it.",
                 )
             bound_ws = payload.get("ws_id") or user.get("workspaceId") or header_ws
+            raw_name = user.get("name")
             return UserIdentity(
                 user_id=user_id,
                 organization_id=str(payload.get("org") or "org_default"),
                 role=str(user.get("role") or "user").lower(),
                 email=user.get("email") or payload.get("email"),
+                name=str(raw_name).strip() if raw_name and str(raw_name).strip() else None,
                 is_authenticated=True,
                 workstation_id=str(bound_ws) if bound_ws else None,
             )

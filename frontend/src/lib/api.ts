@@ -432,7 +432,33 @@ export async function emptyVault(): Promise<{ status: string; purged_count: numb
 
 export interface ApiError extends Error {
   status?: number;
+  code?: string;
   details?: unknown;
+}
+
+async function parseApiError(res: Response, fallback: string): Promise<ApiError> {
+  let errDetail = fallback;
+  let errJson: {
+    detail?: string | { error_code?: string; code?: string; message?: string; [key: string]: unknown };
+    error?: { code?: string; message?: string; details?: unknown };
+  } | null = null;
+  try {
+    errJson = await res.json();
+    errDetail = extractApiErrorMessage(errJson, errDetail);
+  } catch {
+    // Non-JSON response
+  }
+  const detailObj = errJson?.detail && typeof errJson.detail === 'object' ? errJson.detail : undefined;
+  const code =
+    (typeof errJson?.error?.code === 'string' && errJson.error.code) ||
+    (typeof detailObj?.error_code === 'string' && detailObj.error_code) ||
+    (typeof detailObj?.code === 'string' && detailObj.code) ||
+    undefined;
+  const err: ApiError = new Error(errDetail);
+  err.status = res.status;
+  err.code = code;
+  err.details = errJson?.error?.details ?? errJson?.detail;
+  return err;
 }
 
 export async function exportMultiDocumentWorkPack(
@@ -452,18 +478,7 @@ export async function exportMultiDocumentWorkPack(
   });
 
   if (!res.ok) {
-    let errDetail = 'Work pack export failed';
-    let errJson: { detail?: string | { message?: string }; error?: { message?: string; details?: unknown } } | null = null;
-    try {
-      errJson = await res.json();
-      errDetail = extractApiErrorMessage(errJson, errDetail);
-    } catch {
-      // Non-JSON response
-    }
-    const err: ApiError = new Error(errDetail);
-    err.status = res.status;
-    err.details = errJson?.detail ?? errJson?.error?.details;
-    throw err;
+    throw await parseApiError(res, 'Work pack export failed');
   }
 
   return await res.json();
@@ -510,16 +525,7 @@ export async function exportWorkPack(
   });
 
   if (!res.ok) {
-    let errDetail = 'Work pack export failed';
-    try {
-      const errJson = await res.json();
-      errDetail = extractApiErrorMessage(errJson, errDetail);
-    } catch {
-      // Not JSON
-    }
-    const err: ApiError = new Error(errDetail);
-    err.status = res.status;
-    throw err;
+    throw await parseApiError(res, 'Work pack export failed');
   }
 
   return await res.json();

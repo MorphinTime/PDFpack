@@ -3,29 +3,39 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
+import { sameDocId } from '../store/workstationHelpers';
 import { getErrorMessage } from '../lib/format';
 import { useModalPresence } from './useModalPresence';
 import { useModalFocusTrap } from './useModalFocusTrap';
+import type { UnindexedHazardItem } from '../types';
 import { ShieldAlert, X, FileQuestion, ArrowRight, Lock, CheckCircle2 } from 'lucide-react';
+
+const MIN_OVERRIDE_REASON_LENGTH = 10;
 
 export const FailClosedAlertModal: React.FC = () => {
   const {
     warningDrawerOpen,
     setWarningDrawer,
+    exportCoverageHazards,
+    exportBlockedMessage,
     document,
     setActivePage,
+    switchDocumentAndPage,
     triggerExport,
     workpackSheets,
     isExporting,
   } = useWorkstationStore(
     useShallow((s) => ({
       warningDrawerOpen: s.warningDrawerOpen,
-    setWarningDrawer: s.setWarningDrawer,
-    document: s.document,
-    setActivePage: s.setActivePage,
-    triggerExport: s.triggerExport,
-    workpackSheets: s.workpackSheets,
-    isExporting: s.isExporting,
+      setWarningDrawer: s.setWarningDrawer,
+      exportCoverageHazards: s.exportCoverageHazards,
+      exportBlockedMessage: s.exportBlockedMessage,
+      document: s.document,
+      setActivePage: s.setActivePage,
+      switchDocumentAndPage: s.switchDocumentAndPage,
+      triggerExport: s.triggerExport,
+      workpackSheets: s.workpackSheets,
+      isExporting: s.isExporting,
     }))
   );
 
@@ -51,11 +61,50 @@ export const FailClosedAlertModal: React.FC = () => {
 
   if (!shouldRender || !document) return null;
 
-  const unindexed = document.unindexed_pages || [];
+  const activeDocUnindexed: UnindexedHazardItem[] = (document.unindexed_pages || []).map((pageNum) => {
+    const pg = (document.pages || []).find((p) => p.page_number === pageNum);
+    return {
+      document_id: document.document_id,
+      filename: document.filename || 'Active document',
+      page_number: pageNum,
+      reason: pg?.warning_details || 'EXTRACTION_TIMEOUT_OR_UNINDEXED',
+    };
+  });
+
+  const isExportBlocked = Boolean(exportBlockedMessage) || exportCoverageHazards.length > 0;
+  const rawHazards = exportCoverageHazards.length > 0 ? exportCoverageHazards : activeDocUnindexed;
+  const seenHazards = new Set<string>();
+  const hazards = rawHazards.filter((h) => {
+    const key = `${h.document_id}:${h.page_number}`;
+    if (seenHazards.has(key)) return false;
+    seenHazards.add(key);
+    return true;
+  });
+
+  const distinctDocCount = new Set(hazards.map((h) => h.document_id)).size;
+  const hasOtherDocHazards = hazards.some((h) => !sameDocId(h.document_id, document.document_id));
+  const hasIssues = hazards.length > 0 || isExportBlocked;
+
+  const subtitle = isExportBlocked
+    ? hazards.length > 0
+      ? distinctDocCount > 1
+        ? `Export blocked · ${hazards.length} page${hazards.length === 1 ? '' : 's'} across ${distinctDocCount} documents`
+        : `Export blocked · ${hazards.length} page${hazards.length === 1 ? '' : 's'} not indexed`
+      : 'Export blocked by coverage check'
+    : `Status: ${document.status} · ${hazards.length} page${hazards.length === 1 ? '' : 's'} not indexed`;
+
+  const handleInspectHazard = async (item: UnindexedHazardItem) => {
+    setWarningDrawer(false);
+    if (sameDocId(item.document_id, document.document_id)) {
+      setActivePage(item.page_number);
+    } else {
+      await switchDocumentAndPage(item.document_id, item.page_number);
+    }
+  };
 
   const handleAuthorizedExport = async () => {
-    if (!overrideReason || overrideReason.trim().length < 8) {
-      setOverrideError('A detailed justification (minimum 8 characters) is required by process safety compliance.');
+    if (!overrideReason || overrideReason.trim().length < MIN_OVERRIDE_REASON_LENGTH) {
+      setOverrideError(`Enter at least ${MIN_OVERRIDE_REASON_LENGTH} characters explaining why this override is needed.`);
       return;
     }
     setOverrideError(null);
@@ -107,22 +156,22 @@ export const FailClosedAlertModal: React.FC = () => {
                 width: '36px',
                 height: '36px',
                 borderRadius: 'var(--radius-full)',
-                backgroundColor: 'var(--warning-surface)',
-                border: '1px solid var(--warning-border)',
+                backgroundColor: hasIssues ? 'var(--warning-surface)' : 'var(--success-surface, var(--surface-alt))',
+                border: hasIssues ? '1px solid var(--warning-border)' : '1px solid var(--neutral-1)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: 'var(--status-warning)',
+                color: hasIssues ? 'var(--status-warning)' : 'var(--success-text)',
               }}
             >
-              <ShieldAlert size={20} />
+              {hasIssues ? <ShieldAlert size={20} /> : <CheckCircle2 size={20} />}
             </div>
             <div>
               <h3 id="fail-closed-title" style={{ fontSize: '16px', fontWeight: 500, color: 'var(--ink)', margin: 0 }}>
-                Unindexed pages found
+                {hasIssues ? 'Unindexed pages found' : 'All pages indexed'}
               </h3>
               <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px', margin: 0 }}>
-                Status: {document.status} · {unindexed.length} page{unindexed.length === 1 ? '' : 's'} not indexed
+                {subtitle}
               </p>
             </div>
           </div>
@@ -140,53 +189,58 @@ export const FailClosedAlertModal: React.FC = () => {
 
         {/* Modal Content */}
         <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', backgroundColor: 'var(--canvas)' }}>
-          <div
-            style={{
-              padding: '12px 16px',
-              backgroundColor: 'var(--warning-surface)',
-              borderRadius: 'var(--radius-sm)',
-              border: '1px solid var(--warning-border)',
-              fontSize: '13px',
-              color: 'var(--warning-text)',
-              lineHeight: '1.5',
-            }}
-          >
-            Export is paused when unindexed pages exist so you do not ship an incomplete pack by mistake. Review the pages below, or record an override to export anyway.
-          </div>
+          {hasIssues && (
+            <div
+              style={{
+                padding: '12px 16px',
+                backgroundColor: 'var(--warning-surface)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--warning-border)',
+                fontSize: '13px',
+                color: 'var(--warning-text)',
+                lineHeight: '1.5',
+              }}
+            >
+              {hazards.length === 0 && exportBlockedMessage
+                ? exportBlockedMessage
+                : 'Export is paused when unindexed pages exist so you do not ship an incomplete pack by mistake. Review the pages below, or record an override to export anyway.'}
+            </div>
+          )}
 
           {/* Unindexed Pages List */}
+          {(hazards.length > 0 || !isExportBlocked) && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--muted)' }}>
-              Unindexed pages ({unindexed.length})
+              Unindexed pages ({hazards.length})
             </span>
 
-            {unindexed.length === 0 ? (
+            {hazards.length === 0 ? (
               <div style={{ padding: '20px', color: 'var(--success-text)', fontSize: '13px', textAlign: 'center', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', backgroundColor: 'var(--surface-alt)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--neutral-1)' }}>
                 <CheckCircle2 size={18} strokeWidth={1.5} /> All pages in this document are indexed and ready to search.
               </div>
             ) : (
-              unindexed.map((pageNum) => {
-                const pg = (document.pages || []).find((p) => p.page_number === pageNum);
-                const warningMsg = pg?.warning_details || 'EXTRACTION_TIMEOUT_OR_UNINDEXED';
-
+              hazards.map((item) => {
+                const showFilename = hasOtherDocHazards || distinctDocCount > 1;
                 return (
                   <div
-                    key={pageNum}
+                    key={`${item.document_id}:${item.page_number}`}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
+                      gap: '12px',
                       padding: '12px 16px',
                       backgroundColor: 'var(--surface-alt)',
                       borderRadius: 'var(--radius-sm)',
                       border: '1px solid var(--neutral-1)',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <FileQuestion size={18} strokeWidth={1.5} color="var(--status-warning)" />
-                      <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                      <FileQuestion size={18} strokeWidth={1.5} color="var(--status-warning)" style={{ flexShrink: 0 }} />
+                      <div style={{ minWidth: 0 }}>
                         <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--ink)' }}>
-                          Sheet {pageNum}
+                          Sheet {item.page_number}
+                          {showFilename ? ` · ${item.filename}` : ''}
                         </span>
                         <span
                           className="font-mono"
@@ -197,26 +251,24 @@ export const FailClosedAlertModal: React.FC = () => {
                             marginTop: '2px',
                           }}
                         >
-                          {warningMsg}
+                          {item.reason}
                         </span>
                       </div>
                     </div>
 
                     <button
                       type="button"
-                      onClick={() => {
-                        setActivePage(pageNum);
-                        setWarningDrawer(false);
-                      }}
+                      onClick={() => void handleInspectHazard(item)}
                       className="btn-ghost"
                       style={{
                         height: '30px',
                         padding: '0 10px',
                         fontSize: '11px',
                         borderRadius: 'var(--radius-xs)',
+                        flexShrink: 0,
                       }}
                     >
-                      <span>Inspect Sheet {pageNum}</span>
+                      <span>Inspect Sheet {item.page_number}</span>
                       <ArrowRight size={16} aria-hidden="true"/>
                     </button>
                   </div>
@@ -224,9 +276,10 @@ export const FailClosedAlertModal: React.FC = () => {
               })
             )}
           </div>
+          )}
 
           {/* Safety Override Protocol Form */}
-          {unindexed.length > 0 && workpackSheets.length > 0 && (
+          {hasIssues && workpackSheets.length > 0 && (
             <div
               style={{
                 marginTop: '10px',
@@ -303,7 +356,7 @@ export const FailClosedAlertModal: React.FC = () => {
                   role={overrideError ? 'alert' : undefined}
                   className={`ui-field-helper${overrideError ? ' ui-field-helper--error' : ''}`}
                 >
-                  {overrideError ?? 'Minimum 8 characters required.'}
+                  {overrideError ?? `Minimum ${MIN_OVERRIDE_REASON_LENGTH} characters required.`}
                 </p>
               </div>
 

@@ -273,6 +273,13 @@ export interface AttachedMarkupRecord {
   hit: SearchHit;
 }
 
+export interface UnindexedHazardItem {
+  document_id: string;
+  filename: string;
+  page_number: number;
+  reason: string;
+}
+
 export interface ExportRequestPayload {
   selected_pages: number[];
   preserve_order?: boolean;

@@ -1,5 +1,6 @@
 import type { StateCreator } from 'zustand';
 import {
+  UnindexedHazardItem,
   WorkPackSheetItem,
   inferDocumentType,
 } from '../../types';
@@ -391,13 +392,29 @@ export const createWorkpackAndExportSlice: StateCreator<
       set({
         exportResult: res,
         exportModalOpen: true,
+        exportCoverageHazards: [],
+        exportBlockedMessage: null,
         isExporting: false,
       });
     } catch (err: unknown) {
       console.error('Work pack export failed:', err);
       set({ isExporting: false });
-      if ((err as ApiError)?.status === 409) {
-        set({ warningDrawerOpen: true });
+      const apiErr = err as ApiError | undefined;
+      if (apiErr?.code === 'UNINDEXED_COVERAGE_HAZARD') {
+        const details = apiErr.details as { unindexed_hazards?: UnindexedHazardItem[] } | undefined;
+        const rawHazards = Array.isArray(details?.unindexed_hazards) ? details.unindexed_hazards : [];
+        const seen = new Set<string>();
+        const dedupedHazards = rawHazards.filter((h) => {
+          const key = `${h.document_id}:${h.page_number}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        set({
+          warningDrawerOpen: true,
+          exportCoverageHazards: dedupedHazards,
+          exportBlockedMessage: apiErr.message || 'Export paused: unindexed pages found in this work pack.',
+        });
       }
       throw err;
     }

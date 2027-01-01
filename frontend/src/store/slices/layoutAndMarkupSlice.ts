@@ -18,6 +18,8 @@ import type { PaneLayoutState, WorkstationState } from '../workstationTypes';
 export type LayoutAndMarkupSlice = Pick<
   WorkstationState,
   | 'warningDrawerOpen'
+  | 'exportCoverageHazards'
+  | 'exportBlockedMessage'
   | 'exportModalOpen'
   | 'indexingModalOpen'
   | 'aboutModalOpen'
@@ -124,6 +126,8 @@ export const createLayoutAndMarkupSlice: StateCreator<
   LayoutAndMarkupSlice
 > = (set, get) => ({
   warningDrawerOpen: false,
+  exportCoverageHazards: [],
+  exportBlockedMessage: null,
   exportModalOpen: false,
   indexingModalOpen: false,
   aboutModalOpen: false,
@@ -563,7 +567,12 @@ export const createLayoutAndMarkupSlice: StateCreator<
       };
     }),
 
-  setWarningDrawer: (open) => set({ warningDrawerOpen: open }),
+  setWarningDrawer: (open) =>
+    set(
+      open
+        ? { warningDrawerOpen: true }
+        : { warningDrawerOpen: false, exportCoverageHazards: [], exportBlockedMessage: null }
+    ),
   setExportModal: (open) => set({ exportModalOpen: open }),
   setIndexingModal: (open) => set({ indexingModalOpen: open }),
   setAboutModal: (open) => set({ aboutModalOpen: open }),

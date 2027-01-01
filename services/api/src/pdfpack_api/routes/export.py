@@ -53,6 +53,15 @@ def _check_source_doc_access(doc: dict, identity: UserIdentity) -> None:
     )
 
 
+def _resolve_authorizer_name(identity: UserIdentity) -> str:
+    """Returns server-verified human-readable authorizer name, falling back to email then user_id."""
+    if identity.name and identity.name.strip():
+        return identity.name.strip()
+    if identity.email and identity.email.strip():
+        return identity.email.strip()
+    return identity.user_id
+
+
 def _validate_override_authorization(
     identity: UserIdentity,
     override_reason: Optional[str],
@@ -75,11 +84,13 @@ def _validate_override_authorization(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="A substantive override_reason (minimum 10 characters) is required to bypass unindexed coverage warnings.",
         )
-    verified_authorizer = f"{identity.user_id} ({identity.role})" if identity.role else (identity.email or identity.user_id)
+    authorizer_name = _resolve_authorizer_name(identity)
+    verified_authorizer = f"{authorizer_name} ({identity.role})" if identity.role else authorizer_name
     logger.warning(
         "safety_override_applied",
         resource_id=resource_id,
         user_id=identity.user_id,
+        user_name=authorizer_name,
         role=identity.role,
         reason=override_reason.strip(),
     )
@@ -91,7 +102,7 @@ def _validate_override_authorization(
         resource_type="export",
         resource_id=resource_id,
         workstation_id=identity.workstation_id,
-        metadata={"reason": override_reason.strip()},
+        metadata={"reason": override_reason.strip(), "actor_name": authorizer_name},
     )
     return verified_authorizer
 
@@ -150,6 +161,7 @@ async def export_multi_document_work_pack(
 
     # 2. Enforce Fail-Closed Coverage Audit Gate (Finding F-01 & SEC-01)
     unindexed_hazards = []
+    seen_hazards = set()
     for item in request.items:
         d = docs_by_id[item.document_id]
         details = d.get("status_details", {}) or {}
@@ -165,6 +177,10 @@ async def export_multi_document_work_pack(
         is_page_unindexed = item.page_number in unindexed_list
 
         if has_doc_warning or is_page_unindexed:
+            hazard_key = (str(item.document_id), item.page_number)
+            if hazard_key in seen_hazards:
+                continue
+            seen_hazards.add(hazard_key)
             unindexed_hazards.append({
                 "document_id": str(item.document_id),
                 "filename": d.get("original_filename", "Unknown"),
@@ -174,7 +190,7 @@ async def export_multi_document_work_pack(
 
     has_coverage_warning = bool(unindexed_hazards)
     if has_coverage_warning and not request.override_unindexed_warning:
-        release_idempotency(idem_key)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -185,7 +201,7 @@ async def export_multi_document_work_pack(
             },
         )
 
-    verified_authorizer = identity.email or identity.user_id
+    verified_authorizer = _resolve_authorizer_name(identity)
     if has_coverage_warning and request.override_unindexed_warning:
         try:
             verified_authorizer = _validate_override_authorization(
@@ -194,7 +210,7 @@ async def export_multi_document_work_pack(
                 str(unique_doc_ids[0]),
             )
         except HTTPException:
-            release_idempotency(idem_key)
+            await asyncio.to_thread(release_idempotency, idem_key)
             raise
 
     # 3. Prepare Engine Items
@@ -367,7 +383,7 @@ async def export_work_pack(
     has_coverage_warning = (not is_bypassed) and ((doc_status == "COMPLETED_WITH_WARNINGS") or bool(unindexed_intersection))
 
     if has_coverage_warning and not request.override_unindexed_warning:
-        release_idempotency(idem_key)
+        await asyncio.to_thread(release_idempotency, idem_key)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={
@@ -382,7 +398,7 @@ async def export_work_pack(
         try:
             _validate_override_authorization(identity, request.override_reason, str(document_id))
         except HTTPException:
-            release_idempotency(idem_key)
+            await asyncio.to_thread(release_idempotency, idem_key)
             raise
 
     export_id = uuid4()
@@ -406,7 +422,7 @@ async def export_work_pack(
     manifest_meta = {
         "export_id": str(export_id),
         "timestamp": now_utc.strftime("%Y-%m-%d %H:%M:%S UTC"),
-        "authorized_by": identity.email or identity.user_id,
+        "authorized_by": _resolve_authorizer_name(identity),
         "authorized_role": identity.role,
         "override_reason": request.override_reason,
     }

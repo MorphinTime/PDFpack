@@ -15,6 +15,7 @@ import {
   SearchScope,
   SearchSortBy,
   SearchType,
+  UnindexedHazardItem,
   VaultStats,
   WorkPackSheetItem,
 } from '../types';
@@ -117,6 +118,8 @@ export interface WorkstationState {
   batchUploadState: BatchUploadState | null;
   batchModalOpen: boolean;
   warningDrawerOpen: boolean;
+  exportCoverageHazards: UnindexedHazardItem[];
+  exportBlockedMessage: string | null;
   exportModalOpen: boolean;
   indexingModalOpen: boolean;
   aboutModalOpen: boolean;
