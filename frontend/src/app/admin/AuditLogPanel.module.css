@@ -1,4 +1,8 @@
 .panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
   background-color: var(--surface);
   border: 1px solid var(--neutral-1);
   border-radius: var(--radius-md);
@@ -20,6 +24,7 @@
 
 /* Filter header — sits cleanly above the scroll container so sticky table headers never overlap rows */
 .filterBar {
+  flex-shrink: 0;
   padding: 14px 16px;
   background-color: var(--surface);
   border-bottom: 1px solid var(--neutral-1);
@@ -113,6 +118,7 @@
 }
 
 .progressTrack {
+  flex-shrink: 0;
   position: relative;
   height: 2px;
   width: 100%;
@@ -222,8 +228,9 @@
 
 /* Desktop/laptop table */
 .tableScroll {
+  flex: 1 1 0;
+  min-height: 0;
   width: 100%;
-  max-height: min(68dvh, 720px);
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
@@ -736,6 +743,7 @@
 
 /* Bottom pagination */
 .footerBar {
+  flex-shrink: 0;
   padding: 12px 16px;
   border-top: 1px solid var(--neutral-1);
   background-color: var(--surface);
@@ -748,6 +756,9 @@
 
 /* Skeletons & empty states */
 .skeletonWrap {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -761,6 +772,9 @@
 }
 
 .emptyState {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
   padding: 48px 24px;
   display: flex;
   flex-direction: column;
@@ -814,13 +828,24 @@
   }
   .cardList {
     display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
   }
   .filterBar {
     padding: 12px 14px;
+    gap: 10px;
   }
   .filterGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(104px, 118px);
     gap: 10px;
+  }
+  .filterGrid > .field:nth-child(2) {
+    grid-column: 1 / -1;
+    order: 2;
   }
   .control,
   .field :global(.ui-select) {
@@ -828,6 +853,8 @@
     font-size: 16px;
   }
   .clearSlot {
+    grid-column: 1 / -1;
+    order: 3;
     min-height: 0;
     width: 100%;
     justify-content: stretch;
