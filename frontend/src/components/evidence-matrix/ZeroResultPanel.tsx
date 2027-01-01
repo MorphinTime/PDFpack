@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { DocumentMeta, SearchResponse, SearchScope } from '../../types';
 import { RollingNumber } from '../RollingNumber';
-import { buildZeroResultTips, SEARCH_MODES } from '../searchGuide';
+import { buildZeroResultTips } from '../searchGuide';
 import { setTutorialOpener } from '../../lib/tutorialStorage';
 import { resolveCheckedSheetsCount } from './matchHelpers';
 
@@ -360,7 +360,7 @@ export const ZeroResultPanel: React.FC<ZeroResultPanelProps> = ({
             setTutorialModal(true, 2);
           }}
         >
-          See all {SEARCH_MODES.length} search modes
+          Open search guide
         </button>
       </div>
     </div>

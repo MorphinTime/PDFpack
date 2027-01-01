@@ -786,7 +786,7 @@ test.describe('PDFpack authenticated workstation workflow', () => {
     });
     expect(reducedMotionStyle.transitionProperty).toBe('opacity');
     expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(reducedMotionStyle.transform);
-    await guideDialog.getByRole('tab', { name: /search modes/i }).click();
+    await guideDialog.getByRole('tab', { name: /search/i }).click();
     const testerInput = guideDialog.locator('#tut-query-tester');
     await expect(testerInput).toBeVisible();
     await testerInput.focus();
