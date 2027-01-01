@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import packageJson from '../../package.json';
-import { Menu, Info, Trash2, LogOut, Copy, Check, Shield, UserRound } from 'lucide-react';
+import { Menu, Info, Trash2, LogOut, Shield, UserRound } from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { checkAuthStatus, logoutWorkstation } from '../lib/api';
@@ -11,7 +11,6 @@ import { AccountSettingsModal } from './AccountSettingsModal';
 import { RollingNumber } from './RollingNumber';
 import { MOTION_DUR, prefersReducedMotion } from '../lib/motion';
 
-const SESSION_ID_KEY = 'pdfpack_workstation_session_id';
 const SESSION_STARTED_AT_KEY = 'pdfpack_session_started_at';
 const MENU_EXIT_MS = MOTION_DUR.exit;
 
@@ -38,15 +37,17 @@ function formatSessionStart(raw: string | null): string | null {
 export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
   const {
     vaultDocuments,
+    hasLoadedVault,
     workpackSheets,
     setTutorialModal,
     setAboutModal,
   } = useWorkstationStore(
     useShallow((s) => ({
       vaultDocuments: s.vaultDocuments,
-    workpackSheets: s.workpackSheets,
-    setTutorialModal: s.setTutorialModal,
-    setAboutModal: s.setAboutModal,
+      hasLoadedVault: s.hasLoadedVault,
+      workpackSheets: s.workpackSheets,
+      setTutorialModal: s.setTutorialModal,
+      setAboutModal: s.setAboutModal,
     }))
   );
 
@@ -54,17 +55,14 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
   const [isClosing, setIsClosing] = useState(false);
   const [wipeModalOpen, setWipeModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
-  const [authUser, setAuthUser] = useState<{ role?: string; name?: string; email?: string; workspaceId?: string } | null>(null);
-  const [sessionId, setSessionId] = useState<string>('');
+  const [authUser, setAuthUser] = useState<{ role?: string; name?: string; email?: string } | null>(null);
   const [sessionStartedLabel, setSessionStartedLabel] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const exitTimerRef = useRef<number | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
   const focusFirstOnOpenRef = useRef(false);
 
   const isOpen = isRendered && !isClosing;
@@ -79,12 +77,10 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
   const readSessionMeta = useCallback(() => {
     if (typeof window === 'undefined') return;
     try {
-      setSessionId(window.localStorage.getItem(SESSION_ID_KEY) || '');
       setSessionStartedLabel(
         formatSessionStart(window.localStorage.getItem(SESSION_STARTED_AT_KEY))
       );
     } catch {
-      setSessionId('');
       setSessionStartedLabel(null);
     }
   }, []);
@@ -133,7 +129,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
         role: res.role,
         name: res.name,
         email: res.email,
-        workspaceId: res.workspaceId,
       });
     });
     return () => {
@@ -144,9 +139,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
   useEffect(() => {
     return () => {
       clearExitTimer();
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
     };
   }, [clearExitTimer]);
 
@@ -233,23 +225,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
     }
   };
 
-  const handleCopySessionId = async () => {
-    if (!sessionId) return;
-    try {
-      await navigator.clipboard.writeText(sessionId);
-      setCopied(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = null;
-      }, 1600);
-    } catch {
-      setCopied(false);
-    }
-  };
-
   const handleSignOut = useCallback(async () => {
     if (signingOut) return;
     setSigningOut(true);
@@ -260,7 +235,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
     }
   }, [signingOut]);
 
-  const shortSessionId = sessionId ? sessionId.slice(0, 8) : null;
   const vaultCount = vaultDocuments.length;
   const packCount = workpackSheets.length;
 
@@ -298,27 +272,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
                 <span className="header-menu-session-dot" aria-hidden="true" />
                 Local session
               </span>
-              {shortSessionId && (
-                <button
-                  type="button"
-                  onClick={handleCopySessionId}
-                  className={`header-menu-copy-btn${copied ? ' header-menu-copy-btn--copied motion-pop-check' : ''}`}
-                  title={`Copy session ID (${sessionId})`}
-                  aria-label={copied ? 'Session ID copied' : 'Copy session ID'}
-                >
-                  {copied ? (
-                    <>
-                      <Check size={16} aria-hidden="true" />
-                      <span>Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={16} aria-hidden="true" />
-                      <span>{shortSessionId}</span>
-                    </>
-                  )}
-                </button>
-              )}
             </div>
 
             {sessionStartedLabel && (
@@ -331,8 +284,14 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
             <div className="header-menu-meta-row">
               <span>Vault records</span>
               <span className="header-menu-meta-value">
-                <RollingNumber value={vaultCount} ariaLive="polite" /> {vaultCount === 1 ? 'PDF' : 'PDFs'}
-                {packCount > 0 ? <> · <RollingNumber value={packCount} ariaLive="polite" /> in pack</> : ''}
+                {!hasLoadedVault ? (
+                  'Syncing…'
+                ) : (
+                  <>
+                    <RollingNumber value={vaultCount} ariaLive="polite" /> {vaultCount === 1 ? 'PDF' : 'PDFs'}
+                    {packCount > 0 ? <> · <RollingNumber value={packCount} ariaLive="polite" /> in pack</> : ''}
+                  </>
+                )}
               </span>
             </div>
             {authUser?.email && (

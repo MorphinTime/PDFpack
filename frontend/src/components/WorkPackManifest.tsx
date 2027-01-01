@@ -36,6 +36,9 @@ export const WorkPackManifest: React.FC = () => {
   const {
     document,
     workpackSheets,
+    hasLoadedVault,
+    isVaultLoading,
+    refreshVaultDocuments,
     removeWorkpackSheet,
     clearWorkpack,
     reorderSelectedPages,
@@ -60,8 +63,11 @@ export const WorkPackManifest: React.FC = () => {
   } = useWorkstationStore(
     useShallow((s) => ({
       document: s.document,
-    workpackSheets: s.workpackSheets,
-    removeWorkpackSheet: s.removeWorkpackSheet,
+      workpackSheets: s.workpackSheets,
+      hasLoadedVault: s.hasLoadedVault,
+      isVaultLoading: s.isVaultLoading,
+      refreshVaultDocuments: s.refreshVaultDocuments,
+      removeWorkpackSheet: s.removeWorkpackSheet,
     clearWorkpack: s.clearWorkpack,
     reorderSelectedPages: s.reorderSelectedPages,
     moveSelectedPage: s.moveSelectedPage,
@@ -84,6 +90,14 @@ export const WorkPackManifest: React.FC = () => {
     toggleWorkPackManifest: s.toggleWorkPackManifest,
     }))
   );
+
+  useEffect(() => {
+    if (!hasLoadedVault && !isVaultLoading) {
+      refreshVaultDocuments();
+    }
+  }, [hasLoadedVault, isVaultLoading, refreshVaultDocuments]);
+
+  const isSyncingWorkpack = !hasLoadedVault;
 
   // Drag and drop state
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
@@ -266,7 +280,7 @@ export const WorkPackManifest: React.FC = () => {
         >
           WorkPack
         </span>
-        {workpackSheets.length > 0 && (
+        {!isSyncingWorkpack && workpackSheets.length > 0 && (
           <span
             data-workpack-drop="strip-badge"
             className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
@@ -331,38 +345,50 @@ export const WorkPackManifest: React.FC = () => {
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', lineHeight: 1.2 }}>
-              <span
-                data-workpack-drop="header-count"
-                className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
-                style={{ fontSize: '14px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-              >
-                <RollingNumber value={workpackSheets.length} ariaLive="polite" />
-                <span>{workpackSheets.length === 1 ? 'sheet' : 'sheets'}</span>
-              </span>
-              {uniqueDocIds.length > 0 && (
+              {isSyncingWorkpack ? (
                 <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    lineHeight: 1.2,
-                    color: 'var(--muted)',
-                    backgroundColor: 'var(--canvas)',
-                    border: '1px solid var(--neutral-1)',
-                    padding: '2px 6px',
-                    borderRadius: 'var(--radius-xs)',
-                    whiteSpace: 'nowrap',
-                  }}
-                  title={`Assembled from: ${uniqueDocNames.join(', ')}`}
-                >
-                  <RollingNumber value={uniqueDocIds.length} ariaLive="off" />{' '}
-                  {uniqueDocIds.length === 1 ? 'file' : 'files'}
-                </span>
+                  className="ui-skeleton vault-pane-count-skeleton"
+                  role="status"
+                  aria-busy="true"
+                  aria-label="Syncing WorkPack count"
+                  style={{ width: '56px', height: '16px' }}
+                />
+              ) : (
+                <>
+                  <span
+                    data-workpack-drop="header-count"
+                    className={countBumpTick > 0 ? 'workpack-count-bump' : undefined}
+                    style={{ fontSize: '14px', fontWeight: 600, lineHeight: 1.2, color: 'var(--ink)', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <RollingNumber value={workpackSheets.length} ariaLive="polite" />
+                    <span>{workpackSheets.length === 1 ? 'sheet' : 'sheets'}</span>
+                  </span>
+                  {uniqueDocIds.length > 0 && (
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 500,
+                        lineHeight: 1.2,
+                        color: 'var(--muted)',
+                        backgroundColor: 'var(--canvas)',
+                        border: '1px solid var(--neutral-1)',
+                        padding: '2px 6px',
+                        borderRadius: 'var(--radius-xs)',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={`Assembled from: ${uniqueDocNames.join(', ')}`}
+                    >
+                      <RollingNumber value={uniqueDocIds.length} ariaLive="off" />{' '}
+                      {uniqueDocIds.length === 1 ? 'file' : 'files'}
+                    </span>
+                  )}
+                </>
               )}
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-            {workpackSheets.length > 0 && (
+            {!isSyncingWorkpack && workpackSheets.length > 0 && (
               <button
                 type="button"
                 onClick={async () => {
@@ -406,7 +432,7 @@ export const WorkPackManifest: React.FC = () => {
       </div>
 
       {/* WorkPack Sequence & Sort Toolbar */}
-      {workpackSheets.length > 0 && (
+      {!isSyncingWorkpack && workpackSheets.length > 0 && (
         <div
           style={{
             padding: '8px 10px',
@@ -525,7 +551,32 @@ export const WorkPackManifest: React.FC = () => {
           backgroundColor: 'var(--canvas)',
         }}
       >
-        {workpackSheets.length === 0 ? (
+        {isSyncingWorkpack ? (
+          <div
+            role="status"
+            aria-busy="true"
+            aria-label="Syncing WorkPack"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              padding: '4px 0',
+            }}
+          >
+            {[0, 1, 2].map((idx) => (
+              <div
+                key={idx}
+                className="ui-skeleton"
+                aria-hidden="true"
+                style={{
+                  height: '64px',
+                  width: '100%',
+                  borderRadius: 'var(--radius-sm)',
+                }}
+              />
+            ))}
+          </div>
+        ) : workpackSheets.length === 0 ? (
           <div
             key="workpack-empty"
             className="ready-search-state ready-search-state--centered"
