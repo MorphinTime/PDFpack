@@ -1,11 +1,22 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import packageJson from '../../package.json';
-import { Menu, Info, Trash2, LogOut, Shield, UserRound } from 'lucide-react';
+import {
+  ChevronRight,
+  FolderOpen,
+  Info,
+  Loader2,
+  LogOut,
+  Menu,
+  Shield,
+  Trash2,
+  UserRound,
+} from 'lucide-react';
 import { useWorkstationStore } from '../store/useWorkstationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { checkAuthStatus, logoutWorkstation } from '../lib/api';
+import { isRawTechnicalId } from '../lib/auditFormat';
 import { WipeDataModal } from './WipeDataModal';
 import { AccountSettingsModal } from './AccountSettingsModal';
 import { RollingNumber } from './RollingNumber';
@@ -16,6 +27,13 @@ const MENU_EXIT_MS = MOTION_DUR.exit;
 
 interface HeaderMenuProps {
   onOpen?: () => void;
+}
+
+interface MenuAuthUser {
+  role?: string;
+  name?: string;
+  email?: string;
+  workspaceName?: string | null;
 }
 
 function formatSessionStart(raw: string | null): string | null {
@@ -34,28 +52,44 @@ function formatSessionStart(raw: string | null): string | null {
   }
 }
 
+function formatWorkspaceLabel(name: string | null | undefined): string | null {
+  const trimmed = (name || '').trim();
+  if (!trimmed || /^ws_/i.test(trimmed) || isRawTechnicalId(trimmed)) {
+    return null;
+  }
+  return trimmed;
+}
+
+function getInitials(name?: string, email?: string): string {
+  const source = (name || email || '').trim();
+  if (!source) return '';
+  if (name && name.trim()) {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  const local = source.split('@')[0] || source;
+  return local.slice(0, 2).toUpperCase();
+}
+
 export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
-  const {
-    vaultDocuments,
-    hasLoadedVault,
-    workpackSheets,
-    setTutorialModal,
-    setAboutModal,
-  } = useWorkstationStore(
-    useShallow((s) => ({
-      vaultDocuments: s.vaultDocuments,
-      hasLoadedVault: s.hasLoadedVault,
-      workpackSheets: s.workpackSheets,
-      setTutorialModal: s.setTutorialModal,
-      setAboutModal: s.setAboutModal,
-    }))
-  );
+  const { vaultDocuments, hasLoadedVault, workpackSheets, setAboutModal } =
+    useWorkstationStore(
+      useShallow((s) => ({
+        vaultDocuments: s.vaultDocuments,
+        hasLoadedVault: s.hasLoadedVault,
+        workpackSheets: s.workpackSheets,
+        setAboutModal: s.setAboutModal,
+      }))
+    );
 
   const [isRendered, setIsRendered] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [wipeModalOpen, setWipeModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
-  const [authUser, setAuthUser] = useState<{ role?: string; name?: string; email?: string } | null>(null);
+  const [authUser, setAuthUser] = useState<MenuAuthUser | null>(null);
   const [sessionStartedLabel, setSessionStartedLabel] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -129,6 +163,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
         role: res.role,
         name: res.name,
         email: res.email,
+        workspaceName: res.workspaceName,
       });
     });
     return () => {
@@ -237,22 +272,36 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
 
   const vaultCount = vaultDocuments.length;
   const packCount = workpackSheets.length;
+  const isAdmin = authUser?.role === 'admin';
+  const displayName = authUser?.name?.trim() || authUser?.email?.trim() || 'Local session';
+  const displayEmail = authUser?.name?.trim() ? authUser?.email?.trim() || null : null;
+  const workspaceLabel = formatWorkspaceLabel(authUser?.workspaceName);
+  const initials = useMemo(
+    () => getInitials(authUser?.name, authUser?.email),
+    [authUser?.name, authUser?.email]
+  );
 
   return (
     <div className="header-menu-wrapper" ref={wrapperRef}>
       <button
         ref={triggerRef}
         type="button"
-        className="header-menu-trigger"
+        className={`header-menu-trigger${initials ? ' header-menu-trigger--avatar' : ''}`}
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeyDown}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-controls="header-workspace-menu"
-        aria-label="Workstation menu"
-        title="Menu"
+        aria-label={authUser?.name ? `Account menu for ${authUser.name}` : 'Workstation menu'}
+        title={authUser?.name || 'Menu'}
       >
-        <Menu size={16} strokeWidth={2} aria-hidden="true" />
+        {initials ? (
+          <span className="header-menu-trigger-initials" aria-hidden="true">
+            {initials}
+          </span>
+        ) : (
+          <Menu size={16} strokeWidth={2} aria-hidden="true" />
+        )}
         <span className="header-menu-dot" aria-hidden="true" />
       </button>
 
@@ -265,79 +314,124 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
           className={`header-menu-popover${isClosing ? ' header-menu-popover--closing' : ''}`}
           onKeyDown={handleMenuKeyDown}
         >
-          {/* Local Session Summary */}
-          <div className="header-menu-session">
-            <div className="header-menu-session-top">
-              <span className="header-menu-session-title">
-                <span className="header-menu-session-dot" aria-hidden="true" />
-                Local session
-              </span>
-            </div>
-
-            {sessionStartedLabel && (
-              <div className="header-menu-meta-row">
-                <span>Started</span>
-                <span className="header-menu-meta-value">{sessionStartedLabel}</span>
+          {/* Primary Identity Header */}
+          <div className="header-menu-profile">
+            <div className="header-menu-identity">
+              <div
+                className={`header-menu-avatar${isAdmin ? ' header-menu-avatar--admin' : ''}`}
+                aria-hidden="true"
+              >
+                {initials || <UserRound size={16} strokeWidth={1.9} />}
               </div>
-            )}
-
-            <div className="header-menu-meta-row">
-              <span>Vault records</span>
-              <span className="header-menu-meta-value">
-                {!hasLoadedVault ? (
-                  'Syncing…'
-                ) : (
-                  <>
-                    <RollingNumber value={vaultCount} ariaLive="polite" /> {vaultCount === 1 ? 'PDF' : 'PDFs'}
-                    {packCount > 0 ? <> · <RollingNumber value={packCount} ariaLive="polite" /> in pack</> : ''}
-                  </>
+              <div className="header-menu-identity-copy">
+                <div className="header-menu-name-row">
+                  <span className="header-menu-name" title={displayName}>
+                    {displayName}
+                  </span>
+                  {authUser?.role && (
+                    <span
+                      className={`header-menu-role${isAdmin ? ' header-menu-role--admin' : ''}`}
+                    >
+                      {isAdmin ? 'Admin' : 'User'}
+                    </span>
+                  )}
+                </div>
+                {displayEmail && (
+                  <span className="header-menu-email" title={displayEmail}>
+                    {displayEmail}
+                  </span>
                 )}
-              </span>
+              </div>
             </div>
-            {authUser?.email && (
-              <div className="header-menu-meta-row">
-                <span>{authUser.role === 'admin' ? 'Admin' : 'User'}</span>
-                <span className="header-menu-meta-value" style={{ maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {authUser.name || authUser.email}
+
+            {/* Compact Workspace & Session Context */}
+            <div className="header-menu-stats">
+              <div className="header-menu-stat-cell">
+                <span className="header-menu-stat-label">
+                  <FolderOpen size={12} strokeWidth={1.85} aria-hidden="true" />
+                  <span>Vault</span>
+                </span>
+                <span className="header-menu-stat-value">
+                  {!hasLoadedVault ? (
+                    'Syncing…'
+                  ) : (
+                    <>
+                      <RollingNumber value={vaultCount} ariaLive="polite" />{' '}
+                      {vaultCount === 1 ? 'PDF' : 'PDFs'}
+                      {packCount > 0 ? (
+                        <>
+                          {' '}
+                          <span className="header-menu-stat-muted">
+                            (<RollingNumber value={packCount} ariaLive="polite" /> packed)
+                          </span>
+                        </>
+                      ) : null}
+                    </>
+                  )}
                 </span>
               </div>
-            )}
+
+              {(workspaceLabel || sessionStartedLabel) && (
+                <div className="header-menu-stat-row">
+                  <span className="header-menu-session-pill">
+                    <span className="header-menu-session-dot" aria-hidden="true" />
+                    <span>{workspaceLabel || 'Active session'}</span>
+                  </span>
+                  {sessionStartedLabel && (
+                    <span className="header-menu-session-time">{sessionStartedLabel}</span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Primary Menu Items */}
-          <div className="header-menu-list">
+          {/* Primary Actions */}
+          <div className="header-menu-section" role="group" aria-label="Account and workspace">
             <button
               type="button"
               role="menuitem"
-              className="header-menu-item"
+              className="header-menu-item header-menu-item--rich"
               onClick={() => {
                 closeMenu(false);
                 setAccountModalOpen(true);
               }}
             >
-              <span className="header-menu-item-main">
-                <UserRound size={16} aria-hidden="true" />
-                <span>Account</span>
+              <span className="header-menu-item-icon" aria-hidden="true">
+                <UserRound size={16} strokeWidth={1.85} />
               </span>
+              <span className="header-menu-item-copy">
+                <span className="header-menu-item-label">Account</span>
+                <span className="header-menu-item-hint">Profile, PIN and devices</span>
+              </span>
+              <ChevronRight size={14} className="header-menu-item-chevron" aria-hidden="true" />
             </button>
 
-            {authUser?.role === 'admin' && (
+            {isAdmin && (
               <button
                 type="button"
                 role="menuitem"
-                className="header-menu-item"
+                className="header-menu-item header-menu-item--rich"
                 onClick={() => {
                   closeMenu(false);
                   window.location.href = '/admin';
                 }}
               >
-                <span className="header-menu-item-main">
-                  <Shield size={16} aria-hidden="true" />
-                  <span>Admin console</span>
+                <span className="header-menu-item-icon" aria-hidden="true">
+                  <Shield size={16} strokeWidth={1.85} />
                 </span>
+                <span className="header-menu-item-copy">
+                  <span className="header-menu-item-label">Admin console</span>
+                  <span className="header-menu-item-hint">Users, workspaces and audit log</span>
+                </span>
+                <ChevronRight size={14} className="header-menu-item-chevron" aria-hidden="true" />
               </button>
             )}
+          </div>
 
+          <div className="header-menu-divider" role="separator" />
+
+          {/* Secondary Actions */}
+          <div className="header-menu-section" role="group" aria-label="Session and info">
             <button
               type="button"
               role="menuitem"
@@ -347,17 +441,38 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
                 setAboutModal(true);
               }}
             >
-              <span className="header-menu-item-main">
-                <Info size={16} aria-hidden="true" />
-                <span>About</span>
+              <span className="header-menu-item-icon" aria-hidden="true">
+                <Info size={16} strokeWidth={1.85} />
+              </span>
+              <span className="header-menu-item-label">About PDFpack</span>
+              <ChevronRight size={14} className="header-menu-item-chevron" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              role="menuitem"
+              className="header-menu-item"
+              disabled={signingOut}
+              aria-busy={signingOut}
+              onClick={handleSignOut}
+            >
+              <span className="header-menu-item-icon" aria-hidden="true">
+                {signingOut ? (
+                  <Loader2 size={16} strokeWidth={1.85} className="spin-slow" />
+                ) : (
+                  <LogOut size={16} strokeWidth={1.85} />
+                )}
+              </span>
+              <span className="header-menu-item-label">
+                {signingOut ? 'Signing out…' : 'Sign out'}
               </span>
             </button>
           </div>
 
           <div className="header-menu-divider" role="separator" />
 
-          {/* Destructive & Session Actions */}
-          <div className="header-menu-list">
+          {/* Destructive Zone — Isolated & Visually Distinct */}
+          <div className="header-menu-section header-menu-section--danger" role="group" aria-label="Danger zone">
             <button
               type="button"
               role="menuitem"
@@ -367,28 +482,17 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({ onOpen }) => {
                 setWipeModalOpen(true);
               }}
             >
-              <span className="header-menu-item-main">
-                <Trash2 size={16} aria-hidden="true" />
-                <span>Wipe data</span>
+              <span className="header-menu-item-icon" aria-hidden="true">
+                <Trash2 size={16} strokeWidth={1.85} />
               </span>
-            </button>
-
-            <button
-              type="button"
-              role="menuitem"
-              className="header-menu-item header-menu-item--danger"
-              disabled={signingOut}
-              aria-busy={signingOut}
-              onClick={handleSignOut}
-            >
-              <span className="header-menu-item-main">
-                <LogOut size={16} aria-hidden="true" />
-                <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
+              <span className="header-menu-item-copy">
+                <span className="header-menu-item-label">Wipe data</span>
+                <span className="header-menu-item-hint">Delete all vault PDFs</span>
               </span>
             </button>
           </div>
 
-          {/* Version Footer */}
+          {/* Quiet Version Footer */}
           <div className="header-menu-footer">
             <span>PDFpack</span>
             <span>v{packageJson.version}</span>

@@ -821,6 +821,8 @@ export async function checkAuthStatus(): Promise<{
   name?: string;
   email?: string;
   workspaceId?: string;
+  workspaceName?: string | null;
+  lastLoginAt?: string | null;
   status?: string;
   needsSetup?: boolean;
 }> {

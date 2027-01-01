@@ -107,6 +107,8 @@ class AuthStatusResponse(BaseModel):
     name: Optional[str] = None
     email: Optional[str] = None
     workspaceId: Optional[str] = None
+    workspaceName: Optional[str] = None
+    lastLoginAt: Optional[str] = None
     status: Optional[str] = None
     needsSetup: bool = False
 
@@ -827,6 +829,8 @@ async def auth_status(request: Request):
                 name=user["name"],
                 email=user["email"],
                 workspaceId=user["workspaceId"],
+                workspaceName=user.get("workspaceName"),
+                lastLoginAt=user.get("lastLoginAt"),
                 status=user["status"],
                 needsSetup=needs_setup,
             )

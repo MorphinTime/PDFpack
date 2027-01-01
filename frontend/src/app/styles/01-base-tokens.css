@@ -1107,7 +1107,9 @@ body {
   .orient-skeleton-line::after,
   .orient-skeleton-block::after,
   .tut-panel-enter-next,
-  .tut-panel-enter-prev {
+  .tut-panel-enter-prev,
+  .header-menu-profile,
+  .header-menu-section .header-menu-item {
     animation: none !important;
     transform: none !important;
     translate: none !important;
