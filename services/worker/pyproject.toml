@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdfpack-worker"
-version = "2.17.5"
+version = "2.17.6"
 description = "PDFpack Distributed Worker Engine"
 readme = "README.md"
 requires-python = ">=3.10"
