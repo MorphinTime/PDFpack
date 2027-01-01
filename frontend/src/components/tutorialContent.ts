@@ -28,51 +28,51 @@ export interface TutorialStepMeta {
 export const TUTORIAL_STEPS: TutorialStepMeta[] = [
   {
     id: 'upload',
-    shortTitle: 'Upload PDF',
-    outcome: 'Done when your file appears in Vault.',
+    shortTitle: 'Upload',
+    outcome: 'Your PDF appears in Vault.',
     title: 'Upload a PDF',
     summary:
-      'Click Upload PDF on the left of the top bar and pick a file. Files are stored on this PDFpack server in Vault (your list of saved PDFs). If Vault is collapsed, click the vertical Vault strip on the left edge (tooltip: Expand Vault panel).',
+      'Click Upload PDF in the top bar and pick a file. Files are saved on this PDFpack server in Vault. If Vault is hidden, click the Vault strip on the left edge.',
   },
   {
     id: 'index',
     shortTitle: 'Index',
-    outcome: 'Done when the search box says Search active PDF.',
-    title: 'Confirm & index',
+    outcome: 'The search box says Search active PDF.',
+    title: 'Confirm and index',
     summary:
-      'In Check page orientation, rotate page 1 upright if needed, then click Confirm & index. The server runs OCR (reading text from scanned images) and indexes digital text so you can search.',
+      'Rotate page 1 upright if needed, then click Confirm & index. Digital text is indexed directly, and OCR reads text inside scanned images so you can search them. Blurry, skewed, or sideways scans can be misread or missed, so always check the boxed text on the page.',
   },
   {
     id: 'search',
     shortTitle: 'Search',
-    outcome: 'Done when Matches shows hits with page numbers.',
+    outcome: 'Matches lists results with page numbers.',
     title: 'Search the PDF',
     summary:
-      'Type a tag, word, or phrase in the top search box and press Enter. If Matches is collapsed, click the vertical Matches strip on the right edge (tooltip: Expand Matches panel).',
+      'Type a tag, word, or phrase in the top search box and press Enter. If Matches is hidden, click the Matches strip on the right edge.',
   },
   {
     id: 'verify',
     shortTitle: 'Check',
-    outcome: 'Done when the page jumps to the boxed text.',
+    outcome: 'The page jumps to the boxed text.',
     title: 'Check a match',
     summary:
-      'Click any card in Matches. Read the boxed text on the page and check its source before using it.',
+      'Click any card in Matches to jump to that page. Each match has a score from 40% to 100% showing how close it is to what you typed. Read the boxed text on the page before using it.',
   },
   {
     id: 'workpack',
-    shortTitle: 'Select pages',
-    outcome: 'Done when the page is checked and the WorkPack count rises.',
+    shortTitle: 'Pages',
+    outcome: 'The page is checked and the WorkPack count goes up.',
     title: 'Pick pages for your WorkPack',
     summary:
-      'Check the pages you want in Pages on the left. If Pages is collapsed, click the vertical Pages strip on the left edge (tooltip: Expand Pages rail). WorkPack is the combined PDF you export.',
+      'Check the pages you want in the Pages list on the left. If Pages is hidden, click the Pages strip on the left edge. WorkPack is the combined PDF you export.',
   },
   {
     id: 'export',
     shortTitle: 'Export',
-    outcome: 'Done when Download PDF finishes in WorkPack ready.',
+    outcome: 'Download PDF finishes in WorkPack ready.',
     title: 'Export and download',
     summary:
-      'Open WorkPack on the right (if collapsed, click the vertical WorkPack strip, tooltip: Expand WorkPack). Click Export WorkPack, then Download PDF. The server builds one PDF from your original pages.',
+      'Open WorkPack on the right. Click Export WorkPack, then Download PDF. The server combines your original pages into one file.',
   },
 ];
 
@@ -97,7 +97,7 @@ export interface SearchRowCopy {
 export const SEARCH_MODE_ROWS: Record<SearchModeId, SearchRowCopy> = {
   word: {
     goal: 'Word or symbol',
-    finds: 'SUCTION, BYPASS, FLANGED',
+    finds: 'VALVE, BYPASS, FLANGED',
     rule: 'Matches whole words and keeps symbols.',
   },
   tag: {
@@ -132,7 +132,7 @@ export const SEARCH_MODE_ROWS: Record<SearchModeId, SearchRowCopy> = {
   },
   fuzzy: {
     goal: 'Scan typo',
-    finds: 'SUCTON → SUCTION',
+    finds: 'VALV → VALVE',
     rule: 'Catches missing, extra, or swapped letters.',
   },
   regex: {
@@ -142,14 +142,41 @@ export const SEARCH_MODE_ROWS: Record<SearchModeId, SearchRowCopy> = {
   },
 };
 
+export interface ScoreBandItem {
+  range: string;
+  label: string;
+  tone: 'strong' | 'medium' | 'weak';
+  action: string;
+}
+
+export const SCORE_BANDS: ScoreBandItem[] = [
+  {
+    range: '90–100%',
+    label: 'Strong',
+    tone: 'strong',
+    action: 'Exact text or minor spacing/hyphen change. Read the box on the page to confirm context.',
+  },
+  {
+    range: '75%',
+    label: 'Medium',
+    tone: 'medium',
+    action: 'Lookalike letters swapped in a scan (like O/0 or I/1). Check every character on the page.',
+  },
+  {
+    range: '40–50%',
+    label: 'Weak',
+    tone: 'weak',
+    action: 'Close spelling guess from a typo or rough scan. Verify closely before adding the page.',
+  },
+];
+
 export interface TierLegendItem {
   tier: number;
   label: string;
   shortLabel: string;
   colorVar: string;
   glowVar: string;
-  sampleQuery: string;
-  sampleHit: string;
+  score: string;
   description: string;
 }
 
@@ -160,9 +187,8 @@ export const MATCH_TIERS: TierLegendItem[] = [
     shortLabel: 'Native',
     colorVar: 'var(--tier-1-native)',
     glowVar: 'var(--tier-1-glow)',
-    sampleQuery: 'PT-001A',
-    sampleHit: 'PT-001A',
-    description: 'Up to 100%. Exact match from text already in the PDF.',
+    score: '100%',
+    description: 'Exact match in digital text already inside the PDF.',
   },
   {
     tier: 2,
@@ -170,9 +196,8 @@ export const MATCH_TIERS: TierLegendItem[] = [
     shortLabel: 'OCR',
     colorVar: 'var(--tier-2-ocr)',
     glowVar: 'var(--tier-2-glow)',
-    sampleQuery: 'PT-001A',
-    sampleHit: 'PT-001A',
-    description: 'Up to 95%. Exact match read from a scan.',
+    score: '95%',
+    description: 'Exact match read from a scanned image.',
   },
   {
     tier: 3,
@@ -180,9 +205,8 @@ export const MATCH_TIERS: TierLegendItem[] = [
     shortLabel: 'Variant',
     colorVar: 'var(--tier-3-norm)',
     glowVar: 'var(--tier-3-glow)',
-    sampleQuery: 'PT-001A',
-    sampleHit: 'PT 001A',
-    description: 'Up to 90%. Same characters, different spaces or hyphens.',
+    score: '90%',
+    description: 'Same characters with different spaces, hyphens, or case.',
   },
   {
     tier: 4,
@@ -190,9 +214,8 @@ export const MATCH_TIERS: TierLegendItem[] = [
     shortLabel: 'Lookalike',
     colorVar: 'var(--tier-4-conf)',
     glowVar: 'var(--tier-4-glow)',
-    sampleQuery: 'PT-001A',
-    sampleHit: 'PT-OO1A',
-    description: 'Up to 75%. Similar letters swapped (like O and 0). Check closely.',
+    score: '75%',
+    description: 'Similar scan characters swapped (like O and 0).',
   },
   {
     tier: 5,
@@ -200,9 +223,8 @@ export const MATCH_TIERS: TierLegendItem[] = [
     shortLabel: 'Fuzzy',
     colorVar: 'var(--tier-5-fuzzy)',
     glowVar: 'var(--tier-5-glow)',
-    sampleQuery: 'SUCTION',
-    sampleHit: 'SUCTON',
-    description: 'Up to 50%. Close spelling guess from a scan. Check closely.',
+    score: '40–50%',
+    description: 'Close spelling guess: 50% for 1 letter off, 40% for 2.',
   },
 ];
 
@@ -213,7 +235,7 @@ export interface ShortcutItem {
 
 export const SHORTCUT_ITEMS: ShortcutItem[] = [
   { keys: ['J', 'K'], action: 'Next or previous match' },
-  { keys: ['Space'], action: 'Add or remove current page' },
+  { keys: ['Space'], action: 'In the viewer: add or remove the current page. In Pages: jump to the focused page.' },
   { keys: ['H'], action: 'Show or hide highlight boxes' },
   { keys: ['E'], action: 'Export WorkPack' },
   { keys: ['V'], action: 'Open or close Vault' },

@@ -232,7 +232,7 @@ const TutorialModalContent: React.FC<TutorialModalContentProps> = ({
                 How PDFpack works
               </h2>
               <p className="tut-header-subtitle">
-                Six short steps from upload to download
+                Six steps from upload to download
               </p>
             </div>
           </div>

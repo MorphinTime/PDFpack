@@ -12,6 +12,7 @@ import {
 import { SpringWidth } from '../SpringWidth';
 import {
   MATCH_TIERS,
+  SCORE_BANDS,
   SEARCH_MODE_ROWS,
   SHORTCUT_ITEMS,
 } from '../tutorialContent';
@@ -46,10 +47,10 @@ export const UploadStep: React.FC = () => (
     <AdvancedSection title="More options">
       <ul className="tut-simple-list">
         <li>
-          <strong>Batch Upload:</strong> Next to Upload PDF in the top bar. Sends several PDFs to the server at once.
+          <strong>Batch Upload:</strong> Next to Upload PDF in the top bar. Upload several PDFs at once.
         </li>
         <li>
-          <strong>Deleting a file:</strong> Removing a PDF from Vault deletes the file and its search index from the server.
+          <strong>Delete a file:</strong> Removing a PDF from Vault deletes the file and its search index from the server.
         </li>
       </ul>
     </AdvancedSection>
@@ -61,10 +62,10 @@ export const IndexStep: React.FC = () => (
     <AdvancedSection title="More options">
       <ul className="tut-simple-list">
         <li>
-          <strong>Quick open:</strong> Opens the PDF right away for viewing without search. Click <strong>Index now</strong> in the search box later if you need search.
+          <strong>Quick open:</strong> Opens the PDF right away without OCR. Click <strong>Index now</strong> in the search box later if you want to search it.
         </li>
         <li>
-          <strong>Engineering drawing:</strong> Turn this on in Check page orientation for sideways labels (0° and 90°). It takes longer.
+          <strong>Engineering drawing:</strong> Turn this on to run OCR for sideways labels (0° and 90°). It takes longer.
         </li>
       </ul>
     </AdvancedSection>
@@ -165,7 +166,7 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
             className="tut-search-input"
             value={testerQuery}
             onChange={(e) => setTesterQuery(e.target.value)}
-            placeholder="Try PT-001A, SUCTION, or a phrase"
+            placeholder="Try PT-001A, VALVE, or a phrase"
             spellCheck={false}
           />
           {testerQuery.trim() && (
@@ -211,7 +212,18 @@ export const SearchStep: React.FC<SearchStepProps> = ({ copiedQuery, onCopyQuery
 
 export const VerifyStep: React.FC = () => (
   <div className="tut-stack-md">
-    <div className="tut-simple-tier-list" aria-label="Match confidence tiers">
+    <div className="tut-score-guide" aria-label="Score scale summary">
+      {SCORE_BANDS.map((band) => (
+        <div key={band.range} className="tut-score-row" data-tone={band.tone}>
+          <span className="tut-score-range">
+            {band.range} · {band.label}
+          </span>
+          <span className="tut-score-action">{band.action}</span>
+        </div>
+      ))}
+    </div>
+
+    <div className="tut-simple-tier-list" aria-label="Match types">
       {MATCH_TIERS.map((item) => (
         <div key={item.tier} className="tut-simple-tier-row">
           <span
@@ -226,7 +238,7 @@ export const VerifyStep: React.FC = () => (
               style={{ backgroundColor: item.colorVar }}
               aria-hidden="true"
             />
-            {item.label}
+            {item.label} ({item.score})
           </span>
           <span className="tut-simple-tier-desc">{item.description}</span>
         </div>
@@ -238,16 +250,19 @@ export const VerifyStep: React.FC = () => (
 export const WorkPackStep: React.FC = () => (
   <div className="tut-stack-md">
     <p className="tut-action-line">
-      <strong>Cover page</strong> is <strong>ON</strong> by default above Export WorkPack. Turn its switch off if you only want your selected pages. Your page list and order are saved in this browser.
+      <strong>Cover page</strong> is <strong>ON</strong> by default above Export WorkPack. Turn it off if you only want your selected pages. Your page list and order are saved in this browser.
     </p>
 
-    <AdvancedSection title="More options">
+    <AdvancedSection title="Keyboard and cover options">
       <ul className="tut-simple-list">
         <li>
-          <strong>Quick add:</strong> Press <kbd className="tut-kbd tut-kbd--xs">Space</kbd> on any page to add or remove it.
+          <strong>Space in the viewer:</strong> Adds or removes the current page when no text box, button, or list item has focus.
         </li>
         <li>
-          <strong>Cover edits:</strong> Unsaved Cover page changes stay only while this tab is open. Save a template to keep them.
+          <strong>Space in Pages:</strong> When a page card in the left <strong>Pages</strong> list has focus, <strong>Space</strong> or <strong>Enter</strong> opens that page.
+        </li>
+        <li>
+          <strong>Cover edits:</strong> Unsaved Cover page edits stay only while this tab is open. Save a template to keep them.
         </li>
       </ul>
     </AdvancedSection>
@@ -256,36 +271,25 @@ export const WorkPackStep: React.FC = () => (
 
 export const ExportStep: React.FC = () => (
   <div className="tut-stack-md">
-    <AdvancedSection title="Troubleshooting & shortcuts">
-      <ul className="tut-simple-list">
-        <li>
-          <strong>Unindexed pages found:</strong> Index the PDF first, click <strong>Inspect Sheet</strong>, or enter an <strong>Override reason</strong> (8+ characters) and click <strong>Export with warning banner</strong>.
-        </li>
-        <li>
-          <strong>Checksum:</strong> Open <strong>Verification and details</strong> in WorkPack ready to copy the SHA-256 checksum (a code confirming the file did not change).
-        </li>
-      </ul>
-
-      <div className="tut-shortcuts-block" aria-label="Keyboard shortcuts">
-        <div className="tut-shortcuts-head">
-          <Keyboard size={14} strokeWidth={1.7} color="var(--primary)" aria-hidden="true" />
-          <span className="tut-shortcuts-title">Keyboard shortcuts</span>
-        </div>
-        <div className="tut-shortcut-list">
-          {SHORTCUT_ITEMS.map((item) => (
-            <div key={item.action} className="tut-shortcut-row">
-              <span className="tut-shortcut-action">{item.action}</span>
-              <span className="tut-shortcut-keys">
-                {item.keys.map((k) => (
-                  <kbd key={k} className="tut-kbd">
-                    {k}
-                  </kbd>
-                ))}
-              </span>
-            </div>
-          ))}
-        </div>
+    <div className="tut-shortcuts-block" aria-label="Keyboard shortcuts">
+      <div className="tut-shortcuts-head">
+        <Keyboard size={14} strokeWidth={1.7} color="var(--primary)" aria-hidden="true" />
+        <span className="tut-shortcuts-title">Keyboard shortcuts</span>
       </div>
-    </AdvancedSection>
+      <div className="tut-shortcut-list">
+        {SHORTCUT_ITEMS.map((item) => (
+          <div key={item.action} className="tut-shortcut-row">
+            <span className="tut-shortcut-action">{item.action}</span>
+            <span className="tut-shortcut-keys">
+              {item.keys.map((k) => (
+                <kbd key={k} className="tut-kbd">
+                  {k}
+                </kbd>
+              ))}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
   </div>
 );

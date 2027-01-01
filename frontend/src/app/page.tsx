@@ -244,6 +244,14 @@ function WorkstationContent() {
       if (!document) return;
 
       if (e.code === 'Space') {
+        const focusedEl = target ?? (window.document.activeElement as HTMLElement | null);
+        if (
+          focusedEl &&
+          (['BUTTON', 'A', 'SUMMARY'].includes(focusedEl.tagName) ||
+            focusedEl.closest('button, a, summary, [role="button"], [role="checkbox"], [role="tab"], [role="menuitem"], [role="switch"]'))
+        ) {
+          return;
+        }
         e.preventDefault();
         const isAlreadySelected = isSheetSelectedInWorkPack(
           useWorkstationStore.getState().workpackSheets,
