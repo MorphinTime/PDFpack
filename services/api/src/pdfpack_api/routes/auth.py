@@ -13,14 +13,17 @@ Supports:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
+import inspect
 import ipaddress
+import re
 import time
 from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 import structlog
 
@@ -33,6 +36,7 @@ from pdfpack_api.auth import (
     verify_session_token_async,
 )
 from pdfpack_api.config import settings
+from pdfpack_api.idempotency import hash_request_payload
 from pdfpack_api.repository import repo
 from pdfpack_api.services.auth_service import (
     build_authentication_options,
@@ -513,22 +517,83 @@ async def initial_setup(req: SetupRequest, request: Request, response: Response)
 
 # ---- Registration & Hidden WhatsApp Notify ----
 
+_IDEM_KEY_RE = re.compile(r"^[A-Za-z0-9\-_.:]{8,128}$")
+
+
+async def _call_repo_idempotency(method_name: str, *args: Any) -> Any:
+    fn = getattr(repo, method_name, None)
+    if fn is None:
+        return None
+    if inspect.iscoroutinefunction(fn):
+        return await fn(*args)
+    return await asyncio.to_thread(fn, *args)
+
+
 @router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
 async def register(req: RegisterRequest, request: Request, response: Response):
     """
     Registers a new User account (always role='user').
     When require_approval is ON, account starts pending with no workspace access.
     When OFF, account is auto-approved with an isolated workspace and signed in immediately.
+    Honours an optional Idempotency-Key header for safe retries of pending access requests.
     """
     enforce_same_origin(request)
-    await _enforce_register_rate_limit(request)
     name = normalize_name(req.name)
     email = normalize_email(req.email)
     pin = validate_pin(req.pin)
-    pin_hash = await asyncio.to_thread(hash_pin, pin)
-    client_ip = _get_client_ip(request)
+
+    raw_idem_key = request.headers.get("Idempotency-Key")
+    idem_scope_key: Optional[str] = None
+    if raw_idem_key:
+        clean_key = raw_idem_key.strip()
+        if not _IDEM_KEY_RE.match(clean_key):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "INVALID_IDEMPOTENCY_KEY",
+                    "message": "Invalid Idempotency-Key header (must be 8-128 URL-safe characters).",
+                },
+            )
+        # Never store or hash raw PIN directly in the canonical payload dict
+        req_hash = hash_request_payload(
+            {
+                "name": name,
+                "email": email,
+                "pinSha256": hashlib.sha256(pin.encode("utf-8")).hexdigest(),
+                "rememberMe": req.rememberMe,
+            }
+        )
+        idem_scope_key = f"public:auth:POST:/api/v1/auth/register:{clean_key}"
+        idem_state = await _call_repo_idempotency("claim_idempotency_key", idem_scope_key, req_hash)
+        if isinstance(idem_state, tuple) and len(idem_state) == 2:
+            state, cached = idem_state
+            if state == "MISMATCH":
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={
+                        "code": "IDEMPOTENCY_KEY_REUSED",
+                        "message": "This request key was already used with different details.",
+                    },
+                )
+            if state == "IN_PROGRESS":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "IDEMPOTENCY_CONFLICT",
+                        "message": "Your request is already being submitted. Please wait a moment.",
+                    },
+                )
+            if state == "COMPLETED" and cached is not None:
+                return JSONResponse(
+                    status_code=int(cached.get("status", status.HTTP_201_CREATED)),
+                    content=cached.get("body", {}),
+                    headers={"X-Idempotent-Replay": "true"},
+                )
 
     try:
+        await _enforce_register_rate_limit(request)
+        pin_hash = await asyncio.to_thread(hash_pin, pin)
+        client_ip = _get_client_ip(request)
         user, auto_approved = await asyncio.to_thread(
             repo.register_user,
             name=name,
@@ -537,10 +602,16 @@ async def register(req: RegisterRequest, request: Request, response: Response):
             client_ip=client_ip,
         )
     except AuthDomainError as exc:
+        if idem_scope_key:
+            await _call_repo_idempotency("release_idempotency_key", idem_scope_key)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": exc.code, "message": exc.message},
         )
+    except Exception:
+        if idem_scope_key:
+            await _call_repo_idempotency("release_idempotency_key", idem_scope_key)
+        raise
 
     notify_available = is_admin_notify_configured()
     notify_url: Optional[str] = None
@@ -559,9 +630,9 @@ async def register(req: RegisterRequest, request: Request, response: Response):
         if notify_available:
             ticket = create_notify_ticket(user_id=user["id"], name=user["name"], email=user["email"])
             notify_url = f"/api/v1/auth/notify-admin?ticket={ticket}"
-        msg = "Registration submitted. An admin needs to approve your account before you can sign in."
+        msg = "Request submitted. An admin needs to approve your account before you can sign in."
 
-    return RegisterResponse(
+    result = RegisterResponse(
         status=user["status"],
         user=user,
         autoApproved=auto_approved,
@@ -569,6 +640,18 @@ async def register(req: RegisterRequest, request: Request, response: Response):
         notifyUrl=notify_url,
         message=msg,
     )
+    if idem_scope_key:
+        if auto_approved:
+            # Do not cache responses that issue HttpOnly session cookies
+            await _call_repo_idempotency("release_idempotency_key", idem_scope_key)
+        else:
+            await _call_repo_idempotency(
+                "complete_idempotency_key",
+                idem_scope_key,
+                status.HTTP_201_CREATED,
+                result.model_dump(mode="json"),
+            )
+    return result
 
 
 @router.get("/notify-admin")

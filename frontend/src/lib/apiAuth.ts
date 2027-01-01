@@ -1,5 +1,7 @@
 import { API_BASE, apiFetch, extractApiErrorMessage } from './apiClient';
 
+export const AUTH_REQUEST_TIMEOUT_MS = 15000;
+
 export type UserRole = 'admin' | 'user';
 export type UserStatus = 'pending' | 'approved' | 'rejected' | 'disabled';
 
@@ -88,6 +90,35 @@ export interface ApiAuthError extends Error {
   notifyAvailable?: boolean;
 }
 
+function createAuthError(message: string, code: string, status?: number): ApiAuthError {
+  const err: ApiAuthError = new Error(message);
+  err.code = code;
+  if (typeof status === 'number') err.status = status;
+  return err;
+}
+
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit,
+  timeoutMs: number = AUTH_REQUEST_TIMEOUT_MS
+): Promise<Response> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw createAuthError('You are offline. Reconnect to the internet and try again.', 'OFFLINE');
+  }
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (err: unknown) {
+    if (err && typeof err === 'object' && (err as { name?: string }).name === 'AbortError') {
+      throw createAuthError('The request timed out. Check your connection and try again.', 'REQUEST_TIMEOUT');
+    }
+    throw createAuthError('Could not reach the server. Check your connection and try again.', 'NETWORK_ERROR');
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 async function parseError(res: Response, fallback: string): Promise<ApiAuthError> {
   const raw = await res.json().catch(() => null);
   const err: ApiAuthError = new Error(extractApiErrorMessage(raw, fallback));
@@ -100,6 +131,11 @@ async function parseError(res: Response, fallback: string): Promise<ApiAuthError
     err.code = obj.error?.code || obj.detail?.code;
     err.notifyUrl = obj.error?.details?.notifyUrl || obj.detail?.notifyUrl;
     err.notifyAvailable = Boolean(obj.error?.details?.notifyAvailable || obj.detail?.notifyAvailable);
+  }
+  if (!err.code) {
+    if (res.status === 401) err.code = 'AUTH_EXPIRED';
+    else if (res.status === 429) err.code = 'RATE_LIMITED';
+    else if (res.status >= 500) err.code = 'SERVER_ERROR';
   }
   return err;
 }
@@ -144,7 +180,7 @@ function bytesToBase64Url(buf: ArrayBuffer | Uint8Array): string {
 }
 
 export async function fetchAuthBootstrap(): Promise<AuthBootstrap> {
-  const res = await fetch(`${API_BASE}/auth/bootstrap`, {
+  const res = await fetchWithTimeout(`${API_BASE}/auth/bootstrap`, {
     method: 'GET',
     credentials: 'include',
     cache: 'no-store',
@@ -159,7 +195,7 @@ export async function setupInitialAdmin(input: {
   pin: string;
   rememberMe: boolean;
 }): Promise<{ success: boolean; role: UserRole; user?: AuthUser; message: string }> {
-  const res = await fetch(`${API_BASE}/auth/setup`, {
+  const res = await fetchWithTimeout(`${API_BASE}/auth/setup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
@@ -170,12 +206,15 @@ export async function setupInitialAdmin(input: {
   return res.json();
 }
 
-export async function registerUser(input: {
-  name: string;
-  email: string;
-  pin: string;
-  rememberMe: boolean;
-}): Promise<{
+export async function registerUser(
+  input: {
+    name: string;
+    email: string;
+    pin: string;
+    rememberMe: boolean;
+  },
+  options?: { idempotencyKey?: string; timeoutMs?: number }
+): Promise<{
   status: 'pending' | 'approved';
   user: AuthUser;
   autoApproved: boolean;
@@ -183,12 +222,20 @@ export async function registerUser(input: {
   notifyUrl: string | null;
   message: string;
 }> {
-  const res = await fetch(`${API_BASE}/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify(input),
-  });
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (options?.idempotencyKey) {
+    headers['Idempotency-Key'] = options.idempotencyKey;
+  }
+  const res = await fetchWithTimeout(
+    `${API_BASE}/auth/register`,
+    {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify(input),
+    },
+    options?.timeoutMs
+  );
   if (!res.ok) throw await parseError(res, 'Could not submit registration.');
   const data = await res.json();
   if (data.autoApproved) setSessionStartedAt();
@@ -200,7 +247,7 @@ export async function loginWithPin(input: {
   pin: string;
   rememberMe: boolean;
 }): Promise<{ success: boolean; role: UserRole; user?: AuthUser; message: string }> {
-  const res = await fetch(`${API_BASE}/auth/login`, {
+  const res = await fetchWithTimeout(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
