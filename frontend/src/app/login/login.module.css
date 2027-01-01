@@ -556,10 +556,10 @@
   margin-top: 8px;
   padding: 3px 8px;
   border-radius: var(--radius-xs);
-  background-color: #FEF9E7;
-  border: 1px solid rgba(180, 83, 9, 0.28);
+  background-color: var(--warning-surface);
+  border: 1px solid var(--warning-border);
   font-size: 12px;
-  color: #92400E;
+  color: var(--warning-text);
   font-weight: 500;
   line-height: 1.3;
   animation: fadeIn var(--dur-fast) var(--ease-standard) both;
@@ -740,12 +740,25 @@
   .stagger3,
   .stagger4,
   .errorBanner,
-  .capsHint {
+  .capsHint,
+  .pendingCard {
     animation: fadeIn 140ms var(--ease-standard) both;
     translate: none;
   }
 
+  .submitBtn,
+  .submitBtn svg,
+  .notifyBtn,
+  .toggleBtn {
+    transition: none;
+  }
+
+  .submitBtn:hover:not(:disabled) svg:last-child {
+    translate: none;
+  }
+
   .submitBtn:active:not(:disabled),
+  .notifyBtn:active,
   .toggleBtn:active:not(:disabled) {
     scale: 1;
   }
@@ -905,6 +918,7 @@
   border-radius: var(--radius-md);
   border: 1px solid var(--warning-border);
   background-color: var(--warning-surface);
+  animation: fadeRise var(--dur-normal) var(--ease-standard) both;
 }
 
 .pendingIconRow {
@@ -928,6 +942,14 @@
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.pendingHint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--warning-text);
+  line-height: 1.45;
 }
 
 .notifyBtn {
@@ -943,11 +965,19 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: background-color var(--dur-fast) var(--ease-standard);
+  transition:
+    background-color var(--dur-fast) var(--ease-standard),
+    scale var(--dur-instant) var(--ease-standard),
+    opacity var(--dur-fast) var(--ease-standard);
 }
 
 .notifyBtn:hover {
   background-color: var(--primary-hover);
+}
+
+.notifyBtn:active {
+  background-color: var(--primary-active);
+  scale: 0.985;
 }
 
 .notifyBtn:focus-visible {
@@ -955,9 +985,14 @@
   outline-offset: 2px;
 }
 
+.notifyBtnBusy {
+  opacity: 0.85;
+  pointer-events: none;
+}
+
 .secondaryActionBtn {
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-control);
   background-color: var(--surface);
@@ -965,6 +1000,11 @@
   font-size: var(--text-base);
   font-weight: 500;
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+.secondaryActionBtn:hover {
+  background-color: var(--bg-surface-hover);
 }
 
 .secondaryActionBtn:focus-visible {
@@ -988,4 +1028,30 @@
   font-size: var(--text-sm);
   text-decoration: underline;
   width: fit-content;
+  min-height: 28px;
+}
+
+.inlineRetryBtn {
+  appearance: none;
+  border: 1px solid var(--danger-border-strong);
+  background-color: var(--surface);
+  color: var(--danger-text-strong);
+  border-radius: var(--radius-xs);
+  padding: 6px 12px;
+  min-height: 36px;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  width: fit-content;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+.inlineRetryBtn:hover {
+  background-color: var(--danger-surface-soft);
+}
+
+.inlineRetryBtn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
