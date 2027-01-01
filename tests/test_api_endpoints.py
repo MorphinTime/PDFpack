@@ -1,6 +1,6 @@
 """
 End-to-end API integration tests.
-Tests all endpoints from Docs/Architecture.md Section 6.
+Tests all endpoints from docs/Architecture.md Section 6.
 """
 
 from pathlib import Path

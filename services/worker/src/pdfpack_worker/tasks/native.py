@@ -1,6 +1,6 @@
 """
 PDFpack Native Vector Text & Table Cell Extraction Worker Task.
-Strictly implements Docs/Architecture.md Section 3.2 & Section 3.4.
+Strictly implements docs/Architecture.md Section 3.2 & Section 3.4.
 Extracts vector text glyph spans, table cells, and synthesizes vertical bubble tags
 with sub-millimeter bounding box precision in <15ms/page.
 """

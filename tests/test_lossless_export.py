@@ -1,6 +1,6 @@
 """
 Unit tests for PDFpack Lossless Slicing & Two-Phase Verification Gate.
-Verifies Docs/Architecture.md Section 3.5.
+Verifies docs/Architecture.md Section 3.5.
 """
 
 from pathlib import Path

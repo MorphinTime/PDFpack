@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="Docs/banner.png" alt="PDFpack — Air-Gapped Engineering PDF Search & Lossless Work-Pack Slicing" width="100%" />
+<img src="docs/banner.png" alt="PDFpack — Air-Gapped Engineering PDF Search & Lossless Work-Pack Slicing" width="100%" />
 
 <br />
 
@@ -170,10 +170,10 @@ See [`.env.example`](.env.example) for database, Redis, MinIO, and networking va
 
 ## Documentation
 
-- [Architecture Reference](Docs/Architecture.md)
-- [Design Specification](Docs/DESIGN.md)
-- [Full Guide](Docs/pdfpack_guide.md)
-- [Password Reset Guide](Docs/password-reset-guide.md)
+- [Architecture Reference](docs/Architecture.md)
+- [Design Specification](docs/DESIGN.md)
+- [Full Guide](docs/pdfpack_guide.md)
+- [Password Reset Guide](docs/password-reset-guide.md)
 - Interactive API docs (when `ENVIRONMENT=development`): `http://localhost:8000/docs`
 
 ## Support

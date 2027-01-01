@@ -12,7 +12,7 @@ Designed for multi-replica deployments and 200+ concurrent users x 1,000 pages:
 - Shares pure lexicon/bigram aggregation and search ranking logic with DurableRepository.
 
 Activated only when USE_POSTGRES=true and DATABASE_URL points at PostgreSQL, after
-running the staging cutover steps in Docs/postgres-cutover.md.
+running the staging cutover steps in docs/postgres-cutover.md.
 """
 
 from __future__ import annotations

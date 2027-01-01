@@ -1,6 +1,6 @@
 """
 PDFpack Document Processing & Orchestration Service.
-Strictly implements Docs/Architecture.md Section 3 & Section 6.
+Strictly implements docs/Architecture.md Section 3 & Section 6.
 """
 
 from __future__ import annotations

@@ -20,4 +20,4 @@ npm run build      # Build standalone production bundle
 - `src/store/useWorkstationStore.ts` — Zustand workstation state.
 - `src/app/loading.tsx`, `src/app/not-found.tsx`, `src/app/error.tsx`, `src/app/global-error.tsx` — App Router fallback screens.
 
-See `../Docs/Architecture.md` and `../Docs/DESIGN.md` for full system and design-token documentation.
+See `../docs/Architecture.md` and `../docs/DESIGN.md` for full system and design-token documentation.

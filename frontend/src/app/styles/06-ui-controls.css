@@ -1,7 +1,7 @@
 /* ==========================================================================
    CENTRALIZED UI CONTROL & WIDGET SYSTEM (23 Control Families)
    Single source of truth for consistent states, tokens, focus rings, and
-   GPU-composited motion across PDFpack. Follows Docs/DESIGN.md strictly.
+   GPU-composited motion across PDFpack. Follows docs/DESIGN.md strictly.
    ========================================================================== */
 
 /* Shared hit-area expander for compact desktop controls (keeps visual size) */

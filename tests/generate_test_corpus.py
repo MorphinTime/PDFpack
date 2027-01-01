@@ -1,6 +1,6 @@
 """
 PDFpack Golden Corpus Generator
-Generates reproducible synthetic test documents matching Docs/Architecture.md:
+Generates reproducible synthetic test documents matching docs/Architecture.md:
 - Digital specs with native vector text
 - Mixed pages with embedded line codes
 - Large format A0/A1 drawings (tiling test)

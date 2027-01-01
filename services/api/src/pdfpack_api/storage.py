@@ -1,6 +1,6 @@
 """
 PDFpack Storage Vault Service.
-Strictly implements Docs/Architecture.md Section 3.1 & Section 7.
+Strictly implements docs/Architecture.md Section 3.1 & Section 7.
 """
 
 from __future__ import annotations

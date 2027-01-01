@@ -1,6 +1,6 @@
 """
 Unit tests for PDFpack Tag Normalization & Regex Boundary Engine.
-Verifies Docs/Architecture.md Section 3.4.
+Verifies docs/Architecture.md Section 3.4.
 """
 
 import pytest

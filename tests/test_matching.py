@@ -1,6 +1,6 @@
 """
 Unit tests for PDFpack Five-Tier Result Hierarchy & Match Classifier.
-Verifies Docs/Architecture.md Section 3.4.
+Verifies docs/Architecture.md Section 3.4.
 """
 
 import pytest

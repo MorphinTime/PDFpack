@@ -1,6 +1,6 @@
 """
 PDFpack Page Inventory & Route Classifier Worker Task.
-Strictly implements Docs/Architecture.md Section 3.2.
+Strictly implements docs/Architecture.md Section 3.2.
 """
 
 from __future__ import annotations

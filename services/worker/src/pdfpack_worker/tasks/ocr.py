@@ -1,6 +1,6 @@
 """
 PDFpack Memory-Bounded Tiled OCR Worker Task with Multi-Angle Passes.
-Strictly implements Docs/Architecture.md Section 3.3.
+Strictly implements docs/Architecture.md Section 3.3.
 """
 
 from __future__ import annotations

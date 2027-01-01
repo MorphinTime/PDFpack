@@ -1,6 +1,6 @@
 """
 PDFpack Five-Tier Result Hierarchy & Match Classifier Engine.
-Strictly implements Docs/Architecture.md Section 3.4.
+Strictly implements docs/Architecture.md Section 3.4.
 """
 
 from __future__ import annotations

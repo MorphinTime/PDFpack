@@ -1,6 +1,6 @@
 """
 PDFpack Rotational Coordinate Space Projection & Affine Transformation Engine.
-Strictly implements Docs/Architecture.md Section 3.3.
+Strictly implements docs/Architecture.md Section 3.3.
 
 Translates between:
 - Raster pixel space (tiles, full-page scans, Tesseract output, top-left origin)

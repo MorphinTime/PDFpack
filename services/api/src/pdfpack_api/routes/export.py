@@ -1,6 +1,6 @@
 """
 PDFpack Lossless Work Pack Export Routes.
-Strictly implements Docs/Architecture.md Section 6.1 (Endpoint 4).
+Strictly implements docs/Architecture.md Section 6.1 (Endpoint 4).
 """
 
 from __future__ import annotations

@@ -808,7 +808,7 @@ This section is an architectural sitemap designed to allow any incoming AI agent
 
 ```
 PDFpack/
-├── Docs/                              # Comprehensive technical specifications & guides
+├── docs/                              # Comprehensive technical specifications & guides
 │   ├── pdfpack_guide.md               # Primary architectural & operational reference (this document)
 │   ├── ...
 ├── services/
