@@ -442,7 +442,7 @@ export default function AdminPage() {
   }, [signingOut]);
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${tab === 'audit' ? styles.pageAudit : ''}`}>
       <header className={styles.topbar}>
         <div className={styles.brandGroup}>
           <BrandMark size={28} />
@@ -467,7 +467,7 @@ export default function AdminPage() {
         </div>
       </header>
 
-      <main className={styles.main}>
+      <main className={`${styles.main} ${tab === 'audit' ? styles.mainAudit : ''}`}>
         <nav className={styles.tabs} role="tablist" aria-label="Admin sections">
           {TAB_ITEMS.map((item, idx) => (
             <button
